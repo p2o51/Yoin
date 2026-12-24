@@ -42,6 +42,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -57,6 +59,7 @@ import com.gpo.yoin.ui.experience.YoinWindowInfo
 import com.gpo.yoin.ui.experience.forPaneWidth
 import com.gpo.yoin.ui.experience.voteHighFrameRate
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
+import com.gpo.yoin.ui.navigation.nav3SlideEdgeShadow
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionSpeed
@@ -71,9 +74,9 @@ import kotlinx.coroutines.launch
  * both columns and the Now Playing panel slides in beside both.
  *
  * Back class: the column is a destination stack INSIDE the shell window.
- * Stacked entries pop through NavDisplay's own predictive pop (a uniform
- * scale preview of the leaving page, the previous one waiting 96dp left —
- * the AOSP shape, see predictive-back skill); the LAST entry's back closes
+ * Stacked entries pop through NavDisplay's own predictive pop (the leaving
+ * page slides out by the right edge, the previous one waiting 96dp left —
+ * see predictive-back skill); the LAST entry's back closes
  * the column (DetailPaneCloseHandler): the page scales toward 0.9 under the
  * finger, and on commit the column slides out while the shell widens on
  * the same spring. Both handlers live on a CHILD back dispatcher the shell
@@ -187,69 +190,12 @@ fun DetailPaneHost(
         currentTrackId = currentTrackId,
     )
     val top = backStack.lastOrNull()
-    val enterOffsetPx = with(LocalDensity.current) { BackMotionTokens.EnteringStartOffset.roundToPx() }
 
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Pane) {
-        NavDisplay(
+        DetailPaneDisplay(
             backStack = backStack,
+            onBack = onPopEntry,
             modifier = modifier,
-            onBack = { onPopEntry() },
-            entryDecorators = listOf(
-                rememberSaveableStateHolderNavEntryDecorator(),
-                rememberViewModelStoreNavEntryDecorator(),
-            ),
-            // Push: the AOSP cross-activity open — the incoming page slides in
-            // opaque from 96dp right on EMPHASIZED while the page beneath
-            // recedes 96dp left (the same trajectory the window pages mirror).
-            transitionSpec = {
-                // A tap in the shell REPLACES the column's root (openPane:
-                // clear + add) — a new selection, not a step forward — so it
-                // must not ride the push (owner 2026-10-05, Fold: the old
-                // album slid left past the column and lingered before the new
-                // one opened). A push always lands on top of what was shown.
-                val rootSwap = targetState.previousEntries.isEmpty() &&
-                    initialState.entries.lastOrNull()?.contentKey != targetState.entries.lastOrNull()?.contentKey
-                if (rootSwap) {
-                    // Selection change = M3 fade-through: the old page
-                    // leaves quickly where it is, the new one fades up from
-                    // just under full size (never two pages' text at once).
-                    (
-                        YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
-                            YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = RootSwapInitialScale)
-                        ) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast)
-                } else if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
-                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.pushTransform(targetState.entries.size)
-                } else {
-                    YoinMotion.crossActivitySlideIn(enterOffsetPx) togetherWith
-                        YoinMotion.crossActivitySlideOut(-enterOffsetPx)
-                }
-            },
-            // Pop (button back): the leaving page shrinks and dissolves, the
-            // previous one rides back in from its 96dp rest.
-            popTransitionSpec = {
-                if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
-                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.popTransform(targetState.entries.size)
-                } else {
-                    YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
-                        YoinMotion.scaleOut(
-                            role = YoinMotionRole.Standard,
-                            targetScale = BackMotionTokens.PopPageScaleTarget,
-                        ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                }
-            },
-            // Predictive pop: the same shape, seeked by the finger — a uniform
-            // scale of the complete page, never a layout scrub (invariant 3).
-            predictivePopTransitionSpec = {
-                if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
-                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
-                } else {
-                    YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
-                        YoinMotion.scaleOut(
-                            role = YoinMotionRole.Standard,
-                            targetScale = BackMotionTokens.PopPageScaleTarget,
-                        ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                }
-            },
             entryProvider = entryProvider {
                 entry<DetailPaneRoute.Album> { route ->
                     AlbumPaneEntry(
@@ -300,6 +246,82 @@ fun DetailPaneHost(
             },
         )
     }
+}
+
+/** The column's stack and its motion: how a page is pushed, swapped and popped. */
+@Composable
+internal fun DetailPaneDisplay(
+    backStack: List<NavKey>,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    entryProvider: (NavKey) -> NavEntry<NavKey>,
+) {
+    val enterOffsetPx = with(LocalDensity.current) { BackMotionTokens.EnteringStartOffset.roundToPx() }
+    NavDisplay(
+        backStack = backStack,
+        modifier = modifier,
+        onBack = { onBack() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+            remember { pageEdgeDecorator() },
+        ),
+        // Push: the AOSP cross-activity open — the incoming page slides in
+        // opaque from 96dp right on EMPHASIZED while the page beneath
+        // recedes 96dp left (the same trajectory the window pages mirror).
+        transitionSpec = {
+            // A tap in the shell REPLACES the column's root (openPane:
+            // clear + add) — a new selection, not a step forward — so it
+            // must not ride the push (owner 2026-10-05, Fold: the old
+            // album slid left past the column and lingered before the new
+            // one opened). A push always lands on top of what was shown.
+            val rootSwap = targetState.previousEntries.isEmpty() &&
+                initialState.entries.lastOrNull()?.contentKey != targetState.entries.lastOrNull()?.contentKey
+            if (rootSwap) {
+                // Selection change = M3 fade-through: the old page
+                // leaves quickly where it is, the new one fades up from
+                // just under full size (never two pages' text at once).
+                (
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                        YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = RootSwapInitialScale)
+                    ) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast)
+            } else if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
+                com.gpo.yoin.ui.navigation.DetailNav3Transitions.pushTransform(targetState.entries.size)
+            } else {
+                YoinMotion.crossActivitySlideIn(enterOffsetPx) togetherWith
+                    YoinMotion.crossActivitySlideOut(-enterOffsetPx)
+            }
+        },
+        // Pop (button back): the leaving page slides out whole by the
+        // right edge, as a detail window's page does (owner 2026-12-24),
+        // and the previous one rides back in from its 96dp rest.
+        popTransitionSpec = {
+            if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
+                com.gpo.yoin.ui.navigation.DetailNav3Transitions.popTransform(targetState.entries.size)
+            } else {
+                YoinMotion.columnPopTransform(-enterOffsetPx)
+            }
+        },
+        // Predictive pop: the same slide, seeked by the finger — the
+        // complete page moves, never a layout scrub (invariant 3).
+        predictivePopTransitionSpec = {
+            if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
+                com.gpo.yoin.ui.navigation.DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
+            } else {
+                YoinMotion.columnPredictivePopTransform(-enterOffsetPx)
+            }
+        },
+        entryProvider = entryProvider,
+    )
+}
+
+/**
+ * Every page ends at its own edge, with a soft shadow outside it: an album's cover and the shape behind it reach
+ * past the page, and the column cuts them off only at rest. All pages share one background, so without the shadow
+ * a page sliding out over the next has no edge to see.
+ */
+private fun pageEdgeDecorator(): NavEntryDecorator<NavKey> = NavEntryDecorator { entry ->
+    Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) { entry.Content() }
 }
 
 /** A root swap's incoming page starts this close to full size (a selection change, not a push). */
@@ -361,12 +383,14 @@ fun Modifier.detailPaneClosePreview(state: DetailPaneState, rtl: Boolean = false
     if (p <= 0f && travel <= 0f) return@graphicsLayer
     val towardEnd = if (rtl) -1f else 1f
     translationX = towardEnd * travel * size.width
+    // Cut at the page's own bounds for the whole ride, so the shadow it casts on a page beneath
+    // ([pageEdgeDecorator]) never shows here, where there is none.
+    clip = true
     if (p <= 0f) return@graphicsLayer
     val scale = 1f - (1f - BackMotionTokens.PopPageScaleTarget) * p
     scaleX = scale
     scaleY = scale
     shape = RoundedCornerShape(BackMotionTokens.PopPageCornerRadius * p)
-    clip = true
 }
 
 /**

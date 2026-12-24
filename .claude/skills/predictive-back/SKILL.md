@@ -343,12 +343,14 @@ Playing's handlers — so mount order cannot express "Now Playing wins";
 the dispatcher gate does:
 
 1. **Stacked entry → previous**: NavDisplay's own predictive pop
-   (`predictivePopTransitionSpec`): the leaving page scales toward
-   `PopPageScaleTarget` and dissolves (still: only the WINDOW pages slide out,
-   see Pattern B step 6) while the previous page rides in from
-   `EnteringStartOffset` on `PostCommitDurationMs` EMPHASIZED — the AOSP
-   shape, seeked by the finger, never a layout scrub. Pushes are the mirror
-   (incoming from +96dp, beneath recedes −96dp).
+   (`predictivePopTransitionSpec`): the leaving page slides out whole
+   by the right edge, as the window pages do (Pattern B step 6; owner
+   2026-12-24) — a button back on `YoinMotion.pageSlideOutSpring`'s ride
+   (`columnPopTransform`), a finger 1:1 (`columnPredictivePopTransform`) —
+   while the previous page rides in from `EnteringStartOffset` on
+   `PostCommitDurationMs` EMPHASIZED. Never a layout scrub. Each page is cut
+   at its own edge with a soft shadow outside it (`pageEdgeDecorator`). Pushes
+   are the mirror beneath (incoming from +96dp, beneath recedes −96dp).
 2. **Last entry → column closed** (`DetailPaneCloseHandler`): the page
    scales toward 0.9 + 28dp corner under the finger 1:1 (`backGestureEasing`)
    AND heads for the window's end — `BackMotionTokens.ColumnClosePreviewTravel`
