@@ -197,7 +197,7 @@ private val SmallCover = 72.dp
 private val SmallCoverCorner = 16.dp
 
 /** Where the card's parts rest, px in the layer. */
-private class CardPlaces(
+internal class CardPlaces(
     val ground: Rect,
     val cover: Rect,
     val small: Rect,
@@ -208,7 +208,7 @@ private class CardPlaces(
     val rtl: Boolean,
 )
 
-private fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Boolean): CardPlaces {
+internal fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Boolean): CardPlaces {
     val inset = CardInset.toPx()
     val air = 16.dp.toPx()
     val width = min(room.size.width - 2 * inset, InboxCardWidth.toPx())
@@ -218,7 +218,8 @@ private fun Density.cardPlaces(room: InboxCardRoom, textHeight: Float, rtl: Bool
     // The picture fills the card's top, from edge to edge; in a short window it is a strip of itself.
     val cover = max(min(140.dp.toPx(), width), min(width, most - keys - textHeight))
     val height = cover + textHeight + keys
-    val left = ((room.middle?.x ?: (room.size.width / 2)) - width / 2).coerceIn(inset, room.size.width - inset - width)
+    // Under 420dp both ends are the same place, and rounding can put the far one a hair before the near one.
+    val left = ((room.middle?.x ?: (room.size.width / 2)) - width / 2).coerceIn(inset, max(inset, room.size.width - inset - width))
     val top = if (room.middle == null) room.bottom - height else room.middle.y - height / 2
     val bottom = top + height
     val small = SmallCover.toPx()
