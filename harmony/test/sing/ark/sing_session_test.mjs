@@ -160,6 +160,34 @@ const cases = {
     }
   },
 
+  async 'a seek while going off is no lesson'() {
+    Object.assign(habits, { starts: [40], seekError: 0, seekMs: 100 });
+    const rig = new Rig();
+    await rig.start();
+    const took = async (meanwhile) => {
+      await rig.on();
+      const from = system.clock();
+      rig.engine.sing.set(false, LEVEL);
+      await meanwhile?.();
+      await until(() => rig.player.closed, 8000);
+      const ms = system.clock() - from;
+      await pass(300);
+      assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+      return ms;
+    };
+    await took();
+    const usual = await took();
+    await took(async () => {
+      await pass(300);
+      // Started just after that, it is late as it never is else.
+      let first = true;
+      habits.starts = { length: 1, get 0() { return first ? ((first = false), 400) : 40; } };
+      rig.engine.seekTo(90000);
+    });
+    const next = await took();
+    assert.ok(next < usual + 150, `${next} ms, ${usual} ms before`);
+  },
+
   async 'the players do not meet'() {
     // Nothing to be learned from the last start: they change over all the same, and soon, one after the other.
     Object.assign(habits, { starts: [0, 900, 0, 1500, 0, 1200, 0, 1800], seekError: 0 });
