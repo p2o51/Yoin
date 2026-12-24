@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.settings.sync
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -62,6 +63,7 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -520,11 +522,27 @@ private fun SummaryStep(state: TransferUiState) {
     val source = state.source ?: return
     val target = state.target ?: return
     SyncHeadline(crumb = null, headline = stringResource(R.string.settings_xfer_summary_title), lead = null, small = true)
-    val draft = state.draft
-    if (draft == null) {
-        ProgressHero(progress = null)
-        return
+    AnimatedContent(
+        targetState = state,
+        contentKey = { it.draft != null },
+        transitionSpec = { YoinMotion.stateSwap(heightAtOnce = true, clip = false) },
+        label = "transferSummary",
+        modifier = Modifier.fillMaxWidth(),
+    ) { shown ->
+        Box(modifier = Modifier.fillMaxWidth().leaving(transition.targetState == EnterExitState.PostExit)) {
+            val draft = shown.draft
+            if (draft == null) ProgressHero(progress = null) else SummaryCards(shown, draft, source, target)
+        }
     }
+}
+
+@Composable
+private fun SummaryCards(
+    state: TransferUiState,
+    draft: TransferPlan,
+    source: TransferAccountUi,
+    target: TransferAccountUi,
+) {
     val items = draft.items
     val kind = when {
         !state.needsMatching -> TransferKind.Direct

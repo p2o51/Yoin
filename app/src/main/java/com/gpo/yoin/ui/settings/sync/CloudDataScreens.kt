@@ -1,13 +1,16 @@
 package com.gpo.yoin.ui.settings.sync
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -67,6 +70,7 @@ import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.formatTrackDurationMs
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -103,47 +107,42 @@ internal fun CloudFilesPage(
         lead = stringResource(R.string.settings_sync_files_lead),
         snackbarHostState = snackbarHostState,
     ) {
-        when (files) {
-            CloudDataLoad.Loading -> LoadingRow(stringResource(R.string.settings_sync_files_loading))
-            CloudDataLoad.Failed -> FailedPanel(stringResource(R.string.settings_sync_files_failed), onRetry)
-            is CloudDataLoad.Ready -> {
-                val devices = files.value
-                MetaLine(
-                    groups = listOf(
-                        stat(devices.sumOf { it.files.size }, R.plurals.settings_sync_unit_files),
-                        sizeStat(devices.sumOf { it.totalBytes }),
-                        stat(devices.size, R.plurals.settings_sync_unit_devices),
-                    ),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(start = 8.dp, top = 0.dp, bottom = 24.dp).seamFade(),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsGroup(title = stringResource(R.string.settings_sync_section_devices)) {
-                        devices.forEach { device ->
-                            item(key = device.deviceId) {
-                                DeviceFilesRow(
-                                    device = device,
-                                    now = now,
-                                    expanded = expanded[device.deviceId] == true,
-                                    onToggle = { expanded[device.deviceId] = expanded[device.deviceId] != true },
-                                    onRequestRemove = { removeId = device.deviceId },
-                                )
-                            }
+        CloudLoad(files, loadingText = stringResource(R.string.settings_sync_files_loading), onRetry = onRetry) { devices ->
+            MetaLine(
+                groups = listOf(
+                    stat(devices.sumOf { it.files.size }, R.plurals.settings_sync_unit_files),
+                    sizeStat(devices.sumOf { it.totalBytes }),
+                    stat(devices.size, R.plurals.settings_sync_unit_devices),
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(start = 8.dp, top = 0.dp, bottom = 24.dp).seamFade(),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsGroup(title = stringResource(R.string.settings_sync_section_devices)) {
+                    devices.forEach { device ->
+                        item(key = device.deviceId) {
+                            DeviceFilesRow(
+                                device = device,
+                                now = now,
+                                expanded = expanded[device.deviceId] == true,
+                                onToggle = { expanded[device.deviceId] = expanded[device.deviceId] != true },
+                                onRequestRemove = { removeId = device.deviceId },
+                            )
                         }
                     }
-                    SyncNote(YoinSymbols.Info, stringResource(R.string.settings_sync_files_footer))
                 }
-                val removable = removeId?.let { id -> devices.firstOrNull { it.deviceId == id && !it.isThisDevice } }
-                removable?.let { device ->
-                    RemoveDeviceDialog(
-                        deviceName = device.deviceName,
-                        onDismiss = { removeId = null },
-                        onConfirm = {
-                            removeId = null
-                            onRemoveDevice(device)
-                        },
-                    )
-                }
+                SyncNote(YoinSymbols.Info, stringResource(R.string.settings_sync_files_footer))
+            }
+            val removable = removeId?.let { id -> devices.firstOrNull { it.deviceId == id && !it.isThisDevice } }
+            removable?.let { device ->
+                RemoveDeviceDialog(
+                    deviceName = device.deviceName,
+                    onDismiss = { removeId = null },
+                    onConfirm = {
+                        removeId = null
+                        onRemoveDevice(device)
+                    },
+                )
             }
         }
     }
@@ -301,6 +300,34 @@ private fun FileRow(file: CloudFile) {
 
 internal fun looksLikeTablet(name: String): Boolean = listOf("tablet", "tab ", "pad").any { name.lowercase().contains(it) }
 
+/**
+ * What was read from the cloud, once it is there: the loading row (or the failed panel) goes first, then the content
+ * comes. The page takes its height at once; it is the page's end, nothing under it has to give way.
+ */
+@Composable
+private fun <T> CloudLoad(
+    load: CloudDataLoad<T>,
+    loadingText: String,
+    onRetry: () -> Unit,
+    ready: @Composable ColumnScope.(T) -> Unit,
+) {
+    AnimatedContent(
+        targetState = load,
+        contentKey = { it::class },
+        transitionSpec = { YoinMotion.stateSwap(heightAtOnce = true, clip = false) },
+        label = "cloudLoad",
+        modifier = Modifier.fillMaxWidth(),
+    ) { shown ->
+        Column(modifier = Modifier.fillMaxWidth().leaving(transition.targetState == EnterExitState.PostExit)) {
+            when (shown) {
+                CloudDataLoad.Loading -> LoadingRow(loadingText)
+                CloudDataLoad.Failed -> FailedPanel(stringResource(R.string.settings_sync_files_failed), onRetry)
+                is CloudDataLoad.Ready -> ready(shown.value)
+            }
+        }
+    }
+}
+
 @Composable
 private fun LoadingRow(text: String) {
     Row(
@@ -430,82 +457,77 @@ internal fun CloudAccountPage(
     ) {
         SyncSearchField(query, { query = it }, stringResource(R.string.settings_sync_browser_search))
         Spacer(Modifier.height(12.dp))
-        when (content) {
-            CloudDataLoad.Loading -> LoadingRow(stringResource(R.string.settings_sync_loading))
-            CloudDataLoad.Failed -> FailedPanel(stringResource(R.string.settings_sync_files_failed), onRetry)
-            is CloudDataLoad.Ready -> {
-                val data = content.value
-                val q = query.trim()
-                val typed = remember(q) { SearchQuery(q) }
-                val notes = remember(data, typed) { data.notes.filter { typed.finds(it.title, it.artist, text = it.content) } }
-                val albums = remember(data, typed) { data.albums.filter { typed.finds(it.name, it.artist, text = it.review) } }
-                val songs = remember(data, typed) { data.songRatings.filter { typed.finds(it.title, it.artist) } }
-                val titles = remember(data, typed) { data.titles.filter { typed.finds(it.title, it.subject) } }
-                SyncTabs(
-                    tabs = listOf(
-                        Triple(AccountTab.Notes, stringResource(R.string.settings_sync_tab_notes), notes.size),
-                        Triple(AccountTab.Albums, stringResource(R.string.settings_sync_tab_albums), albums.size),
-                        Triple(AccountTab.Songs, stringResource(R.string.settings_sync_tab_songs), songs.size),
-                        Triple(AccountTab.Titles, stringResource(R.string.settings_sync_tab_titles), titles.size),
-                    ),
-                    selected = tab,
-                    onSelect = { tab = it },
-                )
-                Spacer(Modifier.height(12.dp))
-                val resources = LocalContext.current.resources
-                val items: List<@Composable () -> Unit> = when (tab) {
-                    AccountTab.Notes -> notes.map { note ->
-                        {
-                            BrowserItem(
-                                title = note.title.ifBlank { stringResource(R.string.settings_sync_unknown_song) },
-                                meta = listOfNotNull(note.artist.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) }),
-                                body = note.content,
-                                stamp = note.positionMs?.let(::formatTrackDurationMs),
-                                footer = formatRelativeTime(note.updatedAt, now, resources = resources),
-                            )
-                        }
-                    }
-                    AccountTab.Albums -> albums.map { album ->
-                        {
-                            BrowserItem(
-                                title = album.name ?: stringResource(R.string.settings_sync_unknown_album),
-                                meta = listOfNotNull(
-                                    album.artist?.let { MetaGroup.Plain(it) },
-                                    MetaGroup.Plain(formatRelativeTime(album.updatedAt, now, resources = resources), muted = true),
-                                ),
-                                body = album.review ?: stringResource(R.string.settings_sync_rating_only),
-                                bodyMuted = album.review == null,
-                                score = album.rating,
-                            )
-                        }
-                    }
-                    AccountTab.Songs -> songs.map { song ->
-                        {
-                            BrowserItem(
-                                title = song.title ?: stringResource(R.string.settings_sync_unknown_song),
-                                meta = listOfNotNull(song.artist?.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) }),
-                                score = song.rating,
-                            )
-                        }
-                    }
-                    AccountTab.Titles -> titles.map { title ->
-                        {
-                            BrowserItem(
-                                title = title.title,
-                                icon = YoinSymbols.Sparkle,
-                                meta = listOfNotNull(
-                                    title.subject?.let { MetaGroup.Plain(it) },
-                                    MetaGroup.Kind(
-                                        stringResource(if (title.custom) R.string.settings_sync_title_custom else R.string.settings_sync_title_ai),
-                                        accent = title.custom,
-                                    ),
-                                ),
-                            )
-                        }
+        CloudLoad(content, loadingText = stringResource(R.string.settings_sync_loading), onRetry = onRetry) { data ->
+            val q = query.trim()
+            val typed = remember(q) { SearchQuery(q) }
+            val notes = remember(data, typed) { data.notes.filter { typed.finds(it.title, it.artist, text = it.content) } }
+            val albums = remember(data, typed) { data.albums.filter { typed.finds(it.name, it.artist, text = it.review) } }
+            val songs = remember(data, typed) { data.songRatings.filter { typed.finds(it.title, it.artist) } }
+            val titles = remember(data, typed) { data.titles.filter { typed.finds(it.title, it.subject) } }
+            SyncTabs(
+                tabs = listOf(
+                    Triple(AccountTab.Notes, stringResource(R.string.settings_sync_tab_notes), notes.size),
+                    Triple(AccountTab.Albums, stringResource(R.string.settings_sync_tab_albums), albums.size),
+                    Triple(AccountTab.Songs, stringResource(R.string.settings_sync_tab_songs), songs.size),
+                    Triple(AccountTab.Titles, stringResource(R.string.settings_sync_tab_titles), titles.size),
+                ),
+                selected = tab,
+                onSelect = { tab = it },
+            )
+            Spacer(Modifier.height(12.dp))
+            val resources = LocalContext.current.resources
+            val items: List<@Composable () -> Unit> = when (tab) {
+                AccountTab.Notes -> notes.map { note ->
+                    {
+                        BrowserItem(
+                            title = note.title.ifBlank { stringResource(R.string.settings_sync_unknown_song) },
+                            meta = listOfNotNull(note.artist.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) }),
+                            body = note.content,
+                            stamp = note.positionMs?.let(::formatTrackDurationMs),
+                            footer = formatRelativeTime(note.updatedAt, now, resources = resources),
+                        )
                     }
                 }
-                ItemList(items, emptyText = stringResource(if (q.isEmpty()) R.string.settings_sync_no_data else R.string.settings_sync_no_matches))
+                AccountTab.Albums -> albums.map { album ->
+                    {
+                        BrowserItem(
+                            title = album.name ?: stringResource(R.string.settings_sync_unknown_album),
+                            meta = listOfNotNull(
+                                album.artist?.let { MetaGroup.Plain(it) },
+                                MetaGroup.Plain(formatRelativeTime(album.updatedAt, now, resources = resources), muted = true),
+                            ),
+                            body = album.review ?: stringResource(R.string.settings_sync_rating_only),
+                            bodyMuted = album.review == null,
+                            score = album.rating,
+                        )
+                    }
+                }
+                AccountTab.Songs -> songs.map { song ->
+                    {
+                        BrowserItem(
+                            title = song.title ?: stringResource(R.string.settings_sync_unknown_song),
+                            meta = listOfNotNull(song.artist?.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) }),
+                            score = song.rating,
+                        )
+                    }
+                }
+                AccountTab.Titles -> titles.map { title ->
+                    {
+                        BrowserItem(
+                            title = title.title,
+                            icon = YoinSymbols.Sparkle,
+                            meta = listOfNotNull(
+                                title.subject?.let { MetaGroup.Plain(it) },
+                                MetaGroup.Kind(
+                                    stringResource(if (title.custom) R.string.settings_sync_title_custom else R.string.settings_sync_title_ai),
+                                    accent = title.custom,
+                                ),
+                            ),
+                        )
+                    }
+                }
             }
+            ItemList(items, emptyText = stringResource(if (q.isEmpty()) R.string.settings_sync_no_data else R.string.settings_sync_no_matches))
         }
     }
     if (confirmRemove) {
@@ -620,72 +642,67 @@ internal fun CloudGlobalPage(
     ) {
         SyncSearchField(query, { query = it }, stringResource(R.string.settings_sync_global_search))
         Spacer(Modifier.height(12.dp))
-        when (content) {
-            CloudDataLoad.Loading -> LoadingRow(stringResource(R.string.settings_sync_loading))
-            CloudDataLoad.Failed -> FailedPanel(stringResource(R.string.settings_sync_files_failed), onRetry)
-            is CloudDataLoad.Ready -> {
-                val data = content.value
-                val q = query.trim()
-                val typed = remember(q) { SearchQuery(q) }
-                val backups = remember(data, typed) { data.playlistBackups.filter { typed.finds(it.name, it.accountLabel) } }
-                val translations = remember(data, typed) { data.translations.filter { typed.finds(it.title, it.artist) } }
-                val about = remember(data, typed) {
-                    data.about.filter { typed.finds(it.title, it.artist, text = it.question) || typed.finds(text = it.answer) }
-                }
-                SyncTabs(
-                    tabs = listOf(
-                        Triple(GlobalTab.Backups, stringResource(R.string.settings_sync_tab_backups), backups.size),
-                        Triple(GlobalTab.Translations, stringResource(R.string.settings_sync_tab_translations), translations.size),
-                        Triple(GlobalTab.About, stringResource(R.string.settings_sync_tab_about), about.size),
-                    ),
-                    selected = tab,
-                    onSelect = { tab = it },
-                )
-                Spacer(Modifier.height(12.dp))
-                val resources = LocalContext.current.resources
-                val items: List<@Composable () -> Unit> = when (tab) {
-                    GlobalTab.Backups -> backups.map { backup ->
-                        {
-                            val serviceName = identityOf(backup.provider)?.let { stringResource(it.nameRes) }
-                            BrowserItem(
-                                title = backup.name,
-                                icon = YoinSymbols.Playlist,
-                                meta = listOfNotNull(
-                                    stat(backup.trackCount, R.plurals.settings_sync_unit_songs),
-                                    serviceName?.let { MetaGroup.Kind(it) },
-                                    backup.accountLabel.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) },
-                                ),
-                                footer = backup.backedUpAt?.let {
-                                    stringResource(R.string.settings_sync_backed_up_on, formatRelativeTime(it, now, resources = resources))
-                                },
-                            )
-                        }
-                    }
-                    GlobalTab.Translations -> translations.map { entry ->
-                        {
-                            BrowserItem(
-                                title = entry.title ?: entry.trackId,
-                                icon = YoinSymbols.Translate,
-                                meta = listOfNotNull(
-                                    entry.artist?.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) },
-                                    entry.language.takeIf(String::isNotBlank)?.let { MetaGroup.Kind(languageLabel(it, LocalConfiguration.current.locales[0])) },
-                                ),
-                            )
-                        }
-                    }
-                    GlobalTab.About -> about.map { entry ->
-                        {
-                            BrowserItem(
-                                title = entry.title,
-                                icon = YoinSymbols.Info,
-                                meta = listOfNotNull(entry.artist.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) }),
-                                body = listOfNotNull(entry.question, entry.answer.takeIf(String::isNotBlank)).joinToString("\n"),
-                            )
-                        }
-                    }
-                }
-                ItemList(items, emptyText = stringResource(if (q.isEmpty()) R.string.settings_sync_no_data else R.string.settings_sync_no_matches))
+        CloudLoad(content, loadingText = stringResource(R.string.settings_sync_loading), onRetry = onRetry) { data ->
+            val q = query.trim()
+            val typed = remember(q) { SearchQuery(q) }
+            val backups = remember(data, typed) { data.playlistBackups.filter { typed.finds(it.name, it.accountLabel) } }
+            val translations = remember(data, typed) { data.translations.filter { typed.finds(it.title, it.artist) } }
+            val about = remember(data, typed) {
+                data.about.filter { typed.finds(it.title, it.artist, text = it.question) || typed.finds(text = it.answer) }
             }
+            SyncTabs(
+                tabs = listOf(
+                    Triple(GlobalTab.Backups, stringResource(R.string.settings_sync_tab_backups), backups.size),
+                    Triple(GlobalTab.Translations, stringResource(R.string.settings_sync_tab_translations), translations.size),
+                    Triple(GlobalTab.About, stringResource(R.string.settings_sync_tab_about), about.size),
+                ),
+                selected = tab,
+                onSelect = { tab = it },
+            )
+            Spacer(Modifier.height(12.dp))
+            val resources = LocalContext.current.resources
+            val items: List<@Composable () -> Unit> = when (tab) {
+                GlobalTab.Backups -> backups.map { backup ->
+                    {
+                        val serviceName = identityOf(backup.provider)?.let { stringResource(it.nameRes) }
+                        BrowserItem(
+                            title = backup.name,
+                            icon = YoinSymbols.Playlist,
+                            meta = listOfNotNull(
+                                stat(backup.trackCount, R.plurals.settings_sync_unit_songs),
+                                serviceName?.let { MetaGroup.Kind(it) },
+                                backup.accountLabel.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) },
+                            ),
+                            footer = backup.backedUpAt?.let {
+                                stringResource(R.string.settings_sync_backed_up_on, formatRelativeTime(it, now, resources = resources))
+                            },
+                        )
+                    }
+                }
+                GlobalTab.Translations -> translations.map { entry ->
+                    {
+                        BrowserItem(
+                            title = entry.title ?: entry.trackId,
+                            icon = YoinSymbols.Translate,
+                            meta = listOfNotNull(
+                                entry.artist?.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) },
+                                entry.language.takeIf(String::isNotBlank)?.let { MetaGroup.Kind(languageLabel(it, LocalConfiguration.current.locales[0])) },
+                            ),
+                        )
+                    }
+                }
+                GlobalTab.About -> about.map { entry ->
+                    {
+                        BrowserItem(
+                            title = entry.title,
+                            icon = YoinSymbols.Info,
+                            meta = listOfNotNull(entry.artist.takeIf(String::isNotBlank)?.let { MetaGroup.Plain(it) }),
+                            body = listOfNotNull(entry.question, entry.answer.takeIf(String::isNotBlank)).joinToString("\n"),
+                        )
+                    }
+                }
+            }
+            ItemList(items, emptyText = stringResource(if (q.isEmpty()) R.string.settings_sync_no_data else R.string.settings_sync_no_matches))
         }
     }
 }

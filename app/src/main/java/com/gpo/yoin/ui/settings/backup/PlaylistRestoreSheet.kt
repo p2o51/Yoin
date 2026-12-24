@@ -1073,7 +1073,8 @@ private fun RestoreSearchSheet(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Outcome(target: RestoreTarget, record: PlaylistRestoreRecord, onDone: () -> Unit) {
-    val appear = remember { Animatable(0f) }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val appear = remember { Animatable(if (reduced) 1f else 0f) }
     val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     LaunchedEffect(Unit) { appear.animateTo(1f, spring) }
     val colors = MaterialTheme.colorScheme
