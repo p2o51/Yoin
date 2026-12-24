@@ -66,4 +66,30 @@ class NoteLineTest {
         assertEquals("3 小时前", formatNoteDate(now - 3 * 3_600_000L, now))
         assertEquals("2 天前", formatNoteDate(now - 2 * 86_400_000L, now))
     }
+
+    @Test
+    fun should_keepTheFooterAsItRests_when_theCardIsOpen() {
+        assertEquals(1f, noteFooterAlpha(keys = 1f, room = 0f))
+        assertEquals(1f, noteFooterAlpha(keys = 1f, room = 0.5f))
+        // A slot too short for the card: what shows there at rest still does.
+        assertEquals(0.75f, noteFooterAlpha(keys = 1f, room = -0.25f), 0.001f)
+    }
+
+    @Test
+    fun should_showNoFooter_when_theCardIsHalfClosedOrStillOverItsWords() {
+        assertEquals(0f, noteFooterAlpha(keys = 0.5f, room = 1f))
+        assertEquals(0f, noteFooterAlpha(keys = 0.2f, room = 1f))
+        assertEquals(0f, noteFooterAlpha(keys = 0.7f, room = -0.4f))
+        assertTrue(noteFooterAlpha(keys = 0.75f, room = 0f) < 0.3f)
+    }
+
+    @Test
+    fun should_countTheKeyboardAsGone_when_itStartsToLeave() {
+        assertTrue(imeStays(visible = true, takesRoom = true) { true })
+        // On its way out it is still visible, but ends at no height, and the window has none any more.
+        assertFalse(imeStays(visible = true, takesRoom = false) { false })
+        // Floating: no height either, yet there.
+        assertTrue(imeStays(visible = true, takesRoom = false) { true })
+        assertFalse(imeStays(visible = false, takesRoom = false) { false })
+    }
 }
