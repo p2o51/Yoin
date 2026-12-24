@@ -719,8 +719,18 @@ internal fun ZoomToFit(
 internal class StoryZoom {
     private var found: Pair<Float, ZoomSearch>? = null
 
+    val settled: Boolean get() = found?.second?.settled == true
+
     fun search(maxZoom: Float): ZoomSearch =
         found?.takeIf { it.first == maxZoom }?.second ?: ZoomSearch(maxZoom).also { found = maxZoom to it }
+}
+
+/** The zooms of one content's layouts, kept while its sheet is open: the preview and the thumbnail share theirs. */
+@Stable
+internal class StoryZooms {
+    private val zooms = HashMap<ShareLayout, StoryZoom>()
+
+    fun of(layout: ShareLayout): StoryZoom = zooms.getOrPut(layout) { StoryZoom() }
 }
 
 /** Null outside a share image: the content searches for itself. */

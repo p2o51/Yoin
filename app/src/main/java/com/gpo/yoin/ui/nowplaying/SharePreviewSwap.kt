@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.shared.tokens.YoinTokens
+import com.gpo.yoin.ui.component.TakingTurns
+import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -114,9 +117,7 @@ internal fun <K : Any> SharePreviewSwap(
     // Read in draw only.
     val swapping = { swap.moving || swap.landed != target || transition.currentState != transition.targetState }
     transition.AnimatedContent(
-        transitionSpec = {
-            if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(ShareSwapMillis)
-        },
+        transitionSpec = { TakingTurns },
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxWidth()
@@ -143,7 +144,7 @@ internal fun <K : Any> SharePreviewSwap(
         // Another tone on the way fades in the image (ShareImage); its colour around the image goes with it.
         val ownGround = animateColorAsState(held.ground, colorSpec, label = "shareCardGround")
         Box(
-            modifier = Modifier
+            modifier = takesTurns(ShareSwapMillis, reduced)
                 .fillMaxSize()
                 // Clipped to the ground by the box around it.
                 .drawBehind { if (!reduced && swapping() && swap.shownPose() != null) drawRect(ownGround.value) },
@@ -154,6 +155,11 @@ internal fun <K : Any> SharePreviewSwap(
                 held.tone,
                 layer,
                 Modifier
+                    // A card taller than the ground keeps its head on the ground's top edge: centred, it would lose it.
+                    .graphicsLayer {
+                        val pose = if (!reduced && swapping()) swap.shownPose() else null
+                        translationY = if (pose == null) 0f else ((size.height - pose.height) / 2f).coerceAtLeast(0f)
+                    }
                     .clip(if (format(shown) == LyricsShareFormat.Story) YoinContainerShapes.Card else YoinContainerShapes.Panel)
                     .onSizeChanged { swap.sizes[shown] = it }
                     .scaleDownToFit(maxHeight = maxHeight, maxScale = maxScale)

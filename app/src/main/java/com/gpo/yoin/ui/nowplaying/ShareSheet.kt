@@ -9,7 +9,10 @@ import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +54,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,13 +62,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -73,6 +84,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
@@ -93,10 +105,12 @@ import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.FadeOver
+import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -483,9 +497,11 @@ internal fun ShareSheetBody(
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
+    val zooms = remember(content) { StoryZooms() }
     val preview: @Composable (maxHeight: Dp, maxScale: Float) -> Unit = { maxHeight, maxScale ->
         SharePreview(
             content = content,
+            zooms = zooms,
             layout = layout,
             format = format,
             tone = tone,
@@ -499,6 +515,7 @@ internal fun ShareSheetBody(
         LayoutLabel()
         ShareLayoutThumbs(
             content = content,
+            zooms = zooms,
             tab = tab,
             selected = layout,
             format = format,
@@ -619,6 +636,7 @@ internal fun ShareSheetFrame(
 @Composable
 private fun SharePreview(
     content: ShareContent,
+    zooms: StoryZooms,
     layout: ShareLayout,
     format: LyricsShareFormat,
     tone: ShareTone,
@@ -637,14 +655,16 @@ private fun SharePreview(
         maxScale = maxScale,
         label = "sharePreview",
     ) { (shownLayout, shownFormat), shownTone, layer, modifier ->
-        ShareImage(
-            content = content,
-            layout = shownLayout,
-            format = shownFormat,
-            tone = shownTone,
-            exportLayer = layer,
-            modifier = modifier,
-        )
+        CompositionLocalProvider(LocalStoryZoom provides zooms.of(shownLayout)) {
+            ShareImage(
+                content = content,
+                layout = shownLayout,
+                format = shownFormat,
+                tone = shownTone,
+                exportLayer = layer,
+                modifier = modifier,
+            )
+        }
     }
 }
 
@@ -737,6 +757,7 @@ private fun LayoutLabel() {
 @Composable
 private fun ShareLayoutThumbs(
     content: ShareContent,
+    zooms: StoryZooms,
     tab: ShareTab,
     selected: ShareLayout,
     format: LyricsShareFormat,
@@ -777,6 +798,8 @@ private fun ShareLayoutThumbs(
                         key(layout) {
                             LayoutThumb(
                                 content = content,
+                                zoom = zooms.of(layout),
+                                searchDelayMillis = StorySearchAfterMillis + StorySearchStepMillis * offered.indexOf(layout),
                                 layout = layout,
                                 format = format,
                                 tone = held.tone,
@@ -797,6 +820,8 @@ private class HeldThumbs(var selected: ShareLayout, var tone: ShareTone)
 @Composable
 private fun LayoutThumb(
     content: ShareContent,
+    zoom: StoryZoom,
+    searchDelayMillis: Long,
     layout: ShareLayout,
     format: LyricsShareFormat,
     tone: ShareTone,
@@ -843,17 +868,31 @@ private fun LayoutThumb(
                 .clip(RoundedCornerShape(ThumbCorner))
                 .background(scheme.surfaceContainerHigh),
         ) {
-            // Another tone fades at the thumbnail's own size. Inside the image the fade's layer would have the full
-            // card's size, and its small words turn coarse when that is shrunk.
-            CompositionLocalProvider(LocalStoryZoom provides remember(content, layout, format) { StoryZoom() }) {
-                FadeOver(target = tone) { shownTone ->
-                    ShareImage(
-                        content = content,
-                        layout = layout,
-                        format = format,
-                        tone = shownTone,
-                        modifier = Modifier.thumbnail(width, height, story = format == LyricsShareFormat.Story),
-                    )
+            CompositionLocalProvider(LocalStoryZoom provides zoom) {
+                ThumbFormatSwap(
+                    format = format,
+                    cardGround = remember(scheme, layout, tone) { shareImageGround(scheme, layout, LyricsShareFormat.Card, tone) },
+                    storyGround = remember(scheme, layout, tone) { shareImageGround(scheme, layout, LyricsShareFormat.Story, tone) },
+                ) { shownFormat, onCardHeight ->
+                    // Another tone fades at the thumbnail's own size. Inside the image the fade's layer would have the
+                    // full card's size, and its small words turn coarse when that is shrunk.
+                    FadeOver(target = tone) { shownTone ->
+                        ShareImage(
+                            content = content,
+                            layout = layout,
+                            format = shownFormat,
+                            tone = shownTone,
+                            modifier = Modifier.thumbnail(
+                                width,
+                                height,
+                                story = shownFormat == LyricsShareFormat.Story,
+                                onCardHeight = onCardHeight,
+                            ),
+                        )
+                    }
+                }
+                if (format != LyricsShareFormat.Story) {
+                    StorySearch(content, layout, tone, zoom, searchDelayMillis)
                 }
             }
         }
@@ -870,12 +909,99 @@ private fun LayoutThumb(
     }
 }
 
-/** The image at its own size, scaled to the thumbnail's width (a card: its top shows) or height (a story: whole). */
-private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean): Modifier = layout { measurable, _ ->
+/**
+ * A thumbnail's image from one format to the other, along with the preview: a ground in the image's own colour goes
+ * from the one shape to the other while the old words leave and the new ones come on it ([SharePreviewSwap], small).
+ */
+@Composable
+private fun ThumbFormatSwap(
+    format: LyricsShareFormat,
+    cardGround: Color,
+    storyGround: Color,
+    image: @Composable (LyricsShareFormat, onCardHeight: (Int) -> Unit) -> Unit,
+) {
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val transition = updateTransition(format, label = "shareThumbFormat")
+    val shape = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val story = transition.animateFloat({ if (reduced) snap() else shape }, label = "shareThumbShape") {
+        if (it == LyricsShareFormat.Story) 1f else 0f
+    }
+    // The card's height at the thumbnail's width, as it was last laid out; read in draw only.
+    val cardHeight = remember { mutableIntStateOf(0) }
+    transition.AnimatedContent(
+        transitionSpec = { TakingTurns },
+        modifier = Modifier.drawWithContent {
+            if (reduced || transition.currentState == transition.targetState) {
+                drawContent()
+                return@drawWithContent
+            }
+            val part = story.value.coerceIn(0f, 1f)
+            val storyWidth = size.height * (LyricsStoryDesignSize.width / LyricsStoryDesignSize.height)
+            val width = size.width + (storyWidth - size.width) * part
+            val card = cardHeight.intValue.toFloat().takeIf { it > 0f }?.coerceAtMost(size.height) ?: size.height
+            val height = card + (size.height - card) * part
+            val left = (size.width - width) / 2f
+            drawRect(lerp(cardGround, storyGround, part), topLeft = Offset(left, 0f), size = Size(width, height))
+            clipRect(left = left, top = 0f, right = left + width, bottom = height) { this@drawWithContent.drawContent() }
+        },
+    ) { shown ->
+        val ownGround = if (shown == LyricsShareFormat.Story) storyGround else cardGround
+        Box(
+            modifier = takesTurns(ShareSwapMillis, reduced)
+                // Its own colour over the whole ground, or the image's edge would show in it.
+                .drawBehind { if (!reduced && transition.currentState != transition.targetState) drawRect(ownGround) },
+        ) { image(shown) { cardHeight.intValue = it } }
+    }
+}
+
+/**
+ * Finds the layout's Story zoom while the sheet shows Cards: laid out, never seen, and gone once it is found. The
+ * search takes a frame a step, in which the image can't be shown; begun with the tap on Story it would leave the
+ * thumbnail empty.
+ */
+@Composable
+private fun StorySearch(content: ShareContent, layout: ShareLayout, tone: ShareTone, zoom: StoryZoom, delayMillis: Long) {
+    var searching by remember(zoom) { mutableStateOf(false) }
+    LaunchedEffect(zoom) {
+        if (zoom.settled) return@LaunchedEffect
+        // Once the sheet has risen, one layout after the other.
+        delay(delayMillis)
+        searching = true
+        var frames = 0
+        while (!zoom.settled && frames++ < StorySearchMaxFrames) withFrameNanos { }
+        searching = false
+    }
+    if (searching) {
+        ShareImage(
+            content = content,
+            layout = layout,
+            format = LyricsShareFormat.Story,
+            tone = tone,
+            modifier = Modifier
+                .clearAndSetSemantics { }
+                .graphicsLayer { alpha = 0f }
+                .layout { measurable, _ ->
+                    val placeable = measurable.measure(Constraints())
+                    layout(0, 0) { placeable.place(0, 0) }
+                },
+        )
+    }
+}
+
+private const val StorySearchAfterMillis = 600L
+private const val StorySearchStepMillis = 120L
+private const val StorySearchMaxFrames = 30
+
+/**
+ * The image at its own size, scaled to the thumbnail's width (a card: its top shows, [onCardHeight] hears how tall it
+ * is drawn) or height (a story: whole).
+ */
+private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean, onCardHeight: (Int) -> Unit): Modifier = layout { measurable, _ ->
     val placeable = measurable.measure(Constraints())
     val boxW = width.roundToPx()
     val boxH = height.roundToPx()
     val scale = if (story) boxH / placeable.height.toFloat() else boxW / placeable.width.toFloat()
+    if (!story) onCardHeight((placeable.height * scale).roundToInt())
     layout(boxW, boxH) {
         placeable.placeWithLayer(((boxW - placeable.width * scale) / 2f).roundToInt(), 0) {
             scaleX = scale
@@ -1017,6 +1143,7 @@ private fun ShareLayoutThumbsPreview() {
         Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp)) {
             ShareLayoutThumbs(
                 content = PreviewShareContent,
+                zooms = remember { StoryZooms() },
                 tab = ShareTab.Lyrics,
                 selected = ShareLayout.LyricsPoster,
                 format = LyricsShareFormat.Card,
