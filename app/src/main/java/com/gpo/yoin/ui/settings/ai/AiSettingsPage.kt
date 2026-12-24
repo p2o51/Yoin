@@ -3,11 +3,11 @@ package com.gpo.yoin.ui.settings.ai
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.endsSoftly
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.measuresRoom
 import com.gpo.yoin.ui.component.rememberOpeningRoom
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -15,7 +15,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -95,6 +93,8 @@ import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SecretTextField
 import com.gpo.yoin.ui.settings.answerLanguageName
@@ -161,25 +161,22 @@ internal fun AiSettingsPageBody(
         )
         TradeoffChart(provider = prefs.provider, tier = prefs.activeTier, searchService = prefs.searchService)
 
-        // Tiers ⇄ Custom is the page's one body swap: the two cross-fade and the page takes its new
-        // height on the spatial spring. The other services share a body, so picking among them
-        // swaps nothing; the tier choice folds away for a service with one tier (Qwen).
-        val sizeSpring = YoinMotion.spatialSpring<IntSize>()
+        // Tiers ⇄ Custom is the page's one body swap: one goes, then the other comes (their fields lie over
+        // each other), and the page takes its new height on the spatial spring. The other services share a
+        // body, so picking among them swaps nothing; the tier choice folds away for a service with one tier (Qwen).
+        val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
         AnimatedContent(
             targetState = prefs.provider,
-            transitionSpec = {
-                val fade = YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                fade.using(SizeTransform { _, _ -> sizeSpring })
-            },
+            transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
             contentKey = { it == AiProvider.Custom },
             label = "aiServiceBody",
             modifier = Modifier.fillMaxWidth(),
         ) { provider ->
+            val leaves = (prefs.provider == AiProvider.Custom) != (provider == AiProvider.Custom)
             if (provider != AiProvider.Custom) {
                 // Everything here reads [provider], not the choice: on its way out for Custom this
                 // body still shows the service it was for.
-                Column {
+                Column(Modifier.leaving(leaves)) {
                     val room = rememberOpeningRoom()
                     AnimatedVisibility(
                         visible = provider.tiers.size > 1,
@@ -233,16 +230,28 @@ internal fun AiSettingsPageBody(
                             placeholder = if (provider == AiProvider.Gemini) "AIza…" else "sk-…",
                             modifier = Modifier.fillMaxWidth().keepInViewAboveKeyboard(),
                         )
-                        val (linkText, url) = keyLink(provider)
-                        TextButton(onClick = { onOpenLink(url) }, modifier = Modifier.handPointer().seamFade()) {
-                            Text(linkText)
-                            Spacer(Modifier.width(4.dp))
-                            Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                        // Whole buttons, each its own width: nothing cuts the longer name as it goes.
+                        AnimatedContent(
+                            targetState = provider,
+                            transitionSpec = {
+                                if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                            },
+                            label = "aiKeyLink",
+                        ) { of ->
+                            val (linkText, url) = keyLink(of)
+                            TextButton(
+                                onClick = { onOpenLink(url) },
+                                modifier = Modifier.leaving(of != provider).handPointer().seamFade(),
+                            ) {
+                                Text(linkText)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
             } else {
-                CustomSection(state = state, actions = actions, onOpenLink = onOpenLink)
+                Box(Modifier.leaving(leaves)) { CustomSection(state = state, actions = actions, onOpenLink = onOpenLink) }
             }
         }
 
@@ -657,14 +666,10 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val showText = maxWidth >= 360.dp
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val sizeSpring = YoinMotion.spatialSpring<IntSize>()
+                val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
                 AnimatedContent(
                     targetState = set,
-                    transitionSpec = {
-                        val fade = YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                        fade.using(SizeTransform { _, _ -> sizeSpring })
-                    },
+                    transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
                     label = "chartLegend",
                     modifier = Modifier.weight(1f).seamFade(),
                 ) { shownSet ->

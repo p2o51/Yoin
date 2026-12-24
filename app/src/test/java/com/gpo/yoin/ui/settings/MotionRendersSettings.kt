@@ -205,6 +205,12 @@ class MotionRendersSettings {
         spot("ai-provider-back", { AiPage(state.value, actions) }) { actions.setProvider(AiProvider.Gemini) }
     }
 
+    @Test fun aiProviderCustom() {
+        val state = mutableStateOf(AiSettingsState(AiProviderPrefs(provider = AiProvider.Gemini, tier = AiTier.Good), geminiKey = "AIza-sample", targetLanguage = "English"))
+        val actions = AiSettingsStateActions(state)
+        spot("ai-provider-custom", { AiPage(state.value, actions) }) { actions.setProvider(AiProvider.Custom) }
+    }
+
     @Test fun regionPicked() {
         var region by mutableStateOf<AppleMusicNameRegion>(AppleMusicNameRegion.Japan)
         spot(
