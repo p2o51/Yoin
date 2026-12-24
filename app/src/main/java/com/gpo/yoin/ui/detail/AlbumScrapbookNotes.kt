@@ -42,7 +42,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -58,6 +67,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
@@ -69,6 +80,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FoldColumn
 import com.gpo.yoin.ui.component.FoldSwap
+import com.gpo.yoin.ui.component.LocalSwapGrowth
 import com.gpo.yoin.ui.component.heldOnceLeaving
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
@@ -125,11 +137,13 @@ internal class StickyEditing(val autoFocus: Boolean = true) {
         private set
 
     fun startNew() {
+        saving = null
         open = NEW
         editor = NoteEditorState("")
     }
 
     fun startEdit(sticky: ScrapSticky) {
+        saving = null
         open = sticky.noteId
         editor = NoteEditorState(sticky.text)
     }
@@ -140,8 +154,11 @@ internal class StickyEditing(val autoFocus: Boolean = true) {
         saving = null
     }
 
-    /** A new one saved and not in the pile yet: its words, and the stickies there were. */
-    internal class Saving(val words: String, val known: Set<String>)
+    /**
+     * Saved and not seen in the pile yet: a new one's words and the stickies there were, or the one [deleted], still
+     * there.
+     */
+    internal class Saving(val words: String, val known: Set<String>, val deleted: String? = null)
 
     internal var saving by mutableStateOf<Saving?>(null)
         private set
@@ -154,7 +171,8 @@ internal class StickyEditing(val autoFocus: Boolean = true) {
     /**
      * [open] was saved with [text], [stickies] being the ones there are. An edited one has its new words at once. A
      * new one keeps its editor until the sticky is in the pile, and the editor then turns into it, in one place: the
-     * same words are never there twice.
+     * same words are never there twice. An emptied one keeps its editor until the sticky is gone from the pile: its
+     * place leaves as the empty paper it is, the deleted words are not back on it.
      */
     fun saved(open: String, text: String, stickies: List<ScrapSticky>) {
         val words = text.trim()
@@ -162,13 +180,22 @@ internal class StickyEditing(val autoFocus: Boolean = true) {
             saving = Saving(words, stickies.mapTo(HashSet()) { it.noteId })
             return
         }
-        stickies.firstOrNull { it.noteId == open }?.let { if (words.isNotEmpty()) saved.save(open, it.text, words) }
+        val sticky = stickies.firstOrNull { it.noteId == open }
+        if (sticky != null && words.isEmpty()) {
+            saving = Saving(words, emptySet(), deleted = open)
+            return
+        }
+        if (sticky != null) saved.save(open, sticky.text, words)
         close()
     }
 
     /** [stickies] as they are to be shown, each with the key of its place. */
     internal fun land(stickies: List<ScrapSticky>): List<Pair<String, ScrapSticky>> {
         saving?.let { new ->
+            if (new.deleted != null) {
+                if (stickies.none { it.noteId == new.deleted }) close()
+                return@let
+            }
             val sticky = stickies.firstOrNull { it.noteId !in new.known && it.text.trim() == new.words }
             if (sticky != null) {
                 places[sticky.noteId] = endKey
@@ -227,7 +254,12 @@ internal fun StickyPile(
         }
     }
     FoldColumn(items = places, itemKey = { it.key }, modifier = modifier, gap = 10.dp) { place, leaving ->
-        FoldSwap(target = heldOnceLeaving(leaving, place.face), contentKey = { it == PileFace.Dashed }) { face ->
+        FoldSwap(
+            target = heldOnceLeaving(leaving, place.face),
+            contentKey = { it == PileFace.Dashed },
+            // The dashed sticky turns into the paper: it grows out of the sticky's box, and closes back into it.
+            grows = { it != PileFace.Dashed },
+        ) { face ->
             if (face == PileFace.Dashed) {
                 DashedSticky(colors, onClick = editing::startNew)
             } else {
@@ -265,7 +297,8 @@ private enum class PileFace { Paper, Editor, Dashed }
 /**
  * An album note's paper: primaryContainer (the listener's words) with a folded corner. One sheet whether it is read or
  * written on: it stays as it is, takes the height and the lean of the [face] it has, and the words go to their new place.
- * It is also what a [press] on the words is seen on.
+ * It is also what a [press] on the words is seen on. While it grows out of the dashed sticky ([LocalSwapGrowth]) it is
+ * the same paper cut smaller, its fold at the corner it has then.
  */
 @Composable
 private fun StickyPaper(
@@ -280,18 +313,41 @@ private fun StickyPaper(
         animationSpec = if (rememberAboutReducedMotion()) snap() else YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard),
         label = "stickyLean",
     )
+    val growth = LocalSwapGrowth.current
     Box(
         modifier = Modifier
             .scrapLayer({ lean.value }, depth = 0.45f)
             .then(if (face == PileFace.Editor) Modifier else Modifier.seamFade())
-            .clip(StickyShape)
+            .graphicsLayer {
+                clip = true
+                shape = growth?.box(size)?.let { CutTo(StickyShape, it) } ?: StickyShape
+            }
             .background(colors.sticky)
-            .drawBehind { drawPath(stickyFoldPath(size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold) }
+            .drawBehind {
+                val box = growth?.box(size) ?: size.toRect()
+                translate(box.left, box.top) {
+                    drawPath(stickyFoldPath(box.size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold)
+                }
+            }
             .indication(press, LocalIndication.current)
             .fillMaxWidth(),
     ) {
         // No corners of its own: the paper cuts it.
-        FoldSwap(target = face, shared = 0.dp, content = content)
+        FoldSwap(
+            target = face,
+            modifier = if (growth == null) Modifier else Modifier.graphicsLayer { alpha = growth.words },
+            shared = 0.dp,
+            content = content,
+        )
+    }
+}
+
+/** [shape] on [box] alone. */
+private class CutTo(private val shape: Shape, private val box: Rect) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Path().apply { addOutline(shape.createOutline(box.size, layoutDirection, density)) }
+        path.translate(box.topLeft)
+        return Outline.Generic(path)
     }
 }
 

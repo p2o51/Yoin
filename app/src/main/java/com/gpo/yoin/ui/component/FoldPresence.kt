@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -372,19 +374,23 @@ private val TakesNoTaps = Modifier.pointerInput(Unit) {
 internal fun foldGap(above: Float, fraction: Float): Float =
     max(0f, above + fraction - 1f) - max(0f, above - 1f)
 
-private data class FoldSlotElement(val presence: FoldPresence) : ModifierNodeElement<FoldSlotNode>() {
-    override fun create() = FoldSlotNode(presence)
+private data class FoldSlot(val presence: FoldPresence, val growth: SwapGrowth?)
+
+private data class FoldSlotElement(val presence: FoldPresence, val growth: SwapGrowth?) :
+    ModifierNodeElement<FoldSlotNode>() {
+    override fun create() = FoldSlotNode(FoldSlot(presence, growth))
 
     override fun update(node: FoldSlotNode) {
-        node.presence = presence
+        node.slot = FoldSlot(presence, growth)
     }
 }
 
-private class FoldSlotNode(var presence: FoldPresence) : Modifier.Node(), ParentDataModifierNode {
-    override fun Density.modifyParentData(parentData: Any?): Any = presence
+private class FoldSlotNode(var slot: FoldSlot) : Modifier.Node(), ParentDataModifierNode {
+    override fun Density.modifyParentData(parentData: Any?): Any = slot
 }
 
-private val Measurable.fold: FoldPresence get() = parentData as FoldPresence
+private val Measurable.fold: FoldPresence get() = (parentData as FoldSlot).presence
+private val Measurable.growth: SwapGrowth? get() = (parentData as FoldSlot).growth
 
 /** A paper on its way out from under another: how far down it is seen. */
 private class UnrolledPaper {
@@ -744,6 +750,9 @@ private const val BareGoneBy = 0.65f
  *
  * [shared]: the two have words in common, which move from one place to the other ([SwapWords]) while the rest fades
  * piece by piece ([swapFade]); the spot is then a card with corners of this size.
+ *
+ * [grows]: a paper that comes out of the other content's box and closes back into it. It is solid from its first frame
+ * and cuts itself to its [SwapGrowth]; the other one fades over it. Reduced motion: the two fade as any others.
  */
 @Composable
 internal fun <S> FoldSwap(
@@ -754,8 +763,10 @@ internal fun <S> FoldSwap(
     bare: Boolean = false,
     wide: Boolean = false,
     shared: Dp? = null,
+    grows: (S) -> Boolean = { false },
     content: @Composable (S) -> Unit,
 ) {
+    val reduced = rememberAboutReducedMotion()
     val (held, drop) = rememberHeldItems(listOf(target), contentKey)
     val sides = remember { mutableSetOf<SwapSide>() }
     // How tall the spot is on this frame, px: the taller of the two is cut there, feathered as a fold is.
@@ -765,11 +776,14 @@ internal fun <S> FoldSwap(
             held.forEach { item ->
                 key(item.key) {
                     val presence = rememberFoldPresence(item.leaving, item.arriving, overlaid = true) { drop(item.key) }
-                    val byItself = shared != null || (bare && !item.leaving)
+                    val growth = remember(presence) { SwapGrowth(presence) }.takeIf { grows(item.value) && !reduced }
+                    if (growth != null) remember(item.leaving) { growth.turn(item.leaving) }
+                    val byItself = shared != null || growth != null || (bare && !item.leaving)
                     Box(
                         modifier = Modifier
-                            .then(FoldSlotElement(presence))
+                            .then(FoldSlotElement(presence, growth))
                             .bleedOut { it }
+                            .then(if (growth == null) Modifier else Modifier.graphicsLayer { alpha = growth.end })
                             .foldLayer(presence, byItself, shade = outThenIn(item.leaving, by = if (bare) BareGoneBy else 0.5f))
                             .drawWithCache {
                                 val feather = FoldFeather.toPx()
@@ -783,7 +797,9 @@ internal fun <S> FoldSwap(
                             }
                             .padding(FoldBleed),
                     ) {
-                        if (shared == null) {
+                        if (growth != null) {
+                            CompositionLocalProvider(LocalSwapGrowth provides growth) { content(item.value) }
+                        } else if (shared == null) {
                             content(item.value)
                         } else {
                             val side = remember { SwapSide(sides, presence).also { sides += it } }
@@ -808,13 +824,62 @@ internal fun <S> FoldSwap(
             across += placeable.width * measurables[i].fold.fraction
         }
         spot[0] = height
+        measurables.forEachIndexed { i, measurable ->
+            val other = placeables.getOrNull(1 - i)?.takeIf { placeables.size == 2 } ?: return@forEachIndexed
+            measurable.growth?.let {
+                it.from = IntSize(other.width, other.height)
+                it.left = { own -> contentAlignment.align(other.width, own, layoutDirection) }
+            }
+        }
         val widest = placeables.maxOfOrNull { it.width } ?: 0
         val width = constraints.constrainWidth(if (wide) across.roundToInt() else widest)
         layout(width, constraints.constrainHeight(height.roundToInt())) {
-            placeables.forEach { it.place(contentAlignment.align(it.width, width, layoutDirection), 0) }
+            placeables.forEachIndexed { i, it ->
+                it.place(
+                    contentAlignment.align(it.width, width, layoutDirection),
+                    0,
+                    zIndex = if (measurables[i].growth != null) -1f else 0f,
+                )
+            }
         }
     }
 }
+
+/** How far a paper has grown out of the box of what a [FoldSwap] had in its place. Read while drawing. */
+internal class SwapGrowth(private val presence: FoldPresence) {
+    /** The other content's size, px; and where it stands in a width of its own. */
+    internal var from: IntSize? = null
+    internal var left: (own: Int) -> Int = { 0 }
+
+    /** A closing paper is solid down to this part of its way; 0 for one that never closed. */
+    private var fadesFrom by mutableFloatStateOf(0f)
+
+    /** It opens or closes from here on: solid now, it fades with what is left; half gone, it goes on from there. */
+    internal fun turn(leaving: Boolean) = Snapshot.withoutReadObservation {
+        if (leaving && end >= 1f) fadesFrom = presence.fraction.coerceIn(0.01f, GrowthEnd)
+    }
+
+    internal val end: Float get() = if (fadesFrom > 0f) (presence.fraction / fadesFrom).coerceIn(0f, 1f) else 1f
+
+    /** What is written on it: gone before the other content comes, and there after it went. */
+    val words: Float get() = outThenIn(presence.leaving)(presence.alpha.value.coerceIn(0f, 1f))
+
+    /** The part of a paper [whole] that is there now; null once it is all there. */
+    fun box(whole: Size): Rect? {
+        val share = presence.fraction
+        val small = from ?: return null
+        if (share >= 1f) return null
+        val at = left(whole.width.roundToInt()) * (1f - share)
+        val size = lerp(Size(small.width.toFloat(), small.height.toFloat()), whole, share)
+        return Rect(Offset(at, 0f), size)
+    }
+}
+
+/** The last part of a closing paper's way, on which it fades: nothing of it is left to vanish at once. */
+private const val GrowthEnd = 0.4f
+
+/** The growth of the paper this is on, inside a [FoldSwap] that `grows`; null for any other content. */
+internal val LocalSwapGrowth = compositionLocalOf<SwapGrowth?> { null }
 
 /** Cuts to a card as tall as [spot] says while that is anything. */
 private fun Modifier.cutToSpot(corner: Dp, spot: () -> Float?): Modifier = drawWithCache {
