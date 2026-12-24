@@ -3,6 +3,7 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,11 +18,13 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -55,7 +58,7 @@ private val SearchChipOrder = listOf(
  * UI 一样): the scope pair (catalog | library, only where the account searched has a catalog) and a hairline, then
  * Library's views in its order — 收件箱, 播放列表, 拼配, 艺术家, 专辑, 歌曲 — and Memories. The same chips
  * ([LibraryTabChip]); none on is All, and a ✕ unfolds in front of the row while one is, as in Library. Tapping the
- * chip that is on turns it off again.
+ * chip that is on turns it off again. A chip turned on comes into view as the ✕ narrows the row, as in Library.
  *
  * Full bleed — it scrolls under the surface's edges with the scroll-aware fade — while its resting first chip sits
  * on the results' left edge.
@@ -93,6 +96,12 @@ internal fun LibrarySearchChipRow(
         if (extra != null) onExtraSelected(null)
         if (selectedFilter != LibrarySearchFilter.All) onFilterSelected(LibrarySearchFilter.All)
     }
+    val clearVisibility = remember { MutableTransitionState(filtered) }
+    clearVisibility.targetState = filtered
+    var rowWidth by remember { mutableIntStateOf(0) }
+    val revealWhen: @Composable (Boolean) -> Modifier = { on ->
+        if (on) rememberRevealOnArrival(arriving = { !clearVisibility.isIdle }, rowWidth = { rowWidth }) else Modifier
+    }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         // Where libraryPageWidth puts the results column, plus the rows' own 16dp.
         val columnStart = if (fillCanvas) 16.dp else ((maxWidth - YoinPageWidths.Feed) / 2).coerceAtLeast(0.dp)
@@ -105,7 +114,7 @@ internal fun LibrarySearchChipRow(
         )
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AnimatedVisibility(
-                visible = filtered,
+                visibleState = clearVisibility,
                 enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
                     YoinMotion.fadeIn(role = YoinMotionRole.Standard),
                 exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
@@ -118,7 +127,7 @@ internal fun LibrarySearchChipRow(
                 )
             }
             ExpressiveSegmentRow(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onSizeChanged { rowWidth = it.width },
                 contentPadding = PaddingValues(start = chipsStart, end = pageStart),
             ) {
                 if (catalogScope != null) {
@@ -167,6 +176,7 @@ internal fun LibrarySearchChipRow(
                                     }
                                     onExtraSelected(if (on) null else which)
                                 },
+                                modifier = revealWhen(on),
                                 restContainer = rest,
                             )
                         }
@@ -189,6 +199,7 @@ internal fun LibrarySearchChipRow(
                                         onFilterSelected(if (on) LibrarySearchFilter.All else filter)
                                     }
                                 },
+                                modifier = revealWhen(on),
                                 restContainer = rest,
                             )
                         }
