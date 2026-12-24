@@ -69,6 +69,9 @@ private val PillUnder = 44.dp
 private val PillAir = 8.dp
 private val PillLean = 4.dp
 
+/** Pulled this far, the pill is as tall as the piece. */
+private val PillRound = 64.dp
+
 /** Between the mark and the words: 6 dp to the eye, with the air the mark has of its own. */
 private val PillGap = 4.dp
 
@@ -95,7 +98,8 @@ private class InboxPillLook(
 internal fun InboxPill(node: InboxWallNode) {
     val scheme = MaterialTheme.colorScheme
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val toStart by remember(node) { derivedStateOf { node.swipe.offset.value < 0f } }
+    // The hand's side, not the offset's: home on a spring swings past its place, and that is no pull the other way.
+    val toStart = node.side < 0
     val look = if (toStart) {
         InboxPillLook(
             icon = YoinSymbols.LibraryAdd,
@@ -125,10 +129,18 @@ internal fun InboxPill(node: InboxWallNode) {
     val density = LocalDensity.current
     val under = with(density) { PillUnder.toPx() }
 
-    fun pulled() = abs(swipe.offset.value)
+    val round = with(density) { PillRound.toPx() }
+
+    fun pulled() = node.pulled
 
     /** What of the pill is still under the piece: nothing once it fills the square. */
     fun hidden() = min(under, min(pulled(), (node.k.value - pulled()).coerceAtLeast(0f)))
+
+    /** A drop that grows into the pill: as tall as it is wide where it starts, never a line as tall as the piece. */
+    fun tall(): Float {
+        val open = (pulled() / round).coerceIn(0f, 1f)
+        return min(node.k.value, pulled() + (node.k.value - pulled()) * open * open * (3f - 2f * open))
+    }
 
     Box(
         contentAlignment = AbsoluteAlignment.TopLeft,
@@ -138,14 +150,15 @@ internal fun InboxPill(node: InboxWallNode) {
                 val side = node.k.value
                 swipe.widthPx = side.coerceAtLeast(1f)
                 val wide = pulled() + hidden()
-                val placeable = measurable.measure(Constraints.fixed(wide.roundToInt().coerceAtLeast(0), side.roundToInt().coerceAtLeast(0)))
+                val high = tall()
+                val placeable = measurable.measure(Constraints.fixed(wide.roundToInt().coerceAtLeast(0), high.roundToInt().coerceAtLeast(0)))
                 layout(0, 0) {
-                    placeable.place((node.x.value + if (opensRight) side - wide else 0f).roundToInt(), node.y.value.roundToInt())
+                    placeable.place((node.x.value + if (opensRight) side - wide else 0f).roundToInt(), (node.y.value + (side - high) / 2).roundToInt())
                 }
             }
             .graphicsLayer {
                 val c = swipe.collapse.value
-                alpha = if (pulled() < 0.5f) 0f else 1f - c
+                alpha = (pulled() / 2.dp.toPx()).coerceAtMost(1f) * (1f - c)
                 scaleX = 1f - 0.3f * c
                 scaleY = 1f - 0.3f * c
             },
@@ -201,7 +214,9 @@ private fun PillBody(node: InboxWallNode, look: InboxPillLook, opensRight: Boole
                 label = "inboxPillIcon",
                 modifier = Modifier.graphicsLayer {
                     // Its own size again beside the words.
-                    val s = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f - 0.15f * words.value.coerceIn(0f, 1f))
+                    val s = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f - 0.15f * words.value.coerceIn(0f, 1f)) *
+                        // Whole in a drop still smaller than it is.
+                        (node.pulled / (PillIcon + PillAir).toPx()).coerceAtMost(1f)
                     scaleX = s
                     scaleY = s
                 },

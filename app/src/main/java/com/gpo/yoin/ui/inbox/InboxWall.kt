@@ -27,6 +27,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -34,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
@@ -116,7 +116,7 @@ internal fun InboxWallPiece(
     modifier: Modifier = Modifier,
 ) {
     val row = node.row
-    val scope = rememberCoroutineScope()
+    val scope = stage.scope
     val haptics = rememberYoinHaptics()
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
@@ -148,6 +148,11 @@ internal fun InboxWallPiece(
     val dissolve = rememberRollOff(rollsOff)
     val peeks = rememberPeeks(row.image?.stickers?.size ?: 0, ready = node.near && !node.awaited)
     val elsewhere = node.away || node.flight != null || node.departure != null || node.awaited
+    // Taken out of the hand (scrolled away, opened, the page gone): a drag that is cut off so never says it has ended.
+    val pulls = !elsewhere && !node.leaving
+    DisposableEffect(node, pulls) {
+        onDispose { if (node.held) stage.wall.letGo(scope, node, springs) }
+    }
     Column(
         modifier
             .graphicsLayer {
@@ -185,36 +190,20 @@ internal fun InboxWallPiece(
             }
             .draggable(
                 orientation = Orientation.Horizontal,
-                enabled = !elsewhere && !node.leaving,
+                enabled = pulls,
                 reverseDirection = rtl,
-                state = rememberDraggableState { delta ->
-                    scope.launch {
-                        node.swipe.dragBy(delta)
-                        stage.wall.push(scope, node, node.drag, springs.close)
-                    }
-                },
-                onDragStarted = {
-                    // Known before the first pixel: the line is a share of it.
-                    node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
-                    stage.wall.pulled = node
-                    launch { node.lift.animateTo(1f, springs.quick) }
-                },
+                state = rememberDraggableState { delta -> if (node.held) stage.wall.drag(scope, node, delta, springs) },
+                onDragStarted = { stage.wall.grab(scope, node, springs) },
                 onDragStopped = { velocity ->
-                    scope.launch { node.lift.animateTo(0f, springs.quick) }
+                    // Let go already, by whatever took it out of the hand.
+                    if (!node.held) return@draggable
                     val direction = node.swipe.releaseDirection(velocity)
-                    if (direction != 0) {
-                        currentActions.leave(node, direction, if (rtl) -velocity else velocity)
-                    } else {
-                        stage.wall.push(scope, node, 0f, springs.place)
-                        scope.launch {
-                            node.swipe.offset.animateTo(0f, springs.place, velocity)
-                            if (stage.wall.pulled === node) stage.wall.pulled = null
-                        }
-                    }
+                    if (direction != 0) currentActions.leave(node, direction, if (rtl) -velocity else velocity)
+                    stage.wall.letGo(scope, node, springs, velocity)
                 },
             )
             .handPointer()
-            .noRippleClickable(press, enabled = !elsewhere && !node.leaving) { currentActions.open(node) },
+            .noRippleClickable(press, enabled = pulls) { currentActions.open(node) },
     ) {
         Box(
             Modifier
@@ -227,6 +216,7 @@ internal fun InboxWallPiece(
                 shape = { node.shape.value },
                 corner = with(density) { InboxCoverCorner.toPx() }.let { px -> remember(px) { { px } } },
                 peek = peeks,
+                playing = node.playing,
                 piece = Modifier.pagePieceSpot(node.id, node.spot),
                 modifier = Modifier.matchParentSize().seamDissolve(),
                 landed = !node.awaited,
@@ -265,6 +255,8 @@ internal fun InboxPicture(
     peek: (Int) -> Float,
     modifier: Modifier = Modifier,
     lean: () -> Float = { inboxPrintLean(row) },
+    /** On the shape of the one that plays. */
+    playing: Boolean = row.playState != InboxPlayState.Idle,
     /** On the cover or the print alone, without the shape or the found covers behind it. */
     piece: Modifier = Modifier,
     /** False while it is on its way: what looks for a print's songs peeks out once it is here. */
@@ -281,7 +273,7 @@ internal fun InboxPicture(
             shape = shape,
             corner = corner,
             seeking = row.pending && row.coverUrl == null,
-            playing = row.playState != InboxPlayState.Idle,
+            playing = playing,
             piece = piece,
             modifier = modifier,
         ) { InboxCoverPlayMark(row.playState, Modifier.matchParentSize()) }
@@ -528,6 +520,8 @@ internal fun InboxWall(
             }
         }
         change.left.forEach { node ->
+            // Gone from the list in the middle of a pull: what made way for it comes back.
+            if (node.departure == null) wall.push(scope, node, 0f, springs.place)
             if (node.departure == null && !node.leaving) {
                 node.leaving = true
                 wall.leave(node, scope) { node.grown.animateTo(0f, springs.close) }
@@ -595,7 +589,8 @@ internal fun InboxWall(
         val from = stage.seen(node)
         val turn = (node.drag / node.k.value.coerceAtLeast(1f)).coerceIn(-1.5f, 1.5f) * 7f
         val pill: suspend () -> Unit = { node.swipe.commit(direction, springs.place, springs.close) {} }
-        wall.pulled = node
+        node.side = direction
+        wall.swing(node)
         // Let go from a button or by TalkBack: its pill was never laid out, and opens all the same.
         node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
         if (direction < 0) {
@@ -627,7 +622,8 @@ internal fun InboxWall(
         stage.pullOnWall = { id, share ->
             wall[id]?.takeUnless { it.leaving }?.let { node ->
                 node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
-                wall.pulled = node
+                node.side = if (share < 0) -1 else 1
+                wall.swing(node)
                 scope.launch {
                     node.swipe.offset.snapTo(share * node.k.value)
                     wall.push(scope, node, node.drag, springs.close)
@@ -698,7 +694,7 @@ internal fun InboxWall(
                 ) { extras.tool.invoke() }
             }
             // Pills lie under every piece: a pulled one opens the room for its own.
-            val pills = listOfNotNull(wall.pulled) + wall.leaving.filter { it !== wall.pulled }
+            val pills = wall.swung + wall.leaving.filter { it !in wall.swung }
             pills.forEach { node -> key(node) { InboxPill(node) } }
             val pieces = inView + wall.leaving.filter { it !in inView && !it.away }
             pieces.forEach { node ->

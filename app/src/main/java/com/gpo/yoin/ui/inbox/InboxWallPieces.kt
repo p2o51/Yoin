@@ -123,6 +123,11 @@ internal fun InboxKind.polygon(): RoundedPolygon = when (this) {
     InboxKind.Playlist -> MaterialShapes.Ghostish
 }
 
+/** The shape a cover stands on: its kind's, or the triangle while it is what plays ([rememberHeldMorphShape]). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+internal fun inboxShape(kind: InboxKind, playing: Boolean): RoundedPolygon =
+    if (playing && kind != InboxKind.Artist) MaterialShapes.Triangle else kind.polygon()
+
 internal fun InboxKind.fallbackIcon(): ImageVector = when (this) {
     InboxKind.Song, InboxKind.Image -> YoinSymbols.MusicNote
     InboxKind.Album -> YoinSymbols.Album
@@ -194,7 +199,7 @@ internal fun InboxCoverArt(
             return@Box
         }
         val color = rememberInboxColor(coverUrl, kind, title)
-        val outline = rememberHeldMorphShape(kind.polygon(), held = playing)
+        val outline = rememberHeldMorphShape(kind.polygon(), held = playing, target = inboxShape(kind, playing = true))
         // The name was read and its cover is on its way: the shape keeps turning until the cover can be shown.
         val began = remember { seeking }
         val looking = seeking || began && !rememberCoverRead(coverUrl, requestSizePx)

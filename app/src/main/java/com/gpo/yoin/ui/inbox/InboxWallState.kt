@@ -3,11 +3,13 @@ package com.gpo.yoin.ui.inbox
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +27,7 @@ import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.ln
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -42,7 +45,14 @@ internal class InboxSprings(
     val close: FiniteAnimationSpec<Float>,
     val fade: FiniteAnimationSpec<Float>,
     val reduced: Boolean,
-)
+) {
+    /**
+     * [place] for a share of a long way (an opened piece's, 0 to 1): it ends within a fraction of a pixel. A spring's
+     * usual end, a hundredth of its way, would let the piece jump the last few pixels home.
+     */
+    val share: FiniteAnimationSpec<Float> = (place as? SpringSpec<Float>)
+        ?.let { SpringSpec(it.dampingRatio, it.stiffness, visibilityThreshold = 0.0008f) } ?: place
+}
 
 @Composable
 internal fun rememberInboxSprings(): InboxSprings {
@@ -135,13 +145,31 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
     val shape = Animatable(if (arriving) 0f else 1f)
     val words = Animatable(1f)
 
-    /** Pushed aside by a neighbour's pull (px, physical), and lifted by its own. */
+    /** Pushed aside by a neighbour's pull (px, physical; [pushedTo]: how far it was last told to go), and lifted by its own. */
     val push = Animatable(0f)
+    var pushedTo = 0f
+        private set
     val lift = Animatable(0f)
+
+    /** Goes aside by [to]. Known at once, and begun at once: of two calls in one frame the last one holds. */
+    fun pushed(scope: CoroutineScope, to: Float, spec: FiniteAnimationSpec<Float>) {
+        if (pushedTo == to) return
+        pushedTo = to
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { push.animateTo(to, spec) }
+    }
 
     /** Its own pull: the app's one swipe model. Counts toward the end; [drag] is where that is on the screen. */
     val swipe = SwipePillState()
     val drag: Float get() = if (rtl) -swipe.offset.value else swipe.offset.value
+
+    /** The side a hand pulled it to last (-1 the start, 1 the end): the spring home may swing past, the pill doesn't. */
+    var side by mutableIntStateOf(-1)
+
+    /** How far it is pulled to that [side]; what swings past its place on the way home is no pull. */
+    val pulled: Float get() = (swipe.offset.value * side).coerceAtLeast(0f)
+
+    /** In a hand now. */
+    var held = false
     var rtl by mutableStateOf(false)
 
     var flight by mutableStateOf<InboxFlight?>(null)
@@ -190,6 +218,19 @@ internal class InboxWallNode(row: InboxRowUi, slot: InboxSlot, arriving: Boolean
 
     /** Its picture is somewhere else now (the opened card has it). */
     var away by mutableStateOf(false)
+
+    /** Whether its shape is the playing one's, as the opened card was told on its way out or back ([InboxCoverArt]). */
+    private var toldPlaying by mutableStateOf(false)
+
+    /**
+     * Whether it stands on the playing one's shape. While its card is open this is what the card was told last, so
+     * the two are one shape when it lands; what changed meanwhile turns it once it is back.
+     */
+    val playing: Boolean get() = if (away) toldPlaying else row.playState != InboxPlayState.Idle
+
+    fun tellPlaying() {
+        toldPlaying = row.playState != InboxPlayState.Idle
+    }
 }
 
 /**
@@ -213,8 +254,14 @@ internal class InboxWallState {
     /** Where the next arrival of an entry comes from (the undo's cover, the add panel's found cover). */
     private val origins = HashMap<String, InboxSeen>()
 
-    /** The piece being pulled, and the pull ending on it (its pill stays a moment). */
+    /** The piece pulled last: it lies over the others. */
     var pulled by mutableStateOf<InboxWallNode?>(null)
+
+    /** Every piece out of its place by a pull, in a hand or on its way home: their pills are seen. */
+    val swung = mutableStateListOf<InboxWallNode>()
+
+    /** Whose pull the others make way for now. */
+    private var pusher: InboxWallNode? = null
 
     var plan by mutableStateOf<InboxWallPlan?>(null)
         private set
@@ -304,16 +351,66 @@ internal class InboxWallState {
 
     /**
      * [node] pulled by [d] px on the screen: the pieces beside it in its row, on the side it is pulled to, make way by
-     * as much, so the pull squeezes them instead of passing over them. 0 lets them back.
+     * as much, so the pull squeezes them instead of passing over them. 0 lets them back: all of them, wherever the
+     * list has put [node] meanwhile, unless they make way for another piece by now.
      */
     fun push(scope: CoroutineScope, node: InboxWallNode, d: Float, spec: FiniteAnimationSpec<Float>) {
+        val pushing = abs(d) > 1f
+        if (!pushing && pusher != null && pusher !== node) return
+        pusher = node.takeIf { pushing }
         for (other in nodes.values) {
-            if (other === node || other.slot.day != node.slot.day) continue
-            val same = other.slot.y < node.slot.y + node.slot.k && other.slot.y + other.slot.k > node.slot.y &&
+            val beside = other !== node && other.slot.day == node.slot.day &&
+                other.slot.y < node.slot.y + node.slot.k && other.slot.y + other.slot.k > node.slot.y &&
                 if (d > 0) other.slot.x > node.slot.x else other.slot.x < node.slot.x
-            val to = if (same && abs(d) > 1f) d else 0f
-            if (other.push.targetValue != to) scope.launch { other.push.animateTo(to, spec) }
+            other.pushed(scope, if (pushing && beside) d else 0f, spec)
         }
+    }
+
+    /** [node] is taken into a hand. */
+    fun grab(scope: CoroutineScope, node: InboxWallNode, springs: InboxSprings) {
+        node.held = true
+        // Known before the first pixel: the line is a share of it.
+        node.swipe.widthPx = node.k.value.coerceAtLeast(1f)
+        swing(node)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { node.lift.animateTo(1f, springs.quick) }
+    }
+
+    /** [node]'s pill is seen from now on, and it lies over the others. */
+    fun swing(node: InboxWallNode) {
+        pulled = node
+        if (node !in swung) swung += node
+    }
+
+    /** The hand moved [node] by [delta] px toward the end. */
+    fun drag(scope: CoroutineScope, node: InboxWallNode, delta: Float, springs: InboxSprings) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            node.swipe.dragBy(delta)
+            // Let go while this waited its turn.
+            if (!node.held) return@launch
+            if (node.swipe.offset.value != 0f) node.side = if (node.swipe.offset.value < 0f) -1 else 1
+            push(scope, node, node.drag, springs.close)
+        }
+    }
+
+    /**
+     * No hand holds [node] any more. Unless it leaves, it goes home with [velocity], and so does what it pushed. [scope]
+     * outlives the piece on the page: scrolled out of sight, or the page gone, it still gets there.
+     */
+    fun letGo(scope: CoroutineScope, node: InboxWallNode, springs: InboxSprings, velocity: Float = 0f) {
+        node.held = false
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { node.lift.animateTo(0f, springs.quick) }
+        if (node.leaving || node.swipe.committed != 0) return
+        push(scope, node, 0f, springs.place)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            node.swipe.offset.animateTo(0f, springs.place, velocity)
+            still(node)
+        }
+    }
+
+    /** Nothing of [node]'s pull is seen any more. */
+    fun still(node: InboxWallNode) {
+        swung.remove(node)
+        if (pulled === node) pulled = null
     }
 
     companion object {
