@@ -24,6 +24,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
@@ -189,6 +190,16 @@ class InboxPlaylistPageTest {
 
         search = search.copy(failed = false)
         rule.onNodeWithText("No matching songs").assertExists()
+    }
+
+    @Test
+    fun should_makeOnlyTheSongsInView_when_aLongShareIsOpened() {
+        val songs = List(300) { InboxPlaylistTrack("Song $it", listOf("Mira Sol"), null, 214) }
+        val share = InboxOriginalUi(InboxOriginal.Type.NavidromeShare, "music.example.com", "FLAC", songs.size, downloadable = true, expired = false, playable = true)
+        state = content().run { copy(playlist = playlist.copy(tracks = songs), original = share, matched = emptyList(), unmatched = emptyList()) }
+        show()
+        rule.onNodeWithText("Song 0").assertExists()
+        rule.onNodeWithText("Song 299").assertDoesNotExist()
     }
 
     @Test

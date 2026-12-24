@@ -353,13 +353,14 @@ private fun LazyListScope.songs(
     // The share's own songs first (Inbox phase 2): they play from the share as they are.
     val original = state.original
     if (original != null) {
+        val tracks = state.playlist.tracks
         item(key = "original-group") {
-            InboxPlaylistOriginalGroup(
-                original = original,
-                tracks = state.playlist.tracks,
-                onPlay = actions.playOriginal,
-                modifier = Modifier.padding(horizontal = PlaylistEdge),
-            )
+            InboxPlaylistOriginalHead(original, onPlay = { actions.playOriginal(0) }, modifier = Modifier.padding(horizontal = PlaylistEdge))
+        }
+        itemsIndexed(tracks, key = { index, _ -> "original-$index" }) { index, track ->
+            CardRow(first = index == 0, last = index == tracks.lastIndex, modifier = Modifier.padding(horizontal = PlaylistEdge)) {
+                InboxPlaylistOriginalSong(index, track, original.playable, onPlay = { actions.playOriginal(index) })
+            }
         }
         item(key = "original-space") { Spacer(Modifier.height(24.dp)) }
     }
@@ -528,105 +529,97 @@ internal fun InboxPlaylistReplaceSheet(
     }
 }
 
-/** The share's songs, played from the share: 播原件 and each song from where it sits. */
+/** Over the share's songs: what it is and how it stands, and 播原件, which plays them from the share. */
 @Composable
-private fun InboxPlaylistOriginalGroup(
-    original: InboxOriginalUi,
-    tracks: List<com.gpo.yoin.data.inbox.InboxPlaylistTrack>,
-    onPlay: (index: Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun InboxPlaylistOriginalHead(original: InboxOriginalUi, onPlay: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
-    Column(modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.padding(start = 4.dp, bottom = 8.dp),
+    ) {
+        Text(
+            text = originalSourceLabel(original),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.seamFade(),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = originalStateLabel(original),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (original.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).seamFade(),
+        )
+        YoinFilledTonalButton(
+            onClick = {
+                haptics.performConfirm()
+                onPlay()
+            },
+            enabled = original.playable,
+            modifier = Modifier.handPointer().seamDissolve(),
         ) {
-            Text(
-                text = originalSourceLabel(original),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.seamFade(),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = originalStateLabel(original),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (original.expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f).seamFade(),
-            )
-            YoinFilledTonalButton(
-                onClick = {
-                    haptics.performConfirm()
-                    onPlay(0)
-                },
-                enabled = original.playable,
-                modifier = Modifier.handPointer().seamDissolve(),
-            ) {
-                Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.inbox_original_play), modifier = Modifier.seamFade())
-            }
+            Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.inbox_original_play), modifier = Modifier.seamFade())
         }
-        RowsCard(tracks) { index, track ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = original.playable) {
-                        haptics.performTick()
-                        onPlay(index)
-                    }
-                    .handPointer()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .seamFade(),
-            ) {
+    }
+}
+
+/** One of the share's songs, played from where it sits. */
+@Composable
+private fun InboxPlaylistOriginalSong(index: Int, track: com.gpo.yoin.data.inbox.InboxPlaylistTrack, playable: Boolean, onPlay: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = playable) {
+                haptics.performTick()
+                onPlay()
+            }
+            .handPointer()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .seamFade(),
+    ) {
+        Text(
+            text = (index + 1).toString(),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(28.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val artist = track.artists.joinToString(", ")
+            if (artist.isNotBlank()) {
                 Text(
-                    text = (index + 1).toString(),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    artist,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(28.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Column(Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val artist = track.artists.joinToString(", ")
-                    if (artist.isNotBlank()) {
-                        Text(
-                            artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
             }
         }
     }
 }
 
 /**
- * A card of rows painted row by row (YOI-91): each row is its own slice of the card, so under the top bar the rows
- * break up one at a time, as Settings' segments do, instead of one print the length of the list.
+ * A row of a card painted row by row (YOI-91): each is its own slice of the card, so under the top bar the rows break
+ * up one at a time, as Settings' segments do, instead of one print the length of the list.
  */
 @Composable
-private fun <T> RowsCard(items: List<T>, row: @Composable (index: Int, item: T) -> Unit) {
+private fun CardRow(first: Boolean, last: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val card = YoinContainerShapes.Card
     val square = CornerSize(0.dp)
-    Column(Modifier.fillMaxWidth()) {
-        items.forEachIndexed { index, item ->
-            val first = index == 0
-            val last = index == items.lastIndex
-            Surface(
-                shape = card.copy(
-                    topStart = if (first) card.topStart else square,
-                    topEnd = if (first) card.topEnd else square,
-                    bottomEnd = if (last) card.bottomEnd else square,
-                    bottomStart = if (last) card.bottomStart else square,
-                ),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth().seamDissolve(),
-            ) { row(index, item) }
-        }
-    }
+    Surface(
+        shape = card.copy(
+            topStart = if (first) card.topStart else square,
+            topEnd = if (first) card.topEnd else square,
+            bottomEnd = if (last) card.bottomEnd else square,
+            bottomStart = if (last) card.bottomStart else square,
+        ),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth().seamDissolve(),
+        content = content,
+    )
 }
