@@ -5,13 +5,24 @@ package com.gpo.yoin.ui.blend
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.AnimationVector
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +39,7 @@ import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
+import kotlinx.coroutines.delay
 import kotlin.math.min
 
 @Composable
@@ -40,29 +52,79 @@ internal fun blendMotionReduced(): Boolean = LocalMotionProfile.current == Motio
  */
 internal fun blendSwap(): ContentTransform = YoinMotion.outThenIn(SwapMs)
 
+/** The next state simply there: nothing stood in its place before. */
+internal fun blendCut(): ContentTransform =
+    ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+
 private const val SwapMs = 160
+
+/**
+ * Whether the page's list is just turning into its reorder cards or back. A playlist's songs go or come all at once
+ * then, and the blocks under them travel over their whole place: the songs are gone before the blocks set off, and
+ * come back once the blocks have cleared it. A row on its way out isn't composed again, so its fade asks here as it
+ * starts.
+ */
+@Stable
+internal class BlendListTurn(internal var reordering: Boolean) {
+    internal var turning = false
+
+    // motion-allow: alpha alone, at a fixed time, once the rows on the move have cleared the place.
+    internal val rowIn = SpecAtStart { tween(RowInMs, delayMillis = if (turning) TurnRowInDelayMs else RowInDelayMs) }
+    internal val rowOut = SpecAtStart { if (turning) snap() else rowOutSpec() }
+}
+
+/** An alpha spec chosen as the fade starts. */
+@Immutable
+internal class SpecAtStart(private val pick: () -> FiniteAnimationSpec<Float>) : FiniteAnimationSpec<Float> {
+    override fun <V : AnimationVector> vectorize(
+        converter: TwoWayConverter<Float, V>,
+    ): VectorizedFiniteAnimationSpec<V> = pick().vectorize(converter)
+}
+
+@Composable
+internal fun rememberBlendListTurn(reordering: Boolean): BlendListTurn {
+    val turn = remember { BlendListTurn(reordering) }
+    // After composing and before the list is measured, which is when its rows start to fade.
+    SideEffect {
+        if (turn.reordering != reordering) turn.turning = true
+        turn.reordering = reordering
+    }
+    LaunchedEffect(turn, reordering) {
+        delay(TurnMs)
+        turn.turning = false
+    }
+    return turn
+}
 
 /**
  * Rows of a Blend list. The rest glide to their places; a removed row is gone before they reach its spot, and a new
  * one comes once they have cleared it.
  */
 @Composable
-internal fun LazyItemScope.blendItemMotion(glides: Boolean = true): Modifier = Modifier.animateItem(
+internal fun LazyItemScope.blendItemMotion(turn: BlendListTurn? = null, glides: Boolean = true): Modifier = Modifier.animateItem(
     // motion-allow: alpha alone, at a fixed time, once the leaving row has cleared the place.
-    fadeInSpec = tween(RowInMs, delayMillis = RowInDelayMs),
+    fadeInSpec = turn?.rowIn ?: tween(RowInMs, delayMillis = RowInDelayMs),
     placementSpec = if (glides && !blendMotionReduced()) {
         YoinMotion.spatialSpring(IntOffset.VisibilityThreshold)
     } else {
         null
     },
-    // motion-allow: alpha alone, and over at a fixed time: a spring's tail would still be there when the neighbours arrive.
-    fadeOutSpec = tween(RowOutMs, easing = LinearOutSlowInEasing),
+    fadeOutSpec = turn?.rowOut ?: rowOutSpec(),
 )
+
+// motion-allow: alpha alone, and over at a fixed time: a spring's tail would still be there when the neighbours arrive.
+private fun rowOutSpec(): FiniteAnimationSpec<Float> = tween(RowOutMs, easing = LinearOutSlowInEasing)
 
 private const val RowOutMs = 60
 
 private const val RowInDelayMs = 90
 private const val RowInMs = 120
+
+/** The blocks have the height of a whole playlist to go. */
+private const val TurnRowInDelayMs = 150
+
+/** Long enough for every fade of the turn to have started. */
+private const val TurnMs = 250L
 
 /** A button's face on its way out: a screen reader hears the one coming in, a finger still finds the button. */
 internal fun Modifier.silentWhile(leaving: Boolean): Modifier = if (leaving) clearAndSetSemantics { } else this

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -25,7 +26,6 @@ import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.BarPlaySplitActions
 import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.handPointer
 
 /** A detail page's Play ▾ and Shuffle (the touch shell's bar carries them), at the stage's top end. */
@@ -59,7 +59,7 @@ internal fun DesktopPagePlayActions(actions: BarPlaySplitActions, modifier: Modi
             ) {
                 Icon(YoinSymbols.ChevronDown, contentDescription = null)
             }
-            YoinDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 actions.menuItems(this) { menuOpen = false }
             }
         }

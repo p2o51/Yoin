@@ -17,6 +17,9 @@ import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface BlendDetailUiState {
     data object Loading : BlendDetailUiState
@@ -163,7 +167,7 @@ class BlendViewModel(
 
     fun delete() {
         val currentTitle = (uiState.value as? BlendDetailUiState.Content)?.detail?.title.orEmpty()
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             runSuspendCatching { blendRepository.deleteBlend(blendId) }
                 .onSuccess {
                     if (currentTitle.isNotEmpty()) {
@@ -175,13 +179,13 @@ class BlendViewModel(
     }
 
     fun removeBlock(blockId: String) {
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             runSuspendCatching { blendRepository.removeBlock(blendId, blockId) }
         }
     }
 
     fun unlinkPlaylistBlock(blockId: String) {
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             runSuspendCatching { blendRepository.unlinkPlaylistBlock(blendId, blockId) }
                 .onSuccess { count ->
                     _messages.tryEmit(UiText.Res(R.string.blend_msg_unlinked, listOf(count)))
@@ -190,7 +194,7 @@ class BlendViewModel(
     }
 
     fun setPlaylistTrackHidden(trackRowId: String, hidden: Boolean) {
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
             runSuspendCatching { blendRepository.setPlaylistTrackHidden(blendId, trackRowId, hidden) }
         }
     }
@@ -280,6 +284,15 @@ class BlendViewModel(
                 },
             ) as T
     }
+}
+
+/**
+ * A change the user has confirmed, made to the end: the motion around it (a menu fading, a dialog closing) can leave
+ * it to the moment the page goes, and the view model's scope with it.
+ */
+internal fun CoroutineScope.launchToTheEnd(change: suspend () -> Unit) {
+    // Undispatched: begun at once, so a scope that is cancelled in the same breath can't drop it.
+    launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { change() } }
 }
 
 internal fun trackBlockEntryId(blockId: String): String = "blend:$blockId"

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,8 +75,6 @@ import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.YoinDropdownMenu
-import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPullToRefreshBox
@@ -95,6 +94,7 @@ import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun BlendDetailRoute(
@@ -198,6 +198,17 @@ internal fun BlendDetailScreen(
     val content = uiState as? BlendDetailUiState.Content
     val savedBlocks = content?.detail?.blocks.orEmpty()
     val title = content?.detail?.title ?: stringResource(R.string.blend_tab)
+    // A Blend is on the device and there within a frame or two: the page then simply has it. Only a load that takes
+    // longer shows the spinner, which then goes as any other state does.
+    val loading = uiState == BlendDetailUiState.Loading
+    val spinner = remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (!loading) return@LaunchedEffect
+        spinner.value = false
+        delay(SpinnerAfterMs)
+        spinner.value = true
+    }
+    val swapFrom = { wasLoading: Boolean -> if (wasLoading && !spinner.value) blendCut() else blendSwap() }
     val viewportTop = remember { mutableFloatStateOf(0f) }
     val headlineTop = remember { mutableFloatStateOf(Float.NaN) }
     val headlineHeight = remember { mutableFloatStateOf(1f) }
@@ -239,7 +250,7 @@ internal fun BlendDetailScreen(
                             AnimatedContent(
                                 targetState = blendTopActions(content),
                                 contentKey = { it?.reordering },
-                                transitionSpec = { blendSwap() },
+                                transitionSpec = { swapFrom(initialState == null) },
                                 contentAlignment = Alignment.CenterEnd,
                                 label = "blendTopActions",
                             ) { actions ->
@@ -302,20 +313,20 @@ internal fun BlendDetailScreen(
                                                     contentDescription = stringResource(R.string.blend_menu_more),
                                                 )
                                             }
-                                            YoinDropdownMenu(
+                                            DropdownMenu(
                                                 expanded = overflowOpen,
                                                 onDismissRequest = { overflowOpen = false },
                                             ) {
-                                                YoinDropdownMenuItem(
-                                                    text = stringResource(R.string.blend_menu_refresh),
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.blend_menu_refresh)) },
                                                     leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
                                                     onClick = {
                                                         overflowOpen = false
                                                         onRefresh()
                                                     },
                                                 )
-                                                YoinDropdownMenuItem(
-                                                    text = stringResource(R.string.blend_menu_rename),
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.blend_menu_rename)) },
                                                     leadingIcon = { Icon(YoinSymbols.Edit, contentDescription = null) },
                                                     onClick = {
                                                         overflowOpen = false
@@ -358,7 +369,7 @@ internal fun BlendDetailScreen(
                 AnimatedContent(
                     targetState = uiState,
                     contentKey = { it::class },
-                    transitionSpec = { blendSwap() },
+                    transitionSpec = { swapFrom(initialState == BlendDetailUiState.Loading) },
                     label = "blendDetail",
                     modifier = Modifier.fillMaxSize(),
                 ) { shown ->
@@ -369,7 +380,7 @@ internal fun BlendDetailScreen(
                                 .padding(innerPadding),
                             contentAlignment = Alignment.Center,
                         ) {
-                            YoinLoadingIndicator()
+                            if (spinner.value) YoinLoadingIndicator()
                         }
 
                         BlendDetailUiState.NotFound -> Box(
@@ -404,6 +415,7 @@ internal fun BlendDetailScreen(
                                 val rows = remember(blocks, shown.isReorderMode, shown.expandedHiddenBlocks) {
                                     blendDetailRows(blocks, shown.isReorderMode, shown.expandedHiddenBlocks)
                                 }
+                                val turn = rememberBlendListTurn(shown.isReorderMode)
                                 LazyColumn(
                                     state = listState,
                                     contentPadding = PaddingValues(
@@ -438,20 +450,20 @@ internal fun BlendDetailScreen(
                                     items(items = rows, key = { it.key }, contentType = { it::class }) { row ->
                                         when (row) {
                                             BlendDetailRow.ReorderHint -> BlendReorderHint(
-                                                modifier = blendItemMotion(),
+                                                modifier = blendItemMotion(turn),
                                             )
 
                                             BlendDetailRow.Empty -> BlendDetailEmptyBlocks(
                                                 onAddClick = onAddClick,
-                                                modifier = blendItemMotion().padding(top = 28.dp),
+                                                modifier = blendItemMotion(turn).padding(top = 28.dp),
                                             )
 
                                             is BlendDetailRow.Block -> {
                                                 val card = reorder.card(row.block.id)
                                                 Box(
                                                     // In hand or landing, the card's own offset moves it.
-                                                    modifier = blendItemMotion(glides = !card.raised)
-                                                        .zIndex(if (card.raised) 1f else 0f)
+                                                    modifier = blendItemMotion(turn, glides = !card.raised)
+                                                        .zIndex(reorder.zIndex(row.block.id))
                                                         .graphicsLayer { translationY = reorder.drawnOffset(row.block.id) },
                                                 ) {
                                                     BlendItemFaces(
@@ -474,8 +486,14 @@ internal fun BlendDetailScreen(
                                                                 reorder = reorder,
                                                                 canMoveUp = index > 0,
                                                                 canMoveDown = index < blocks.lastIndex,
-                                                                onMoveUp = { onMoveBlockByDelta(row.block.id, -1) },
-                                                                onMoveDown = { onMoveBlockByDelta(row.block.id, +1) },
+                                                                onMoveUp = {
+                                                                    reorder.passInFront(row.block.id)
+                                                                    onMoveBlockByDelta(row.block.id, -1)
+                                                                },
+                                                                onMoveDown = {
+                                                                    reorder.passInFront(row.block.id)
+                                                                    onMoveBlockByDelta(row.block.id, +1)
+                                                                },
                                                                 modifier = Modifier.seamDissolve(),
                                                             )
                                                         },
@@ -498,21 +516,21 @@ internal fun BlendDetailScreen(
                                                         }
                                                     },
                                                     onSkip = { onSetPlaylistTrackHidden(item.id, true) },
-                                                    modifier = blendItemMotion().seamDissolve(),
+                                                    modifier = blendItemMotion(turn).seamDissolve(),
                                                 )
                                             }
 
                                             is BlendDetailRow.SkippedTrack -> BlendHiddenTrackRow(
                                                 item = row.item,
                                                 onRestore = { onSetPlaylistTrackHidden(row.item.id, false) },
-                                                modifier = blendItemMotion().seamFade(),
+                                                modifier = blendItemMotion(turn).seamFade(),
                                             )
 
                                             is BlendDetailRow.SkippedToggle -> BlendHiddenTracksToggleRow(
                                                 hiddenCount = row.count,
                                                 expanded = row.expanded,
                                                 onToggle = { onToggleHiddenTracksVisible(row.blockId) },
-                                                modifier = blendItemMotion().seamFade(),
+                                                modifier = blendItemMotion(turn).seamFade(),
                                             )
                                         }
                                     }
@@ -563,6 +581,9 @@ internal fun BlendDetailScreen(
         )
     }
 }
+
+/** A load shorter than this shows no spinner. */
+private const val SpinnerAfterMs = 200L
 
 /** The top bar's actions; null while there is no Blend to act on. */
 private data class BlendTopActions(val reordering: Boolean, val canReorder: Boolean)

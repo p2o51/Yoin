@@ -9,6 +9,7 @@ import com.gpo.yoin.data.blend.BlendRepository
 import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,13 +64,20 @@ class BlendListViewModel(
         }
     }
 
+    /** From the confirm dialog: the Blend goes once that has faded, so the cells closing up don't pass under it. */
     fun deleteBlend(blendId: String, title: String) {
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
+            delay(DialogFadeMs)
             runSuspendCatching { blendRepository.deleteBlend(blendId) }
                 .onSuccess {
                     _messages.tryEmit(UiText.Res(R.string.blend_msg_deleted, listOf(title)))
                 }
         }
+    }
+
+    private companion object {
+        /** The system's fade of a dialog's window, and a frame. */
+        const val DialogFadeMs = 170L
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
