@@ -1453,7 +1453,7 @@ class InboxViewModel internal constructor(
         entry.artworkUrl ?: entry.coverKey
             ?.takeIf { entry.coverProfileId == active }
             ?.let(CoverRef::fromStorageKey)
-            ?.let { source?.resolveCoverUrl(it, COVER_PX) }
+            ?.let { source?.resolveCoverUrl(it, ENTRY_COVER_PX) }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -1462,6 +1462,9 @@ class InboxViewModel internal constructor(
 
     internal companion object {
         const val COVER_PX = 256
+
+        /** An entry's cover: the wall draws it up to two squares wide, the opened card right across. One address for both. */
+        const val ENTRY_COVER_PX = 1024
 
         /** At most this many of the songs typed words name are listed. */
         const val MAX_TEXT_HITS = 5

@@ -16,9 +16,11 @@ import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
 import kotlinx.coroutines.delay
@@ -54,6 +56,7 @@ class InboxViewModelArchiveTest {
     private var account: String? = null
     private val writes = mutableListOf<String>()
     private var release: BarcodeRelease? = null
+    private var source: MusicSource? = null
 
     @Before
     fun setUp() {
@@ -93,7 +96,7 @@ class InboxViewModelArchiveTest {
             coordinator = coordinator,
             profiles = flowOf(emptyList()),
             activeProfileId = MutableStateFlow(account),
-            activeSource = MutableStateFlow(null),
+            activeSource = MutableStateFlow(source),
             barcodeLookup = { release },
             notices = notices,
             archiveNoteSeen = { noteSeen },
@@ -146,6 +149,18 @@ class InboxViewModelArchiveTest {
         vm.archive(first.entryId)
         eventually({ vm.state.value.rows.size }) { it == 1 }
         assertFalse(vm.state.value.archiveNote)
+    }
+
+    @Test
+    fun should_askTheServerForACoverAsLargeAsTheOpenedCard() = runTest {
+        account = "nav"
+        source = FakeMusicSource(profileId = "nav", coverUrlResolver = { _, size -> "https://test.invalid/cover?size=$size" })
+        val (vm, repository) = viewModel(backgroundScope)
+        backgroundScope.launch { vm.state.collect {} }
+        val key = CoverRef.toStorageKey(CoverRef.SourceRelative("al-1"))
+        repository.add(InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", coverKey = key, coverProfileId = "nav", origin = InboxOrigin.Searched))
+        val row = eventually({ vm.state.value.rows }) { it.size == 1 }.single()
+        assertEquals("https://test.invalid/cover?size=1024", row.coverUrl)
     }
 
     @Test
