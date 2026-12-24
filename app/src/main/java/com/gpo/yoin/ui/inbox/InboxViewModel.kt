@@ -423,9 +423,6 @@ class InboxViewModel internal constructor(
     private suspend fun accountName(profileId: String): String =
         profiles.first().firstOrNull { it.id == profileId }?.let { it.displayName.ifBlank { it.provider } }.orEmpty()
 
-    /** The accounts a playlist was just made on ([InboxCoordinator.playlistsMade]). */
-    val playlistsMade: SharedFlow<String> get() = coordinator.playlistsMade
-
     /**
      * Opens a shared entry from its link ([com.gpo.yoin.data.openin.OpenInRouting.way]): a song or album on
      * its service's account in use, else searched there; a playlist or artist on an account on its own service,

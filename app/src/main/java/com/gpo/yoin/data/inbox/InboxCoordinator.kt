@@ -1,7 +1,12 @@
 package com.gpo.yoin.data.inbox
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.PLAYLIST_ADD_BATCH
 import com.gpo.yoin.data.transfer.PlaylistTransfer
+import com.gpo.yoin.data.transfer.PlaylistWrite
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -189,6 +194,21 @@ class InboxCoordinator(
     /** The accounts a playlist was just made on, by profile: whoever lists that account's playlists reads them again. */
     val playlistsMade: SharedFlow<String> = _playlistsMade.asSharedFlow()
 
+    private val _making = MutableStateFlow<Set<InboxPlaylistOn>>(emptySet())
+
+    /** The playlists being made right now, whoever asked: a page opened again meanwhile doesn't offer to make another. */
+    val making: StateFlow<Set<InboxPlaylistOn>> = _making.asStateFlow()
+
+    private val _made = MutableStateFlow<Map<InboxPlaylistOn, List<MediaId>>>(emptyMap())
+
+    /** The playlists made since Yoin started, whole, with the songs in them. */
+    val made: StateFlow<Map<InboxPlaylistOn, List<MediaId>>> = _made.asStateFlow()
+
+    /** A playlist made with only the first [added] of its [ids]: asked for again, the rest go into it. */
+    private class CutShort(val playlist: Playlist, val ids: List<MediaId>, val added: Int)
+
+    private val cutShort = ConcurrentHashMap<InboxPlaylistOn, CutShort>()
+
     /** Makes a playlist of [entryId]'s name on [profileId], holding the songs found there; the entry stays. */
     suspend fun savePlaylist(entryId: String, profileId: String): Result<InboxPlaylistSaved> =
         outlivingThePage { makePlaylist(entryId, profileId) }
@@ -198,18 +218,49 @@ class InboxCoordinator(
         val ids = repository.playlistMatch(entryId, profileId)?.playableTracks.orEmpty().map { it.id }
         if (entry == null || ids.isEmpty()) return Result.failure(IllegalStateException("Nothing found in this account"))
         val description = repository.playlist(entryId)?.description
+        val on = InboxPlaylistOn(entryId, profileId)
+        _making.update { it + on }
         val write = try {
-            accounts.withSource(profileId) { PlaylistTransfer().writeTracks(entry.title, description, ids, it) }
+            accounts.withSource(profileId) { source ->
+                finishCutShort(on, ids, source) ?: PlaylistTransfer().writeTracks(entry.title, description, ids, source)
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (e: Exception) {
             return Result.failure(e)
+        } finally {
+            _making.update { it - on }
         }
         if (write == null || (write.created == null && write.added == 0)) {
             return Result.failure(write?.failure ?: IllegalStateException("The account isn't available"))
         }
+        val playlist = write.created
+        if (write.added < ids.size && playlist != null) {
+            cutShort[on] = CutShort(playlist, ids, write.added)
+        } else {
+            cutShort -= on
+            _made.update { it + (on to ids) }
+        }
         _playlistsMade.tryEmit(profileId)
         return Result.success(InboxPlaylistSaved(profileId, entry.title, write.added, ids.size))
+    }
+
+    /**
+     * The rest of [ids] put into the playlist an earlier try made and couldn't fill. Null when there is none, its songs
+     * are others by now, or it was deleted meanwhile: one is made as the first time.
+     */
+    private suspend fun finishCutShort(on: InboxPlaylistOn, ids: List<MediaId>, source: MusicSource): PlaylistWrite? {
+        val cut = cutShort[on]?.takeIf { ids.take(it.added) == it.ids.take(it.added) } ?: return null
+        if (source.library().getPlaylists().none { it.id == cut.playlist.id }) return null
+        var added = cut.added
+        for (batch in ids.drop(added).chunked(PLAYLIST_ADD_BATCH)) {
+            source.writeActions().addTracksToPlaylist(cut.playlist.id, batch).onFailure { failure ->
+                if (failure is CancellationException) throw failure
+                return PlaylistWrite(cut.playlist, added, ids.size, failure)
+            }
+            added += batch.size
+        }
+        return PlaylistWrite(cut.playlist, added, ids.size)
     }
 
     private fun hold(

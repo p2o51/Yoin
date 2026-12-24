@@ -454,7 +454,10 @@ internal class FeatureGraph(
                     InboxLibraryRoute.Unsupported -> active.addInboxEntry(kind, id)
                 }
             },
-        )
+        ).also { inbox ->
+            // Made seconds after it was asked for, whatever page is up by then: the lists of playlists read again.
+            scope.launch { inbox.playlistsMade.collect { onPlaylistMutation() } }
+        }
     }
 
     /** Auto-matches shared NetEase / QQ Music playlists in the Inbox across accounts with Live Updates. */

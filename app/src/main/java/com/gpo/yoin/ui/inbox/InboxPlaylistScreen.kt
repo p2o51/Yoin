@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -73,12 +75,15 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.SwipePillStates
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.rememberSwipePillStates
@@ -128,6 +133,7 @@ internal fun InboxPlaylistRoute(
         onRemoveMissing = viewModel::removeUnmatched,
         onTakeCandidate = viewModel::takeCandidate,
         onAddSong = viewModel::addSong,
+        notices = viewModel.notices,
         modifier = modifier,
     )
     replaceSearch?.let { search ->
@@ -155,6 +161,7 @@ internal fun InboxPlaylistScreen(
     onPlayOriginal: (index: Int) -> Unit = {},
     onTakeCandidate: (InboxPlaylistUnmatchedRow) -> Unit = {},
     onAddSong: (InboxPlaylistMatchedRow) -> Unit = {},
+    notices: AppNotices? = null,
 ) {
     val content = state as? InboxPlaylistPageState.Content
     val title = content?.entry?.title ?: stringResource(R.string.inbox_tab)
@@ -162,6 +169,8 @@ internal fun InboxPlaylistScreen(
     val headlineTop = remember { mutableFloatStateOf(Float.NaN) }
     val headlineHeight = remember { mutableFloatStateOf(1f) }
     val listState = rememberLazyListState()
+    val snackbar = remember { SnackbarHostState() }
+    notices?.let { ShowAppNotices(it, snackbar) }
 
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         SettingsPageBackground(modifier = modifier) {
@@ -170,6 +179,7 @@ internal fun InboxPlaylistScreen(
                 containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { YoinSnackbarHost(hostState = snackbar, modifier = Modifier.navigationBarsPadding()) },
                 topBar = {
                     TopAppBar(
                         title = {
@@ -406,7 +416,7 @@ private fun LazyListScope.songs(
 }
 
 @Composable
-private fun InboxPlaylistReplaceSheet(
+internal fun InboxPlaylistReplaceSheet(
     search: InboxPlaylistReplaceSearch,
     onQueryChange: (String) -> Unit,
     onPick: (Track) -> Unit,
@@ -451,7 +461,7 @@ private fun InboxPlaylistReplaceSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = stringResource(R.string.inbox_playlist_search_empty),
+                        text = stringResource(if (search.failed) R.string.inbox_file_offline else R.string.inbox_playlist_search_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

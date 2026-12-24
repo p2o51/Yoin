@@ -159,6 +159,9 @@ data class InboxPlaylistSaved(val profileId: String, val title: String, val adde
     val whole: Boolean get() = added >= requested
 }
 
+/** The playlist of entry [entryId] on the account [profileId]. */
+data class InboxPlaylistOn(val entryId: String, val profileId: String)
+
 /** The service made the playlist and stopped before all its songs were in it. */
 class InboxPlaylistCutShort(val saved: InboxPlaylistSaved) : Exception("Playlist made with ${saved.added} of ${saved.requested}")
 
