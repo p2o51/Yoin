@@ -225,11 +225,8 @@ struct NowPlayingView: View, Equatable {
     private var scheme: CoverScheme { CoverScheme(album: playback.album, dark: colorScheme == .dark) }
     /// The scheme of what stands on Focus v15's pool (the transport, the title, the artist): the picture's own ink.
     private var inkScheme: CoverScheme {
-        inkOnControls ? focusInkedScheme ?? scheme : scheme
-    }
-    /// The page's colours turned to the picture's ink, in Focus or not (nil: no cover read yet).
-    private var focusInkedScheme: CoverScheme? {
-        guard let keys = focusInk.keyInks, let title = focusInk.textTitle, let dim = focusInk.textDim else { return nil }
+        guard inkOnControls, let keys = focusInk.keyInks, let title = focusInk.textTitle, let dim = focusInk.textDim
+        else { return scheme }
         return scheme.focusInked(keys, title: title, dim: dim)
     }
     private var inkOnControls: Bool { inkFocus && focusInk.poolActive }
@@ -3839,10 +3836,10 @@ struct NowPlayingView: View, Equatable {
                     // The song's format after the artist, a block per tag ("FLAC 16/44.1", "5.1"; Android
                     // NowPlayingFormatTags, #121 #139).
                     if let tags = formatTags, !tags.isEmpty {
-                        FocusInkPair(inked: inkOnControls, scheme: scheme, ink: focusInkedScheme) { s in
-                            FormatTagRow(tags: tags, container: s.secondaryContainer,
-                                         content: s.onSecondaryContainer, accent: spatialTag,
-                                         accentContainer: s.primaryContainer, accentContent: s.onPrimaryContainer)
+                        FocusInkPair(inked: inkOnControls) {
+                            FormatTagRow(tags: tags, container: inkScheme.secondaryContainer,
+                                         content: inkScheme.onSecondaryContainer, accent: spatialTag,
+                                         accentContainer: inkScheme.primaryContainer, accentContent: inkScheme.onPrimaryContainer)
                         }
                             .transition(.opacity)
                     }
@@ -5482,10 +5479,10 @@ extension NowPlayingView {
                 }
                 .layoutPriority(1)
                 if let tags = model.player.currentTrack?.formatTags, !tags.isEmpty {
-                    FocusInkPair(inked: inkOnControls, scheme: scheme, ink: focusInkedScheme) { s in
-                        FormatTagRow(tags: tags, container: s.secondaryContainer,
-                                     content: s.onSecondaryContainer, accent: spatialTag,
-                                     accentContainer: s.primaryContainer, accentContent: s.onPrimaryContainer)
+                    FocusInkPair(inked: inkOnControls) {
+                        FormatTagRow(tags: tags, container: inkScheme.secondaryContainer,
+                                     content: inkScheme.onSecondaryContainer, accent: spatialTag,
+                                     accentContainer: inkScheme.primaryContainer, accentContent: inkScheme.onPrimaryContainer)
                     }
                         .transition(.opacity)
                 }
