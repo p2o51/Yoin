@@ -15,6 +15,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -61,7 +62,7 @@ class InboxImageRenders {
 
     enum class Screen {
         Found, Playing, Menu, Big, Swap, Words, Playlists, Listed,
-        Unsure, Many, ManyBig,
+        PullKeep, PullSwap, Unsure, Many, ManyBig,
         NoSong, Picked, NoWords,
         Reading, Downloading, NoAccount, Reconnect, Offline, Cleared, Gone,
     }
@@ -131,7 +132,6 @@ class InboxImageRenders {
             phase = Phase.Draw(name)
             settle()
             pictures[name] = rule.keepShot(name, files, lines)
-            File(files, "$name.png").copyTo(File(dir, "kept-$frame-$name.png"), overwrite = true)
         }
         for (screen in screens) {
             phase = Phase.Show(screen)
@@ -140,10 +140,17 @@ class InboxImageRenders {
                 Screen.Menu -> rule.onNodeWithContentDescription(context.getString(R.string.inbox_image_more)).performClick()
                 Screen.Big, Screen.ManyBig ->
                     rule.onRoot().performTouchInput { click(Offset(this.width * .5f, this.height * .12f)) }
+                // Held where it would be let go.
+                Screen.PullKeep, Screen.PullSwap -> rule.onNodeWithText("アイドル").performTouchInput {
+                    val far = 150.dp.toPx() * if (screen == Screen.PullKeep) -1 else 1
+                    down(center)
+                    repeat(10) { moveBy(Offset(far / 10, 0f)) }
+                }
                 else -> Unit
             }
             settle()
             val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+            if (screen == Screen.PullKeep || screen == Screen.PullSwap) rule.onNodeWithText("アイドル").performTouchInput { cancel() }
             File(dir, "picture-$frame-$theme-${screen.name.lowercase()}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -159,7 +166,7 @@ class InboxImageRenders {
     // ---- What each shows ----
 
     private fun state(screen: Screen): InboxImageScreenState = when (screen) {
-        Screen.Found -> post()
+        Screen.Found, Screen.PullKeep, Screen.PullSwap -> post()
         Screen.Playing -> post().copy(nowKey = "idol", playing = true)
         Screen.Menu -> post().copy(namesBy = NamesBy.Cloud)
         Screen.Big -> post()

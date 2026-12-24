@@ -275,16 +275,16 @@ internal val ManySongs = XhsSongs + listOf(
     "羊文学" to "more than words",
 )
 
-/** A long note: twelve songs, one screen and a half of them. */
+/** A long note of an app in its dark theme: twelve songs, one screen and a half of them. */
 @Composable
 internal fun ManyShot(onLine: (String, Rect) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(Color(0xFFE9EEF3)).padding(horizontal = 24.dp, vertical = 36.dp),
+        Modifier.fillMaxWidth().background(Color(0xFF14101C)).padding(horizontal = 24.dp, vertical = 36.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         ManySongs.forEach { (artist, song) ->
             Column {
-                Text(song, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink), modifier = Modifier.line(song, onLine))
+                Text(song, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1ECF7)), modifier = Modifier.line(song, onLine))
                 Text(artist, style = TextStyle(fontSize = 14.sp, color = Grey), modifier = Modifier.line("$song/$artist", onLine))
             }
         }
