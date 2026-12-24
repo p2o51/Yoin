@@ -340,10 +340,15 @@ class LyricsView extends StatelessWidget {
           reserve: (full ? DoodleTokens.oneLineReserve : DoodleTokens.lyricsReserve) + emptyKeysReserve,
           widest: full ? DoodleTokens.maxWidth : DoodleTokens.lyricsWidth,
           spacing: full ? DoodleTokens.gap : DoodleTokens.lyricsGap,
-          alignment: full ? Alignment.center : AlignmentDirectional.topStart,
+          alignment: full
+              ? Alignment.center
+              : oneLine
+              ? AlignmentDirectional.centerStart
+              : AlignmentDirectional.topStart,
           crossAxisAlignment: full ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           child: _withKeys(ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
+            // (the one-line row may be lower than a full line's touch height)
+            constraints: BoxConstraints(minHeight: oneLine ? 0 : 48),
             child: Align(
               alignment: full ? Alignment.center : AlignmentDirectional.centerStart,
               widthFactor: 1,

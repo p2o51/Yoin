@@ -89,7 +89,7 @@ class FocusInkOverlay extends ConsumerWidget {
                   alpha: () => _last(host) * (1 - host.listShown.value) * (upright ? 1 : linePresence.value.clamp(0.0, 1.0)),
                   child: FocusInkTint(
                     host: host,
-                    child: _Spine(host: host, items: items, songKey: playing.songKey, length: strip[3]),
+                    child: _Spine(host: host, items: items, songKey: playing.songKey, thickness: strip[2], length: strip[3]),
                   ),
                 ),
               ),
@@ -151,42 +151,72 @@ double _measure(BuildContext context, InlineSpan text, TextStyle style) {
 }
 
 class _Spine extends StatefulWidget {
-  const _Spine({required this.host, required this.items, required this.songKey, required this.length});
+  const _Spine({
+    required this.host,
+    required this.items,
+    required this.songKey,
+    required this.thickness,
+    required this.length,
+  });
   final FocusInkHost host;
   final List<SpineItem> items;
   final String songKey;
+  final double thickness;
   final double length;
 
   @override
   State<_Spine> createState() => _SpineState();
 }
 
-class _SpineState extends State<_Spine> {
-  double _asked = -1;
+class _SpineState extends State<_Spine> with SingleTickerProviderStateMixin {
+  int _showing = 0;
+
+  /// The ground comes up under the fact it shows, and follows as they turn.
+  late final SpringValue _ink = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+
+  @override
+  void initState() {
+    super.initState();
+    _ink.animation.addListener(_tell);
+  }
+
+  void _tell() => widget.host.spineInk.value = _ink.value;
+
+  @override
+  void didUpdateWidget(_Spine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.songKey != widget.songKey) _showing = 0;
+  }
 
   @override
   void dispose() {
+    _ink.dispose();
     widget.host.spineInk.value = 0;
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // The ground comes up under the longest fact: it needn't move as they turn.
-    final style = Theme.of(context).textTheme.labelLarge!;
-    var longest = 0.0;
-    for (final item in widget.items) {
-      final text = item.label.isEmpty ? item.value : '${item.label}  ${item.value}';
-      longest = math.max(longest, _measure(context, TextSpan(text: text), style));
-    }
-    if (longest != _asked) {
-      _asked = longest;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.host.spineInk.value = longest;
-      });
-    }
+    final item = widget.items[_showing % widget.items.length];
+    final text = item.label.isEmpty ? item.value : '${item.label}  ${item.value}';
+    final set = _measure(context, TextSpan(text: text), Theme.of(context).textTheme.labelLarge!);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _ink.value == 0 ? _ink.snapTo(set) : _ink.animateTo(set);
+    });
     return ExcludeSemantics(
-      child: NowPlayingSpine(items: widget.items, songKey: widget.songKey, length: widget.length),
+      child: ValueListenableBuilder(
+        valueListenable: widget.host.look,
+        builder: (context, look, _) => NowPlayingSpine(
+          items: widget.items,
+          songKey: widget.songKey,
+          length: widget.length,
+          thickness: widget.thickness,
+          // Over the pool the label takes the ink whole: a dark cover's foot leaves small type no room to stand back.
+          quiet: 0.6 + 0.4 * (look?.shown ?? 0).clamp(0.0, 1.0),
+          onCurrent: (i) => setState(() => _showing = i),
+        ),
+      ),
     );
   }
 }

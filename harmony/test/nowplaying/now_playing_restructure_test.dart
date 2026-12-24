@@ -1,6 +1,8 @@
 // Now Playing's restructure (Android PRs #377 / #382 / #383, owner 2026-11-27) on HarmonyOS: the
 // expectations of Android's NowPlayingP0LayoutTest, NowPlayingSingleColumnTest and NowPlayingTwoColumnTest
 // (915 × 412, 851 × 393, 740 × 360, 568 × 320) replayed against the Flutter player.
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,6 +114,15 @@ void _expectOneLineCentred(WidgetTester tester, Size size, {String line = 'line 
 }
 
 void main() {
+  testWidgets('should_setTheArtistRightAfterTheTitle_when_theyShareARow', (tester) async {
+    await _pump(tester, const Size(434, 670));
+    final title = tester.getRect(find.text('Song 0'));
+    final artist = tester.getRect(find.text('Artist 0'));
+    expect(artist.left, greaterThan(title.left));
+    expect(artist.right, lessThan(434 - 24 - 20), reason: 'not at the far end of the row');
+    expect(tester.takeException(), isNull);
+  });
+
   group('dense two columns (phone landscape)', () {
     for (final size in const [Size(915, 412), Size(851, 393), Size(740, 360), Size(568, 320)]) {
       testWidgets('should_layTheDenseTwoColumns_when_${size.width.toInt()}x${size.height.toInt()}', (tester) async {
@@ -137,7 +148,7 @@ void main() {
         // The left column is resolveDenseTwoColumn's width: at least the keys' 272, at most 46 % of the row.
         expect(cover.left, closeTo(NowPlayingChrome.denseFramePadding, 0.5));
         final left = rating.right - cover.left;
-        expect(left, lessThanOrEqualTo(math46(size.width) + 0.5));
+        expect(left, lessThanOrEqualTo(math.max(NowPlayingChrome.denseTransportMin, math46(size.width)) + 0.5));
         final transport = tester.getRect(find.byType(TransportControls));
         expect(
           transport.width - 2 * NowPlayingTokens.columnPadding,

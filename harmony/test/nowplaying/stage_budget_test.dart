@@ -1,4 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/nowplaying/focus_budget.dart';
+import 'package:yoin/nowplaying/now_playing_screen.dart' show stageSpineBand;
+import 'package:yoin/nowplaying/now_playing_spine.dart' show spineBand;
 import 'package:yoin/nowplaying/stage_budget.dart';
 import 'package:yoin/theme/tokens.dart';
 
@@ -112,4 +115,122 @@ void main() {
       expect((v * 2.625 - (v * 2.625).roundToDouble()).abs(), lessThan(1e-6));
     }
   });
+
+  group('a short phone window: the cover gives way to the spine', () {
+    double room(StageColumnBudget b) =>
+        b.stageWidth - 2 * NowPlayingTokens.columnPadding - NowPlayingTokens.phoneRatingColumn - b.cover;
+
+    // Insets: 52 over the player, the 16 floor under it.
+    StageColumnBudget window(double width, double height) =>
+        resolveStageColumnBudget(width: width, height: height - 68, devicePixelRatio: 2);
+
+    test('should_keepFold8Proportions_when_thePcWindowIs434Wide', () {
+      final b = window(434, 738);
+      expect(b.lyricFrame, LyricFrame.oneLine);
+      expect(b.cover, closeTo(434 * 312 / 475, 0.6));
+      expect(room(b), closeTo(45, 0.6));
+      expect(stageSpineBand(b), closeTo(33, 0.6));
+      expect(b.controls, closeTo(148, 1), reason: 'the height the cover gives goes to the gaps');
+      expect(b.accessory, closeTo(68, 1.5));
+      expect(_sum(b), closeTo(670, 0.01));
+    });
+
+    test('should_matchAndroid_when_aFold8OuterWindow', () {
+      final b = window(475, 750);
+      expect(b.cover, 312);
+      expect(stageSpineBand(b), 47);
+      final low = window(420, 640);
+      expect(low.cover, 236, reason: 'the height binds before the width does');
+      expect(stageSpineBand(low), 68, reason: 'under 84 of room the ribbon takes it up to the rating');
+    });
+
+    test('should_leaveTheSpineItsLeastBand_when_360Wide', () {
+      final b = window(360, 640);
+      expect(b.cover, 220);
+      expect(stageSpineBand(b), 24);
+    });
+
+    test('should_neverGoUnderTheFloorForTheSpine_when_veryNarrow', () {
+      expect(shortCoverCap(320), NowPlayingTokens.shortCoverFloor);
+      expect(spineBand(320 - 48 - 56 - 200), 0);
+    });
+
+    test('should_leaveTallPhonesAlone_when_theLyricsAreAList', () {
+      for (final (width, height, cover) in const [(412.0, 828.0, 296.0), (360.0, 720.0, 244.0)]) {
+        final b = resolveStageColumnBudget(width: width, height: height);
+        expect(b.lyricFrame, LyricFrame.list);
+        expect(b.cover, cover);
+        expect(stageSpineBand(b), 0);
+      }
+    });
+
+    test('should_changeSmoothly_when_theWidthGoesFrom400To500', () {
+      var before = window(400, 738);
+      for (var w = 401.0; w <= 500; w++) {
+        final b = window(w, 738);
+        expect(b.cover, inInclusiveRange(before.cover, before.cover + 1.5), reason: 'cover at $w');
+        expect(stageSpineBand(b), greaterThanOrEqualTo(NowPlayingEffectTokens.spineMinWidth), reason: 'band at $w');
+        for (final (name, a, z) in _slots(before, b)) {
+          expect((a - z).abs(), lessThanOrEqualTo(3), reason: '$name at $w');
+        }
+        before = b;
+      }
+    });
+
+    test('should_changeSmoothly_when_theHeightGoesFrom600To900', () {
+      for (final down in [false, true]) {
+        final heights = [for (var h = 600.0; h <= 900; h++) h];
+        StageColumnBudget? before;
+        for (final h in down ? heights.reversed : heights) {
+          final b = resolveStageColumnBudget(
+            width: 434,
+            height: h - 68,
+            devicePixelRatio: 2,
+            previousFrame: before?.lyricFrame,
+          );
+          expect(_sum(b), closeTo(h - 68, 0.01));
+          if (before != null) {
+            expect((b.cover - before.cover).abs(), lessThanOrEqualTo(2), reason: 'cover at $h');
+            // (the list has steps of its own, where its title folds)
+            if (b.lyricFrame == LyricFrame.list && before.lyricFrame == LyricFrame.list) {
+              before = b;
+              continue;
+            }
+            // Only the fold itself may move them, by its 8 of hysteresis.
+            final most = b.lyricFrame == before.lyricFrame ? 3.5 : 8;
+            for (final (name, a, z) in _slots(before, b)) {
+              expect((a - z).abs(), lessThanOrEqualTo(most), reason: '$name at $h');
+            }
+          }
+          before = b;
+        }
+      }
+    });
+
+    test('should_standClearOfBothSides_when_theRoomIsWide', () {
+      expect(spineBand(35), 0);
+      expect(spineBand(36), 24);
+      expect(spineBand(83), 71);
+      expect(spineBand(84), 60);
+      expect(spineBand(160), 136);
+    });
+
+    test('should_neverShrinkTheCoverInFocus_when_theWindowIsShort', () {
+      for (final (w, h) in const [(434.0, 738.0), (475.0, 750.0), (420.0, 640.0), (360.0, 640.0), (400.0, 600.0)]) {
+        final rest = window(w, h);
+        final focus = resolveStageFocus(rest: rest, ink: true)!;
+        expect(focus.cover, greaterThanOrEqualTo(rest.cover), reason: '$w x $h');
+      }
+    });
+  });
 }
+
+/// The slots of two budgets by name; the lyrics with the tab row over them.
+List<(String, double, double)> _slots(StageColumnBudget a, StageColumnBudget b) => [
+  ('topBar', a.topBar, b.topBar),
+  ('coverGap', a.coverGap, b.coverGap),
+  ('lyrics', a.tabs + a.tabGap + a.lyrics, b.tabs + b.tabGap + b.lyrics),
+  ('controls', a.controls, b.controls),
+  ('hero', a.hero, b.hero),
+  ('accessory', a.accessory, b.accessory),
+];
