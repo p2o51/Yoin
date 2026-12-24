@@ -1,5 +1,6 @@
 // Focus on its ink stage in the player: who paints what, the way in and out, its taps, its songs.
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -276,6 +277,93 @@ void main() {
       await b.run(500);
       expect(b.controller.stage.name, 'compact', reason: 'the cover itself still leaves');
       await b.run(1500);
+      await b.close();
+    });
+  }
+
+  testWidgets('No box is drawn round the cover on its way in or out', (tester) async {
+    final b = await pumpInkFocus(
+      tester,
+      size: const Size(406, 849),
+      padding: const EdgeInsets.only(top: 38, bottom: 28),
+      dpr: 1,
+      covers: const [0, 4],
+      positionMs: 13000,
+    );
+    // The largest step near the moving cover's sides: along the row over it (the strip of its ground), beside its
+    // foot, where the picture has run out into the ink (the strip of its outermost pixels), and across the light
+    // band printed from side to side.
+    Future<(double, double, double)> steps() async {
+      final cover = b.stage.cover;
+      final px = await b.picture();
+      double light(int x, int y) {
+        final i = (y * 406 + x.clamp(0, 405)) * 4;
+        return .299 * px[i] + .587 * px[i + 1] + .114 * px[i + 2];
+      }
+
+      double at(double y) => [
+        for (final side in [cover.left, cover.right])
+          for (var x = side.round() - 9; x <= side.round() + 6; x++)
+            (light(x + 3, y.round()) - light(x, y.round())).abs(),
+      ].reduce(math.max);
+      return (at(cover.top - 22), at(cover.bottom + 14), at(cover.top + cover.height * .7));
+    }
+
+    await b.prepared();
+    b.controller.toggleFocus();
+    var seen = 0;
+    for (var i = 0; i < 24; i++) {
+      await b.run(16, step: 16);
+      final e = b.stage.progress;
+      if (e < .15 || e > .5 || i.isOdd) continue;
+      seen++;
+      final (over, foot, _) = await steps();
+      expect(over, lessThan(7.5), reason: 'over the cover, in at $e');
+      expect(foot, lessThan(7.5), reason: 'beside its foot, in at $e');
+    }
+    expect(seen, greaterThan(3));
+    await b.run(900);
+    expect(b.stage.progress, 1);
+    b.controller.toggleFocus();
+    seen = 0;
+    for (var i = 0; i < 12; i++) {
+      await b.run(16, step: 16);
+      final e = b.stage.progress;
+      if (e < .35 || e > .5) continue;
+      seen++;
+      final (_, _, band) = await steps();
+      expect(band, lessThan(70), reason: 'its sides, out at $e');
+    }
+    expect(seen, greaterThan(0));
+    await b.run(900);
+    await b.close();
+  });
+
+  for (final (name, size, padding) in const [
+    ('phone', Size(406, 849), EdgeInsets.only(top: 38, bottom: 28)),
+    ('tablet', Size(800, 1280), EdgeInsets.only(top: 30, bottom: 28)),
+  ]) {
+    testWidgets('On the way out no line runs into the transport coming up: $name', (tester) async {
+      final b = await pumpInkFocus(tester, size: size, padding: padding, positionMs: 13000);
+      await b.open();
+      double transport() => tester.getRect(find.byType(TransportControls).first).top;
+      // the current line's foot over the transport, from the frame its lines have cleared the transport's room
+      double gap() {
+        final line = b.stage.lines.firstWhere((l) => l.rel == 0);
+        return transport() - (2 * line.yCenter - line.y);
+      }
+
+      final settled = gap();
+      b.controller.toggleFocus();
+      var seen = 0;
+      for (var i = 0; i < 30 && b.stage.progress > .1; i++) {
+        await b.run(16, step: 16);
+        if (b.host.lyricsOwned.value <= 0) break;
+        seen++;
+        expect(gap(), greaterThan(settled - .5), reason: 'at ${b.stage.progress}');
+      }
+      expect(seen, greaterThan(3));
+      await b.run(900);
       await b.close();
     });
   }

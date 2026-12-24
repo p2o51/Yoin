@@ -1117,6 +1117,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       if (_ix.reducedFade < 1) own = [for (final l in own) l.copyWith(entryOp: l.entryOp * _ix.reducedFade)];
       if (swapIn) own = _swap.inLines(own, travel);
       own = focusWholeLines(own, lyrics.metrics, drawFrame, controlsShown);
+      // (in a single column the page's transport comes up under them on the way out: left in place, it ran into them)
+      if (en.outward && !reduced && plan.controlsRise > 0) own = focusRisenLines(own, plan.controlsRise * (1 - en.geo));
       final line = lyrics.lineAt(songAt);
       if (line != _lineNow) {
         _lineNow = line;

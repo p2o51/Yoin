@@ -14,6 +14,9 @@ What changes on the way:
    device px; a pass is then the same whether it draws into an image or straight onto the canvas.
  - `uPoolSize` and `uAtlasSize` carry the image sizes the divisions need.
  - The status bar's scrim is measured from the window's top, not from the cover's.
+ - On the way in and out the cover pass draws no box round the moving cover (CARD): past a side that doesn't dissolve
+   there is only the card's own soft edge, not a strip of the outermost pixels as wide as the pass reaches, and past
+   one that dissolves in part the solid ground runs out, until the cover is in its place.
 
 The tables (float offset and size, sampler index) go into lib/nowplaying/focus_ink/ink_shaders.dart between its
 "generated" marks: looking a uniform up by name fails in the fork's release engine.
@@ -47,6 +50,39 @@ SIZES = {
 }
 
 SCRIM_AT = "smoothstep(0., uScrim.z, L.y)"
+
+CARD = [
+    (
+        "  if (outside > .5 && (sideOnly || melt < .002)) {\n",
+        """  // how far past a side that doesn't dissolve, and the card's edge there: soft while the cover moves, the
+  // picture's own once it is in its place
+  float past = -1e3;
+  if (uEdgeM.x < .001) past = max(past, -L.x);
+  if (uEdgeM.y < .001) past = max(past, -L.y);
+  if (uEdgeM.z < .001) past = max(past, L.x - W);
+  if (uEdgeM.w < .001) past = max(past, L.y - H);
+  float placed = 1. - clamp(rc / 16., 0., 1.);
+  float soft = (22. * fr + 16. * melt) * (1. - placed);
+  float own = 1. - smoothstep(-soft, aa + min(8. * fr, 5.), past + max(fib * fr * (1. - placed), 0.));
+  // (gone within the pass's reach, however wide the edge has become toward the foot)
+  ra *= 1. - smoothstep(0., 5., past) * smoothstep(0., .1, melt);
+  if (outside > .5 && melt < .002) {
+""",
+    ),
+    ("  if (outside < .5 && (eB0 > ", "  if ((outside < .5 || sideOnly) && (eB0 > "),
+    ("float ta = mix(ra, 1., melt)", "float ta = mix(ra, own, melt)"),
+    (
+        "min(mix(1., uv.x, uEdgeM.x), mix(1., uv.y, uEdgeM.y)))), uSolid), melt);",
+        "min(mix(1., uv.x, uEdgeM.x), mix(1., uv.y, uEdgeM.y)))) * ground, uSolid) * own, melt);",
+    ),
+    (
+        "  a = mix(ra, mix(mix(a, fringe, .74), ",
+        """  // (the solid ground past a side that dissolves in part: none of it until the cover is in its place)
+  float over = max(max(-L.x, L.x - W), max(-L.y, L.y - H));
+  float ground = 1. - smoothstep(0., 20., over) * (1. - smoothstep(.6, 1., placed));
+  a = mix(ra, mix(mix(a, fringe, .74), """,
+    ),
+]
 
 
 def fragments(src):
@@ -90,6 +126,8 @@ def replaced(code, old, new, times):
 def convert(code, name):
     if name == "cover":
         code = replaced(code, SCRIM_AT, "smoothstep(0., uScrim.z, P.y / uPx)", 2)
+        for old, new in CARD:
+            code = replaced(code, old, new, 1)
     code = textures(code).replace("uniform shader ", "uniform sampler2D ")
     code = code.replace("uniform vec4 uPoolScale;", "uniform vec4 uPoolScale;\nuniform vec4 uPoolSize;", 1)
     code = code.replace("uniform sampler2D uAtlasB;", "uniform sampler2D uAtlasB;\nuniform vec4 uAtlasSize;", 1)
