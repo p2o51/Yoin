@@ -155,14 +155,12 @@ internal fun <K : Any> SharePreviewSwap(
                 held.tone,
                 layer,
                 Modifier
-                    // A card wider than the ground is as narrow as it, and one that is still taller keeps its head on
-                    // the ground's top edge: centred, it would lose it.
+                    // A card larger than the ground goes with it, whole: cut by it, its last lines were sliced through.
                     .graphicsLayer {
                         val pose = if (!reduced && swapping()) swap.shownPose() else null
-                        val fit = if (pose == null || size.width <= 0f) 1f else (pose.width / size.width).coerceAtMost(1f)
+                        val fit = pose?.fitOf(size) ?: 1f
                         scaleX = fit
                         scaleY = fit
-                        translationY = if (pose == null) 0f else ((size.height * fit - pose.height) / 2f).coerceAtLeast(0f)
                     }
                     .clip(if (format(shown) == LyricsShareFormat.Story) YoinContainerShapes.Card else YoinContainerShapes.Panel)
                     .onSizeChanged { swap.sizes[shown] = it }
@@ -207,6 +205,10 @@ internal data class GroundPose(val width: Float, val height: Float, val corner: 
         stop(height, from.height, to.height),
         stop(corner, from.corner, to.corner),
     )
+
+    /** How much smaller a card of [size] has to be to stand in this pose whole; never larger than it is. */
+    fun fitOf(size: Size): Float =
+        if (size.width <= 0f || size.height <= 0f) 1f else minOf(1f, width / size.width, height / size.height)
 
     private fun stop(value: Float, from: Float, to: Float): Float =
         if (to >= from) value.coerceAtMost(to) else value.coerceAtLeast(to)

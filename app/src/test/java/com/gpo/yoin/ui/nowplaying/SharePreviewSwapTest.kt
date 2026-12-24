@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
@@ -131,6 +132,15 @@ class SharePreviewSwapTest {
         assertOneColour(frames(6))
         tall = false
         assertOneColour(frames(40))
+    }
+
+    @Test
+    fun a_card_larger_than_the_ground_goes_with_it_whole() {
+        val pose = GroundPose(200f, 120f, 8f)
+        assertEquals("a taller one", 1f / 3f, pose.fitOf(Size(200f, 360f)), 0.001f)
+        assertEquals("a wider one", 0.5f, pose.fitOf(Size(400f, 120f)), 0.001f)
+        assertEquals("a smaller one stays as it is", 1f, pose.fitOf(Size(100f, 60f)), 0f)
+        assertEquals("not laid out yet", 1f, pose.fitOf(Size.Zero), 0f)
     }
 
     @Test

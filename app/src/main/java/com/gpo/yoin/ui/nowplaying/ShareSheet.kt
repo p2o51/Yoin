@@ -928,6 +928,13 @@ private fun ThumbFormatSwap(
     }
     // The card's height at the thumbnail's width, as it was last laid out; read in draw only.
     val cardHeight = remember { mutableIntStateOf(0) }
+    // Read in draw only.
+    val ground = { of: Size ->
+        val part = story.value.coerceIn(0f, 1f)
+        val storyWidth = of.height * (LyricsStoryDesignSize.width / LyricsStoryDesignSize.height)
+        val card = cardHeight.intValue.toFloat().takeIf { it > 0f }?.coerceAtMost(of.height) ?: of.height
+        Size(of.width + (storyWidth - of.width) * part, card + (of.height - card) * part)
+    }
     transition.AnimatedContent(
         transitionSpec = { TakingTurns },
         modifier = Modifier.drawWithContent {
@@ -936,10 +943,7 @@ private fun ThumbFormatSwap(
                 return@drawWithContent
             }
             val part = story.value.coerceIn(0f, 1f)
-            val storyWidth = size.height * (LyricsStoryDesignSize.width / LyricsStoryDesignSize.height)
-            val width = size.width + (storyWidth - size.width) * part
-            val card = cardHeight.intValue.toFloat().takeIf { it > 0f }?.coerceAtMost(size.height) ?: size.height
-            val height = card + (size.height - card) * part
+            val (width, height) = ground(size)
             val left = (size.width - width) / 2f
             drawRect(lerp(cardGround, storyGround, part), topLeft = Offset(left, 0f), size = Size(width, height))
             clipRect(left = left, top = 0f, right = left + width, bottom = height) { this@drawWithContent.drawContent() }
@@ -950,7 +954,19 @@ private fun ThumbFormatSwap(
             modifier = takesTurns(ShareSwapMillis, reduced)
                 // Its own colour over the whole ground, or the image's edge would show in it.
                 .drawBehind { if (!reduced && transition.currentState != transition.targetState) drawRect(ownGround) },
-        ) { image(shown) { cardHeight.intValue = it } }
+        ) {
+            Box(
+                // The image goes with the ground, whole: cut by it, its words were sliced at the sides.
+                modifier = Modifier.graphicsLayer {
+                    if (reduced || transition.currentState == transition.targetState || size.minDimension <= 0f) return@graphicsLayer
+                    val now = ground(size)
+                    val fit = if (shown == LyricsShareFormat.Story) now.height / size.height else now.width / size.width
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    scaleX = fit.coerceAtMost(1f)
+                    scaleY = fit.coerceAtMost(1f)
+                },
+            ) { image(shown) { cardHeight.intValue = it } }
+        }
     }
 }
 
