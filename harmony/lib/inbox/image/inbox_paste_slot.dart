@@ -19,6 +19,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../nowplaying/overlay_controller.dart' show NowPlayingOverlayScope;
 import '../../platform/openin/open_in_host.dart';
+import '../../theme/tokens.dart';
+
+/// A drop-area pill's measures here: what the pill is laid out with, and what the platform's button is told.
+InboxPasteLook inboxDropPillLook(BuildContext context) {
+  final label = Theme.of(context).textTheme.labelLarge!;
+  return InboxPasteLook(
+    fontSize: MediaQuery.textScalerOf(context).scale(label.fontSize!),
+    fontWeight: label.fontWeight!.value,
+    iconSize: InboxDropTokens.pillIcon,
+    gap: InboxDropTokens.pillGap,
+    padding: InboxDropTokens.pillPadding,
+  );
+}
 
 class InboxPasteSlot extends ConsumerStatefulWidget {
   const InboxPasteSlot({super.key, required this.child, required this.onPasted});
@@ -40,7 +53,7 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
   ModalRoute<Object?>? _route;
   Object? _playerController;
   Listenable? _player;
-  (Rect, Color, Color)? _placed;
+  (Rect, Color, Color, InboxPasteLook)? _placed;
 
   /// Where the slot was in the last frame.
   Rect? _last;
@@ -166,10 +179,11 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
       }
     }
     final scheme = Theme.of(context).colorScheme;
-    final placed = (rect, scheme.primary, scheme.onPrimary);
+    final look = inboxDropPillLook(context);
+    final placed = (rect, scheme.primary, scheme.onPrimary, look);
     if (placed == _placed) return;
     _placed = placed;
-    unawaited(_host.showInboxPaste(rect, background: scheme.primary, foreground: scheme.onPrimary));
+    unawaited(_host.showInboxPaste(rect, background: scheme.primary, foreground: scheme.onPrimary, look: look));
   }
 
   void _hide() {

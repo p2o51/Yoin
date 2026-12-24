@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
@@ -24,6 +26,7 @@ import '../support/library_fake_source.dart';
 /// The system Paste button as the drop area sees it: where it was put, and what it reads.
 class _PasteHost implements OpenInHost {
   final shown = <Rect>[];
+  final looks = <InboxPasteLook>[];
   int hides = 0;
   final reads = StreamController<InboxPaste>.broadcast();
 
@@ -46,8 +49,16 @@ class _PasteHost implements OpenInHost {
   @override
   Future<void> hidePaste() async {}
   @override
-  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground}) async =>
-      shown.add(rect);
+  Future<void> showInboxPaste(
+    Rect rect, {
+    required Color background,
+    required Color foreground,
+    required InboxPasteLook look,
+  }) async {
+    shown.add(rect);
+    looks.add(look);
+  }
+
   @override
   Future<void> hideInboxPaste() async => hides++;
 }
@@ -70,7 +81,10 @@ Future<ProviderContainer> _pump(WidgetTester tester, InboxRepository repository,
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(theme: yoinTheme(Brightness.light), home: const Scaffold(body: LibraryScreen())),
+      child: MaterialApp(
+        theme: yoinTheme(Brightness.light),
+        home: const Scaffold(body: LibraryScreen()),
+      ),
     ),
   );
   container.read(libraryInboxOnProvider.notifier).set(true);
@@ -196,6 +210,57 @@ void main() {
     expect(host.hides, greaterThan(hides));
   });
 
+  for (final textScale in [1.0, 1.3]) {
+    testWidgets('should_giveTheSystemPasteButtonThePillsOwnMeasures_when_textIsScaled_$textScale', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final host = _PasteHost();
+      addTearDown(host.reads.close);
+      await _pump(tester, _repository(), host: host);
+
+      // What the pill draws, measured: the button that comes up over it must be neither bigger nor closer set.
+      final look = host.looks.last;
+      final label = find.text('Paste');
+      final pill = tester.getRect(find.ancestor(of: label, matching: find.byType(FilledButton)));
+      final icon = tester.getRect(
+        find.descendant(
+          of: find.ancestor(of: label, matching: find.byType(FilledButton)),
+          matching: find.byType(Icon),
+        ),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: label, matching: find.byType(RichText)),
+      );
+      final style = paragraph.text.style!;
+      expect(host.shown.last.height, pill.height);
+      expect(icon.width, look.iconSize);
+      expect(icon.left - pill.left, closeTo(look.padding, 0.01));
+      expect(tester.getRect(label).left - icon.right, closeTo(look.gap, 0.01));
+      expect(pill.right - tester.getRect(label).right, closeTo(look.padding, 0.01));
+      expect(paragraph.textScaler.scale(style.fontSize!), look.fontSize);
+      expect(style.fontWeight!.value, look.fontWeight);
+    });
+  }
+
+  test('should_drawTheSystemPasteButtonWithThoseMeasures_onTheArkTsSide', () {
+    final plugin = File('ohos/entry/src/main/ets/yoin/openin/OpenInPlugin.ets').readAsStringSync();
+    final page = File('ohos/entry/src/main/ets/pages/Index.ets').readAsStringSync();
+    final button = page.substring(page.lastIndexOf('PasteButton({'), page.indexOf('OpenInHost.onInboxPasteClick'));
+    const attributes = {
+      'fontSize': 'FontSize',
+      'fontWeight': 'FontWeight',
+      'iconSize': 'IconSize',
+      'gap': 'Gap',
+      'padding': 'Padding',
+    };
+    for (final MapEntry(key: argument, value: name) in attributes.entries) {
+      expect(plugin, contains("call.argument('$argument')"));
+      expect(plugin, contains("'yoinInboxPaste$name'"));
+      expect(page, contains("@StorageLink('yoinInboxPaste$name')"));
+      expect(button, contains('this.inboxPaste$name'));
+    }
+  });
+
   testWidgets('should_keepTheSystemPasteButtonOnItsSlot_when_thePageFadesMovesOrChangesColour', (tester) async {
     final host = _PasteHost();
     addTearDown(host.reads.close);
@@ -230,7 +295,10 @@ void main() {
               valueListenable: pose,
               builder: (_, p, child) => Opacity(
                 opacity: p.opacity,
-                child: Padding(padding: EdgeInsets.only(left: p.left), child: child),
+                child: Padding(
+                  padding: EdgeInsets.only(left: p.left),
+                  child: child,
+                ),
               ),
               child: page,
             ),

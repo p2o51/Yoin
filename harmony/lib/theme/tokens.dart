@@ -3609,3 +3609,11 @@ abstract final class MagicSharingTipTokens {
   static const double friendsGroupAlignment = 0.2;
   static const int settingsScrollMs = 900;
 }
+
+/// The Inbox drop area's pills (Android InboxScrapbook.kt DropPill): 粘贴 and its fellows.
+abstract final class InboxDropTokens {
+  static const double pillHeight = 48;
+  static const double pillPadding = 16;
+  static const double pillIcon = 18;
+  static const double pillGap = 8;
+}
