@@ -162,6 +162,7 @@ import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
+import com.gpo.yoin.ui.component.StagedRevealLatch
 import com.gpo.yoin.ui.component.rememberStagedReveal
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -326,6 +327,8 @@ internal fun HomeEditorialContent(
     activityHeroMinutes: Int? = null,
     activityHeroVersion: String? = null,
     activityHeroExplicit: Boolean = false,
+    // The first reveal plays once per app start, not on each return from Library (null: once per composition).
+    revealLatch: StagedRevealLatch? = null,
     recentlyAddedTracks: List<Track> = emptyList(),
     recentlyAddedAlbums: List<Album> = emptyList(),
     rediscover: List<HomeRediscoverItem> = emptyList(),
@@ -580,9 +583,9 @@ internal fun HomeEditorialContent(
     val shouldExtractBackdropColors = allowBackdropPalette && !listState.isScrollInProgress
 
     // Cold-start "启幕": one staged reveal for the above-the-fold sections
-    // (hero bento → widget grid → recently added). Once per process per key —
-    // rememberSaveable survives the covered-shell pause, so returning from a
-    // detail page never replays it (motion audit: no repeat-visit staggers).
+    // (hero bento → widget grid → recently added). Once per app start:
+    // rememberSaveable survives the covered-shell pause (a detail page), the
+    // latch survives Library, where Home leaves the composition.
     // Gated on content arrival: the feed loads async, and a reveal fired
     // against the loading spinner is a reveal nobody sees.
     val firstReveal = rememberStagedReveal(
@@ -597,6 +600,7 @@ internal fun HomeEditorialContent(
             playlists = playlists,
             memoryPill = memoryPill
         ),
+        latch = revealLatch,
     )
     // Rediscover's "Not played in Yoin for …" is read against the moment its
     // list arrived; day-scale copy doesn't need a ticking clock.
