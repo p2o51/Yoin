@@ -33,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -282,6 +283,16 @@ class FocusInkHost {
 
     /** The stage's own progress (0 rest .. 1 focus), for the background's "pool covers the screen" test. */
     var stageProgress by mutableFloatStateOf(0f)
+
+    /**
+     * How far the app's own text and keys over the pool have taken its ink. Read in composition, so derived: past
+     * either end of its stretch the stage's progress no longer recomposes them.
+     */
+    val textShown: Float by derivedStateOf {
+        // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
+        val t = (((if (poolActive) stageProgress else 0f) - 0.25f) / 0.5f).coerceIn(0f, 1f)
+        t * t * (3f - 2f * t)
+    }
 
     /** focus-entry: how far the app's chrome (top bar, tabs, Queue / Write) has gone (by .30 s of the script). */
     var entryChrome by mutableFloatStateOf(0f)

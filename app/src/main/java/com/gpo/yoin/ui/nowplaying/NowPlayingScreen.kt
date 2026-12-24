@@ -3218,11 +3218,13 @@ private fun TwoColumnPlayingContent(
     // round 7c: on the stage's clock — hidden only once the stage is well in (past .7), shown again as the
     // cover comes home (not at the frame the mode flips)
     val barsWereHidden = remember { booleanArrayOf(false) }
-    val stageNow = focusInkHost?.stageProgress ?: if (inFocus) 1f else 0f
+    // (only the crossing recomposes: read raw, the whole page did on every frame of the stage)
+    val hostDeep by remember(focusInkHost) { derivedStateOf { focusInkHost != null && focusInkHost.stageProgress > 0.7f } }
+    val stageDeep = if (focusInkHost == null) inFocus else hostDeep
     val barsHidden = if (inFocus) {
-        focusOffered && focusIdleEligible && focusIdle.idle && stageNow > 0.7f
+        focusOffered && focusIdleEligible && focusIdle.idle && stageDeep
     } else {
-        barsWereHidden[0] && stageNow > 0.7f
+        barsWereHidden[0] && stageDeep
     }
     barsWereHidden[0] = barsHidden
     FocusStatusBarsHidden(hidden = barsHidden)
@@ -7316,7 +7318,7 @@ private const val FocusLyricTapIdleMs = 2_000L
 @Composable
 internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
     val host = LocalFocusInkHost.current ?: return base
-    val shown = host.textShown()
+    val shown = host.textShown
     val tone = if (dim) host.textDim else host.textTitle
     if (shown <= 0.001f || tone == Color.Unspecified) return base
     return androidx.compose.ui.graphics.lerp(base, tone, shown)
@@ -7324,15 +7326,7 @@ internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
 
 /** How far type over Focus's pool has taken its ink: 0 outside Focus, 1 in it. */
 @Composable
-internal fun focusTextShown(): Float = LocalFocusInkHost.current?.textShown() ?: 0f
-
-/** How far the app's own text and keys over the pool have taken its ink. */
-private fun FocusInkHost.textShown(): Float {
-    // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
-    val p = if (poolActive) stageProgress else 0f
-    val t = ((p - 0.25f) / 0.5f).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
+internal fun focusTextShown(): Float = LocalFocusInkHost.current?.textShown ?: 0f
 
 /** A transport key's fill and glyph: [base] outside Focus, [pick]'s ink in it, on the same clock as the title's. */
 @Composable
@@ -7342,7 +7336,7 @@ internal fun rememberFocusKeyColors(base: KeyColors, pick: (FocusKeyInks) -> Foc
     // (another cover's ink, or a play mode that lights up, comes in over the effects spring)
     val fill by animateColorAsState(Color(key.fill.toArgb()), YoinMotion.defaultEffectsSpec(), label = "focusKeyFill")
     val glyph by animateColorAsState(Color(key.glyph.toArgb()), YoinMotion.defaultEffectsSpec(), label = "focusKeyGlyph")
-    val shown = host.textShown()
+    val shown = host.textShown
     if (shown <= 0.001f) return base
     return KeyColors(
         androidx.compose.ui.graphics.lerp(base.fill, fill, shown),
