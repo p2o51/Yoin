@@ -124,6 +124,8 @@ struct ServiceSetupView: View {
         .onAppear {
             if adding, let s = request.service { service = s }
             fill()
+            // The page says how the server is: asked again when it didn't answer last time.
+            model.session.recheck()
             apple.refreshAuthorization()
         }
         .onChange(of: address) { error = nil; testResult = nil }
@@ -137,7 +139,7 @@ struct ServiceSetupView: View {
                 profiles.remove(p.id)
             }
         } message: {
-            Text("“\(editing?.title ?? "")” will be removed from Yoin. Your ratings, notes and history stay.")
+            Text(profiles.removalMessage(editing))
         }
     }
 

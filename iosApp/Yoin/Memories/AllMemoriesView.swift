@@ -395,11 +395,21 @@ struct AllMemoriesView: View {
     private func list(_ items: [LedgerItem], _ state: LedgerState) -> some View {
         LazyVStack(spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                Button { open(item.albumRef, state, from: item.id) } label: { songLine(item, state) }
-                    .buttonStyle(.plain).pointerHighlight()
+                listRow(item, state)
                     .background(app.surfaceBright, in: CloudSyncView.segment(i, items.count))
                     .accountSwitchNotice(switchGate, anchor: item.id)
             }
+        }
+    }
+
+    /// A row of the list: a button to its album, or, with no album known, the line alone (nothing to open).
+    @ViewBuilder
+    private func listRow(_ item: LedgerItem, _ state: LedgerState) -> some View {
+        if item.albumRef == nil {
+            songLine(item, state)
+        } else {
+            Button { open(item.albumRef, state, from: item.id) } label: { songLine(item, state) }
+                .buttonStyle(.plain).pointerHighlight()
         }
     }
 
@@ -611,6 +621,7 @@ struct AllMemoriesView: View {
             .contentShape(.rect(cornerRadius: 24))
         }
         .buttonStyle(PressScale())
+        .disabled(e.album == nil)
         .accountSwitchNotice(switchGate, anchor: anchor)
         .padding(.vertical, 8)
     }
@@ -713,8 +724,7 @@ struct AllMemoriesView: View {
             guard let p = state.profile(album.account) else { return }
             switchGate.request(from: anchor, account: p.name, subject: album.name, opensAlbum: true) {
                 Task {
-                    await model.profiles.switchTo(p.id)
-                    guard model.profiles.active?.id == p.id else { return }
+                    guard await model.profiles.switchOrSay(p.id) else { return }
                     source.reload(model: model)
                     open(album, source.state ?? state0, from: anchor)
                 }

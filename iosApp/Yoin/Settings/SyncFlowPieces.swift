@@ -150,8 +150,10 @@ struct SyncFlowKit {
     }
 
     /// A titled group of rows as segments (20 outer / 4 inner corners); [trailing] sits right of the title.
-    func group(_ title: String?, trailing: String? = nil, rows: [AnyView]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// [ids], one a row, for rows that come and go: the one removed fades and those under it close up.
+    func group(_ title: String?, trailing: String? = nil, rows: [AnyView], ids: [String]? = nil) -> some View {
+        let names = ids.flatMap { $0.count == rows.count ? $0 : nil } ?? rows.indices.map(String.init)
+        return VStack(alignment: .leading, spacing: 8) {
             if let title {
                 HStack {
                     Text(title)
@@ -166,11 +168,12 @@ struct SyncFlowKit {
                 .padding(.horizontal, 8)
             }
             VStack(spacing: 2) {
-                ForEach(rows.indices, id: \.self) { i in
+                ForEach(Array(names.enumerated()), id: \.element) { i, _ in
                     rows[i]
                         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
                         .background(app.surfaceBright, in: CloudSyncView.segment(i, rows.count))
                         .clipShape(CloudSyncView.segment(i, rows.count))
+                        .transition(.opacity)
                 }
             }
         }

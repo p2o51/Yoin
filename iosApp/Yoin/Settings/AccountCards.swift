@@ -58,7 +58,7 @@ struct AccountsSection: View {
                 if let p = confirmRemove { profiles.remove(p.id) }
             }
         } message: {
-            Text("“\(confirmRemove?.title ?? "")” will be removed from Yoin. Your ratings, notes and history stay.")
+            Text(profiles.removalMessage(confirmRemove))
         }
     }
 

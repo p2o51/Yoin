@@ -262,12 +262,7 @@ extension AppModel {
                 // Under way or landed: the pick goes up (Android stillSwitching).
                 profiles.switchingTo == id || profiles.activeId == id
             }) {
-                Task {
-                    await profiles.switchTo(id)
-                    if AccountCardLogic.switchFailed(picked: id, activeAfter: profiles.activeId) {
-                        PlaylistActions.shared.show(String(localized: "Couldn't switch account"))
-                    }
-                }
+                Task { await profiles.switchOrSay(id) }
             }
         case .settings:
             if switcher.takesInput { switcher.close { [self] in openSettings() } }

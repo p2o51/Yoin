@@ -207,6 +207,49 @@ final class NeoDBTests: XCTestCase {
         XCTAssertFalse(pending.entry(provider: "subsonic", albumId: "al-1")?.isDirty ?? false)
     }
 
+    private let mention = "[@Heartbeat](yoin:track/subsonic:s-1?a=NTsKi&al=REEF&acc=http%3A%2F%2F127.0.0.1%3A4995)"
+
+    func test_should_sendPlainWords_when_aShortCommentHasMentionsAndMarkdown() async throws {
+        given(rating: 0, review: "**Best** one is \(mention)", ratingDirty: false, reviewDirty: true)
+        try await service().push(album)
+        XCTAssertEqual(try markBody()["comment_text"] as? String, "Best one is Heartbeat")
+        XCTAssertEqual(count("POST", "/api/me/review/item/uuid-1"), 0)
+    }
+
+    func test_should_judgeLengthOnTheWords_when_aLinkMakesTheTextLong() async throws {
+        let review = String(repeating: "a", count: neoDBShortCommentMax - 10) + " " + mention
+        XCTAssertGreaterThan(review.count, neoDBShortCommentMax)
+        given(rating: 0, review: review, ratingDirty: false, reviewDirty: true)
+        try await service().push(album)
+        XCTAssertEqual(count("POST", "/api/me/review/item/uuid-1"), 0)
+        XCTAssertTrue(try XCTUnwrap(markBody()["comment_text"] as? String).hasSuffix(" Heartbeat"))
+    }
+
+    func test_should_nameMentionsAndKeepMarkdown_when_theReviewIsLong() async throws {
+        let long = String(repeating: "长", count: neoDBShortCommentMax)
+        given(rating: 0, review: "**\(long)** \(mention)", ratingDirty: false, reviewDirty: true)
+        try await service().push(album)
+        let review = try XCTUnwrap(Stub.requests.last { $0.method == "POST" && $0.path == "/api/me/review/item/uuid-1" })
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: review.body) as? [String: Any])
+        XCTAssertEqual(body["body"] as? String, "**\(long)** Heartbeat")
+    }
+
+    func test_should_keepMentionsHere_when_neoDBHoldsWhatWasSent() async throws {
+        let local = "**Best** one is \(mention)"
+        given(rating: 7, review: local, ratingDirty: false, reviewDirty: false,
+              remote: #"{"shelf_type":"complete","visibility":0,"rating_grade":7,"comment_text":"Best one is Heartbeat"}"#)
+        Stub.route("GET /api/me/review/item/uuid-1", status: 404, body: "")
+        let kept = try await service().pull(album)
+        XCTAssertEqual(kept?.review, local)
+        XCTAssertEqual(kept?.reviewUpdatedAt, 1)
+
+        // Edited on the web: the web's words win.
+        Stub.route("GET /api/me/shelf/item/uuid-1", status: 200,
+                   body: #"{"shelf_type":"complete","visibility":0,"rating_grade":7,"comment_text":"Changed on the web"}"#)
+        let changed = try await service().pull(album)
+        XCTAssertEqual(changed?.review, "Changed on the web")
+    }
+
     func test_should_keepTheWebsComment_when_onlyTheRatingChanged() async throws {
         given(rating: 9, review: "anything", ratingDirty: true, reviewDirty: false)
 
