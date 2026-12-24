@@ -95,6 +95,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.LetterCoverFace
 import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.hideFully
 import com.gpo.yoin.ui.component.rememberLetterCoverColors
 import com.gpo.yoin.ui.settings.monogramOf
 import com.gpo.yoin.ui.component.MetaLine
@@ -155,14 +156,14 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
     val leave: () -> Unit = {
         if (!leaving) {
             leaving = true
-            scope.launch { sheetState.hide() }.invokeOnCompletion { actions.onDismiss() }
+            scope.launch { sheetState.hideFully() }.invokeOnCompletion { actions.onDismiss() }
         }
     }
     // Medium and wider: a 560dp column (a dialog's width), not a list stretched across a tablet.
     val wide = LocalYoinWindowInfo.current.isWidthAtLeastMedium
     YoinModalBottomSheet(
         // A swipe, the scrim or back: the staged changes are written (dismiss = Done).
-        onDismissRequest = actions.onDismiss,
+        onDismissRequest = { if (!leaving) actions.onDismiss() },
         sheetState = sheetState,
         sheetMaxWidth = if (wide) WideSheetWidth else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.hideFully
 import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -105,19 +106,25 @@ internal fun NewNameSheet(
     val trimmed = name.trim()
     val focus = remember { FocusRequester() }
     val wide = LocalYoinWindowInfo.current.isWidthAtLeastMedium
+    // Closing, by 创建 or Esc: nothing else closes it again, or makes the playlist twice.
+    var leaving by remember { mutableStateOf(false) }
     fun create() {
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty() || leaving) return
+        leaving = true
         haptics.performConfirm()
         val picked = trimmed
         // The sheet sinks first, then the playlist is made (and Library's toast says so).
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onCreate(picked) }
+        scope.launch { sheetState.hideFully() }.invokeOnCompletion { onCreate(picked) }
     }
     // Esc from a hardware keyboard closes the sheet as back does (the sheet's window doesn't turn Esc into back).
     fun dismiss() {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+        if (leaving) return
+        leaving = true
+        scope.launch { sheetState.hideFully() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
     }
     YoinModalBottomSheet(
-        onDismissRequest = onDismiss,
+        // The scrim tapped on the way down: what closes it already is told when it is down.
+        onDismissRequest = { if (!leaving) onDismiss() },
         sheetState = sheetState,
         sheetMaxWidth = if (wide) NewNameSheetWideWidth else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

@@ -106,9 +106,18 @@ internal fun rememberSheetLeaving(sheetState: SheetState): Boolean {
     return presence?.leaving == true
 }
 
+/**
+ * [SheetState.hide] for a sheet that closes itself, paced as a [SheetPresence]'s is: what the tap started (a page
+ * behind the sheet) holds the way down, it does not skip it. A finger on the sheet still stops it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+internal suspend fun SheetState.hidePaced() {
+    withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { hide() }
+}
+
 /** Down all the way: a finger already on the sheet cancels a hide, so it starts again once that lets go. */
 @OptIn(ExperimentalMaterial3Api::class)
-private suspend fun SheetState.hideFully() {
+internal suspend fun SheetState.hideFully() {
     // The target too: closed in the middle of its rise it is not "visible" yet, and would drop.
     while (isVisible || targetValue != SheetValue.Hidden) {
         try {
