@@ -14,6 +14,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -113,6 +114,44 @@ class AskGeminiBarMotionTest {
         assertEquals(rest, sending.last())
         state = AskBarState.Idle
         assertTrue(tops().all { it == rest })
+    }
+
+    /** Opening and closing with nothing typed: the bar's words are the field's placeholder, one text on its way. */
+    @Test
+    fun the_words_move_between_the_row_and_the_field() {
+        show(AskBarState.Idle)
+        fun words() = rule.onAllNodesWithTag(AskMovingWordsTag, useUnmergedTree = true).fetchSemanticsNodes()
+            .singleOrNull()?.boundsInRoot?.topLeft
+        fun way() = List(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            words()
+        }.dropWhile { it == null }
+
+        state = AskBarState.Focused
+        val down = way()
+        assertTrue("under way: $down", down.filterNotNull().size > 5)
+        assertEquals("the field has its own at rest", null, down.last())
+        assertTrue("down: $down", down.filterNotNull().zipWithNext().all { (a, b) -> b.y >= a.y && b.x <= a.x })
+
+        state = AskBarState.Idle
+        val up = way()
+        assertTrue("under way: $up", up.filterNotNull().size > 5)
+        assertEquals("the row has its own at rest", null, up.last())
+        assertEquals("ends where it set out", down.filterNotNull().first().y, up.filterNotNull().last().y, 1f)
+        assertEquals("ends where it set out", down.filterNotNull().first().x, up.filterNotNull().last().x, 1f)
+    }
+
+    @Test
+    fun a_question_being_sent_takes_no_words_along() {
+        show(AskBarState.Focused)
+        rule.onNode(hasSetTextAction()).performTextInput("Who wrote this?")
+        state = AskBarState.Loading("Who wrote this?")
+        repeat(20) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            assertTrue(rule.onAllNodesWithTag(AskMovingWordsTag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        }
     }
 
     @Test

@@ -383,8 +383,8 @@ internal fun DesktopShellHost(
             edit = shown.queueEdit,
             shuffling = shown.playMode.shuffle,
             onItemClick = { index ->
-                nowPlayingViewModel.skipToQueueItem(index)
                 showQueue = false
+                nowPlayingViewModel.skipToQueueItem(index)
             },
             editor = remember(nowPlayingViewModel) {
                 QueueEditActions(

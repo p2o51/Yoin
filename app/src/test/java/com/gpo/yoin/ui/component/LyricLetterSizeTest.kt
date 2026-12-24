@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.nowplaying.LyricLine
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -66,6 +67,49 @@ class LyricLetterSizeTest {
         }
         assertEquals("the line just sung, at rest", 14f * 0.94f, leaving.last(), 0.05f)
         assertEquals("the new current line, at rest", 16f, arriving.last(), 0.05f)
+    }
+
+    /** Weight, line height and place go with the size: no step of any of them is more than a small part of the whole. */
+    @Test
+    fun should_takeTheNewStyleInSmallSteps_whenTheLineMovesOn() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                LyricsDisplay(
+                    lyrics = LINES.mapIndexed { i, text -> LyricLine(startMs = i * 5_000L, text = text) },
+                    positionMs = { positionMs },
+                    modifier = Modifier.width(320.dp).height(180.dp),
+                )
+            }
+        }
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.waitForIdle()
+        val gap = { middle(LINES[2]) - middle(LINES[1]) }
+        positionMs = 10_100L
+        val weights = mutableListOf(style(LINES[2]).fontWeight!!.weight)
+        val gaps = mutableListOf(gap())
+        repeat(60) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            weights += style(LINES[2]).fontWeight!!.weight
+            gaps += gap()
+        }
+        assertEquals("one cut at a time", listOf(400, 450, 500, 550, 600), weights.distinct())
+        val jump = gaps.zipWithNext { a, b -> abs(b - a) }.max()
+        assertTrue("the lines do not jump: $jump in $gaps", jump < 1.6f)
+    }
+
+    private fun style(text: String): TextStyle {
+        val results = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText(text).fetchSemanticsNode().config
+            .getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!.invoke(results)
+        return results.single().layoutInput.style
+    }
+
+    private fun middle(text: String): Float {
+        val coordinates = rule.onNodeWithText(text).fetchSemanticsNode().layoutInfo.coordinates
+        val root = generateSequence(coordinates) { it.parentLayoutCoordinates }.last()
+        return root.localBoundingBoxOf(coordinates, clipBounds = false).center.y
     }
 
     /** The letters' size on screen, in sp: the style laid out times the scale it is drawn at. */

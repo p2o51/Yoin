@@ -131,12 +131,8 @@ internal fun RatingClearSlot(
         Box(
             modifier = Modifier.graphicsLayer {
                 val a = armed.value.coerceIn(0f, 1f)
-                alpha = (1f - a * if (reduced) 1f else 2.2f).coerceIn(0f, 1f)
-                if (!reduced) {
-                    val s = 1f - 0.4f * a
-                    scaleX = s
-                    scaleY = s
-                }
+                // Gone early, and never smaller than the body behind it: its own disc would show inside that one.
+                alpha = (1f - a * if (reduced) 1f else 4f).coerceIn(0f, 1f)
             },
         ) { content() }
         // In front: the trash can grows in; over the button it turns onError.

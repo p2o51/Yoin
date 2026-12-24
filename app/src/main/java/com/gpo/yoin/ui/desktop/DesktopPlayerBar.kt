@@ -1473,6 +1473,9 @@ private const val BarTitleSwapMs = 160
 /** The most of the line's leading edge that fades while it cuts its words. */
 private val BarTitleCutFade = 16.dp
 
+/** How much wider than the cut the fade is: only a little wider, it reads as a slice through the letter. */
+private const val BarTitleCutSoftness = 5f
+
 /** Clear to full along one pixel, eased at both ends; drawn stretched to the edge's width. */
 private val BarTitleCutBrush = Brush.horizontalGradient(
     colors = listOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f).map { Color.Black.copy(alpha = it) },
@@ -1512,14 +1515,15 @@ private class BarTitleCut {
 }
 
 /**
- * How much of a line [width] wide fades at its leading edge, between texts [narrow] and [wide]: twice what is cut
- * off the wide one, so it is gone as the last letter is out, but never into the narrow one, which is whole.
+ * How much of a line [width] wide fades at its leading edge, between texts [narrow] and [wide]:
+ * [BarTitleCutSoftness] times what is cut off the wide one, so the last letter still comes up softly and the edge is
+ * gone once it is out, but never into the narrow one, which is whole.
  */
 internal fun barTitleCutFade(width: Float, narrow: Int, wide: Int, most: Float): Float = when {
     wide == narrow -> 0f
     // Narrower than both (the change was interrupted): both are cut.
-    width < narrow -> 2f * (narrow - width)
-    else -> min(width - narrow, 2f * (wide - width))
+    width < narrow -> BarTitleCutSoftness * (narrow - width)
+    else -> min(width - narrow, BarTitleCutSoftness * (wide - width))
 }.coerceIn(0f, most)
 
 /**
@@ -1581,6 +1585,8 @@ private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean,
                 fallbackIcon = YoinSymbols.MusicNote,
                 tonalElevation = 0.dp,
                 requestSizePx = 168,
+                // The same change of song looks the same back and forth, whether the cover is still in memory or not.
+                fadeCached = true,
             )
             Box(
                 modifier = Modifier.size(22.dp, DesktopShellMetrics.BarCoverSize),

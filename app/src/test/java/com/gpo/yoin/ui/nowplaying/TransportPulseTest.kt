@@ -387,4 +387,33 @@ class TransportPulseTest {
 
         assertEquals(owed, signal.playSettle)
     }
+
+    private fun washStart(
+        claimable: Boolean = false,
+        sameCover: Boolean = true,
+        coloursOwed: Boolean = false,
+        running: Boolean = false,
+    ) = resolveWashStart(claimable, sameCover, coloursOwed, running)
+
+    @Test
+    fun should_sweepAtOnce_when_theNextSongKeepsTheCover() {
+        assertEquals(WashStart.Sweep, washStart())
+        assertEquals(WashStart.Wait, washStart(sameCover = false))
+    }
+
+    @Test
+    fun should_leaveTheSweepRunning_when_anotherSkipInTheAlbumFollows() {
+        assertEquals(WashStart.Leave, washStart(running = true))
+    }
+
+    @Test
+    fun should_waitForTheCoversColours_when_theyAreStillOwedFromTheSkipBefore() {
+        assertEquals(WashStart.Wait, washStart(coloursOwed = true))
+        assertEquals(WashStart.Wait, washStart(coloursOwed = true, running = true))
+    }
+
+    @Test
+    fun should_claimColoursThatCameFirst_when_theCommitLands() {
+        assertEquals(WashStart.Claim, washStart(claimable = true, sameCover = false, running = true))
+    }
 }

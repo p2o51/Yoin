@@ -415,7 +415,8 @@ fun Modifier.reportFocusCover(): Modifier {
  *  - **Song change** — the new song's wash flows in: from the tapped side
  *    while the cover leads (NEXT from the end, PREVIOUS from the start), with
  *    the lyric stream while the lyrics lead (next from below). It waits for
- *    the new cover's colours (up to [FlowWaitMs]). Untapped changes cross
+ *    the new cover's colours (up to [FlowWaitMs]; not at all when the cover
+ *    stays the same). Untapped changes cross
  *    over in place.
  *  - **Lyric tap** — a wide, faint band of the cover's colours swells and
  *    settles at the tapped line's height (~1.4 s).
@@ -725,6 +726,7 @@ fun Modifier.nowPlayingAuroraBackground(
         val dir = wash.pendingDir?.takeIf { now - wash.pendingAtMs <= PendingFlowValidMs }
         wash.pendingDir = null
         wash.timeout?.cancel()
+        wash.coloursOwedAtMs = null
         // Unclaimed: a commit landing just after may still run it as its flow.
         wash.lastChangeFrom = if (dir == null) wash.shown else null
         wash.lastChangeAtMs = now
@@ -766,23 +768,37 @@ fun Modifier.nowPlayingAuroraBackground(
             is TransportPulse.SideFlow -> Offset(if (pulse.fromEnd != rtl) 1f else -1f, 0f)
             is TransportPulse.FlowLight -> Offset(0f, if (pulse.forward) 1f else -1f)
         }
+        val now = SystemClock.uptimeMillis()
+        val coloursJustCame = now - wash.lastChangeAtMs <= ColoursFirstClaimMs
+        val sameCover = previous?.coverUrl != null && previous.coverUrl == pulseTrigger?.coverUrl
+        // Tapped or not: until this cover's colours are in, the wash still shows an older one's.
+        if (previous?.coverUrl != pulseTrigger?.coverUrl && !coloursJustCame) wash.coloursOwedAtMs = now
         if (flowDir != null) {
-            val now = SystemClock.uptimeMillis()
             val from = wash.lastChangeFrom
-            if (from != null && now - wash.lastChangeAtMs <= ColoursFirstClaimMs) {
-                // The colours beat the commit here: re-run that change as this flow.
-                wash.lastChangeFrom = null
-                wash.flow(pulseScope, from = from, to = wash.shown, dir = flowDir)
-            } else {
-                // Wait for the new cover's colours; flow anyway (same album) if none come.
-                wash.pendingDir = flowDir
-                wash.pendingAtMs = now
-                wash.timeout?.cancel()
-                wash.timeout = pulseScope.launch {
-                    delay(FlowWaitMs)
-                    if (wash.pendingDir == flowDir) {
-                        wash.pendingDir = null
-                        wash.flow(pulseScope, from = wash.shown, to = wash.shown, dir = flowDir)
+            val start = resolveWashStart(
+                claimable = from != null && coloursJustCame,
+                sameCover = sameCover,
+                coloursOwed = wash.pendingDir != null ||
+                    wash.coloursOwedAtMs?.let { now - it <= PendingFlowValidMs } == true,
+                running = wash.running,
+            )
+            when (start) {
+                WashStart.Claim -> {
+                    wash.lastChangeFrom = null
+                    wash.flow(pulseScope, from = from ?: wash.shown, to = wash.shown, dir = flowDir)
+                }
+                WashStart.Sweep -> wash.flow(pulseScope, from = wash.shown, to = wash.shown, dir = flowDir)
+                WashStart.Leave -> Unit
+                WashStart.Wait -> {
+                    wash.pendingDir = flowDir
+                    wash.pendingAtMs = now
+                    wash.timeout?.cancel()
+                    wash.timeout = pulseScope.launch {
+                        delay(FlowWaitMs)
+                        if (wash.pendingDir == flowDir) {
+                            wash.pendingDir = null
+                            wash.flow(pulseScope, from = wash.shown, to = wash.shown, dir = flowDir)
+                        }
                     }
                 }
             }
@@ -1149,6 +1165,32 @@ private fun lift(color: Color, dark: Boolean): Color = if (dark) {
     )
 }
 
+/** How a song change that flows starts ([resolveWashStart]). */
+internal enum class WashStart {
+    /** The colours beat the commit here: that change runs again as this flow. */
+    Claim,
+
+    /** The colours are on show already: a sweep of them, at once. */
+    Sweep,
+
+    /** The colours are on show and still flowing in: that run goes on; a restart would throw it back. */
+    Leave,
+
+    /** Until the new cover's colours are in; it flows anyway if none come (another cover, the same colours). */
+    Wait,
+}
+
+/**
+ * [sameCover]: the song before had this cover's address (the album's next song). That alone does not put its
+ * colours on show: while they are still [coloursOwed] from an earlier change, this one waits for them too.
+ */
+internal fun resolveWashStart(claimable: Boolean, sameCover: Boolean, coloursOwed: Boolean, running: Boolean): WashStart = when {
+    claimable -> WashStart.Claim
+    !sameCover || coloursOwed -> WashStart.Wait
+    running -> WashStart.Leave
+    else -> WashStart.Sweep
+}
+
 /** The rest wash and its song-change flow. */
 @Stable
 private class RestWash(initial: WashColors) {
@@ -1168,7 +1210,11 @@ private class RestWash(initial: WashColors) {
     // The last colour change, which a commit landing just after may claim.
     var lastChangeFrom: WashColors? = null
     var lastChangeAtMs = 0L
+
+    // When the song took another cover whose colours are not in yet; null once they are.
+    var coloursOwedAtMs: Long? = null
     private var job: Job? = null
+    val running: Boolean get() = job?.isActive == true
 
     fun flow(scope: kotlinx.coroutines.CoroutineScope, from: WashColors, to: WashColors, dir: Offset) {
         previous = from

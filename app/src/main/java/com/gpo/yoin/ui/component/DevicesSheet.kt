@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -215,6 +216,14 @@ fun DevicesSheet(
                     onRefresh()
                 },
                 modifier = Modifier.fillMaxWidth(),
+                // Material's plain arc: it rests over the short list's edge the whole time the sheet looks.
+                indicator = { state ->
+                    PullToRefreshDefaults.Indicator(
+                        state = state,
+                        isRefreshing = loading,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                },
             ) {
                 val listState = rememberLazyListState()
                 LazyColumn(
