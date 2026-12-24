@@ -16,6 +16,7 @@ import 'action_glow.dart';
 import 'haptics.dart';
 import 'now_playing_chrome.dart';
 import 'nowplaying_strings.dart';
+import 'sing_rating_column.dart';
 import 'transport_signal.dart';
 
 /// "7.4", a full 10 shows "10" (RatingFormat.kt).
@@ -83,7 +84,11 @@ class RatingClearTarget extends ChangeNotifier {
 /// One-pointer recognizer that wins the arena immediately on pointer DOWN, so Now Playing's
 /// drag-to-dismiss never steals the rating gesture, and delivers exact down / move / up / cancel
 /// events (with global and local coordinates and timestamps).
-class _RatingPointerRecognizer extends OneSequenceGestureRecognizer {
+///
+/// Sing's vocal level is dragged with the same recognizer.
+class BarPointerRecognizer extends OneSequenceGestureRecognizer {
+  BarPointerRecognizer({super.allowedButtonsFilter});
+
   void Function(PointerDownEvent event)? onDown;
   void Function(PointerMoveEvent event)? onMove;
   void Function(PointerUpEvent event)? onUp;
@@ -471,8 +476,8 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
           child: RawGestureDetector(
             behavior: HitTestBehavior.opaque,
             gestures: {
-              _RatingPointerRecognizer: GestureRecognizerFactoryWithHandlers<_RatingPointerRecognizer>(
-                _RatingPointerRecognizer.new,
+              BarPointerRecognizer: GestureRecognizerFactoryWithHandlers<BarPointerRecognizer>(
+                BarPointerRecognizer.new,
                 (r) => r
                   ..onDown = _onDown
                   ..onMove = _onMove
@@ -491,7 +496,7 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
                     fontFeatures: const [FontFeature.tabularFigures()],
                   );
                   return CustomPaint(
-                    painter: _RatingBarPainter(
+                    painter: RatingBarPainter(
                       fraction: fill,
                       trackColor: colors.surfaceContainerHighest,
                       fillColor: colors.primary,
@@ -538,8 +543,9 @@ Path ratingVerticalFillPath(Size size, double fraction) {
   return Path.combine(PathOperation.intersect, trackPath, fillPath);
 }
 
-class _RatingBarPainter extends CustomPainter {
-  const _RatingBarPainter({
+/// The rating bar's drawing; Sing's vocal bar starts from it ([SingRatingBar]).
+class RatingBarPainter extends CustomPainter {
+  const RatingBarPainter({
     required this.fraction,
     required this.trackColor,
     required this.fillColor,
@@ -606,7 +612,7 @@ class _RatingBarPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RatingBarPainter old) =>
+  bool shouldRepaint(RatingBarPainter old) =>
       old.fraction != fraction ||
       old.trackColor != trackColor ||
       old.fillColor != fillColor ||
@@ -771,8 +777,8 @@ class _RatingClearSlotState extends State<RatingClearSlot> with TickerProviderSt
                                 armed: aClamped,
                                 over: oClamped,
                                 morphs: !reduced,
-                                color: _lerpOklab(
-                                  _lerpOklab(faces.heart, faces.armed, aClamped),
+                                color: lerpOklab(
+                                  lerpOklab(faces.heart, faces.armed, aClamped),
                                   faces.over,
                                   oClamped,
                                 ),
@@ -865,7 +871,7 @@ class _RatingClearBodyPainter extends CustomPainter {
 }
 
 /// Perceptual Oklab color blend (Björn Ottosson): green heart → red clear avoids muddy olive midpoints.
-Color _lerpOklab(Color a, Color b, double t) {
+Color lerpOklab(Color a, Color b, double t) {
   final u = t.clamp(0.0, 1.0);
   if (u <= 0) return a;
   if (u >= 1) return b;
@@ -951,22 +957,29 @@ class _RatingColumnState extends State<RatingColumn> {
   Widget build(BuildContext context) => Column(
     children: [
       Expanded(
-        child: RatingSlider(
+        child: SingRatingBar(
           rating: widget.rating,
-          onCommit: widget.onCommit,
-          songKey: widget.songKey,
-          clearTarget: _clear,
-          onClear: widget.onClear,
+          child: RatingSlider(
+            rating: widget.rating,
+            onCommit: widget.onCommit,
+            songKey: widget.songKey,
+            clearTarget: _clear,
+            onClear: widget.onClear,
+          ),
         ),
       ),
       const SizedBox(height: NowPlayingTokens.ratingToHeartGap),
-      RatingClearSlot(
-        target: _clear,
+      SingHeart(
         starred: widget.starred,
         hasHeart: widget.canFavorite,
-        child: widget.canFavorite
-            ? FavoriteHeart(starred: widget.starred, onToggle: widget.onToggleFavorite)
-            : const SizedBox.square(dimension: _heartTouchTarget),
+        child: RatingClearSlot(
+          target: _clear,
+          starred: widget.starred,
+          hasHeart: widget.canFavorite,
+          child: widget.canFavorite
+              ? FavoriteHeart(starred: widget.starred, onToggle: widget.onToggleFavorite)
+              : const SizedBox.square(dimension: _heartTouchTarget),
+        ),
       ),
       const SizedBox(height: NowPlayingTokens.heartBottomGap),
     ],

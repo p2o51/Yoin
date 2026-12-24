@@ -6,6 +6,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 
 const DOMAIN = 0x5901;
 const TAG = 'YoinCards';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One recent item as the Continue playing card reads it (image = its formImages key, '' for none). */
 export interface PlayCardEntry {
@@ -98,6 +99,9 @@ export interface MemoryCardEntry {
   album: string;
   artist: string;
   score: string;
+  /** When it was last heard (epoch ms; 0 = never in Yoin), worded into [lastHeard] at each binding. */
+  lastPlayedAt?: number;
+  /** "3 Days Ago"; '' = never. As saved: '' (older saves: the words of the day they were published). */
   lastHeard: string;
   title: string;
   /** The 4×4's excerpt (whole sentences that fit; '' for none) and the 2×4's narrower one. */
@@ -126,7 +130,7 @@ export interface MemoryPublishItem {
   album: string;
   artist: string;
   score: string;
-  lastHeard: string;
+  lastPlayedAt: number;
   title: string;
   excerpt: string;
   excerptSingle: string;
@@ -209,6 +213,39 @@ export function memoryIndex(count: number, day: number, offset: number): number 
     return 0;
   }
   return ((day + offset) % count + count) % count;
+}
+
+/**
+ * How long ago [m] was heard, today (Android WidgetData.lastHeardText): the saved time, worded as the card is drawn, so
+ * the midnight update moves it on while Yoin stays closed. '' when it was never played in Yoin.
+ */
+function lastHeardWords(ctx: common.Context, m: MemoryCardEntry): string {
+  const at = m.lastPlayedAt;
+  if (typeof at !== 'number') {
+    return m.lastHeard ?? '';
+  }
+  if (at <= 0) {
+    return '';
+  }
+  const days = Math.floor(Math.max(0, Date.now() - at) / DAY_MS);
+  try {
+    const words = ctx.resourceManager;
+    if (days < 1) {
+      return words.getStringByNameSync('card_heard_today');
+    }
+    if (days < 31) {
+      return words.getIntPluralStringByNameSync('card_heard_days', days, days);
+    }
+    if (days < 365) {
+      const months = Math.max(1, Math.floor(days / 30));
+      return words.getIntPluralStringByNameSync('card_heard_months', months, months);
+    }
+    const years = Math.floor(days / 365);
+    return words.getIntPluralStringByNameSync('card_heard_years', years, years);
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'last heard not worded: %{public}d', (e as BusinessError).code);
+    return '';
+  }
 }
 
 /**
@@ -362,7 +399,8 @@ export class CardStore {
         album: item.album,
         artist: item.artist,
         score: item.score,
-        lastHeard: item.lastHeard,
+        lastPlayedAt: item.lastPlayedAt,
+        lastHeard: '',
         title: item.title,
         excerpt: item.excerpt,
         excerptSingle: item.excerptSingle,
@@ -460,7 +498,7 @@ export class CardStore {
         album: m.album,
         artist: m.artist,
         score: m.score,
-        lastHeard: m.lastHeard,
+        lastHeard: lastHeardWords(ctx, m),
         title: m.title ?? '',
         // The size's own excerpt: whole sentences that fit it, chosen by Dart (never cut, never an ellipsis).
         excerpt: (layout === 'single' ? m.excerptSingle : m.excerpt) ?? '',
@@ -489,7 +527,7 @@ export class CardStore {
       ranked.sort((a: number, b: number) => all[a].heardRank - all[b].heardRank);
       ranked.slice(0, TIMELINE_LIMIT).forEach((i: number) => {
         const m = all[i];
-        timeline.push({ index: i, image: open(m.image), lastHeard: m.lastHeard, current: i === index });
+        timeline.push({ index: i, image: open(m.image), lastHeard: lastHeardWords(ctx, m), current: i === index });
       });
     }
     const data: Record<string, Object> = {

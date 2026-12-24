@@ -209,8 +209,12 @@ String? heroKeyOf(List<HomeActivityEntry> entries) {
   return i < 0 ? null : entries[i].entityKey;
 }
 
+/// homeActivityBentoEntries: how many entries the bento reads at [frame]'s width.
+int activityBentoEntries(HomeFeedFrame frame) =>
+    bentoRecipeFor(frame) == BentoRecipe.units ? HomeBentoMetrics.unitsEntries : HomeBentoMetrics.phoneEntries;
+
 /// homeActivityAlbumCards: raw album ids among the first [limit] entries.
-Set<String> activityAlbumIds(List<HomeActivityEntry> entries, {int limit = 20}) => {
+Set<String> activityAlbumIds(List<HomeActivityEntry> entries, {required int limit}) => {
       for (final e in entries.take(limit))
         if (e.target case HomeOpenAlbum(:final album)) album.id.rawId,
     };

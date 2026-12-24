@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.first
  * turns translucent for the gesture), this window's content sits 96dp to the
  * left, scales in sync with the gesture and follows the finger vertically;
  * on commit it settles to identity with the platform's EMPHASIZED curve
- * (450ms) while the detail window dissolves.
+ * (450ms) while the detail page slides out to the right above it.
  *
  * Ported from WM Shell DefaultCrossActivityBackAnimation's
  * preparePreCommitEnteringRectMovement/onPostCommitProgress. The pose is
@@ -191,7 +191,7 @@ fun rememberDetailBackEnteringModifier(
  *
  * Commit: seed from the frozen scrub pose (1 − gesture progress) bridged
  * through [ExperienceSessionStore], then settle to nav on the SAME spring the
- * dissolving detail bar above uses to finish its own scrub — the crossfade
+ * detail bar above uses to finish its own scrub — the crossfade
  * shows one bar riding one trajectory. The normal chrome effect is parked
  * while a commit settle runs (keyed on the committed Boolean, so the detail's
  * onBackClick flipping the flag mid-commit can neither re-seed nor rewind);

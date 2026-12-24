@@ -181,7 +181,7 @@ class TipDemoSeamIsolationTest {
             listOf(
                 HomeBubbleTip.Inbox,
                 HomeBubbleTip.AlbumAbout,
-                HomeBubbleTip.LibraryKindFilter,
+                HomeBubbleTip.LibraryCollection,
                 HomeBubbleTip.KeyboardShortcuts,
                 HomeBubbleTip.VolumeLeveling,
                 HomeBubbleTip.LibraryRefresh,

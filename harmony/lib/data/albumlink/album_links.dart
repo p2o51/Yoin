@@ -9,6 +9,8 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../release/album_duplicates.dart';
+import '../search/search_match.dart';
+import '../search/search_row_match.dart';
 
 /// One album in one account's provider.
 @immutable
@@ -343,12 +345,14 @@ abstract final class AlbumLinks {
       for (final w in AlbumDuplicates.normalizedName(query).split(' '))
         if (w.isNotEmpty) w,
     ];
+    // As Library search meets an album: accents, traditional and simplified, name and artist together.
+    final typed = SearchQuery(query);
     final seen = <AlbumRef>{};
     final picks = <AlbumLinkPick>[];
     for (final c in candidates) {
       if (c.ref == current || c.ref.provider != current.provider || linked.contains(c.ref) || c.records <= 0) continue;
       final hay = '${AlbumDuplicates.normalizedName(c.copy.name)} ${AlbumDuplicates.normalizedName(c.copy.artist ?? '')}';
-      if (!words.every(hay.contains)) continue;
+      if (!words.every(hay.contains) && !typed.holds([c.copy.name, c.copy.artist])) continue;
       if (!seen.add(c.ref)) continue;
       picks.add(AlbumLinkPick(c, match(currentCopy, currentTitles, c)));
     }

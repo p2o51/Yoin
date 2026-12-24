@@ -231,7 +231,7 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                     uiState = uiState,
                     // Toolbar arrow routes through the dispatcher so it plays the
                     // SAME commit choreography as a system back (card collapse +
-                    // bar scrub + content fade in DetailPredictiveBackCollapse's
+                    // bar scrub + page slide out in DetailPredictiveBackCollapse's
                     // no-gesture path) — one back language per page class.
                     onBackClick = { onBackPressedDispatcher.onBackPressed() },
                     onLeavePage = {

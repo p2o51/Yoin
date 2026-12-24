@@ -13,6 +13,7 @@ import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import 'account_identity.dart';
 import 'apple_music_setup_view_model.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/shapes/shape_path.dart';
 import 'service_intro.dart';
 import 'settings_colors.dart';
@@ -109,7 +110,7 @@ class _AppleMusicSetupScreenState extends ConsumerState<AppleMusicSetupScreen> {
             ),
           );
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         appBar: SettingsBar(
           title: strings.introAppleName,
@@ -125,7 +126,7 @@ class _AppleMusicSetupScreenState extends ConsumerState<AppleMusicSetupScreen> {
           ),
         ),
         body: SafeArea(top: false, bottom: false, child: body),
-      ),
+      ),),
     );
   }
 }

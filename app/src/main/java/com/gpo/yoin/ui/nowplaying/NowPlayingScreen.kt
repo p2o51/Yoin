@@ -260,6 +260,7 @@ import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.tips.LocalDemoTargets
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -474,7 +475,8 @@ fun NowPlayingScreen(
     // publishes its press state + stamped taps here so the background can answer
     // the finger: gather while held, ripple/sink from the tapped button on
     // commit. The lyrics column and the outro hand-over publish here too.
-    val transportSignal = remember { NowPlayingTransportSignal() }
+    // A signal from outside is the tips' demo phone's, which acts out a drag or lights a hold through it; the app has none.
+    val transportSignal = LocalNowPlayingTransportSignal.current ?: remember { NowPlayingTransportSignal() }
     // YOI-70: while the wave bar is dragged (and its seek lands), everything here shows the song at the finger
     val livePositionMs = positionMs
 
@@ -638,7 +640,7 @@ fun NowPlayingScreen(
         if (bandLine >= 0) transportSignal.lyricLineChanged()
     }
 
-    val twoColumn = presentation == NowPlayingPresentation.DualPane || presentation == NowPlayingPresentation.Landscape
+    val twoColumn = presentation.showsPageAtRest
     val restingInk = rememberRestingInkHost(
         coverField = LocalCoverField.current,
         twoColumn = twoColumn,
@@ -2176,7 +2178,9 @@ private fun CompactPlayingContent(
                                 .padding(horizontal = horizontalPadding),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            val coverClickSource = remember { MutableInteractionSource() }
+                            // On the tip page's phone the cover dips under the demo touch.
+                            val demo = LocalDemoTargets.current
+                            val coverClickSource = remember(demo) { demo?.pressSource("cover") ?: MutableInteractionSource() }
                             val coverMenu = rememberCoverMenuState()
                             // YOI-47: in Focus a double tap on the cover likes the song (a single tap exits)
                             val focusLike = rememberFocusLike(state, onToggleFavorite, focusInkHost)
@@ -2276,6 +2280,7 @@ private fun CompactPlayingContent(
                                                 likeLabel = stringResource(R.string.np_focus_like),
                                             )
                                             .reportFocusCover()
+                                            .demoTarget("cover")
                                             .testTag(StageCoverTag),
                                     )
                                 }
@@ -2354,6 +2359,7 @@ private fun CompactPlayingContent(
                                                     ),
                                                     onClick = onToggleFavorite,
                                                     onLongClick = onAddCurrentToPlaylist,
+                                                    modifier = Modifier.demoTarget("heart"),
                                                 )
                                             }
                                             if (Capability.LIBRARY_ADD in state.serviceFeatures.capabilities) {
@@ -2724,7 +2730,10 @@ private fun CompactPlayingContent(
                         // consumed), and the IME inset spans it: lift by the
                         // keyboard minus the bar, or the bar counts twice.
                         modifier = Modifier.windowInsetsPadding(
-                            imeAboveNavigationBarInsets(WindowInsets.ime, WindowInsets.navigationBars),
+                            imeAboveNavigationBarInsets(
+                                LocalAskAttachDemo.current?.keyboard ?: WindowInsets.ime,
+                                WindowInsets.navigationBars,
+                            ),
                         ),
                     ) {
                         // Everything in it stands on the slot's foot, so while the slot eases between its two
@@ -4235,18 +4244,20 @@ private fun TwoColumnPlayingContent(
                             )
                             .padding(start = WideFramePadding, end = WideFramePadding, top = 8.dp, bottom = 12.dp),
                     ) {
-                        WideTopBar(
-                            state = state,
-                            dismissFraction = dismissFraction,
-                            subline = { 0f },
-                            onBack = onBack,
-                            onAlbumClick = onAlbumClick,
-                            onArtistClick = onArtistClick,
-                            onPlaylistClick = onPlaylistClick,
-                            onBlendClick = onBlendClick,
-                            modifier = Modifier.fillMaxWidth(),
-                            trailingAction = topIcons,
-                        )
+                        RestingInkRegion(barSpot) {
+                            WideTopBar(
+                                state = state,
+                                dismissFraction = dismissFraction,
+                                subline = { 0f },
+                                onBack = onBack,
+                                onAlbumClick = onAlbumClick,
+                                onArtistClick = onArtistClick,
+                                onPlaylistClick = onPlaylistClick,
+                                onBlendClick = onBlendClick,
+                                modifier = Modifier.fillMaxWidth().inkSpot(barSpot, LocalRestingInk.current),
+                                trailingAction = topIcons,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         BoxWithConstraints(
                             modifier = Modifier
@@ -4270,7 +4281,9 @@ private fun TwoColumnPlayingContent(
                                         modifier = Modifier.padding(horizontal = pageInset),
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    tabs(Modifier.padding(start = pageInset))
+                                    RestingInkRegion(tabsSpot) {
+                                        tabs(Modifier.padding(start = pageInset).inkSpot(tabsSpot, LocalRestingInk.current))
+                                    }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     pager(Modifier.weight(1f).fillMaxWidth())
                                 }
@@ -4806,12 +4819,16 @@ private fun HingeTitleBlock(
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
+    val artistSpot = rememberInkSpot()
+    val restingInk = LocalRestingInk.current
+    val artistInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+    val titleInk = rememberRestingInk(artistSpot, MaterialTheme.colorScheme.onSurface)
     Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
             explicit = state.isExplicit,
             style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = titleInk,
             stretchScale = 1f,
             modifier = Modifier
                 .fillMaxWidth()
@@ -4823,9 +4840,9 @@ private fun HingeTitleBlock(
             MarqueeText(
                 text = state.artist,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = artistInk,
                 running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
-                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max),
+                modifier = Modifier.weight(1f, fill = false).routeTap(artistRoute).width(IntrinsicSize.Max).inkSpot(artistSpot, restingInk),
             )
             NowPlayingFormatTags(state)
         }
@@ -5181,6 +5198,7 @@ internal fun StageTopBar(
                 Box(
                     modifier = Modifier
                         .size(StageBackArrowTarget)
+                        .demoTarget("npBack")
                         .indication(backInteraction, ripple(bounded = false, radius = StageBackArrowRipple)),
                     contentAlignment = Alignment.Center,
                 ) {

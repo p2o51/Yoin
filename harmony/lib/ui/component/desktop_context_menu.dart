@@ -325,7 +325,8 @@ class DesktopMenu extends StatefulWidget {
 }
 
 class _DesktopMenuState extends State<DesktopMenu> {
-  final FocusNode _keys = FocusNode(debugLabel: 'desktop menu keys');
+  /// Holds the keys for the whole menu; its own highlight shows where they are, so it takes no focus ring.
+  final FocusNode _keys = FocusNode(debugLabel: 'desktop menu keys', skipTraversal: true);
   int _highlight = -1;
 
   List<DesktopMenuAction> get _actions => [for (final g in widget.groups) ...g];

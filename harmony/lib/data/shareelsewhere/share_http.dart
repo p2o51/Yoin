@@ -1,5 +1,5 @@
-/// The one way Share elsewhere reads the web: a GET with its own headers and
-/// no cookie, read up to a bound, within a timeout. Every failure is a
+/// The one way Share elsewhere reads the web: a GET (or, with a body, a POST)
+/// with its own headers and no cookie, read up to a bound, within a timeout. Every failure is a
 /// [ShareHttpException] (Android: an IOException).
 library;
 
@@ -24,7 +24,7 @@ const shareBrowserUserAgent =
 
 typedef ShareHttpResponse = ({int status, String body});
 
-/// GETs [url] with [headers] and reads at most [maxBytes] of the body (UTF-8,
+/// GETs [url] (POSTs [postBody] as JSON when given) with [headers] and reads at most [maxBytes] of the body (UTF-8,
 /// malformed bytes replaced). A transport error or [timeout] is a [ShareHttpException].
 Future<ShareHttpResponse> boundedGet(
   http.Client client,
@@ -32,9 +32,14 @@ Future<ShareHttpResponse> boundedGet(
   Map<String, String> headers, {
   required int maxBytes,
   required Duration timeout,
+  String? postBody,
 }) async {
   try {
-    final request = http.Request('GET', url)..headers.addAll(headers);
+    final request = http.Request(postBody == null ? 'GET' : 'POST', url)..headers.addAll(headers);
+    if (postBody != null) {
+      request.headers['Content-Type'] = 'application/json; charset=utf-8';
+      request.body = postBody;
+    }
     final response = await client.send(request).timeout(timeout);
     final bytes = <int>[];
     final done = Completer<void>();

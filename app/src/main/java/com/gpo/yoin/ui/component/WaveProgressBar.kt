@@ -159,8 +159,9 @@ fun WaveProgressBar(
     var fingerX by remember { mutableFloatStateOf(0f) }
     var barRoot by remember { mutableStateOf(Offset.Zero) }
     val latestOnScrubPreview by rememberUpdatedState(onScrubPreview)
+    val latestActedScrub by rememberUpdatedState(actedScrub)
     LaunchedEffect(Unit) {
-        snapshotFlow { previewFraction }.collect { latestOnScrubPreview?.invoke(it) }
+        snapshotFlow { previewFraction ?: latestActedScrub?.invoke() }.collect { latestOnScrubPreview?.invoke(it) }
     }
     // Magnetic note snapping: inside the inner half of the note window the
     // thumb sticks to the anchor; over the outer half it eases back to the
@@ -494,8 +495,8 @@ private fun WaveProgressBarPreview() {
 }
 
 // YOI-70: the drag's ×, centred this far above the bar's top, and how far below its centre the finger already counts as on it
-private val CancelMarkLift = 72.dp
-private val CancelMarkReach = 30.dp
+internal val CancelMarkLift = 72.dp
+internal val CancelMarkReach = 30.dp
 
 /** The drag's × (an oval, YOI-70). */
 internal val CancelMarkWidth = 64.dp

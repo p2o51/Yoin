@@ -32,6 +32,7 @@ import '../memories/memories_ui_state.dart';
 import '../memories/other_profiles.dart';
 import '../settings/account_identity.dart';
 import '../settings/settings_view_model.dart';
+import '../shell/shell_state.dart' show navigatorContextFrom;
 import '../theme/tokens.dart';
 
 /// A profile's account key as every device knows it (Android
@@ -305,6 +306,8 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
     final owner = (await ref.read(mentionAccountsProvider.future)).owner(elsewhere.owner.profileId);
     if (!context.mounted) return null;
     if (owner == null) return null;
+    // The desktop panel has no Navigator, and closes as the switch stops the music.
+    context = navigatorContextFrom(context) ?? context;
     final container = ProviderScope.containerOf(context, listen: false);
     unawaited(
       requestAccountSwitch(
@@ -360,6 +363,8 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
   Future<void> _openSourceElsewhere(BuildContext context, BacklinkSource source, String profileId) async {
     final owner = (await ref.read(mentionAccountsProvider.future)).owner(profileId);
     if (owner == null || !context.mounted) return;
+    // The desktop panel has no Navigator, and closes as the switch stops the music.
+    context = navigatorContextFrom(context) ?? context;
     final subject = switch (source) {
       BacklinkSongNote(:final trackTitle) => trackTitle,
       BacklinkAlbumNote(:final albumName) => albumName,
@@ -429,7 +434,11 @@ class NoteMentions extends Notifier<Map<MentionKey, bool>> {
       }
 
       final leave = NoteMentionLeave.maybeOf(context);
-      leave != null ? leave(go) : go(context);
+      if (leave != null) {
+        leave(go);
+      } else if (navigatorContextFrom(context) case final navigator?) {
+        go(navigator);
+      }
     } finally {
       _opening = false;
     }

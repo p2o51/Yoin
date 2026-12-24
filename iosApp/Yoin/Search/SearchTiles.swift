@@ -537,6 +537,11 @@ extension YoinSearchTileRow {
     var rowKey: String { tiles.map(\.key).joined(separator: "|") }
 }
 
+extension YoinSearchPage {
+    /// The page's rows in order: what moves when another answer lands.
+    var rowKeys: [String] { sections.flatMap { $0.rows.map(\.rowKey) } }
+}
+
 // MARK: Marks
 
 extension YoinLedgerMark {

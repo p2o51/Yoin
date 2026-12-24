@@ -9,7 +9,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/platform/playback/playback_engine.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/highlight/lyric_highlight.dart';
 import 'package:yoin/data/model/model.dart';
@@ -24,6 +26,7 @@ import 'package:yoin/platform/window/window_caption.dart';
 import 'package:yoin/playback/now_playing_state.dart';
 import 'package:yoin/playback/playback_context.dart';
 import 'package:yoin/playback/playback_controller.dart';
+import 'package:yoin/settings/account_switch.dart' show accountSwitchPrepareProvider;
 import 'package:yoin/shell/app_chrome.dart';
 import 'package:yoin/shell/shell_screen.dart';
 import 'package:yoin/shell/shell_state.dart';
@@ -49,6 +52,9 @@ class DesktopFakeSource extends HomeFakeSource implements MusicMetadata, MusicWr
   });
 
   final Map<String, Lyrics?> lyrics;
+
+  /// How long reading them takes.
+  static Duration? lyricsDelay;
   final bool playlistWrites;
 
   /// Each Add to playlist: the playlist and the songs.
@@ -94,7 +100,10 @@ class DesktopFakeSource extends HomeFakeSource implements MusicMetadata, MusicWr
   String? resolveCoverUrl(CoverRef ref, {int? size}) => DemoArtwork.url(ref.storageKey.hashCode.abs());
 
   @override
-  Future<Lyrics?> getLyrics(Track track) async => lyrics[track.id.rawId];
+  Future<Lyrics?> getLyrics(Track track) async {
+    if (lyricsDelay case final delay?) await Future<void>.delayed(delay);
+    return lyrics[track.id.rawId];
+  }
 
   @override
   Future<TrackNames?> alternateNames(Track track) async => null;
@@ -173,7 +182,8 @@ typedef DesktopApp = ({
   DesktopFakeSource source,
 });
 
-/// Pumps the whole app at [size] with Settings › Appearance › Desktop layout = [mode].
+/// Pumps the whole app at [size] with Settings › Appearance › Desktop layout = [mode]. [lyrics] by raw track id
+/// (default: ten synced lines for the playing song, t4).
 Future<DesktopApp> pumpDesktopApp(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
@@ -184,12 +194,17 @@ Future<DesktopApp> pumpDesktopApp(
   WindowCaptionHost? caption,
   int frames = 40,
   bool playlistWrites = false,
+  PlaybackEngine? engine,
+  Future<void> Function()? onSwitchPrepare,
+  Map<String, Lyrics?>? lyrics,
+  List<Override> overrides = const [],
+  double dpr = 2,
 }) async {
   DesktopHistory.instance.reset();
   HomeViewModel.clearProcessCache();
   HomeScreen.resetProcessState();
-  tester.view.physicalSize = size * 2;
-  tester.view.devicePixelRatio = 2;
+  tester.view.physicalSize = size * dpr;
+  tester.view.devicePixelRatio = dpr;
   addTearDown(tester.view.reset);
   final store = InMemoryStore();
   store.values[LyricHighlightStore.introSeenKey] = '1';
@@ -200,7 +215,7 @@ Future<DesktopApp> pumpDesktopApp(
     recent: [for (var i = 0; i < 10; i++) album_('r$i')],
     starred: Starred(albums: [for (var i = 0; i < 12; i++) album_('n$i', starred: '2026-11-0${1 + i % 9}T00:00:00Z')]),
     albums: {'al0': album},
-    lyrics: {
+    lyrics: lyrics ?? {
       't4': SyncedLyrics([for (var i = 0; i < _lines.length; i++) LyricLine(i * 4000, _lines[i])]),
     },
     playlistWrites: playlistWrites,
@@ -219,7 +234,7 @@ Future<DesktopApp> pumpDesktopApp(
     overrides: [
       keyValueStoreProvider.overrideWithValue(store),
       secretStoreProvider.overrideWithValue(InMemoryStore()),
-      playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
+      playbackEngineProvider.overrideWithValue(engine ?? FakePlaybackEngine()),
       activeSourceProvider.overrideWith((ref) async => source),
       musicSourceFactoryProvider.overrideWithValue((_) => source),
       activityLogProvider.overrideWith(
@@ -233,6 +248,8 @@ Future<DesktopApp> pumpDesktopApp(
       homeActivityDebounceProvider.overrideWithValue(const Duration(milliseconds: 5)),
       playbackControllerProvider.overrideWith(() => player),
       coverColorLoaderProvider.overrideWithValue(NowPlayingFakeColorLoader()),
+      if (onSwitchPrepare != null) accountSwitchPrepareProvider.overrideWithValue(onSwitchPrepare),
+      ...overrides,
     ],
   );
   await container

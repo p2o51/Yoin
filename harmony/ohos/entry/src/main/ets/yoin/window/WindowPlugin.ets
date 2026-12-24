@@ -7,6 +7,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
+import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { display, promptAction, window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -26,42 +27,108 @@ const TOAST_MS = 2000;
 const DECOR_HEIGHT = 52;
 
 /**
+ * A window that has just shown takes no caption or colour until its content is up (1300002): asked again this often,
+ * this many times. Short, because the app holds its launch mark until the window has its final form.
+ */
+const RETRY_MS = 40;
+const RETRIES = 60;
+
+/**
+ * The system puts a new window's title bar back about 40 ms after the first call that hides it (MateBook, API 26):
+ * it counts as hidden once it has stayed so for this many looks, [RETRY_MS] apart ...
+ */
+const HIDDEN_LOOKS = 3;
+
+/** ... and is looked after for this many more. */
+const WATCH_LOOKS = 50;
+
+/**
  * The window's caption on 2in1 / free windows: the system title bar is hidden so the app's own ground runs to the
  * window's top edge, and only the system's three buttons stay, floating at the top right, centred in a
  * [DECOR_HEIGHT] strip. Dart gets the caption (`caption` → {active, height, buttonsRight, buttonsWidth, buttonsTop,
  * buttonsHeight} in vp) to keep its content clear of the buttons, to centre its title row on theirs, and to
  * turn that strip into the window's drag handle (`startMoving`, and `toggleMaximize` on a double tap). A change of
- * the button area is pushed as `captionChanged`.
+ * the button area is pushed as `captionChanged`. Until the title bar is hidden the caption says `pending`.
  */
 export class YoinWindowHost {
   private static win: window.Window | null = null;
   private static active = false;
+  /** On a 2in1 the title bar is still to be hidden; elsewhere there is none to hide. */
+  private static pending = deviceInfo.deviceType === '2in1';
   private static listeners: Array<() => void> = [];
 
   /** Called once the main window's content is loaded (EntryAbility). */
   static attach(win: window.Window, tries: number = 0): void {
+    if (tries > 0 && YoinWindowHost.win !== win) {
+      return; // Closed meanwhile.
+    }
     YoinWindowHost.win = win;
     if (deviceInfo.deviceType !== '2in1') {
       return;
     }
     try {
       win.setWindowDecorVisible(false);
-      YoinWindowHost.active = true;
-      YoinWindowHost.keepButtons(win);
-      YoinWindowHost.setDecorHeight(win);
-      win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
-      win.on('windowStatusChange', () => YoinWindowHost.notify());
-      hilog.info(DOMAIN, TAG, 'caption: title bar hidden, buttons kept');
     } catch (e) {
       YoinWindowHost.active = false;
       // The content may not be up yet when the window first shows (1300002): try again shortly.
-      if (tries < 8) {
-        setTimeout(() => YoinWindowHost.attach(win, tries + 1), 250);
+      if (tries < RETRIES) {
+        setTimeout(() => YoinWindowHost.attach(win, tries + 1), RETRY_MS);
         return;
       }
+      YoinWindowHost.pending = false;
       hilog.warn(DOMAIN, TAG, 'caption setup failed: %{public}s', JSON.stringify(e));
+      YoinWindowHost.notify();
+      return;
     }
+    YoinWindowHost.keepHidden(win, 0, 0);
+  }
+
+  /** Looks after a title bar just hidden, hiding it again if the system put it back; settled once it stays away. */
+  private static keepHidden(win: window.Window, looks: number, hidden: number): void {
+    if (YoinWindowHost.win !== win) {
+      return; // Closed meanwhile.
+    }
+    let stayed = hidden;
+    try {
+      if (win.getWindowDecorVisible()) {
+        win.setWindowDecorVisible(false);
+        stayed = 0;
+      } else {
+        stayed += 1;
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'title bar check failed: %{public}s', JSON.stringify(e));
+      stayed += 1;
+    }
+    if (!YoinWindowHost.active && (stayed >= HIDDEN_LOOKS || looks >= WATCH_LOOKS)) {
+      YoinWindowHost.settle(win);
+    }
+    if (looks < WATCH_LOOKS) {
+      setTimeout(() => YoinWindowHost.keepHidden(win, looks + 1, stayed), RETRY_MS);
+    }
+  }
+
+  /** The title bar is gone: the buttons stay, and Dart hears of the caption. */
+  private static settle(win: window.Window): void {
+    YoinWindowHost.active = true;
+    YoinWindowHost.pending = false;
+    YoinWindowHost.keepButtons(win);
+    YoinWindowHost.setDecorHeight(win);
+    try {
+      win.on('windowTitleButtonRectChange', () => YoinWindowHost.notify());
+      win.on('windowStatusChange', () => YoinWindowHost.notify());
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'caption events failed: %{public}s', JSON.stringify(e));
+    }
+    hilog.info(DOMAIN, TAG, 'caption: title bar hidden, buttons kept');
     YoinWindowHost.notify();
+  }
+
+  /** The window went (the process may live on, playing): the next one starts with its title bar on again. */
+  static detach(): void {
+    YoinWindowHost.win = null;
+    YoinWindowHost.active = false;
+    YoinWindowHost.pending = deviceInfo.deviceType === '2in1';
   }
 
   /**
@@ -92,6 +159,10 @@ export class YoinWindowHost {
     YoinWindowHost.listeners.push(listener);
   }
 
+  static offChange(listener: () => void): void {
+    YoinWindowHost.listeners = YoinWindowHost.listeners.filter((l) => l !== listener);
+  }
+
   private static notify(): void {
     YoinWindowHost.listeners.forEach((l) => l());
   }
@@ -99,7 +170,7 @@ export class YoinWindowHost {
   static caption(): Record<string, Any> {
     const win = YoinWindowHost.win;
     if (!YoinWindowHost.active || win === null) {
-      return { 'active': false };
+      return { 'active': false, 'pending': YoinWindowHost.pending };
     }
     try {
       const rect = win.getTitleButtonRect();
@@ -175,6 +246,23 @@ export class YoinWindowHost {
     }
   }
 
+  /** The three buttons light over a dark page ([dark] true), dark over a light one, or the system's own way (null). */
+  static setButtonsOver(dark: boolean | null): void {
+    const win = YoinWindowHost.win;
+    if (!YoinWindowHost.active || win === null) {
+      return;
+    }
+    const mode = dark === null ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET
+      : (dark ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+    try {
+      const style = win.getDecorButtonStyle();
+      style.colorMode = mode;
+      win.setDecorButtonStyle(style);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'setDecorButtonStyle failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
   static startMoving(): void {
     YoinWindowHost.win?.startMoving().catch((e: BusinessError) => {
       hilog.warn(DOMAIN, TAG, 'startMoving failed: %{public}d', e.code);
@@ -203,8 +291,78 @@ export class YoinWindowHost {
   }
 }
 
+/**
+ * The system's start window (module.json5 `startWindowIcon` on `startWindowBackground`) and what stands behind the
+ * app's own first frames. With `enable.remove.starting.window` the system keeps its start window until
+ * `removeStartingWindow`, so it goes only once Dart has drawn the same picture and the window has its final form
+ * (`releaseStartWindow`); should Dart never say so, the system takes it away by itself (5 s after the first frame).
+ */
+export class YoinStartWindow {
+  private static stage: window.WindowStage | null = null;
+  /** The running engine's launch splash has been on screen. */
+  private static released = false;
+
+  /** A window stage was made: its start window is up. */
+  static bind(stage: window.WindowStage): void {
+    YoinStartWindow.stage = stage;
+  }
+
+  static unbind(): void {
+    YoinStartWindow.stage = null;
+  }
+
+  /** A new engine: its Dart has drawn nothing yet, whatever an earlier one in this process did. */
+  static expectRelease(): void {
+    YoinStartWindow.released = false;
+  }
+
+  /** The window shows. With the same Dart long running (a second window stage) nobody will ask: give it a frame or two. */
+  static onShown(): void {
+    if (YoinStartWindow.released) {
+      setTimeout(() => YoinStartWindow.remove(), RETRY_MS * 3);
+    }
+  }
+
+  /** Dart's launch splash is on screen in its place. */
+  static release(): void {
+    YoinStartWindow.released = true;
+    YoinStartWindow.remove();
+  }
+
+  private static remove(): void {
+    const stage = YoinStartWindow.stage;
+    if (stage === null) {
+      return;
+    }
+    try {
+      stage.removeStartingWindow().catch((e: BusinessError) => {
+        hilog.warn(DOMAIN, TAG, 'removeStartingWindow failed: %{public}d', e.code);
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'removeStartingWindow failed: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /** The window's own ground in the start window's colour: it shows before Flutter's first frame and in a resize. */
+  static paintGround(win: window.Window, context: common.UIAbilityContext, tries: number = 0): void {
+    try {
+      const color = context.resourceManager.getColorSync($r('app.color.start_window_background').id);
+      win.setWindowBackgroundColor(`#${(color >>> 0).toString(16).padStart(8, '0')}`);
+    } catch (e) {
+      if (tries < RETRIES) {
+        setTimeout(() => YoinStartWindow.paintGround(win, context, tries + 1), RETRY_MS);
+        return;
+      }
+      hilog.warn(DOMAIN, TAG, 'window ground failed: %{public}s', JSON.stringify(e));
+    }
+  }
+}
+
 export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | null = null;
+  private readonly captionChanged = (): void => {
+    this.channel?.invokeMethod('captionChanged', YoinWindowHost.caption());
+  };
 
   getUniqueClassName(): string {
     return 'YoinWindowPlugin';
@@ -213,10 +371,12 @@ export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandle
   onAttachedToEngine(binding: FlutterPluginBinding): void {
     this.channel = new MethodChannel(binding.getBinaryMessenger(), CHANNEL);
     this.channel.setMethodCallHandler(this);
-    YoinWindowHost.onChange(() => this.channel?.invokeMethod('captionChanged', YoinWindowHost.caption()));
+    YoinWindowHost.onChange(this.captionChanged);
+    YoinStartWindow.expectRelease();
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
+    YoinWindowHost.offChange(this.captionChanged);
     this.channel?.setMethodCallHandler(null);
     this.channel = null;
   }
@@ -225,6 +385,10 @@ export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandle
     switch (call.method) {
       case 'caption':
         result.success(YoinWindowHost.caption());
+        return;
+      case 'releaseStartWindow':
+        YoinStartWindow.release();
+        result.success(null);
         return;
       case 'screenCornerRadius':
         result.success(YoinWindowHost.screenCornerRadius());
@@ -240,6 +404,12 @@ export default class YoinWindowPlugin implements FlutterPlugin, MethodCallHandle
       case 'setKeepScreenOn': {
         const on: Any = call.argument('on');
         YoinWindowHost.setKeepScreenOn(on === true);
+        result.success(null);
+        return;
+      }
+      case 'setButtonsOver': {
+        const dark: Any = call.argument('dark');
+        YoinWindowHost.setButtonsOver(typeof dark === 'boolean' ? dark as boolean : null);
         result.success(null);
         return;
       }

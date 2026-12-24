@@ -6,7 +6,8 @@ import '../../shell/bar_suppression.dart';
 /// window's one bar sits above the app navigator, so a dialog's scrim would
 /// otherwise leave it bright (and reachable) on top. Like the sheets, the
 /// dialog sends the bar away while it is up ([ChromeBarSuppression]) and the
-/// bar springs back as it starts to leave.
+/// bar springs back as it starts to leave. On a wide page it is no wider than
+/// Material's dialog (560), not the page's width.
 Future<T?> showYoinDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -14,5 +15,13 @@ Future<T?> showYoinDialog<T>({
 }) => showDialog<T>(
   context: context,
   barrierDismissible: barrierDismissible,
-  builder: (dialogContext) => ChromeBarSuppression(child: builder(dialogContext)),
+  builder: (dialogContext) => ChromeBarSuppression(
+    child: DialogTheme(
+      data: DialogTheme.of(dialogContext).copyWith(constraints: _width),
+      child: Builder(builder: builder),
+    ),
+  ),
 );
+
+/// Compose AlertDialog's DialogMinWidth and DialogMaxWidth.
+const _width = BoxConstraints(minWidth: 280, maxWidth: 560);

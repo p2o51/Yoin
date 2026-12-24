@@ -107,3 +107,24 @@ class NowPlayingExplicitLine extends StatelessWidget {
     );
   }
 }
+
+/// How wide a title is set on one line, and the room its hero "E" takes after it.
+({double text, double badge}) nowPlayingTitleWidth(
+  BuildContext context, {
+  required String text,
+  required TextStyle style,
+  required bool explicit,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width.ceilToDouble();
+  painter.dispose();
+  if (!explicit) return (text: width, badge: 0);
+  final fontSize = explicitTitleFontSize(context, style);
+  final badge = ReleaseMarks.badgeSide(fontSize, hero: true).ceilToDouble() + ReleaseMarks.badgeGap(fontSize, hero: true);
+  return (text: width, badge: badge);
+}

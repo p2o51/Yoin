@@ -24,6 +24,15 @@ import 'now_playing_chrome.dart';
 
 typedef _T = NowPlayingEffectTokens;
 
+/// The spine's band in the [room] between the cover and the rating column: a wide gap fills with a block
+/// of text clear of both sides, a narrow one keeps the ribbon up to the rating's own air. 0: too thin for
+/// the spine ([NowPlayingEffectTokens.spineMinWidth]).
+double spineBand(double room) {
+  final band = room >= _T.spineFillRoom ? room - _T.spineAir - _T.spineAirBeforeRating : room - _T.spineAirBeforeRating;
+  // (a window's fractional width may leave it a hair short)
+  return band >= _T.spineMinWidth - 0.01 ? band : 0;
+}
+
 /// One fact on the spine: a small label and its value. A blank label is the fallback line.
 @immutable
 final class SpineItem {
@@ -203,12 +212,34 @@ double spineDragOffset(double travel) => (travel * _T.spineSwipeDamping).clamp(-
 /// The spine itself: [items] one at a time, laid out [length] long (the
 /// cover's side) and turned a quarter round so they read bottom to top.
 /// [songKey] restarts it at the first fact on a new song.
+///
+/// [thickness] is the band's width. Where it holds two lines or more, a fact longer than the spine takes
+/// as many as it needs and stands still; only one they can't hold, or a band too thin for two, pans.
 class NowPlayingSpine extends StatefulWidget {
-  const NowPlayingSpine({super.key, required this.items, required this.songKey, required this.length});
+  const NowPlayingSpine({
+    super.key,
+    required this.items,
+    required this.songKey,
+    required this.length,
+    required this.thickness,
+    this.quiet = 0.6,
+    this.ink,
+    this.onCurrent,
+  });
 
   final List<SpineItem> items;
   final String songKey;
   final double length;
+  final double thickness;
+
+  /// How much of the ink the label takes.
+  final double quiet;
+
+  /// The value's ink; null: onSurfaceVariant.
+  final Color? ink;
+
+  /// The fact it shows now, as it turns.
+  final ValueChanged<int>? onCurrent;
 
   @override
   State<NowPlayingSpine> createState() => _NowPlayingSpineState();
@@ -238,7 +269,17 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
   void initState() {
     super.initState();
     _schedule();
+    _report();
   }
+
+  int? _reported;
+
+  /// After the frame: the listener may lay itself out by it.
+  void _report() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || widget.items.isEmpty || _reported == _current) return;
+    _reported = _current;
+    widget.onCurrent?.call(_current);
+  });
 
   @override
   void didUpdateWidget(NowPlayingSpine oldWidget) {
@@ -250,6 +291,8 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
       }, from: oldWidget.items.isEmpty ? null : oldWidget.items[_index % oldWidget.items.length]);
     } else if (!listEquals(oldWidget.items, widget.items)) {
       _schedule();
+      _reported = null;
+      _report();
     }
   }
 
@@ -305,6 +348,7 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
       _outAlpha.animateTo(1);
     }
     _schedule();
+    _report();
   }
 
   void _onPanMs(int ms) {
@@ -321,11 +365,6 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
     final item = items[current];
     final reduced = _reduced;
     final key = '${widget.songKey}/$_index';
-    return LayoutBuilder(builder: (context, band) => _build(context, band.maxWidth, item, key, reduced));
-  }
-
-  /// [thickness]: the band across (two lines fit where it holds two, NowPlayingChrome.spineTwoLineRoom).
-  Widget _build(BuildContext context, double thickness, SpineItem item, String key, bool reduced) {
     return RawGestureDetector(
       behavior: HitTestBehavior.opaque,
       gestures: {
@@ -383,7 +422,9 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
                       key: ValueKey(frameKey),
                       item: shown,
                       length: widget.length,
-                      thickness: thickness,
+                      thickness: widget.thickness,
+                      quiet: widget.quiet,
+                      ink: widget.ink,
                       pan: !reduced,
                       onPanMs: entering ? _onPanMs : null,
                     ),
@@ -448,8 +489,8 @@ class _FadeEnds extends StatelessWidget {
 }
 
 /// One fact: the label quiet, the value in the line's ink. Longer than the
-/// band, it sits still on two lines where the band holds two (label over
-/// value when each fits its line, else wrapped), so its head never slides
+/// band, it sits still on as many lines as the band holds (the value under
+/// its label where that fits, else wrapped), so its head never slides
 /// into the fade (owner 2026-11-27, NowPlayingChrome.spineFit); otherwise it
 /// pans along the band (after [NowPlayingEffectTokens.spinePanDelayMs], at
 /// [NowPlayingEffectTokens.spinePanSpeed] dp/s).
@@ -459,6 +500,8 @@ class _SpineLine extends StatefulWidget {
     required this.item,
     required this.length,
     required this.thickness,
+    required this.quiet,
+    required this.ink,
     required this.pan,
     this.onPanMs,
   });
@@ -466,8 +509,10 @@ class _SpineLine extends StatefulWidget {
   final SpineItem item;
   final double length;
 
-  /// The band across (the room for a second line).
+  /// The band across (the room for more lines).
   final double thickness;
+  final double quiet;
+  final Color? ink;
   final bool pan;
   final ValueChanged<int>? onPanMs;
 
@@ -489,7 +534,7 @@ class _SpineLineState extends State<_SpineLine> with SingleTickerProviderStateMi
 
   void _measure(double textWidth) {
     final overflow = math.max(0.0, textWidth - (widget.length - _T.spineFadeEdge * 2));
-    // A still two-line fact measures 0: no pan.
+    // A fact still on its lines measures 0: no pan.
     if (overflow == _overflow) return;
     _overflow = overflow;
     _delay?.cancel();
@@ -514,80 +559,59 @@ class _SpineLineState extends State<_SpineLine> with SingleTickerProviderStateMi
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final style = Theme.of(context).textTheme.labelLarge!;
-    final ink = colors.onSurfaceVariant;
-    final span = TextSpan(
+    final ink = widget.ink ?? colors.onSurfaceVariant;
+    TextSpan fact(String separator) => TextSpan(
       children: [
         if (widget.item.label.isNotEmpty) ...[
           TextSpan(
             text: widget.item.label,
-            style: TextStyle(color: ink.withValues(alpha: 0.6), fontWeight: FontWeight.w400),
+            style: TextStyle(color: ink.withValues(alpha: widget.quiet), fontWeight: FontWeight.w400),
           ),
-          const TextSpan(text: '  '),
+          TextSpan(text: separator),
         ],
         TextSpan(text: widget.item.value),
       ],
       style: style.copyWith(color: ink),
     );
+    final span = fact('  ');
+    final labelOverValue = fact('\n');
     final direction = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
-    TextPainter measure(InlineSpan text, {int maxLines = 1, double maxWidth = double.infinity}) =>
-        TextPainter(text: text, textDirection: direction, textScaler: scaler, maxLines: maxLines)
-          ..layout(maxWidth: maxWidth);
-    final painter = measure(span);
+    final painter = TextPainter(text: span, textDirection: direction, textScaler: scaler, maxLines: 1)..layout();
     final textWidth = painter.width;
     final lineHeight = painter.height;
     painter.dispose();
     final usable = math.max(0.0, widget.length - _T.spineFadeEdge * 2);
-    final twoLineRoom = NowPlayingChrome.spineTwoLineRoom(widget.thickness, lineHeight);
-    var labelOverValue = false;
-    var twoLines = false;
-    if (textWidth > usable && twoLineRoom) {
-      final valueStyle = style.copyWith(color: ink);
-      final labelStyle = valueStyle.copyWith(color: ink.withValues(alpha: 0.6), fontWeight: FontWeight.w400);
-      if (widget.item.label.isNotEmpty) {
-        final label = measure(TextSpan(text: widget.item.label, style: labelStyle));
-        final value = measure(TextSpan(text: widget.item.value, style: valueStyle));
-        labelOverValue = label.width <= usable && value.width <= usable;
-        label.dispose();
-        value.dispose();
-      }
-      final wrapped = measure(span, maxLines: 2, maxWidth: usable);
-      twoLines = !wrapped.didExceedMaxLines;
+    final lines = NowPlayingChrome.spineLines(widget.thickness, lineHeight);
+    bool holds(TextSpan text) {
+      if (textWidth <= usable || lines < 2 || usable <= 0) return false;
+      final wrapped = TextPainter(text: text, textDirection: direction, textScaler: scaler, maxLines: lines)
+        ..layout(maxWidth: usable);
+      final whole = !wrapped.didExceedMaxLines;
       wrapped.dispose();
+      return whole;
     }
+
     final fit = NowPlayingChrome.spineFit(
       textWidth,
       usable,
-      twoLineRoom: twoLineRoom,
-      twoLinesFit: twoLines,
-      labelOverValueFits: labelOverValue,
+      twoLineRoom: lines >= 2,
+      twoLinesFit: holds(span),
+      labelOverValueFits: widget.item.label.isNotEmpty && holds(labelOverValue),
     );
     final still = fit == SpineFit.labelOverValue || fit == SpineFit.twoLines;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _measure(still ? 0 : textWidth);
     });
     if (still) {
-      // Two lines, whole and still: the head never slides into the fade.
-      final Widget lines = fit == SpineFit.labelOverValue
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.item.label,
-                  maxLines: 1,
-                  softWrap: false,
-                  style: style.copyWith(color: ink.withValues(alpha: 0.6), fontWeight: FontWeight.w400),
-                ),
-                Text(widget.item.value, maxLines: 1, softWrap: false, style: style.copyWith(color: ink)),
-              ],
-            )
-          : Text.rich(span, maxLines: 2);
       return SizedBox(
         width: widget.length,
         child: Padding(
           padding: const EdgeInsetsDirectional.only(start: _T.spineFadeEdge, end: _T.spineFadeEdge),
-          child: Align(alignment: AlignmentDirectional.centerStart, child: lines),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text.rich(fit == SpineFit.labelOverValue ? labelOverValue : span, maxLines: lines),
+          ),
         ),
       );
     }

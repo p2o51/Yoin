@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import '../openin/music_link.dart';
@@ -45,8 +46,8 @@ typedef ShareAppleCatalog = Future<Map<String, dynamic>?> Function(List<String> 
 ///   comes from song.link or the "Search on" row).
 /// - Spotify: HarmonyOS has no Spotify account, so never searched: its link
 ///   comes from song.link or the "Search on Spotify" row.
-/// - QQ Music: `c.y.qq.com/soso/fcgi-bin/client_search_cp`; NetEase Cloud
-///   Music: `music.163.com/api/cloudsearch/pc`; Deezer: `api.deezer.com/search`
+/// - QQ Music: its web search, then its `musicu.fcg` gateway ([_qqMusic]);
+///   NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`; Deezer: `api.deezer.com/search`
 ///   (+ `/album`, `/artist`), whose songs carry their ISRC.
 /// - TIDAL, Amazon Music, Qobuz, LINE MUSIC: no public search; their links
 ///   come from song.link where it lists them ([describe] reads the page
@@ -72,6 +73,22 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
   static const _bodyBytes = 1024 * 1024;
   static const _artPx = 300;
   static const _deezerReferer = 'https://www.deezer.com/';
+  static const _qqReferer = 'https://y.qq.com/';
+
+  /// QQ Music's routes in the order tried: the web search's hosts, then the gateway's.
+  static const _qqRoutes = [
+    (host: 'c.y.qq.com', gateway: false),
+    (host: 'shc.y.qq.com', gateway: false),
+    (host: 'u.y.qq.com', gateway: true),
+    (host: 'u6.y.qq.com', gateway: true),
+  ];
+
+  /// The route that last answered, per kind: the next search starts there. For the run, across panels.
+  static final Map<ShareKind, int> _qqPreferred = {};
+
+  /// For tests: no route has answered yet.
+  @visibleForTesting
+  static void forgetQqRoutes() => _qqPreferred.clear();
 
   @override
   bool canSearch(MusicLinkService service, ShareKind kind) => switch (service) {
@@ -144,13 +161,34 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
     }
   }
 
+  /// QQ Music over its web hosts, then its gateway: `c.y.qq.com` answered every search with HTTP 500 on 2026-12-07
+  /// (YOI-64) and the others each fail now and then, so every route is tried in turn, starting with the one that last
+  /// answered for this kind. A route that answers (even with nothing found) ends the search; only when every route
+  /// fails does the search fail, as a [ShareRateLimitedException] if any route asked us to wait.
   Future<List<ShareCandidate>> _qqMusic(ShareKind kind, String query) async {
+    final start = _qqPreferred[kind] ?? 0;
+    ShareHttpException? failure;
+    for (var offset = 0; offset < _qqRoutes.length; offset++) {
+      final index = (start + offset) % _qqRoutes.length;
+      final route = _qqRoutes[index];
+      try {
+        final found = route.gateway ? await _qqGateway(route.host, kind, query) : await _qqWeb(route.host, kind, query);
+        _qqPreferred[kind] = index;
+        return found;
+      } on ShareHttpException catch (e) {
+        if (failure is! ShareRateLimitedException) failure = e;
+      }
+    }
+    throw failure ?? const ShareHttpException('QQ Music has no route');
+  }
+
+  Future<List<ShareCandidate>> _qqWeb(String host, ShareKind kind, String query) async {
     final type = switch (kind) {
       ShareKind.track => '0',
       ShareKind.album => '8',
       ShareKind.artist => '9',
     };
-    final url = Uri.https('c.y.qq.com', '/soso/fcgi-bin/client_search_cp', {
+    final url = Uri.https(host, '/soso/fcgi-bin/client_search_cp', {
       'w': query,
       'p': '1',
       'n': '$_results',
@@ -159,8 +197,43 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
       'new_json': '1',
       'cr': '1',
     });
-    return parseQq(await _fetchJson(url, 'https://y.qq.com/'), kind);
+    final root = await _fetchJson(url, _qqReferer);
+    if (!_qqCodeIsZero(root) || _map(_map(root['data'])?[_qqListKey(kind)]) == null) {
+      throw const ShareHttpException('QQ Music web search answered no list');
+    }
+    return parseQq(root, kind);
   }
+
+  Future<List<ShareCandidate>> _qqGateway(String host, ShareKind kind, String query) async {
+    final body = jsonEncode({
+      'comm': {'ct': '19', 'cv': '1859', 'uin': '0'},
+      'req_1': {
+        'module': 'music.search.SearchCgiService',
+        'method': 'DoSearchForQQMusicDesktop',
+        'param': {
+          'query': query,
+          // The gateway's own numbers: 0 songs, 1 singers, 2 albums.
+          'search_type': switch (kind) {
+            ShareKind.track => 0,
+            ShareKind.artist => 1,
+            ShareKind.album => 2,
+          },
+          'num_per_page': _results,
+          'page_num': 1,
+        },
+      },
+    });
+    final root = await _fetchJson(Uri.https(host, '/cgi-bin/musicu.fcg'), _qqReferer, postBody: body);
+    return parseQqGateway(root, kind) ?? (throw const ShareHttpException('QQ Music gateway answered no list'));
+  }
+
+  static bool _qqCodeIsZero(Map<String, Object?> root) => root['code'] == null || _int(root, 'code') == 0;
+
+  static String _qqListKey(ShareKind kind) => switch (kind) {
+    ShareKind.track => 'song',
+    ShareKind.album => 'album',
+    ShareKind.artist => 'singer',
+  };
 
   Future<List<ShareCandidate>> _netEase(ShareKind kind, String query) async {
     final type = switch (kind) {
@@ -194,13 +267,14 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
     }
   }
 
-  Future<Map<String, dynamic>> _fetchJson(Uri url, String referer) async {
+  Future<Map<String, dynamic>> _fetchJson(Uri url, String referer, {String? postBody}) async {
     final response = await boundedGet(
       _http,
       url,
       {'User-Agent': shareBrowserUserAgent, 'Referer': referer, 'Accept': 'application/json'},
       maxBytes: _bodyBytes,
       timeout: timeout,
+      postBody: postBody,
     );
     if (response.status == 429) throw const ShareRateLimitedException();
     if (response.status < 200 || response.status >= 300) {
@@ -356,20 +430,34 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
     return out;
   }
 
-  /// QQ Music `client_search_cp` (new_json=1): `data.song.list`, `data.album.list` or `data.singer.list`.
+  /// QQ Music `client_search_cp` (new_json=1): `data.song.list`, `data.album.list` or `data.singer.list`; albums and
+  /// singers in the old keys (`albumMID`, `singerMID`, … even with new_json=1) or the new ones.
   static List<ShareCandidate> parseQq(Map<String, dynamic> root, ShareKind kind) {
     final data = _map(root['data']);
-    if (data == null) return const [];
+    return data == null ? const [] : _parseQqLists(data, kind);
+  }
+
+  /// The `musicu.fcg` gateway's `DoSearchForQQMusicDesktop` answer: `req_1.data.body` holds the same lists as
+  /// [parseQq]. Null when the gateway refused (any `code` other than 0; it answers 2001 now and then) or sent no list.
+  static List<ShareCandidate>? parseQqGateway(Map<String, dynamic> root, ShareKind kind) {
+    final reply = _map(root['req_1']);
+    if (reply == null || !_qqCodeIsZero(root) || _int(reply, 'code') != 0) return null;
+    final body = _map(_map(reply['data'])?['body']);
+    if (body == null || _map(body[_qqListKey(kind)]) == null) return null;
+    return _parseQqLists(body, kind);
+  }
+
+  static List<ShareCandidate> _parseQqLists(Map<String, Object?> data, ShareKind kind) {
     List<Map<String, Object?>> list(String key) => _array(_map(data[key]), 'list');
     final out = <ShareCandidate>[];
     switch (kind) {
       case ShareKind.track:
         for (final song in list('song')) {
-          final mid = _str(song, 'mid');
-          final title = _str(song, 'title') ?? _str(song, 'name');
+          final mid = _str(song, 'mid') ?? _str(song, 'songmid');
+          final title = _str(song, 'title') ?? _str(song, 'name') ?? _str(song, 'songname');
           if (mid == null || title == null) continue;
           final album = _map(song['album']);
-          final albumMid = _str(album, 'mid');
+          final albumMid = _str(album, 'mid') ?? _str(song, 'albummid');
           final interval = _int(song, 'interval');
           out.add(
             ShareCandidate(
@@ -378,7 +466,7 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
               title: title,
               artist: _names(song['singer']),
               url: 'https://y.qq.com/n/ryqq/songDetail/$mid',
-              album: _str(album, 'title') ?? _str(album, 'name'),
+              album: _str(album, 'title') ?? _str(album, 'name') ?? _str(song, 'albumname'),
               durationSec: interval != null && interval > 0 ? interval : null,
               artworkUrl: albumMid == null ? null : 'https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg',
             ),
@@ -386,16 +474,16 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
         }
       case ShareKind.album:
         for (final album in list('album')) {
-          final mid = _str(album, 'albumMID');
-          final title = _str(album, 'albumName');
+          final mid = _str(album, 'albumMID') ?? _str(album, 'mid');
+          final title = _str(album, 'albumName') ?? _str(album, 'title') ?? _str(album, 'name');
           if (mid == null || title == null) continue;
-          final date = _str(album, 'publicTime');
+          final date = _str(album, 'publicTime') ?? _str(album, 'time_public');
           out.add(
             ShareCandidate(
               service: MusicLinkService.qqMusic,
               kind: kind,
               title: title,
-              artist: _str(album, 'singerName'),
+              artist: _str(album, 'singerName') ?? _names(album['singer_list'] ?? album['singer']),
               url: 'https://y.qq.com/n/ryqq/albumDetail/$mid',
               artworkUrl: 'https://y.gtimg.cn/music/photo_new/T002R300x300M000$mid.jpg',
               year: date == null || date.length < 4 ? null : int.tryParse(date.substring(0, 4)),
@@ -405,8 +493,8 @@ final class NetworkShareElsewhereSearcher implements ShareElsewhereSearcher {
         }
       case ShareKind.artist:
         for (final singer in list('singer')) {
-          final mid = _str(singer, 'singerMID');
-          final name = _str(singer, 'singerName');
+          final mid = _str(singer, 'singerMID') ?? _str(singer, 'mid');
+          final name = _str(singer, 'singerName') ?? _str(singer, 'name') ?? _str(singer, 'title');
           if (mid == null || name == null) continue;
           out.add(
             ShareCandidate(

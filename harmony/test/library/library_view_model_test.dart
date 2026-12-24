@@ -278,6 +278,29 @@ void main() {
     expect([for (final i in _content(c).sorted.artists!.items) i.name], ['Beck', 'ABBA']);
   });
 
+  test('should_markTheOrderAsPartOfTheArrival_when_theLibraryComesBack', () async {
+    final store = InMemoryStore();
+    final log = StoredActivityLog(store, profileId: 'p');
+    final c = _container(_library(), store: store, log: log);
+    addTearDown(c.dispose);
+    await _settled(c);
+    final before = _content(c).arrival;
+    await log.record(
+      ActivityEvent(
+        entityType: ActivityEntityType.artist,
+        actionType: ActivityActionType.visited,
+        entityId: 'ar1',
+        title: 'Beck',
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    c.read(libraryViewModelProvider.notifier).onShown();
+    // No timer to wait out: the order is there before the page has faded in.
+    await pumpEventQueue();
+    expect(_content(c).sorted.artists!.items.first.name, 'Beck');
+    expect(_content(c).arrival, greaterThan(before));
+  });
+
   test('should_keepOldFakeSourceWorking_when_noArtists', () async {
     final c = _container(FakeMusicSource());
     addTearDown(c.dispose);

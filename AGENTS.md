@@ -12,7 +12,7 @@
 
 Architecture, UI, motion, test-hygiene, and localization rules are enforced by automated tests rather than prose docs:
 
-- `app/src/test/java/com/gpo/yoin/ArchitectureGuardrailTest.kt` — `:shared` `commonMain` purity, provider DTO boundary, Room `@Entity` `provider` column isolation, `data/repository/` acyclic & `<= 750` LOC limit, manifest permission allowlist, and `*DetailActivity` predictive-back theme.
+- `app/src/test/java/com/gpo/yoin/ArchitectureGuardrailTest.kt` — `:shared` `commonMain` purity, no new Android-bound UI files (Android parts go in `*Android.kt`; `android-ui-baseline.txt` only shrinks), provider DTO boundary, Room `@Entity` `provider` column isolation, `data/repository/` acyclic & `<= 750` LOC limit, manifest permission allowlist, and `*DetailActivity` predictive-back theme.
 - `app/src/test/java/com/gpo/yoin/ui/UiAndCopyGuardrailTest.kt` — `YoinSymbols`-only icons (`../yoin-symbols`), `YoinModalBottomSheet` & shared back-handler wrappers, `LocalYoinWindowInfo` + `topBarsPadding()`, EN/`zh-rCN` string parity, zero hardcoded UI strings, and zero leaked storage/code identifiers, buzzwords, or inline glyph separators in UI copy.
 - `app/src/test/java/com/gpo/yoin/ui/theme/MotionGuardrailTest.kt` — `YoinMotion` springs over raw `tween()`.
 - `app/src/test/java/com/gpo/yoin/TestHygieneGuardrailTest.kt` — zero `@Ignore`, zero non-opt-in `Thread.sleep`, zero private reflection.

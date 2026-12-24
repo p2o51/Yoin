@@ -367,9 +367,10 @@ struct AlbumScrapbookView: View {
                     aboutPieceView(piece)
                         .transition(piece == .pending ? AboutPresence.transition(reduceMotion: reduceMotion) : .opacity)
                 }
-                ForEach(Array(builtBlocks.enumerated()), id: \.offset) { i, b in
+                ForEach(Array(builtBlocks.enumerated()), id: \.element.id) { i, b in
                     block(b, mirrored: (i + mirrorSeed).isMultiple(of: 2),
                           trackScores: trackScores, bestTrackId: bestTrackId)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
                 }
                 // Android: the receipt only once the album has played here.
                 if plays.map({ $0.playCount > 0 }) ?? true {
@@ -383,6 +384,8 @@ struct AlbumScrapbookView: View {
             .padding(.top, 4)
             .padding(.bottom, 112)
             .animation(Yoin.spatial, value: piece)
+            // A note or the album's best score regroups the tickets: they make room, not swap places.
+            .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: pieceKeys(builtBlocks))
             .animation(Yoin.spatial, value: linkHint)
             .animation(Yoin.spatial, value: linked.map(\.albumId))
             .frame(minHeight: paperMinHeight, alignment: .top)
@@ -852,7 +855,28 @@ struct AlbumScrapbookView: View {
 
     // MARK: Track blocks
 
-    private enum Block { case cluster(Track), sheet([Track]) }
+    enum Block: Identifiable {
+        case cluster(Track), sheet([Track])
+
+        /// Named for its first song, so a block that moves is the same block (a track isn't twice on an album).
+        var id: String {
+            switch self {
+            case .cluster(let t): "cluster|\(t.id.provider)|\(t.id.rawId)"
+            case .sheet(let ts): "sheet|\(ts.first?.id.provider ?? "")|\(ts.first?.id.rawId ?? "")"
+            }
+        }
+        var tracks: [Track] {
+            switch self {
+            case .cluster(let t): [t]
+            case .sheet(let ts): ts
+            }
+        }
+    }
+
+    /// What the tickets' places follow: the blocks, the songs in them, and how many notes hang on each.
+    private func pieceKeys(_ blocks: [Block]) -> [String] {
+        blocks.map { b in b.id + b.tracks.map { "|\($0.id.rawId)+\(notes($0)?.count ?? 0)" }.joined() }
+    }
 
     /// Tracks with notes or the best score get a cluster; runs of score-only
     /// tracks become contact sheets of two; untouched tracks are skipped.

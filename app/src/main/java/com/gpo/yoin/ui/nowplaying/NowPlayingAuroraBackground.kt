@@ -160,6 +160,10 @@ class NowPlayingTransportSignal {
     /** The release's seek has landed: the live time shows from here on, also once the song has played past it. */
     private var scrubLanded = false
 
+    /** A drag of the wave bar the tips' demo phone acts out (a fraction of the bar); null in the app. */
+    internal var actedScrub by mutableStateOf<Float?>(null)
+    internal val readActedScrub: () -> Float? = { actedScrub }
+
     internal fun scrubPreview(ms: Long?) {
         // The bar clears its own preview 650 ms after a release; a seek still landing (a slow Spotify App Remote)
         // keeps its hold rather than flashing back to the old time (Codex review on #556). A cancel (the ×) comes

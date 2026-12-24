@@ -17,7 +17,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -29,7 +31,9 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.experience.resolveYoinWindowInfo
 import com.gpo.yoin.ui.theme.CoverSeedExtractor
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -86,6 +90,10 @@ class RestingInkRenders {
 
     @Config(qualifiers = "w832dp-h750dp-night-xhdpi")
     @Test fun squareDark() = render(832, 750, NowPlayingPresentation.DualPane, dark = true)
+
+    /** Half folded, standing on a table: the page above the fold, the keys below it. */
+    @Config(qualifiers = "w841dp-h701dp-land-night-xhdpi")
+    @Test fun hingeDark() = render(841, 701, NowPlayingPresentation.Tabletop, dark = true)
 
     /** The other pages of the lyrics' column: About, and Note with notes and without. */
     @Config(qualifiers = "w914dp-h411dp-land-night-xhdpi")
@@ -155,7 +163,11 @@ class RestingInkRenders {
                                 LocalCoverField provides room.field,
                             ) {
                                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                    Player(width, presentation, page, notes)
+                                    if (presentation == NowPlayingPresentation.Tabletop) {
+                                        HalfFolded(width, height) { Player(width, presentation, page, notes) }
+                                    } else {
+                                        Player(width, presentation, page, notes)
+                                    }
                                 }
                             }
                         }
@@ -173,6 +185,14 @@ class RestingInkRenders {
             }
             save(out, "${width}x$height$of-${if (dark) "dark" else "light"}-${c.name.lowercase()}")
         }
+    }
+
+    /** A window folded across its middle. */
+    @androidx.compose.runtime.Composable
+    private fun HalfFolded(width: Int, height: Int, content: @androidx.compose.runtime.Composable () -> Unit) {
+        val fold = with(LocalDensity.current) { Rect(0f, (height / 2).dp.toPx(), width.dp.toPx(), (height / 2).dp.toPx()) }
+        val info = resolveYoinWindowInfo(width = width.dp, height = height.dp, isTabletop = true, hingeBounds = fold)
+        CompositionLocalProvider(LocalYoinWindowInfo provides info, content = content)
     }
 
     @androidx.compose.runtime.Composable

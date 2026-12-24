@@ -10,8 +10,10 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 import '../data/openin/music_link.dart';
 import '../data/shareelsewhere/share_elsewhere_models.dart';
 import '../nowplaying/haptics.dart';
+import '../settings/ai_settings_screen.dart' show AiSpringSwap;
 import '../theme/tokens.dart';
 import '../ui/brand/service_logos.dart';
+import '../ui/component/search_clear_button.dart';
 import 'share_elsewhere_parts.dart';
 import 'share_elsewhere_strings.dart';
 
@@ -44,6 +46,9 @@ class RepickContent extends StatefulWidget {
 class _RepickContentState extends State<RepickContent> {
   late final TextEditingController _query = TextEditingController(text: widget.state.queryFor(widget.service));
 
+  /// Each phase keeps its State (the list's scroll) while it fades out.
+  final _phases = <Object, GlobalKey>{};
+
   @override
   void dispose() {
     _query.dispose();
@@ -55,11 +60,16 @@ class _RepickContentState extends State<RepickContent> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final strings = ShareElsewhereStrings.of(context);
-    final slot = widget.state.slotOf(widget.service);
-    if (slot == null) return const SizedBox.shrink();
+    final result = widget.state.repickOf(widget.service);
+    if (result == null) return const SizedBox.shrink();
     final shown = widget.state.shown(widget.service);
     final bottom = widget.bottomPadding;
-    final body = switch (slot.result) {
+    // A new search's results are a list of their own, even when they come while the old ones still fade.
+    final phase = switch (result) {
+      ServiceFound() => (ServiceFound, widget.state.queryFor(widget.service)),
+      final other => (other.runtimeType, ''),
+    };
+    final body = switch (result) {
       ServiceLoading() => Padding(
         padding: const EdgeInsets.all(ShareElsewhereTokens.inset),
         child: SkeletonBreath(
@@ -183,6 +193,8 @@ class _RepickContentState extends State<RepickContent> {
                     ),
                   ),
                 ),
+                SearchClearButton(controller: _query),
+                const SizedBox(width: 4),
                 SizedBox.square(
                   dimension: ShareElsewhereTokens.repickFieldButton,
                   child: IconButton.filledTonal(
@@ -199,7 +211,10 @@ class _RepickContentState extends State<RepickContent> {
             ),
           ),
         ),
-        body,
+        AiSpringSwap(
+          childKey: phase,
+          child: KeyedSubtree(key: _phases.putIfAbsent(phase, GlobalKey.new), child: body),
+        ),
         const SizedBox(height: 4),
       ],
     );

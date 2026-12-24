@@ -9,6 +9,7 @@ import {
   PlayingFormat,
   TraceListener
 } from './PlaybackEngine';
+import { SingStatus } from '../sing/SingSession';
 import { QueueItem } from './QueueItem';
 import { SystemSession } from './SystemSession';
 import { NetworkWatch } from './NetworkWatch';
@@ -59,6 +60,7 @@ export class YoinPlaybackHost {
     this.engine.addListener(this.listener);
     this.engine.addFormatListener(this.formatListener);
     this.engine.addTraceListener(this.traceListener);
+    this.engine.sing.addListener(() => this.sendSing());
     this.session = new SystemSession(context, this.engine,
       (name: string, id: string) => this.sendCommand(name, id));
     this.network.start(() => this.sendNetworkAvailable());
@@ -147,6 +149,24 @@ export class YoinPlaybackHost {
     if (sink !== null) {
       sink.success(stateMap(s));
     }
+  }
+
+  /** Sing's state (Dart's `SingEvent`). A newly listening Dart asks for it with `singSupported`. */
+  sendSing(): void {
+    const sink = this.sink;
+    if (sink === null) {
+      return;
+    }
+    const s: SingStatus = this.engine.sing.current();
+    const map: Map<string, Any> = new Map();
+    map.set('type', 'sing');
+    map.set('enabled', s.enabled);
+    map.set('state', s.state);
+    map.set('progress', s.progress);
+    map.set('reason', s.reason);
+    map.set('gain', s.gain);
+    map.set('failures', s.failures);
+    sink.success(map);
   }
 
   private sendCommand(name: string, id: string): void {

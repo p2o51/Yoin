@@ -690,12 +690,35 @@ final class AppleMusicSource {
         var albums: [Album]
         var songs: [PlaylistEntry]
         var playlists: [LibraryItem]
+        /// Where each kind's next page starts; a kind not here ends with these rows.
+        var next: [SearchKind: Int] = [:]
     }
 
-    /// The Apple Music catalog (the whole store, not only the library).
-    func search(_ term: String) async throws -> SearchResults {
-        let root = try await get(try await catalog("search"),
-                                 ["term": term, "types": "songs,albums,artists,playlists", "limit": "25"])
+    /// The `types` value of [kinds], the library's prefixed.
+    private static func searchTypes(_ kinds: [SearchKind], library: Bool) -> String {
+        kinds.map { library ? "library-\($0.rawValue)" : $0.rawValue }.joined(separator: ",")
+    }
+
+    /// Where the kinds of a search answer that say `next` go on: the link's own offset, else past the rows read.
+    nonisolated static func searchNext(_ results: AppleMusicJSON.Object?, library: Bool, offset: Int) -> [SearchKind: Int] {
+        var out: [SearchKind: Int] = [:]
+        for kind in SearchKind.allCases {
+            let key = library ? "library-\(kind.rawValue)" : kind.rawValue
+            guard let group = results?[key] as? AppleMusicJSON.Object, let link = group["next"] as? String else { continue }
+            let linked = URLComponents(string: link)?.queryItems?.first { $0.name == "offset" }?.value.flatMap { Int($0) }
+            let start = linked ?? offset + ((group["data"] as? [AppleMusicJSON.Object])?.count ?? 0)
+            // A link that goes nowhere is the end.
+            if start > offset { out[kind] = start }
+        }
+        return out
+    }
+
+    /// The Apple Music catalog (the whole store, not only the library), [kinds] from [offset].
+    func search(_ term: String, kinds: [SearchKind] = [.songs, .albums, .artists, .playlists],
+                offset: Int = 0) async throws -> SearchResults {
+        var query = ["term": term, "types": Self.searchTypes(kinds, library: false), "limit": "25"]
+        if offset > 0 { query["offset"] = String(offset) }
+        let root = try await get(try await catalog("search"), query)
         let results = root["results"] as? AppleMusicJSON.Object
         func list(_ key: String) -> [AppleMusicJSON.Object] {
             (results?[key] as? AppleMusicJSON.Object)?["data"] as? [AppleMusicJSON.Object] ?? []
@@ -703,16 +726,18 @@ final class AppleMusicSource {
         return SearchResults(artists: await named(list("artists").compactMap(AppleMusicMapping.artist)).map(AppleMusicMapping.artistItem),
                              albums: await albumList(list("albums")),
                              songs: AppleMusicMapping.entries(await named(songs(list("songs")))),
-                             playlists: list("playlists").compactMap(AppleMusicMapping.playlist).map(AppleMusicMapping.playlistItem))
+                             playlists: list("playlists").compactMap(AppleMusicMapping.playlist).map(AppleMusicMapping.playlistItem),
+                             next: Self.searchNext(results, library: false, offset: offset))
     }
 
     /// The user's saved library (Android `AppleMusicSource.searchLibrary`):
     /// `/v1/me/library/search`, 25 a type. Two library songs or albums can
     /// share one identity; the result lists key rows by id, so each comes once.
-    func searchLibrary(_ term: String) async throws -> SearchResults {
-        let root = try await get("/v1/me/library/search",
-                                 ["term": term, "types": "library-songs,library-albums,library-artists,library-playlists",
-                                  "limit": "25"])
+    func searchLibrary(_ term: String, kinds: [SearchKind] = [.songs, .albums, .artists, .playlists],
+                       offset: Int = 0) async throws -> SearchResults {
+        var query = ["term": term, "types": Self.searchTypes(kinds, library: true), "limit": "25"]
+        if offset > 0 { query["offset"] = String(offset) }
+        let root = try await get("/v1/me/library/search", query)
         let results = root["results"] as? AppleMusicJSON.Object
         func list(_ key: String) -> [AppleMusicJSON.Object] {
             (results?[key] as? AppleMusicJSON.Object)?["data"] as? [AppleMusicJSON.Object] ?? []
@@ -723,7 +748,8 @@ final class AppleMusicSource {
                 .filter { artistIds.insert($0.id.rawId).inserted },
             albums: await albumList(list("library-albums")).filter { albumIds.insert($0.id.rawId).inserted },
             songs: AppleMusicMapping.entries(await named(songs(list("library-songs")))).filter { songIds.insert($0.track.id.rawId).inserted },
-            playlists: list("library-playlists").compactMap(AppleMusicMapping.playlist).map(AppleMusicMapping.playlistItem))
+            playlists: list("library-playlists").compactMap(AppleMusicMapping.playlist).map(AppleMusicMapping.playlistItem),
+            next: Self.searchNext(results, library: true, offset: offset))
     }
 
     /// Catalog songs for [term] (Android `search(...).tracks`, 25): a restore's matching and its review search.

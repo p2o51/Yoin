@@ -6,6 +6,8 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.data.model.MediaId
@@ -16,6 +18,7 @@ import com.gpo.yoin.ui.detail.ArtistAlbum
 import com.gpo.yoin.ui.detail.ArtistDetailUiState
 import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
+import com.gpo.yoin.ui.detail.LocalDetailStatusStrip
 
 /*
  * The real album and artist pages (AlbumDetailScreen / ArtistDetailScreen) on the demo phone. They are
@@ -24,9 +27,12 @@ import com.gpo.yoin.ui.detail.LocalDetailHostMode
  * so the tip page's back stays the tip page's. The phone draws the page's bar itself where the scene needs it.
  */
 
-/** [content] as a detail column of the phone: Pane hosting, and a back dispatcher nobody presses. */
+/**
+ * [content] as a detail column of the phone: Pane hosting, and a back dispatcher nobody presses. [statusStrip] is the
+ * status bar's room an album page keeps above its header ([DemoStatusStrip]): the tip page has taken the window's own.
+ */
 @Composable
-internal fun DemoDetailHost(content: @Composable () -> Unit) {
+internal fun DemoDetailHost(statusStrip: Dp? = null, content: @Composable () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val owner = remember(lifecycle) {
         object : OnBackPressedDispatcherOwner {
@@ -36,10 +42,14 @@ internal fun DemoDetailHost(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(
         LocalDetailHostMode provides DetailHostMode.Pane,
+        LocalDetailStatusStrip provides statusStrip,
         LocalOnBackPressedDispatcherOwner provides owner,
         content = content,
     )
 }
+
+/** A phone's status bar, as room above a page's header on the demo phone. */
+internal val DemoStatusStrip = 24.dp
 
 /** The artist id the demo's album pages link their artist name to. */
 internal fun demoArtistId(album: DemoAlbum): String = "${MediaId.PROVIDER_SUBSONIC}:tip-artist-${album.artist}"

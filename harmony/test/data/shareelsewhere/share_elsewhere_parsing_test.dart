@@ -73,6 +73,56 @@ void main() {
     expect(NetworkShareElsewhereSearcher.parseQq(singers, ShareKind.artist).single.url, 'https://y.qq.com/n/ryqq/singer/001Erp1x1jDOoQ');
   });
 
+  group('QQ Music routes', () {
+    const list = '{"song":{"list":[{"mid":"m1","title":"Detour","singer":[{"name":"Kim Petras"}]}]}}';
+    http.Response web() => http.Response('{"code":0,"data":$list}', 200);
+    http.Response gateway() => http.Response('{"code":0,"req_1":{"code":0,"data":{"body":$list}}}', 200);
+    late List<String> asked;
+    setUp(() {
+      asked = [];
+      NetworkShareElsewhereSearcher.forgetQqRoutes();
+    });
+    Future<List<ShareCandidate>> run(Map<String, http.Response Function()> answers) => _searcher(
+      MockClient((request) async {
+        asked.add('${request.method} ${request.url.host}');
+        if (request.method == 'POST') {
+          final req = (jsonDecode(request.body) as Map)['req_1'] as Map;
+          expect(req['method'], 'DoSearchForQQMusicDesktop');
+          expect((req['param'] as Map)['query'], 'Detour');
+        }
+        return (answers[request.url.host] ?? () => http.Response('', 500))();
+      }),
+    ).search(MusicLinkService.qqMusic, _detour, 'Detour');
+
+    test('should_tryTheNextRoute_when_oneFailsOrSendsNoList', () async {
+      final found = await run({'shc.y.qq.com': () => http.Response('{"code":0,"data":{}}', 200), 'u.y.qq.com': gateway});
+      expect(found.single.url, 'https://y.qq.com/n/ryqq/songDetail/m1');
+      expect(asked, ['GET c.y.qq.com', 'GET shc.y.qq.com', 'POST u.y.qq.com']);
+      asked.clear();
+      await run({'u.y.qq.com': gateway});
+      expect(asked, ['POST u.y.qq.com'], reason: 'the route that answered goes first');
+    });
+
+    test('should_stopThere_when_aRouteAnswersWithNothingFound', () async {
+      expect(await run({'c.y.qq.com': () => http.Response('{"code":0,"data":{"song":{"list":[]}}}', 200)}), isEmpty);
+      expect(asked, ['GET c.y.qq.com']);
+    });
+
+    test('should_failAsRateLimited_when_everyRouteFailsAndOneAskedUsToWait', () async {
+      await expectLater(run({'c.y.qq.com': () => http.Response('', 429)}), throwsA(isA<ShareRateLimitedException>()));
+      expect(asked, hasLength(4));
+      asked.clear();
+      expect(await run({'c.y.qq.com': web}), hasLength(1));
+    });
+
+    test('should_refuseTheAnswer_when_theGatewayCodeIsNotZero', () {
+      expect(
+        NetworkShareElsewhereSearcher.parseQqGateway(_json('{"code":0,"req_1":{"code":2001,"data":{"body":$list}}}'), ShareKind.track),
+        isNull,
+      );
+    });
+  });
+
   test('should_readSongs_when_netEaseCloudSearchAnswers', () {
     final root = _json(
       '{"result":{"songs":[{"id":1409311773,"name":"夜に駆ける","ar":[{"name":"YOASOBI"}],'

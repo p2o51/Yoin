@@ -5512,6 +5512,16 @@
         }
       }
     },
+    "Removed from cloud": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从云端移除"
+          }
+        }
+      }
+    },
     "Remove this account?": {
       "localizations": {
         "zh-Hans": {
@@ -15286,6 +15296,24 @@
         }
       }
     },
+    "settings_xfer_remove_card_downloads_summary": {
+      "comment": "iOS only: settings_xfer_remove_card_summary for an account with downloaded songs, which go with its card",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avoids duplicates in All Memories and Search; cloud data stays intact. The songs it downloaded will be deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "避免「全部 Memories」与搜索出现重复内容，云端数据仍会保留。它下载的歌会被删除。"
+          }
+        }
+      }
+    },
     "settings_xfer_remove_card_summary": {
       "comment": "Android R.string.settings_xfer_remove_card_summary",
       "extractionState": "manual",
@@ -24537,6 +24565,328 @@
           "stringUnit": {
             "state": "translated",
             "value": "去资料库搜索"
+          }
+        }
+      }
+    },
+    "Playlist created": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌单创建"
+          }
+        }
+      }
+    },
+    "Backed up since": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始备份"
+          }
+        }
+      }
+    },
+    "Last backup": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最后备份"
+          }
+        }
+      }
+    },
+    "Last change": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近变化"
+          }
+        }
+      }
+    },
+    "Local file": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地文件"
+          }
+        }
+      }
+    },
+    "Podcast episode": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播客单集"
+          }
+        }
+      }
+    },
+    "Music video": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音乐视频"
+          }
+        }
+      }
+    },
+    "To check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待确认"
+          }
+        }
+      }
+    },
+    "Picked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选"
+          }
+        }
+      }
+    },
+    "Not found": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到"
+          }
+        }
+      }
+    },
+    "Skipped": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过"
+          }
+        }
+      }
+    },
+    "Matched": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已匹配"
+          }
+        }
+      }
+    },
+    "Backed up 1 song": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已备份 1 首"
+          }
+        }
+      }
+    },
+    "Backed up %lld songs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已备份 %lld 首"
+          }
+        }
+      }
+    },
+    "Backed up %lld of 1 song": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已备份 %lld / 1 首"
+          }
+        }
+      }
+    },
+    "Backed up %lld of %lld songs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已备份 %1$lld / %2$lld 首"
+          }
+        }
+      }
+    },
+    "Turned off on %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在 %@ 上关闭"
+          }
+        }
+      }
+    },
+    "Synced %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同步：%@"
+          }
+        }
+      }
+    },
+    "Last synced %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次同步：%@"
+          }
+        }
+      }
+    },
+    "1 note removed on this device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备上有 1 条笔记已移除"
+          }
+        }
+      }
+    },
+    "%lld notes removed on this device": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备上有 %lld 条笔记已移除"
+          }
+        }
+      }
+    },
+    "Wrong username or password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用户名或密码错误"
+          }
+        }
+      }
+    },
+    "Server error": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器错误"
+          }
+        }
+      }
+    },
+    "inbox.sheet.barcode_failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't connect. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接，请重试。"
+          }
+        }
+      }
+    },
+    "Photo access is off for Yoin": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未允许 Yoin 访问照片"
+          }
+        }
+      }
+    },
+    "Yoin needs it to save the image to Photos.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后才能把图片保存到「照片」。"
+          }
+        }
+      }
+    },
+    "1 song will download on Wi‑Fi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 首歌会在连上 Wi‑Fi 后下载"
+          }
+        }
+      }
+    },
+    "%lld songs will download on Wi‑Fi": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 首歌会在连上 Wi‑Fi 后下载"
+          }
+        }
+      }
+    },
+    "The songs downloaded for every account on this device will be deleted. You can download them again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会删掉本机所有账号下载的歌。之后可以重新下载。"
+          }
+        }
+      }
+    },
+    "“%@” and the songs it downloaded will be removed from Yoin. Your ratings, notes and history stay.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会从 Yoin 中移除「%@」和它下载的歌，你的评分、笔记与播放记录仍会保留。"
+          }
+        }
+      }
+    },
+    "inbox.image.unreached": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't connect. These names haven't been looked up yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接，这些歌名还没查找。"
           }
         }
       }

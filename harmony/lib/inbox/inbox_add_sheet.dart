@@ -107,6 +107,12 @@ final class _BarcodeNone extends _Barcode {
   const _BarcodeNone();
 }
 
+/// MusicBrainz not reached (offline, timed out, a server error): no "no album", with the code kept for Retry.
+final class _BarcodeFailed extends _Barcode {
+  const _BarcodeFailed(this.code);
+  final String code;
+}
+
 class InboxAddSheet extends ConsumerStatefulWidget {
   const InboxAddSheet({super.key, this.text = ''});
 
@@ -268,14 +274,16 @@ class _InboxAddSheetState extends ConsumerState<InboxAddSheet> {
 
   Future<void> _lookUp(String code) async {
     setState(() => _barcode = const _BarcodeLooking());
-    BarcodeRelease? release;
+    _Barcode answer;
     try {
-      release = await ref.read(musicBrainzBarcodeProvider).release(code);
-    } catch (_) {
-      release = null;
+      final release = await ref.read(musicBrainzBarcodeProvider).release(code);
+      answer = release == null ? const _BarcodeNone() : _BarcodeFound(code, release);
+    } catch (e) {
+      debugPrint('inbox: barcode not looked up: ${e.runtimeType}');
+      answer = _BarcodeFailed(code);
     }
     if (!mounted) return;
-    setState(() => _barcode = release == null ? const _BarcodeNone() : _BarcodeFound(code, release));
+    setState(() => _barcode = answer);
   }
 
   Future<void> _addRelease(_BarcodeFound found) async {
@@ -512,6 +520,20 @@ class _InboxAddSheetState extends ConsumerState<InboxAddSheet> {
         children: [
           ListTile(leading: const Icon(YoinSymbols.info), title: Text(strings.sheetBarcodeNone)),
           TextButton(onPressed: () => unawaited(_scan()), child: Text(strings.sheetScanAgain)),
+        ],
+      ),
+      _BarcodeFailed(:final code) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(leading: const Icon(YoinSymbols.info), title: Text(strings.sheetBarcodeOffline)),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              TextButton(onPressed: () => unawaited(_scan()), child: Text(strings.sheetScanAgain)),
+              FilledButton.tonal(onPressed: () => unawaited(_lookUp(code)), child: Text(strings.sheetBarcodeRetry)),
+            ],
+          ),
         ],
       ),
       final _BarcodeFound found => Card(
