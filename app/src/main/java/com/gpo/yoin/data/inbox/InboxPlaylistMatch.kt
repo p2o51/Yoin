@@ -145,6 +145,10 @@ data class InboxPlaylistMatch(
     val remainingUnchecked: Int
         get() = (totalTracks - checkedCount).coerceAtLeast(0)
 
+    /** The run that starts by itself went as far as it goes; else it was cut short (offline), and the next goes on. */
+    val autoRunDone: Boolean
+        get() = checkedCount >= minOf(totalTracks, InboxPlaylistMatcher.AUTO_MATCH_CAP)
+
     /** Every song was looked for and found for sure (or taken out by hand): the playlist can be made as it is. */
     val addsWhole: Boolean
         get() = remainingUnchecked == 0 && tracks.none { it.isUnmatched } && tracks.any { it.isPlayable }

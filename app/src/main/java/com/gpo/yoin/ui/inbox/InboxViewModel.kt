@@ -230,7 +230,7 @@ class InboxViewModel internal constructor(
             items.forEach { item ->
                 if (item.entry.keepsSongs) {
                     val known = overlay.matches[item.entry.id].orEmpty()
-                    val needsMatch = accounts.any { it.id !in known }
+                    val needsMatch = accounts.any { known[it.id]?.autoRunDone != true }
                     if (needsMatch && item.entry.id !in overlay.pending && playlistAutoMatched.add(item.entry.id)) {
                         enqueuePlaylistMatch(item.entry.id)
                     }
