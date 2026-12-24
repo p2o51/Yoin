@@ -26,7 +26,7 @@ Yoin is the native rewrite and successor to Spotoolfy, designed with Material 3 
 
 | Module | Platform & status | Stack | Role |
 | :--- | :--- | :--- | :--- |
-| [`:app`](app/) | **Android** `0.6.5` · [Google Play closed testing](https://yoin.gojyuplus.com) | Kotlin 2.4.21, Jetpack Compose, Material 3 Expressive, Nav 3, Media3, Room (v46), Glance | Phone, foldable, tablet, and desktop/ChromeOS client (`minSdk 26`, `compileSdk 37`) |
+| [`:app`](app/) | **Android** `0.6.5` · [Google Play closed testing](https://yoin.gojyuplus.com) | Kotlin 2.5.0, Jetpack Compose, Material 3 Expressive, Nav 3, Media3, Room (v46), Glance | Phone, foldable, tablet, and desktop/ChromeOS client (`minSdk 26`, `compileSdk 37`) |
 | [`:shared`](shared/) | **Cross-platform KMP core** | Kotlin Multiplatform (`YoinShared.xcframework`, `jvm()`), Ktor, `kotlinx.serialization` | Single source of truth for MCU `SPEC_2025` color roles, `YoinTokens`, layout/gesture math, note markup/editor, backup/import, music-link parsing, and lyric credits |
 | [`iosApp/`](iosApp/) | **iOS, iPadOS & macOS** `0.6.5` · TestFlight | Swift 6.0 (strict concurrency), SwiftUI, iOS 26 Liquid Glass, MusicKit, CloudKit, WidgetKit, ActivityKit | Native iPhone & iPad app (runs on Apple silicon Macs as Designed for iPad), linking `YoinShared.xcframework` |
 | [`desktopApp/`](desktopApp/) | **macOS & Windows desktop** · in development (`0.8.0`) | Compose Multiplatform desktop + Material 3 (JDK 21 / JBR), `:shared` via `jvm()`, Swift player on macOS (`mac/YoinMacPlayer`), `libVLC` over JNA + SMTC on Windows | Native desktop client for Navidrome / Subsonic, Apple Music (macOS), and Spotify Connect, with Google Drive cloud sync shared with Android ([`docs/windows.md`](docs/windows.md)) |
@@ -129,7 +129,7 @@ Sign in to several servers, Spotify, and Apple Music accounts at once, and switc
 - **Networking & serialization:** Ktor `3.4.3` (`OkHttp` on Android, `Darwin` / `NSURLSession` on iOS), `kotlinx.serialization` `1.12.0`, `kotlinx.coroutines` `1.10.2`
 
 ### Android (`app/`, versions in [`gradle/libs.versions.toml`](gradle/libs.versions.toml))
-- **Core:** Kotlin `2.4.21`, AGP `9.2.1`, `minSdk 26`, `targetSdk 36`, `compileSdk 37`
+- **Core:** Kotlin `2.5.0`, AGP `9.2.1`, `minSdk 26`, `targetSdk 36`, `compileSdk 37`
 - **UI & Motion:** Jetpack Compose (BOM `2026.11.01`), Material 3 `1.5.0` (Expressive APIs), Material 3 Adaptive `1.3.0`, `androidx.window` `1.5.1`, Navigation 3 `1.1.2`, Glance `1.2.0`
 - **Playback & ML:** Media3 `1.11.1` (`MediaSession` + Cast), Spotify App Remote, Apple MusicKit, LiteRT `2.4.0` (Tensor TPU / GPU / CPU), ML Kit GenAI Prompt `1.0.0-beta5` (Gemini Nano)
 - **Storage, Network & Tests:** Room `2.8.5` (schema v46), AndroidKeyStore AES-GCM & `noBackupFilesDir` (profile credentials, NeoDB & AI provider keys), Google Drive `appDataFolder`, Retrofit `3.0.0`, OkHttp `5.5.1`, Coil `3.4.0`, JUnit 4, Robolectric `4.17`, Turbine `1.2.1`, MockK `1.14.11`
