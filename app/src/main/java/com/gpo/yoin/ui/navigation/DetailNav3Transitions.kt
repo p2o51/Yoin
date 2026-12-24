@@ -12,7 +12,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.navigation3.scene.Scene
@@ -100,20 +99,22 @@ object DetailNav3Transitions {
 
     /**
      * The shell's own stack ([YoinRoute]): its pages slide over the shell and over each other. A scene holds only the
-     * page it shows; how deep that lies is in what is beneath it.
+     * page it shows; how deep that lies is in what is beneath it. With motion [reduced] they only change places, unless
+     * the slide was asked for in Settings ([enabled]).
      */
-    internal fun stackPush(from: Scene<*>, to: Scene<*>): ContentTransform =
-        if (slides(from, to)) pushTransform(to.stackDepth) else still()
+    internal fun stackPush(from: Scene<*>, to: Scene<*>, reduced: Boolean): ContentTransform =
+        if (slides(from, to, reduced)) pushTransform(to.stackDepth) else still()
 
-    internal fun stackPop(from: Scene<*>, to: Scene<*>): ContentTransform =
-        if (slides(from, to)) popTransform(to.stackDepth) else still()
+    internal fun stackPop(from: Scene<*>, to: Scene<*>, reduced: Boolean): ContentTransform =
+        if (slides(from, to, reduced)) popTransform(to.stackDepth) else still()
 
-    internal fun stackPredictivePop(from: Scene<*>, to: Scene<*>): ContentTransform =
-        if (slides(from, to)) predictivePopTransform(to.stackDepth) else still()
+    internal fun stackPredictivePop(from: Scene<*>, to: Scene<*>, reduced: Boolean): ContentTransform =
+        if (slides(from, to, reduced)) predictivePopTransform(to.stackDepth) else still()
 
     private val Scene<*>.stackDepth: Int get() = previousEntries.size + entries.size
 
-    private fun slides(from: Scene<*>, to: Scene<*>) = from.stackDepth > 1 || to.stackDepth > 1
+    private fun slides(from: Scene<*>, to: Scene<*>, reduced: Boolean) =
+        (enabled || !reduced) && (from.stackDepth > 1 || to.stackDepth > 1)
 
     private fun still(): ContentTransform = YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
 
@@ -127,7 +128,7 @@ object DetailNav3Transitions {
 }
 
 /**
- * Draws a subtle soft drop shadow just outside the leading edge of a sliding Nav3 page
+ * Draws a subtle soft drop shadow just outside the left edge of a sliding Nav3 page
  * (matching iOS UINavigationController's leading edge separation over the dimmed underlay).
  * The page itself stops at that edge: at rest the window cuts off what reaches past it (the shape behind an
  * album's cover), so a sliding page would otherwise drag that over the page beneath.
@@ -135,16 +136,11 @@ object DetailNav3Transitions {
 internal fun Modifier.nav3SlideEdgeShadow(): Modifier = drawWithContent {
     clipRect { this@drawWithContent.drawContent() }
     val shadowWidthPx = 16.dp.toPx()
-    val rtl = layoutDirection == LayoutDirection.Rtl
-    val left = if (rtl) size.width else -shadowWidthPx
-    val colors = if (rtl) {
-        listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent)
-    } else {
-        listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f))
-    }
+    // The left edge in either reading direction: pages come and go by the right edge of the window in both.
+    val left = -shadowWidthPx
     drawRect(
         brush = Brush.horizontalGradient(
-            colors = colors,
+            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
             startX = left,
             endX = left + shadowWidthPx,
         ),

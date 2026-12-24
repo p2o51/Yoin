@@ -66,6 +66,9 @@ swipe-up page. Never scrub a whole transition 1:1 with the gesture.
 > no switch. Its slide (`DetailNav3Transitions.stackPush` / `stackPop` /
 > `stackPredictivePop`) used to be skipped, because a scene's `entries` holds
 > only its top page; its depth is `previousEntries` + `entries`.
+> Every page of that stack sits in a `StackPage`: during a slide two pages are
+> in view, and only the top one takes taps. Under reduced motion the pages
+> change places without the slide (unless the switch asks for it).
 
 > **Doc precedence:** `AGENTS.md`'s back sections and the `AndroidManifest.xml`
 > detail-activity comment predate the current architecture (they still say

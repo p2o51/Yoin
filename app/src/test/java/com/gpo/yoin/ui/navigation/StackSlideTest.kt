@@ -2,16 +2,22 @@ package com.gpo.yoin.ui.navigation
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
@@ -105,24 +111,101 @@ class StackSlideTest {
         assertTrue(!pages.endsWith(Blend))
     }
 
-    private fun show() {
+    @Test
+    fun should_openOneBlend_when_theShellIsTappedTwice() {
+        show()
+        // Both taps in one frame, before anything has been drawn again.
+        rule.runOnUiThread { repeat(2) { stack.pushOverShell(YoinRoute.Blend("one", instanceId = it + 1L)) } }
+        assertEquals(listOf(YoinRoute.Shell, Blend), stack.toList())
+    }
+
+    @Test
+    fun should_takeTapsOnlyOnTheTopPage_when_pagesSlide() {
+        show()
+        tap(10)
+        assertEquals(listOf<NavKey>(YoinRoute.Shell), tapped)
+        rule.runOnUiThread { stack.add(Blend) }
+        slideTo { it in 100..300 }
+        tap(10)
+        assertEquals("the shell beneath", listOf<NavKey>(YoinRoute.Shell), tapped)
+        tap(390)
+        assertEquals("the page coming in", listOf(YoinRoute.Shell, Blend), tapped)
+        edges()
+
+        rule.runOnUiThread { stack.remove(Blend) }
+        slideTo { it in 100..300 }
+        tap(390)
+        assertEquals("the page that was closed", listOf(YoinRoute.Shell, Blend), tapped)
+        tap(10)
+        assertEquals("the shell again", listOf(YoinRoute.Shell, Blend, YoinRoute.Shell), tapped)
+    }
+
+    @Test
+    fun should_changePlacesWithoutASlide_when_motionIsReduced() {
+        show(reduced = true)
+        rule.runOnUiThread { stack.add(Blend) }
+        val opening = edges()
+        assertTrue("no slide in: $opening", opening.all { it == 0 || it == WIDTH })
+        assertEquals(0, opening.last())
+        rule.runOnUiThread { stack.remove(Blend) }
+        val closing = edges()
+        assertTrue("no slide out: $closing", closing.all { it == 0 || it == WIDTH })
+        assertEquals(WIDTH, closing.last())
+    }
+
+    @Test
+    fun should_castItsShadowOnTheShell_when_readingRightToLeft() {
+        show(direction = LayoutDirection.Rtl)
+        rule.runOnUiThread { stack.add(Blend) }
+        val edge = slideTo { it in 100..300 }
+        val image = image()
+        fun blue(x: Int) = image.getPixel(x, 200) and 0xFF
+        assertTrue("beside ${blue(edge - 2)}, further off ${blue(edge - 40)}", blue(edge - 2) < blue(edge - 40) - 20)
+    }
+
+    private val tapped = mutableListOf<NavKey>()
+
+    private fun tap(x: Int) = rule.onRoot().performTouchInput { click(Offset(x.toFloat(), 200f)) }
+
+    private fun slideTo(there: (Int) -> Boolean): Int {
+        repeat(60) {
+            frame()
+            edge().let { if (there(it)) return it }
+        }
+        error("the page never got there")
+    }
+
+    private fun show(reduced: Boolean = false, direction: LayoutDirection = LayoutDirection.Ltr) {
         rule.mainClock.autoAdvance = false
         val dispatcher = NavigationEventDispatcher().apply { addInput(back) }
         val owner = object : NavigationEventDispatcherOwner {
             override val navigationEventDispatcher = dispatcher
         }
         rule.setContent {
-            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides owner,
+                LocalLayoutDirection provides direction,
+            ) {
                 NavDisplay(
                     backStack = stack,
                     modifier = Modifier.fillMaxSize().background(Color.Black),
                     onBack = { stack.removeAt(stack.lastIndex) },
-                    transitionSpec = { DetailNav3Transitions.stackPush(initialState, targetState) },
-                    popTransitionSpec = { DetailNav3Transitions.stackPop(initialState, targetState) },
-                    predictivePopTransitionSpec = { DetailNav3Transitions.stackPredictivePop(initialState, targetState) },
+                    transitionSpec = { DetailNav3Transitions.stackPush(initialState, targetState, reduced) },
+                    popTransitionSpec = { DetailNav3Transitions.stackPop(initialState, targetState, reduced) },
+                    predictivePopTransitionSpec = {
+                        DetailNav3Transitions.stackPredictivePop(initialState, targetState, reduced)
+                    },
                     entryProvider = { key ->
                         NavEntry(key) {
-                            Box(Modifier.fillMaxSize().background(if (key == Blend) Color.Red else Color.Blue))
+                            StackPage(stack, key) {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .nav3SlideEdgeShadow()
+                                        .background(if (key == Blend) Color.Red else Color.Blue)
+                                        .clickable(interactionSource = null, indication = null) { tapped += key },
+                                )
+                            }
                         }
                     },
                 )
@@ -144,9 +227,11 @@ class StackSlideTest {
 
     /** Where the red page starts. */
     private fun edge(): Int {
-        val image = rule.onRoot().captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
+        val image = image()
         return (0 until WIDTH).firstOrNull { image.getPixel(it, 200) and 0x00FF0000 != 0 } ?: WIDTH
     }
+
+    private fun image() = rule.onRoot().captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)
 
     private fun event(progress: Float) = NavigationEvent(
         swipeEdge = NavigationEvent.EDGE_LEFT,
