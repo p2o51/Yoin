@@ -2702,7 +2702,8 @@ private fun CompactPlayingContent(
                         titleRouteInteraction = titleRouteInteraction,
                         artistRouteInteraction = artistRouteInteraction,
                         height = heroHeight,
-                        alpha = { 1f - noteHeroYield.coerceIn(0f, 1f) },
+                        // Gone before the slot, closing over it, reaches the letters; the top bar's title comes after.
+                        alpha = { (1f - 2f * noteHeroYield).coerceIn(0f, 1f) },
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
                             .spreadSideways(heroSpread)
@@ -5266,13 +5267,14 @@ internal fun StageTopBar(
                     onBlendClick = onBlendClick,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = 1f - (trackTitleFraction?.invoke() ?: 0f) },
+                        // The two take turns: never one text over the other.
+                        .graphicsLayer { alpha = (1f - 2f * (trackTitleFraction?.invoke() ?: 0f)).coerceIn(0f, 1f) },
                 )
                 if (trackTitleFraction != null) {
                     Column(
                         modifier = Modifier
                             .matchParentSize()
-                            .graphicsLayer { alpha = trackTitleFraction() }
+                            .graphicsLayer { alpha = (2f * trackTitleFraction() - 1f).coerceIn(0f, 1f) }
                             // Over the faded label: its album / artist links must
                             // not answer taps nobody can see.
                             .pointerInput(Unit) { detectTapGestures { } },
