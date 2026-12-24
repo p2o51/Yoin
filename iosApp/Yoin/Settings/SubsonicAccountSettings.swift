@@ -210,6 +210,8 @@ struct SubsonicAccountSettings: View {
                         .transition(.opacity)
                 }
             }
+            // An opened network's choices are at their final places at once: the group's moving edge uncovers them.
+            .clipped()
         }
     }
 }
