@@ -29,6 +29,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import java.time.Duration
 import kotlin.math.exp
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -68,6 +69,24 @@ class FocusPassageRenders {
     @Test
     @Config(qualifiers = "en-w1280dp-h800dp-land-notnight-mdpi")
     fun landscape() = passage("focus-landscape", 1280, 800, NowPlayingPresentation.DualPane)
+
+    /** The lyrics page opened while Focus is still on its way out: the rating runs from one exit into the other. */
+    @Test
+    @Config(qualifiers = "en-w412dp-h892dp-notnight-mdpi")
+    fun portraitOutIntoThePage() {
+        show(412, 892, NowPlayingPresentation.Phone)
+        mode = NowPlayingStageMode.Immersive
+        repeat(120) { run() }
+        mode = NowPlayingStageMode.Compact
+        var guard = 0
+        while (stage.immersive > 0.3f && guard++ < 200) run()
+        var page = 0f
+        film("focus-portrait-out-page", frames = 30) {
+            page = (page + 0.05f).coerceAtMost(1f)
+            mode = NowPlayingStageMode.Expanded
+            runBlocking { stage.snapDetail(page) }
+        }
+    }
 
     /** The lyric tools step away while the song plays. */
     @Test
@@ -142,6 +161,18 @@ class FocusPassageRenders {
         host.entryChrome = if (host.twoColumn) en.chrome else chrome
         host.lyricsOwned = ho.lyricsOwned
         host.listShown = ho.listShown
+    }
+
+    private fun film(spot: String, frames: Int, each: () -> Unit) {
+        val dir = File(out!!, spot).apply { mkdirs() }
+        for (index in 0..frames) {
+            if (index > 0) {
+                each()
+                run()
+            }
+            val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+            Goldens.saveRender(bitmap, File(dir, "%s-%02d.png".format(spot, index)), null)
+        }
     }
 
     private fun film(spot: String, act: () -> Unit) {

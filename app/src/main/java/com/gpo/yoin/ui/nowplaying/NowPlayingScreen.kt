@@ -1904,9 +1904,8 @@ private fun CompactPlayingContent(
         val showSpine = spineBand >= SpineMinWidth
         val ratingSlotWidth: () -> Dp = { lerpDp(ratingColumn, 0.dp, ratingRetreat()) }
         // Focus: the bar and the heart go whole, over the edge of their closing slot. The lyrics page keeps its cut.
-        val ratingLeavesWhole: () -> Boolean = {
-            maxOf(resolvedStageProgress.immersive, focusInkHost?.entryChrome ?: 0f) > 0f && resolvedStageProgress.detail <= 0f
-        }
+        val ratingLeavesWhole: () -> Float = { ratingWhole(resolvedStageProgress.immersive, resolvedStageProgress.detail) }
+        val ratingDots: () -> Float = { if (inkArmed) chromeFocus() else immersiveProgress }
         val lyricsPageSelected = detailPage == NowPlayingDetailPage.Lyrics
         val portraitSingEnabled = LocalNowPlayingSing.current?.isEnabled == true
         // A back gesture's preview (and its cancel) is not idle time: the system gesture sends the player no
@@ -2290,7 +2289,7 @@ private fun CompactPlayingContent(
                                 modifier = Modifier
                                     .liveWidth(ratingSlotWidth)
                                     .fillMaxHeight()
-                                    .clipSlot(whole = ratingLeavesWhole),
+                                    .clipSlot(ratingColumn, whole = ratingLeavesWhole, gone = { dotsGone(ratingDots()) }),
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -2300,15 +2299,16 @@ private fun CompactPlayingContent(
                                         .graphicsLayer {
                                             // Focus breaks it into dots instead (below).
                                             alpha = (1f - detailNow()).coerceIn(0f, 1f)
-                                            translationX = if (ratingLeavesWhole()) {
-                                                // Its slot closes under it: this keeps it inside the screen's margin.
-                                                val away = resolvedStageProgress.immersive
-                                                horizontalPadding.toPx() * away * (2f - away) - ratingColumn.toPx() * away
-                                            } else {
-                                                72.dp.toPx() * ratingRetreat()
-                                            }
+                                            translationX = ratingShift(
+                                                focus = resolvedStageProgress.immersive,
+                                                page = resolvedStageProgress.detail,
+                                                margin = horizontalPadding.toPx(),
+                                                column = ratingColumn.toPx(),
+                                                slide = 72.dp.toPx(),
+                                            )
                                         }
-                                        .dotDissolve { if (inkArmed) chromeFocus() else immersiveProgress },
+                                        .dotDissolve(ratingDots)
+                                        .retreatInput(chromeFocus),
                                 ) {
                                     val portraitSing = LocalNowPlayingSing.current
                                     val portraitLyricsSingVisible = !lyricsSelection.active &&
@@ -3366,7 +3366,11 @@ private fun TwoColumnPlayingContent(
                     .width(ratingSide)
                     .fillMaxHeight()
                     // (they fade out within the first fifth of the way, before the growing cover reaches them)
-                    .clipSlot(whole = { chromeNow() > 0f }),
+                    .clipSlot(
+                        full = DualPaneRatingSide,
+                        whole = { if (chromeNow() > 0f) 1f else 0f },
+                        gone = { chromeNow() >= 0.99f },
+                    ),
             ) {
                 ratingColumn(
                     Modifier

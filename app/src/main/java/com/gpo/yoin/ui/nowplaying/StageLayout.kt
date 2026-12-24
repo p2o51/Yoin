@@ -6,6 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -18,9 +23,11 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.lerp as lerpDp
+import androidx.compose.ui.util.lerp
 
 /**
  * A stage length between its rest, focus and expanded values: rest ⇄ focus by [NowPlayingStageProgress.immersive],
@@ -39,17 +46,51 @@ internal fun Modifier.liveHeight(height: () -> Dp): Modifier = this then LiveSiz
 internal fun Modifier.liveWidth(width: () -> Dp): Modifier = this then LiveSizeElement(width = width, height = null)
 
 /**
- * A slot that closes sideways over its content. Normally the content is squeezed and cut with it; [whole], it keeps
- * its own width and shows past the slot, so what is leaving can fade as itself.
+ * A slot that closes sideways over its content. Normally (0) the content is squeezed and cut with it; [whole] (1), it
+ * keeps its own width and shows past the slot, so what is leaving can fade as itself. Between, some of each: it is up
+ * to [full] wide and is cut up to [full] past the slot. Once it is [gone] the slot cuts it again, whatever [whole]
+ * says: unseen content must take no taps from what lies beside the slot.
  */
-internal fun Modifier.clipSlot(whole: () -> Boolean): Modifier = this
-    .graphicsLayer { clip = !whole() }
+internal fun Modifier.clipSlot(full: Dp, whole: () -> Float, gone: () -> Boolean): Modifier = this
+    .graphicsLayer {
+        val share = whole()
+        val cut = share <= 0f || gone()
+        clip = cut || share < 1f
+        shape = if (cut || share >= 1f) RectangleShape else PastSlotShape(full.toPx() * share)
+    }
     .layout { measurable, constraints ->
+        val share = whole()
         val placeable = measurable.measure(
-            if (whole()) constraints.copy(maxWidth = Constraints.Infinity) else constraints,
+            when {
+                share <= 0f -> constraints
+                share >= 1f -> constraints.copy(maxWidth = Constraints.Infinity)
+                else -> constraints.copy(
+                    maxWidth = maxOf(constraints.maxWidth, lerp(constraints.maxWidth, full.roundToPx(), share)),
+                )
+            },
         )
         layout(constraints.constrainWidth(placeable.width), placeable.height) { placeable.place(0, 0) }
     }
+
+/** The slot's own rectangle, [reach] px larger on every side. */
+private data class PastSlotShape(val reach: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rectangle(size.toRect().inflate(reach))
+}
+
+/**
+ * How far the portrait rating leaves whole ([clipSlot]) with [focus] and the lyrics [page] both under way, each 0..1:
+ * wholly for Focus alone, not at all for the page alone. Where the two overlap (the page opened while Focus is still
+ * leaving, or the reverse) one runs into the other without a step; at rest, where they meet, they look the same.
+ */
+internal fun ratingWhole(focus: Float, page: Float): Float = if (focus <= 0f) 0f else focus / (focus + page)
+
+/** The portrait rating's way sideways, in [margin]'s and [column]'s unit. */
+internal fun ratingShift(focus: Float, page: Float, margin: Float, column: Float, slide: Float): Float {
+    // Its slot closes under it: this keeps it inside the screen's margin.
+    val inside = margin * focus * (2f - focus) - column * focus
+    return lerp(slide * maxOf(focus, page), inside, ratingWhole(focus, page))
+}
 
 private data class LiveSizeElement(
     val width: (() -> Dp)?,
