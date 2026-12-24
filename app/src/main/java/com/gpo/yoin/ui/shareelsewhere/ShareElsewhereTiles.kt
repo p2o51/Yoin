@@ -147,7 +147,11 @@ internal fun ShareTilesLayout(state: ShareElsewhereState, actions: ShareElsewher
                 }
                 if (state.rows.isNotEmpty()) InTheirApps(state.rows, actions)
                 if (state.nothingFound) NothingFound(state, actions)
-                if (state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found }) HoldHint()
+                AnimatedVisibility(
+                    visible = state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found },
+                    enter = if (reduced) EnterTransition.None else YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                    exit = ExitTransition.None,
+                ) { HoldHint() }
             }
         }
     }
