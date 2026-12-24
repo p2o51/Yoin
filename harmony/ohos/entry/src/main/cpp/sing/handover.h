@@ -57,6 +57,28 @@ private:
     int64_t count_ = 0;
 };
 
+// The song's own line as a caller on another thread is told it. A seek is only word left for the player: from that moment
+// on the line of the place before is nobody's business, or the normal player would be sent after it. One lock for all.
+class ToldLine {
+public:
+    // A seek was asked for ...
+    void Sent() {
+        ahead_++;
+        line_ = NAN;
+    }
+    // ... and the player's thread goes there.
+    void Taken() { ahead_--; }
+    bool sent() const { return ahead_ > 0; }
+    void Set(double line) { line_ = ahead_ > 0 ? NAN : line; }
+    void Move(double ms) { line_ += ms; }
+    // NAN while it isn't known.
+    double ms() const { return line_; }
+
+private:
+    int ahead_ = 0;
+    double line_ = NAN;
+};
+
 // Plays a source a little faster or slower until it is a number of frames further on or back, then passes it through
 // again bit for bit. `Source` writes frames of interleaved stereo: void(float *out, int frames).
 class Shifter {

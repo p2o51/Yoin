@@ -1338,6 +1338,29 @@ void LineMeterFindsTheLine() {
     CHECK(!meter.LineMs(now).has_value(), "nor one that is old");
 }
 
+// A seek is known at once: the line of the place before isn't told any more, whatever the player's thread is at.
+void ToldLineForgetsAtOnce() {
+    ToldLine line;
+    CHECK(std::isnan(line.ms()));
+    line.Set(5000);
+    line.Move(-12.5);
+    CHECK(line.ms() == 4987.5, "%f", line.ms());
+    line.Sent();
+    CHECK(line.sent() && std::isnan(line.ms()), "%f", line.ms());
+    // The player's thread measures the old place once more, and somebody slides it.
+    line.Set(5000);
+    line.Move(3);
+    CHECK(std::isnan(line.ms()), "%f", line.ms());
+    line.Sent();
+    line.Taken();
+    line.Set(5000);
+    CHECK(line.sent() && std::isnan(line.ms()), "one of two is on its way still: %f", line.ms());
+    line.Taken();
+    CHECK(!line.sent() && std::isnan(line.ms()), "nothing measured there yet: %f", line.ms());
+    line.Set(65000);
+    CHECK(line.ms() == 65000, "%f", line.ms());
+}
+
 void HeardClockCounts() {
     HeardClock clock;
     clock.Restart(0);
@@ -1503,6 +1526,7 @@ const std::map<std::string, std::function<void()>> kCases = {
     {"output slides and seeks", OutputSlidesAndSeeks},
     {"line meter finds the line", LineMeterFindsTheLine},
     {"trail tells places apart", TrailTellsPlacesApart},
+    {"a seek takes the line back", ToldLineForgetsAtOnce},
     {"heard clock", HeardClockCounts},
     {"threads together", ThreadsTogether},
 };

@@ -33,6 +33,10 @@ const SLIDE_MS = 170;
 const MAX_TRIES = 3;
 const LAST_SLIDE_MS = 500;
 const MEET_TIMEOUT_MS = 6000;
+/** Further apart than this they don't: that would leave out, or say again, too much of the song. */
+const MOST_JUMP_MS = 3000;
+/** The normal player was sent so much further than it had to be: not where the Sing player goes now. */
+const ASTRAY_MS = 1000;
 /** ... with a dip: one falls silent before the other is heard, so there is no echo of the one in the other. */
 const DIP_MS = 120;
 /**
@@ -221,6 +225,8 @@ export class SingSession {
   private lead: number = LEAD_MS;
   /** Where the normal player was last sent, and how much later than the Sing player it names its place from there. */
   private sought: number = 0;
+  /** It was sent somewhere since it was opened. */
+  private sent: boolean = false;
   private skew: number = 0;
   private skewKnown: boolean = false;
   /** How long before the Sing player gets to [target] the normal one is told to play. */
@@ -230,6 +236,8 @@ export class SingSession {
   private late: number = 0;
   /** The Sing player was sent elsewhere meanwhile: that start tells nothing of the next. */
   private disturbed: boolean = false;
+  /** The Sing player stood still meanwhile (paused, or it ran dry): this start tells nothing of the next. */
+  private stumbled: boolean = false;
   /** This start was measured. */
   private measured: boolean = false;
   private tries: number = 0;
@@ -462,7 +470,7 @@ export class SingSession {
         this.aim = 'ARMED';
       } else if (this.aim === 'QUIET') {
         if (this.host.wantsPlay()) {
-          this.aim = 'READY';
+          this.aimAgain(p);
           return;
         }
         this.normal = null;
@@ -671,6 +679,7 @@ export class SingSession {
   /** Opens the song on the normal player, unheard. */
   private openNormal(): void {
     this.aim = 'OPENING';
+    this.sent = false;
     const token = ++this.opening;
     const item = this.host.item();
     this.host.run(async (): Promise<void> => {
@@ -721,19 +730,23 @@ export class SingSession {
     }
     switch (this.aim) {
       case 'QUIET':
-        this.aim = 'READY';
+        this.aimAgain(normal);
         break;
       case 'READY':
-        if (this.meetingSince === 0) {
-          this.meetingSince = at;
-        }
-        if (!Number.isNaN(own) && normal.state() !== 'playing') {
+        if (normal.state() === 'playing') {
+          // Told to play just before it was to go elsewhere.
+          this.halt(normal, at);
+        } else if (!Number.isNaN(own)) {
+          if (this.meetingSince === 0) {
+            this.meetingSince = at;
+          }
           this.aim = 'SEEKING';
           this.askedAt = at;
           this.target = Math.round(own + at + this.lead + Math.max(0, this.lag));
           this.sought = this.target;
           this.skew = 0;
           this.skewKnown = false;
+          this.sent = true;
           p.askSkew(this.sought);
           normal.seek(this.sought);
         }
@@ -744,10 +757,13 @@ export class SingSession {
         }
         // Told [lag] before the Sing player gets there.
         const late = own + at - (this.target - this.lag);
-        if (late > -STEP_MS / 2) {
-          // Late or not: sought again before it played, a player may never start.
+        if (late < -(this.lead + Math.max(0, this.lag) + ASTRAY_MS)) {
+          this.aimAgain(normal);
+        } else if (late > -STEP_MS / 2) {
+          // Late or not: it would have to be opened anew.
           this.late = late;
           this.measured = false;
+          this.stumbled = false;
           this.aim = 'MEETING';
           this.askedAt = at;
           this.normalSince = at;
@@ -776,6 +792,12 @@ export class SingSession {
     }
     this.askedAt = at;
     this.sample(normal);
+    if (Number.isNaN(own)) {
+      // It stands, and the normal one goes on: how far apart they are is seen once it goes on too.
+      this.stumbled = true;
+      this.meetingSince = at;
+      return;
+    }
     if (at - this.normalSince < SETTLE_MS) {
       return;
     }
@@ -787,7 +809,7 @@ export class SingSession {
       this.learn(apart);
     }
     const far = Math.abs(apart);
-    const last = this.tries >= MAX_TRIES;
+    const last = this.tries >= MAX_TRIES && !this.stumbled;
     const within = far <= (last ? LAST_SLIDE_MS : SLIDE_MS);
     if (known && far <= IN_STEP_MS) {
       if (p.settled()) {
@@ -804,10 +826,14 @@ export class SingSession {
       return;
     }
     if ((known && !within) || at - this.meetingSince > MEET_TIMEOUT_MS) {
-      if (this.skewKnown) {
-        this.cross(p, normal, apart, DIP_MS);
-      } else {
+      // Its line may be too unsteady to go by: about there, then.
+      const about = known ? apart : this.host.exactTime(normal) - at - this.skew - own;
+      if (!this.skewKnown) {
         this.stay('where the normal player is is not known');
+      } else if (Math.abs(about) > MOST_JUMP_MS) {
+        this.stay(`the normal player is ${show(about)} apart`);
+      } else {
+        this.cross(p, normal, about, DIP_MS);
       }
     }
   }
@@ -817,7 +843,10 @@ export class SingSession {
     const off = apart + this.late;
     hilog.warn(DOMAIN, TAG, 'the normal player started %{public}s apart; told %{public}s before, %{public}s late',
       show(apart), show(this.lag), show(this.late));
-    if (this.disturbed && this.lagKnown) {
+    // The first start after a seek is one of its own; those after it are like any other.
+    const odd = this.disturbed && this.lagKnown;
+    this.disturbed = false;
+    if (this.stumbled || odd) {
       return;
     }
     this.lag = Math.min(MOST_START_MS, Math.max(-MOST_START_MS, this.lag - (this.lagKnown ? off / 2 : off)));
@@ -854,10 +883,8 @@ export class SingSession {
       return;
     }
     if (normal.state() === 'playing') {
-      if (at - this.askedAt > 300) {
-        this.askedAt = at;
+      if (this.halt(normal, at)) {
         this.aim = 'READY';
-        this.command(normal.pause());
       }
       return;
     }
@@ -866,9 +893,38 @@ export class SingSession {
     } else if (this.pausedSince === 0) {
       this.pausedSince = at;
     } else if (at - this.pausedSince > PAUSED_MS) {
+      if (this.spent(normal)) {
+        this.openNormal();
+        return;
+      }
       this.aim = 'QUIET';
+      this.sent = true;
       this.sought = Math.floor(this.host.position());
       normal.seek(this.sought);
+    }
+  }
+
+  /** Pauses the normal player, and gives it time to do so. */
+  private halt(normal: EnginePlayer, at: number): boolean {
+    if (at - this.askedAt <= 300) {
+      return false;
+    }
+    this.askedAt = at;
+    this.command(normal.pause());
+    return true;
+  }
+
+  /** Sent somewhere twice before it ever played, a player may stay silent for good (a FLAC on a MateBook). */
+  private spent(normal: EnginePlayer): boolean {
+    return this.sent && normal.state() === 'prepared';
+  }
+
+  /** The normal player is to go elsewhere. */
+  private aimAgain(normal: EnginePlayer): void {
+    if (this.spent(normal)) {
+      this.openNormal();
+    } else {
+      this.aim = 'READY';
     }
   }
 
@@ -899,8 +955,10 @@ export class SingSession {
     this.tries = 0;
     this.disturbed = true;
     this.meetingSince = 0;
-    this.aim = 'READY';
     this.offAt = now();
+    if (normal !== null) {
+      this.aimAgain(normal);
+    }
   }
 
   /** The Sing player plays the song out, with its vocals. */

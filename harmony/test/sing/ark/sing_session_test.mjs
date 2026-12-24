@@ -92,6 +92,21 @@ function seamless(from, { level = 1, gap = 0 } = {}) {
 }
 const parts = () => heard.at(-1).parts;
 
+/** The most of the song that was left out (or said again), silences included, but for where it was sought. */
+function skipped(from) {
+  let most = 0;
+  let last = null;
+  for (const { at, parts } of heard) {
+    if (at < from || parts.length === 0) continue;
+    const lead = parts.reduce((a, b) => (b.level > a.level ? b : a));
+    if (last !== null) most = Math.max(most, Math.abs(lead.place - last - 1));
+    last = lead.place;
+  }
+  return most;
+}
+/** Sent somewhere twice before it ever played, a normal player would stay silent for good. */
+const nobodyHangs = (what) => assert.equal(made.hung, 0, what);
+
 const cases = {
   async 'nothing happens without it'() {
     const rig = new Rig();
@@ -587,6 +602,215 @@ const cases = {
     rig.engine.play();
     await pass(400);
     assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+  },
+
+  async 'sought at any moment on the way off'() {
+    // The moments: before the normal player is open, before it plays, as it is told to, as they meet, as they slide.
+    Object.assign(habits, { starts: [120], seekError: 0, seekMs: 100 });
+    const rig = new Rig();
+    await rig.start();
+    const told = { times: 0 };
+    const play = made.av[0].play;
+    made.av[0].play = function () {
+      told.times++;
+      return play.call(this);
+    };
+    // Even were the old place's line still given for a moment: it was, and 60 s back the players never met.
+    for (const staleMs of [0, 60]) {
+      habits.staleMs = staleMs;
+      for (const by of [-20000, -60000, 30000]) {
+        for (const wait of [20, 200, 500, 'told', 'told again', 900, 1100]) {
+          const what = `${by} ms after ${wait}, ${staleMs}`;
+          rig.engine.seekTo(100000);
+          await pass(500);
+          await rig.on();
+          const p = rig.player;
+          told.times = 0;
+          // Started far too late at first, it is told to play a second time.
+          habits.starts = wait === 'told again' ? { length: 1, get 0() { return told.times < 2 ? 900 : 120; } } : [120];
+          rig.engine.sing.set(false, LEVEL);
+          if (wait === 'told') await until(() => told.times === 1);
+          else if (wait === 'told again') await until(() => told.times === 2);
+          else await pass(wait);
+          assert.equal(p.closed, undefined, what);
+          const to = rig.engine.snapshot().positionMs + by;
+          const from = system.clock();
+          rig.engine.seekTo(to);
+          // The late start taught it something wrong: that takes it one or two more.
+          await until(() => p.closed, wait === 'told again' ? 6500 : 4500).catch((e) => {
+            throw new Error(`${what}: ${e.message}\n${system.logged.slice(-9).join('\n')}`);
+          });
+          await pass(300);
+          nobodyHangs(what);
+          assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]], what);
+          const off = parts()[0].place - to - (system.clock() - from);
+          assert.ok(Math.abs(off) < 300, `${what}: ${off} ms off`);
+        }
+      }
+    }
+  },
+
+  async 'the Sing player runs dry on the way off'() {
+    Object.assign(habits, { starts: [40], seekError: 0, seekMs: 100 });
+    const rig = new Rig();
+    await rig.start();
+    const off = async (wait, dry) => {
+      await rig.on();
+      const from = system.clock();
+      const p = rig.player;
+      rig.engine.sing.set(false, LEVEL);
+      await pass(wait);
+      if (dry > 0) p.runDry(dry);
+      await until(() => p.closed, 25000);
+      const took = system.clock() - from;
+      await pass(300);
+      assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+      const lost = skipped(from);
+      assert.ok(lost < 20, `${lost} ms lost with ${dry} ms dry after ${wait}`);
+      return took;
+    };
+    // The first time as well: that is no lesson either.
+    await off(1000, 3000);
+    await off(0, 0);
+    const usual = await off(0, 0);
+    for (const dry of [120, 700, 3000, 7000, 12000]) {
+      for (const wait of [300, 700, 1000]) {
+        const took = await off(wait, dry);
+        assert.ok(took < dry + usual + 2600, `${took} ms with ${dry} ms dry after ${wait}`);
+        const next = await off(0, 0);
+        assert.ok(next < usual + 200, `${next} ms the next time, ${usual} before`);
+      }
+    }
+    // In what would be the last try.
+    let told = 0;
+    const av = made.av[0];
+    const play = av.play;
+    av.play = function () {
+      told++;
+      return play.call(this);
+    };
+    // Off by 400 ms, then by 200 the other way (half of it is learned), then as learned; by 100 once more.
+    habits.starts = { length: 1, get 0() { return [440, 40, 140, 240][Math.min(told, 4) - 1] ?? 40; } };
+    await rig.on();
+    const from = system.clock();
+    const p = rig.player;
+    told = 0;
+    rig.engine.sing.set(false, LEVEL);
+    await until(() => told === 3);
+    await pass(100);
+    p.runDry(7000);
+    await until(() => p.closed, 12000);
+    await pass(300);
+    const lost = skipped(from);
+    assert.ok(lost < 20, `${lost} ms lost in the last try`);
+    assert.equal(system.logged.at(-1).includes('not in step'), false, system.logged.at(-1));
+  },
+
+  async 'the normal player is far off, and unsteady'() {
+    // Changing over would leave out (or say again) seconds of the song: the Sing player keeps it.
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    const from = system.clock();
+    const p = rig.player;
+    const av = made.av.at(-1);
+    const place = av.getPlaybackPosition;
+    av.getPlaybackPosition = () => place.call(av) - 8000 + (system.clock() % 100) * 3;
+    rig.engine.sing.set(false, LEVEL);
+    await pass(9000);
+    assert.equal(p.closed, undefined);
+    assert.deepEqual(parts().map((x) => [x.by, x.vocals, x.level]), [['sing', 1, 1]]);
+    assert.ok(skipped(from) < 20);
+  },
+
+  async 'paused before the normal player has played'() {
+    for (const singPauseMs of [0, 40]) {
+      habits.singPauseMs = singPauseMs;
+      for (const wait of [30, 90, 200, 300, 450, 600, 700, 800]) {
+        for (const pause of [100, 255, 270, 285, 300, 330, 900]) {
+          const what = `paused after ${wait} ms for ${pause} ms`;
+          const rig = new Rig();
+          await rig.start();
+          await rig.on();
+          rig.engine.sing.set(false, LEVEL);
+          await pass(wait);
+          rig.engine.pause();
+          await pass(pause);
+          const stood = rig.last.positionMs;
+          rig.engine.play();
+          await pass(1200);
+          assert.equal(parts().length > 0, true, `${what}: silent`);
+          const off = parts()[0].place - stood - 1200;
+          assert.ok(Math.abs(off) < 350, `${what}: ${off} ms off`);
+          await until(() => made.sing.every((x) => x.closed), 6000);
+          await pass(300);
+          nobodyHangs(what);
+          assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]], what);
+          rig.engine.release();
+          await pass(100);
+        }
+      }
+    }
+  },
+
+  async 'paused while the players meet'() {
+    Object.assign(habits, { starts: [40], seekError: 0, seekMs: 100 });
+    const rig = new Rig();
+    await rig.start();
+    const off = async (pause) => {
+      await rig.on();
+      const p = rig.player;
+      const av = made.av.at(-1);
+      rig.engine.sing.set(false, LEVEL);
+      let gone = 0;
+      if (pause > 0) {
+        await until(() => av.state === 'playing');
+        await pass(200);
+        rig.engine.pause();
+        await pass(pause);
+        rig.engine.play();
+      }
+      const from = system.clock();
+      await until(() => p.closed, 20000);
+      gone = system.clock() - from;
+      await pass(300);
+      assert.deepEqual(parts().map((x) => [x.by, x.level]), [['normal', 1]]);
+      return gone;
+    };
+    await off(0);
+    const usual = await off(0);
+    // Long enough that the normal player was paused too, too short for them to change over in silence.
+    for (const pause of [100, 250, 330, 400, 500]) {
+      const took = await off(pause);
+      assert.ok(took < usual + 900, `${took} ms after ${pause} ms`);
+      const next = await off(0);
+      assert.ok(next < usual + 200, `${next} ms the next time, ${usual} before`);
+    }
+  },
+
+  async 'off while it still makes good a stumble'() {
+    Object.assign(habits, { starts: [40], seekError: 0, seekMs: 100 });
+    const rig = new Rig();
+    await rig.start();
+    await rig.on();
+    await rig.off();
+    await rig.on();
+    let from = system.clock();
+    await rig.off();
+    const usual = system.clock() - from;
+    // As they changed over the output stumbled by 50 ms: at 0.35 % that takes 14 s.
+    rig.engine.sing.set(true, LEVEL);
+    await until(() => rig.sing.state === 'on');
+    const p = rig.player;
+    p.place -= 50;
+    await until(() => p.calls.some((c) => c.startsWith('shift')), 3000);
+    await pass(300);
+    assert.equal(system.default.settled(p), false);
+    from = system.clock();
+    await rig.off();
+    const took = system.clock() - from;
+    assert.ok(took < usual + 700, `${took} ms, else ${usual} ms`);
+    seamless(from);
   },
 
   async 'on again before it was off'() {

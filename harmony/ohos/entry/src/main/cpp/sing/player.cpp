@@ -45,7 +45,7 @@ Player::Player(PlayerSource source, OnEvent onEvent) : onEvent_(std::move(onEven
     seekMs_ = std::max<int64_t>(0, source_.startMs);
     positionMs_ = seekMs_;
     lastMs_ = seekMs_;
-    lineMs_ = joinLine_ = NAN;
+    joinLine_ = NAN;
     held_ = measuring_ = source_.held;
     if (held_) output_.Hold();
     feed_ = std::make_unique<Feed>(FrameOf(seekMs_), kAheadSeconds);
@@ -80,7 +80,7 @@ void Player::Post(Command command) {
     if (command.kind == Command::Kind::kSeek) {
         positionMs_ = command.a;
         positionMoves_ = false;
-        seeksAhead_++;
+        line_.Sent();
     }
     commands_.push_back(command);
     wake_.notify_all();
@@ -115,19 +115,19 @@ void Player::Shift(double ms) {
     const int frames = std::clamp(static_cast<int>(std::lround(ms * kRate / 1000)), -Shifter::kMaxShift, Shifter::kMaxShift);
     const std::lock_guard<std::mutex> lock(m_);
     output_.Shift(frames);
-    lineMs_ += frames * 1000.0 / kRate;
+    line_.Move(frames * 1000.0 / kRate);
 }
 
 void Player::Slide(double ms) {
     const int frames = std::clamp(static_cast<int>(std::lround(ms * kRate / 1000)), -Slider::kMaxSlide, Slider::kMaxSlide);
     const std::lock_guard<std::mutex> lock(m_);
     output_.Slide(frames);
-    lineMs_ += frames * 1000.0 / kRate;
+    line_.Move(frames * 1000.0 / kRate);
 }
 
 double Player::LineMs() {
     const std::lock_guard<std::mutex> lock(m_);
-    return lineMs_;
+    return line_.ms();
 }
 
 int64_t Player::PositionMs() {
@@ -171,7 +171,7 @@ void Player::Control() {
             if (command.kind == Command::Kind::kSeek) {
                 {
                     const std::lock_guard<std::mutex> lock(m_);
-                    seeksAhead_--;
+                    line_.Taken();
                 }
                 // Only the last of several places asked for at once is gone to.
                 const bool overtaken = std::any_of(commands.begin() + static_cast<long>(i) + 1, commands.end(),
@@ -449,7 +449,7 @@ void Player::UpdatePosition() {
     }
     lastMs_ = std::max(lastMs_, ms);
     const std::lock_guard<std::mutex> lock(m_);
-    if (seeksAhead_ > 0) return;
+    if (line_.sent()) return;
     if (durationMs_ > 0) lastMs_ = std::min(lastMs_, durationMs_);
     positionMs_ = lastMs_;
     positionMoves_ = moves;
@@ -489,7 +489,7 @@ void Player::UpdateLine() {
     }
     const std::lock_guard<std::mutex> lock(m_);
     // Under the lock: Shift() and Slide() add to it themselves, and nothing is to be counted twice, or not at all.
-    lineMs_ = seeksAhead_ > 0 ? NAN : line + output_.ToMove(madeAt, heardAt) * 1000.0 / kRate;
+    line_.Set(line + output_.ToMove(madeAt, heardAt) * 1000.0 / kRate);
 }
 
 void Player::FreeOldFeeds() {

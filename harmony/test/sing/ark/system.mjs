@@ -78,12 +78,15 @@ export const habits = {
   /** ms from pause() until a player says so; it sounds till then (20 to 55 measured). */
   pauseMs: 10,
   singPauseMs: 0,
+  /** ms for which a Sing player that was sent elsewhere still gives the line of the place before (it shouldn't). */
+  staleMs: 0,
   /** ms until what happened to a Sing player is known. */
   sayMs: 1,
 };
 let started = 0;
 let sought = 0;
-export const made = { av: [], sing: [] };
+/** `hung`: so many normal players were sent somewhere twice before they ever played. */
+export const made = { av: [], sing: [], hung: 0 };
 
 class FakeAv {
   state = 'idle';
@@ -172,7 +175,10 @@ class FakeAv {
     const playing = this.state === 'playing';
     this.moved = this.state === 'completed';
     // Sought twice before it ever played, a FLAC stays silent for good.
-    if (this.state === 'prepared' && this.soughtFirst) this.hangs = true;
+    if (this.state === 'prepared' && this.soughtFirst) {
+      this.hangs = true;
+      made.hung++;
+    }
     this.soughtFirst = this.state === 'prepared';
     const off = habits.seekError;
     const target = ms === 0 ? 0 : ms + (Array.isArray(off) ? off[sought++ % off.length] : off);
@@ -301,6 +307,12 @@ export class FakeSing {
     this.place = at;
     this.from = Math.max(time, this.from ?? 0);
   }
+  /** Nothing more comes in for so long: silence, no line, and then it goes on from there. */
+  runDry(ms) {
+    this.rebase();
+    this.from = this.lineFrom = time + ms;
+    if (this.slide) this.slide.from = time + ms;
+  }
   start() {
     this.playing = true;
     this.from = time + (this.held ? 0 : 60);
@@ -358,6 +370,7 @@ const sing = {
   },
   seek(p, ms, origin = ms) {
     p.calls.push(`seek ${ms}`);
+    p.stale = { line: sing.line(p), to: time + habits.staleMs };
     p.origin = origin;
     p.place = ms;
     p.moving = 0;
@@ -404,7 +417,7 @@ const sing = {
   // more than the sound's own.
   askSkew: (p, ms) => p.emit(E.skew, ms, Math.round((habits.skew(ms) - habits.skew(p.origin)) * 1000)),
   measure: () => {},
-  line: (p) => (p.playing && !p.held && time > p.lineFrom ? p.at() + p.toGo() - time : NaN),
+  line: (p) => time < (p.stale?.to ?? 0) ? p.stale.line : (p.playing && !p.held && time > p.lineFrom ? p.at() + p.toGo() - time : NaN),
 };
 export default sing;
 

@@ -162,10 +162,9 @@ private:
     int64_t positionMs_ = 0;
     Clock::time_point positionAt_;
     bool positionMoves_ = false;
-    int seeksAhead_ = 0;
     bool poked_ = false;
     int64_t durationMs_ = 0;
-    double lineMs_;
+    ToldLine line_;
     bool silent_ = false;
 
     // The player's thread's own.
