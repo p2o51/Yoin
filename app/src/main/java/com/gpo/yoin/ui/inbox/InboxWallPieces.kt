@@ -284,15 +284,16 @@ internal fun InboxSeekingShape(shown: Boolean, modifier: Modifier = Modifier, co
     }
     LaunchedEffect(shown, size.isRunning) { if (!shown && !size.isRunning) here = false }
     if (!here) return
-    LoadingIndicator(
-        color = color,
-        polygons = SeekingShapes,
-        modifier = modifier.graphicsLayer {
-            val s = size.value.coerceAtLeast(0f)
-            scaleX = s
-            scaleY = s
-        },
-    )
+    val grown = modifier.graphicsLayer {
+        val s = size.value.coerceAtLeast(0f)
+        scaleX = s
+        scaleY = s
+    }
+    if (LocalInboxCovered.current()) {
+        LoadingIndicator(progress = { 0f }, color = color, polygons = SeekingShapes, modifier = grown)
+    } else {
+        LoadingIndicator(color = color, polygons = SeekingShapes, modifier = grown)
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

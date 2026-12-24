@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,6 +43,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/** Whether something fills the window over the Inbox (Now Playing): what moves here without end rests meanwhile. */
+internal val LocalInboxCovered = compositionLocalOf<() -> Boolean> { { false } }
 
 /** The empty Inbox's drawing ([InboxEmptyArt]). */
 internal const val InboxEmptyTag = "inboxEmpty"
@@ -79,10 +83,11 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
     var time by remember { mutableFloatStateOf(StillTime) }
     var turn by remember { mutableIntStateOf(0) }
     val turning = remember { Animatable(0f) }
-    if (!still) {
+    if (!still && !LocalInboxCovered.current()) {
         LaunchedEffect(Unit) {
+            val from = time
             val start = withInfiniteAnimationFrameNanos { it }
-            while (true) withInfiniteAnimationFrameNanos { time = StillTime + (it - start) / 1e9f }
+            while (true) withInfiniteAnimationFrameNanos { time = from + (it - start) / 1e9f }
         }
         LaunchedEffect(Unit) {
             while (true) {

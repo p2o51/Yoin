@@ -529,6 +529,7 @@ private fun YoinShell(
     val selectedSection = experienceSession.selectedSection
     val homeSurface = experienceSession.homeSurface
     val showNowPlaying = experienceSession.nowPlayingExpanded
+    val nowPlayingCovers by rememberUpdatedState(showNowPlaying)
 
     val musicConfigurationRevision by app.container.musicConfigurationRevision.collectAsState()
     val playlistMutationRevision by app.container.playlistMutationRevision.collectAsState()
@@ -1844,6 +1845,7 @@ private fun YoinShell(
                             },
                             accountSwitcher = accountSwitcher,
                             inboxViewModel = viewModel(factory = com.gpo.yoin.ui.inbox.InboxViewModel.Factory(app.container)),
+                            inboxCovered = { nowPlayingCovers },
                             blendViewModel = viewModel(factory = BlendListViewModel.Factory(app.container)),
                             onBlendClick = navigateToBlendFromShell,
                             onBlendMessage = { message ->

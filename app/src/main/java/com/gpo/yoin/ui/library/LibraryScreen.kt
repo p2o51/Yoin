@@ -295,6 +295,7 @@ private fun rememberLibraryInboxSlot(
     onOpenAlbum: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
     onSongMenu: (song: Track, otherAccount: Boolean) -> Unit,
+    covered: () -> Boolean,
 ): LibraryInboxSlot {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
@@ -360,55 +361,57 @@ private fun rememberLibraryInboxSlot(
         }
     }
     return LibraryInboxSlot(chip, found = found, onOpenFound = openFound, sheetOpen = sheet.open, stage = stage) { modifier ->
-        InboxPane(
-            state = state,
-            onAddToLibrary = viewModel::addToLibrary,
-            onResearch = viewModel::research,
-            onAddClick = { viewModel.openSheet() },
-            onCapacityClick = openCapacity,
-            modifier = modifier,
-            debugCapacityLink = com.gpo.yoin.BuildConfig.DEBUG,
-            onArchive = viewModel::archive,
-            onUnarchive = viewModel::unarchive,
-            onArchiveNoteDismiss = viewModel::dismissArchiveNote,
-            // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
-            // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
-            onOpen = viewModel::open,
-            onOpenPage = { id, page ->
-                when (page) {
-                    InboxPage.Picture -> launchDetailFromDetail(context, InboxImageActivity.fromWall(context, id), fromNowPlaying = false)
-                    InboxPage.Songs -> launchDetailFromDetail(context, PlaylistBackupActivity.fromWall(context, id), fromNowPlaying = false)
-                    is InboxPage.Detail -> when (page.kind) {
-                        InboxKind.Artist -> onOpenArtist(page.id)
-                        InboxKind.Playlist -> onOpenPlaylist(page.id)
-                        else -> onOpenAlbum(page.id)
+        CompositionLocalProvider(com.gpo.yoin.ui.inbox.LocalInboxCovered provides covered) {
+            InboxPane(
+                state = state,
+                onAddToLibrary = viewModel::addToLibrary,
+                onResearch = viewModel::research,
+                onAddClick = { viewModel.openSheet() },
+                onCapacityClick = openCapacity,
+                modifier = modifier,
+                debugCapacityLink = com.gpo.yoin.BuildConfig.DEBUG,
+                onArchive = viewModel::archive,
+                onUnarchive = viewModel::unarchive,
+                onArchiveNoteDismiss = viewModel::dismissArchiveNote,
+                // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
+                // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
+                onOpen = viewModel::open,
+                onOpenPage = { id, page ->
+                    when (page) {
+                        InboxPage.Picture -> launchDetailFromDetail(context, InboxImageActivity.fromWall(context, id), fromNowPlaying = false)
+                        InboxPage.Songs -> launchDetailFromDetail(context, PlaylistBackupActivity.fromWall(context, id), fromNowPlaying = false)
+                        is InboxPage.Detail -> when (page.kind) {
+                            InboxKind.Artist -> onOpenArtist(page.id)
+                            InboxKind.Playlist -> onOpenPlaylist(page.id)
+                            else -> onOpenAlbum(page.id)
+                        }
                     }
-                }
-            },
-            actions = com.gpo.yoin.ui.inbox.rememberInboxOriginalActions(viewModel),
-            landing = landing,
-            landingTarget = landingTarget,
-            onLandingShown = viewModel::onLandingShown,
-            kindFilter = shownKind,
-            addOpen = sheet.open,
-            addPanel = { panel ->
-                InboxAddPanel(
-                    state = panel,
-                    sheet = sheet,
-                    actions = addActions,
-                    level = viewModel.recognizeLevel,
-                    landing = landing,
-                    landingTarget = landingTarget,
-                )
-            },
-            reveal = reveal,
-            onRevealed = viewModel::onRevealed,
-            archivedOnPage = archivedOnPage,
-            onArchivedOnPageTaken = viewModel::onArchivedOnPageTaken,
-            undo = undo,
-            onUndo = { viewModel.undoLast() },
-            onSongMenu = onSongMenu,
-        )
+                },
+                actions = com.gpo.yoin.ui.inbox.rememberInboxOriginalActions(viewModel),
+                landing = landing,
+                landingTarget = landingTarget,
+                onLandingShown = viewModel::onLandingShown,
+                kindFilter = shownKind,
+                addOpen = sheet.open,
+                addPanel = { panel ->
+                    InboxAddPanel(
+                        state = panel,
+                        sheet = sheet,
+                        actions = addActions,
+                        level = viewModel.recognizeLevel,
+                        landing = landing,
+                        landingTarget = landingTarget,
+                    )
+                },
+                reveal = reveal,
+                onRevealed = viewModel::onRevealed,
+                archivedOnPage = archivedOnPage,
+                onArchivedOnPageTaken = viewModel::onArchivedOnPageTaken,
+                undo = undo,
+                onUndo = { viewModel.undoLast() },
+                onSongMenu = onSongMenu,
+            )
+        }
     }
 }
 
@@ -471,13 +474,15 @@ fun LibraryScreen(
     accountSwitcher: AccountSwitcherViewModel? = null,
     // The Inbox (its chip first in the row); null = none.
     inboxViewModel: InboxViewModel? = null,
+    // Whether Now Playing fills the window over the page: what moves in the Inbox without end rests meanwhile.
+    inboxCovered: () -> Boolean = { false },
     // Yoin Blend (YOI-137); shown only when Labs Blend is enabled.
     blendViewModel: BlendListViewModel? = null,
     onBlendClick: (String) -> Unit = {},
     onBlendMessage: (String) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick, onOpenAlbum = onAlbumClick, onOpenPlaylist = onPlaylistClick, onSongMenu = onInboxSongMenu) }
+    val inbox = inboxViewModel?.let { rememberLibraryInboxSlot(it, onOpenArtist = onArtistClick, onOpenAlbum = onAlbumClick, onOpenPlaylist = onPlaylistClick, onSongMenu = onInboxSongMenu, covered = inboxCovered) }
     // One search (YOI-97): what is typed in Library search is looked for in the Inbox too, shown with the results.
     val typedQuery = (uiState as? LibraryUiState.Content)?.searchQuery.orEmpty()
     LaunchedEffect(inboxViewModel, typedQuery) { inboxViewModel?.search(typedQuery) }
