@@ -161,7 +161,8 @@ class DesktopBarTitleMotionTest {
         // Never into the narrow text, and thinner as the last letter comes out.
         assertEquals(5f, barTitleCutFade(45f, 40, 140, 16f))
         assertEquals(16f, barTitleCutFade(90f, 40, 140, 16f))
-        assertEquals(6f, barTitleCutFade(137f, 40, 140, 16f))
+        assertEquals(15f, barTitleCutFade(137f, 40, 140, 16f))
+        assertEquals(5f, barTitleCutFade(139f, 40, 140, 16f))
         // Interrupted, narrower than both.
         assertEquals(16f, barTitleCutFade(20f, 40, 140, 16f))
     }
