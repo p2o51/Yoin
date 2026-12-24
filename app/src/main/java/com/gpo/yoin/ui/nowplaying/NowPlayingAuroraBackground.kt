@@ -415,7 +415,8 @@ fun Modifier.reportFocusCover(): Modifier {
  *  - **Song change** — the new song's wash flows in: from the tapped side
  *    while the cover leads (NEXT from the end, PREVIOUS from the start), with
  *    the lyric stream while the lyrics lead (next from below). It waits for
- *    the new cover's colours (up to [FlowWaitMs]). Untapped changes cross
+ *    the new cover's colours (up to [FlowWaitMs]; not at all when the cover
+ *    stays the same). Untapped changes cross
  *    over in place.
  *  - **Lyric tap** — a wide, faint band of the cover's colours swells and
  *    settles at the tapped line's height (~1.4 s).
@@ -773,8 +774,13 @@ fun Modifier.nowPlayingAuroraBackground(
                 // The colours beat the commit here: re-run that change as this flow.
                 wash.lastChangeFrom = null
                 wash.flow(pulseScope, from = from, to = wash.shown, dir = flowDir)
+            } else if (previous?.coverUrl != null && previous.coverUrl == pulseTrigger?.coverUrl) {
+                // The same cover (the album's next song) brings no new colours to wait for.
+                wash.pendingDir = null
+                wash.timeout?.cancel()
+                wash.flow(pulseScope, from = wash.shown, to = wash.shown, dir = flowDir)
             } else {
-                // Wait for the new cover's colours; flow anyway (same album) if none come.
+                // Wait for the new cover's colours; flow anyway if none come (another cover, the same colours).
                 wash.pendingDir = flowDir
                 wash.pendingAtMs = now
                 wash.timeout?.cancel()

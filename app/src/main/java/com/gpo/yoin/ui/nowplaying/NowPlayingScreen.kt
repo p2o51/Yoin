@@ -475,7 +475,7 @@ fun NowPlayingScreen(
         }
     }
     val playingState = uiState as? NowPlayingUiState.Playing
-    val pulseTrigger = playingState?.let { TransportPulseKey(it.songId, it.isPlaying, it.currentQueueIndex) }
+    val pulseTrigger = playingState?.let { TransportPulseKey(it.songId, it.isPlaying, it.currentQueueIndex, it.coverArtUrl) }
     val isPlayingNow = playingState?.isPlaying == true
 
     // The transport button (PLAY/PAUSE, deep in the shared PlaybackControls)

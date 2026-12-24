@@ -48,6 +48,8 @@ data class TransportPulseKey(
     val songId: String,
     val isPlaying: Boolean,
     val queueIndex: Int,
+    /** The song's cover; the background takes its colours from it. */
+    val coverUrl: String? = null,
 )
 
 internal enum class TransportTapKind { PlayPause, SkipNext, SkipPrevious }
