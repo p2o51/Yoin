@@ -11,9 +11,8 @@
     <string name="desktop_focus">Focus</string>
     <string name="desktop_exit_focus">Exit Focus</string>
     <string name="desktop_close_scrapbook">Close scrapbook</string>
-    <!-- D8 (owner 2026-12-16): shown once, for 3 s, on the first album page in the desktop layout; also a tip. -->
+    <!-- D8 (owner 2026-12-16): shown once, for 3 s, on the first album page in the desktop layout. -->
     <string name="desktop_album_hint">Click to open the scrapbook, double-click to play, right-click for more</string>
-    <string name="desktop_album_hint_tip_title">Album page in desktop layout</string>
     <string name="desktop_volume">Volume</string>
     <string name="desktop_mute">Mute</string>
     <string name="desktop_unmute">Unmute</string>

@@ -579,6 +579,8 @@ class _DensePane extends ConsumerWidget {
           );
           ink.plan = plan;
           final solo = plan.solo!;
+          final spineRoom = geometry.leftWidth - geometry.restCover - NowPlayingChrome.ratingColumn;
+          final spine = _BesideCoverSpine.of(state: state, length: geometry.restCover, room: spineRoom);
           final left = AnimatedBuilder(
             animation: Listenable.merge([ink.pose, ink.stage, atEase, linePresence]),
             builder: (context, _) {
@@ -611,6 +613,12 @@ class _DensePane extends ConsumerWidget {
                           edge: cover,
                           request: math.max(geometry.easeCover, geometry.restCover),
                           onTap: toggleFocus,
+                        ),
+                        _BesideCoverSpine(
+                          length: geometry.restCover,
+                          room: spineRoom,
+                          away: f,
+                          spine: spine,
                         ),
                         _twoColumnRating(
                           state: state,

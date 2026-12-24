@@ -16,7 +16,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The redrawn tips act their feature out on the real pages: each demo, left to play, ends on the answer
  * the app gives — the linked copy's review on the album page, the artist's page, the link turned into
- * words, the shelf down to one kind.
+ * words, the album in the Inbox, the other account's results.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,12 +57,40 @@ class TipPageScenesTest {
     }
 
     @Test
-    fun should_leaveOnlyAlbums_when_thatKindIsPicked() {
-        play { LibraryKindFilterDemo(playing = true) }
-        rule.mainClock.advanceTimeBy(800)
-        // Low Tide is only ever a single or a compilation here: on the shelf at first, gone under Albums.
-        rule.onAllNodesWithText("Low Tide").fetchSemanticsNodes().let { assertTrue(it.isNotEmpty()) }
-        rule.mainClock.advanceTimeBy(6_000)
-        rule.onAllNodesWithText("Low Tide").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+    fun should_sayAddedToInbox_when_thatRowOfAHeldAlbumsSheetIsTapped() {
+        play { LibraryLongPressDemo(playing = true) }
+        // The playlist's sheet has no Inbox row; the album's does, and its tap closes the sheet with the snackbar up.
+        rule.mainClock.advanceTimeBy(2_900)
+        rule.onNodeWithText("Open in Spotify").assertExists()
+        rule.onAllNodesWithText("Add to Inbox").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.mainClock.advanceTimeBy(6_600)
+        rule.onNodeWithText("Added to Inbox").assertExists()
+        rule.onAllNodesWithText("Open in Spotify").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+    }
+
+    @Test
+    fun should_listTheOtherAccountsResults_when_itIsPickedOnTheSearchsAvatar() {
+        play { SearchOtherAccountDemo(playing = true) }
+        rule.onAllNodesWithText("City Light").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        var seen = false
+        repeat(80) {
+            if (seen) return@repeat
+            rule.mainClock.advanceTimeBy(200)
+            seen = rule.onAllNodesWithText("City Light").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue("the other account's results never came", seen)
+    }
+
+    @Test
+    fun should_keepTheSongInTheBar_when_theContinueOnDemoTakesItAndClosesNowPlaying() {
+        play { ContinueOnDemo(playing = true) }
+        rule.onAllNodesWithText("Slow Light").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.mainClock.advanceTimeBy(5_500)
+        // Taken: Now Playing is up on the song, the card is gone.
+        rule.onNodeWithText("Lyrics").assertExists()
+        rule.onAllNodesWithText("Continue here").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.mainClock.advanceTimeBy(3_300)
+        rule.onAllNodesWithText("Lyrics").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.onNodeWithText("Slow Light").assertExists()
     }
 }

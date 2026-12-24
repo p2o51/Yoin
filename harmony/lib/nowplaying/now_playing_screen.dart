@@ -1262,8 +1262,10 @@ class _StageDelegate extends MultiChildLayoutDelegate {
     }
     if (hasChild(_Slot.spine)) {
       // The spine: the band a height-capped cover leaves before the rating bar.
-      layoutChild(_Slot.spine, BoxConstraints.tight(Size(stageSpineBand(budget), budget.cover)));
-      positionChild(_Slot.spine, Offset(restX + NowPlayingTokens.columnPadding + budget.cover, s.topBar));
+      final band = stageSpineBand(budget);
+      final end = restX + budget.stageWidth - NowPlayingTokens.columnPadding - budget.ratingColumn;
+      layoutChild(_Slot.spine, BoxConstraints.tight(Size(band, budget.cover)));
+      positionChild(_Slot.spine, Offset(end - NowPlayingEffectTokens.spineAirBeforeRating - band, s.topBar));
     }
     if (hasChild(_Slot.rating)) {
       layoutChild(_Slot.rating, BoxConstraints.tight(Size(budget.ratingColumn, budget.cover)));
@@ -1336,15 +1338,92 @@ class _StageDelegate extends MultiChildLayoutDelegate {
       old.spread != spread;
 }
 
-/// The band between the resting cover and the rating bar (NowPlayingScreen
-/// spineBand): wide enough on short windows, where the cover is height-capped,
-/// for the spine to read the song in.
+/// The spine's band between the resting cover and the rating bar ([spineBand]); 0: none.
 double stageSpineBand(StageColumnBudget budget) =>
-    budget.stageWidth -
-    2 * NowPlayingTokens.columnPadding -
-    NowPlayingTokens.ratingGap -
-    budget.ratingColumn -
-    budget.cover;
+    spineBand(budget.stageWidth - 2 * NowPlayingTokens.columnPadding - budget.ratingColumn - budget.cover);
+
+/// The spine beside a resting cover ([length] its side), in a band [thickness] wide.
+class _CoverSpine extends ConsumerWidget {
+  const _CoverSpine({required this.state, required this.length, required this.thickness});
+
+  final NowPlayingContent state;
+  final double length;
+  final double thickness;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final track = state.track;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return NowPlayingSpine(
+      items: spineItems(
+        // The cached About rows only: the spine never asks the AI.
+        entries: switch (ref.watch(nowPlayingAboutProvider.select((a) => a.about))) {
+          AboutReady(:final entries) => entries,
+          _ => const [],
+        },
+        credits: state.lyricCredits,
+        facts: SpineSourceFacts.of(track),
+        albumName: track.album ?? '',
+        artist: track.artist ?? '',
+        title: track.title ?? '',
+        labels: SpineLabels.of(context),
+      ),
+      songKey: state.songKey,
+      length: length,
+      thickness: thickness,
+      // It stands where the dark room glows brightest: the page's own ink, the label less far back.
+      ink: dark ? Theme.of(context).colorScheme.onSurface : null,
+      quiet: dark ? 0.8 : 0.6,
+    );
+  }
+}
+
+/// The room two columns leave between the cover and the rating column, which stays at the stack's end
+/// (NowPlayingScreen.kt coverWithRating): the spine reads the song in it. It closes as Focus opens ([away]).
+class _BesideCoverSpine extends StatelessWidget {
+  const _BesideCoverSpine({required this.length, required this.room, required this.away, required this.spine});
+
+  /// The spine in a two-column stack's [room], built once: Focus rebuilds the space around it every frame.
+  static Widget of({required NowPlayingContent state, required double length, required double room}) =>
+      _CoverSpine(state: state, length: length, thickness: spineBand(room));
+
+  final double length;
+  final Widget spine;
+
+  /// From the cover to the rating column.
+  final double room;
+  final double away;
+
+  @override
+  Widget build(BuildContext context) {
+    final band = spineBand(room);
+    if (band <= 0) return const SizedBox.shrink();
+    // The rating keeps its own gap in the row; the band reaches into it as far as its air allows.
+    const reach = NowPlayingTokens.ratingGap - NowPlayingEffectTokens.spineAirBeforeRating;
+    return SizedBox(
+      width: (room - NowPlayingTokens.ratingGap) * (1 - away),
+      child: Transform.translate(
+        offset: Offset(Directionality.of(context) == TextDirection.ltr ? reach : -reach, 0),
+        child: ClipRect(
+          child: OverflowBox(
+            alignment: AlignmentDirectional.topEnd,
+            minWidth: band,
+            maxWidth: band,
+            minHeight: length,
+            maxHeight: length,
+            child: IgnorePointer(
+              ignoring: away > 0.5,
+              child: Opacity(
+                opacity: (1 - away).clamp(0.0, 1.0),
+                child: spine,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// What steps away in focus (FocusRetreat.kt): [progress] 0 = here, 1 =
 /// gone. It fades over the first 1/1.4 of the way, moves by [shift], and
@@ -1596,32 +1675,14 @@ class _Stage extends ConsumerWidget {
               ),
             ),
           // Short windows: the spine reads the song in the band beside the cover (书脊).
-          if (!budget.coverHidden && stageSpineBand(budget) >= NowPlayingEffectTokens.spineMinWidth)
+          if (!budget.coverHidden && stageSpineBand(budget) > 0)
             LayoutId(
               id: _Slot.spine,
               child: IgnorePointer(
                 ignoring: !restStage,
                 child: FadeTransition(
                   opacity: _Mapped(ratingRetreat, (r) => (1 - r).clamp(0.0, 1.0)),
-                  child: Consumer(
-                    builder: (context, ref, _) => NowPlayingSpine(
-                      items: spineItems(
-                        // The cached About rows only: the spine never asks the AI.
-                        entries: switch (ref.watch(nowPlayingAboutProvider.select((a) => a.about))) {
-                          AboutReady(:final entries) => entries,
-                          _ => const [],
-                        },
-                        credits: state.lyricCredits,
-                        facts: SpineSourceFacts.of(track),
-                        albumName: track.album ?? '',
-                        artist: track.artist ?? '',
-                        title: track.title ?? '',
-                        labels: SpineLabels.of(context),
-                      ),
-                      songKey: state.songKey,
-                      length: budget.cover,
-                    ),
-                  ),
+                  child: _CoverSpine(state: state, length: budget.cover, thickness: stageSpineBand(budget)),
                 ),
               ),
             ),
@@ -2351,22 +2412,43 @@ class _HeroState extends State<_Hero> with TickerProviderStateMixin {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
       child: widget.oneLine
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Expanded(child: title),
-                const SizedBox(width: NowPlayingTokens.heroOneLineGap),
-                Flexible(
-                  flex: 0,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * NowPlayingTokens.heroOneLineArtistShare,
+          ? LayoutBuilder(
+              builder: (context, row) {
+                final artistMost = MediaQuery.sizeOf(context).width * NowPlayingTokens.heroOneLineArtistShare;
+                final artistWidth = math.min(artistMost, _lineWidth(context, widget.artist, artistStyle));
+                final titleRoom = row.maxWidth - NowPlayingTokens.heroOneLineGap - artistWidth;
+                final titleLine = nowPlayingTitleWidth(
+                  context,
+                  text: widget.title,
+                  style: titleStyle,
+                  explicit: widget.explicit,
+                );
+                final sign = Directionality.of(context) == TextDirection.ltr ? -1.0 : 1.0;
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    // The title keeps the row's room (its marquee, its flight to the bar) ...
+                    Expanded(child: title),
+                    const SizedBox(width: NowPlayingTokens.heroOneLineGap),
+                    // ... and the artist stands right after its last letter, riding its stretch, up to the row's end.
+                    AnimatedBuilder(
+                      animation: _title.animation,
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(
+                          sign * math.max(0, titleRoom - titleLine.text * _title.value - titleLine.badge),
+                          0,
+                        ),
+                        child: child,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: artistMost),
+                        child: artist,
+                      ),
                     ),
-                    child: artist,
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             )
           : Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -2385,6 +2467,19 @@ class _HeroState extends State<_Hero> with TickerProviderStateMixin {
             ),
     );
   }
+}
+
+/// How wide [text] is set on one line.
+double _lineWidth(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// The hero stepping aside (yield 0 → 1): its slot shrinks, the content
@@ -3033,6 +3128,9 @@ class _DualPane extends ConsumerWidget {
             if (id != null) _leaveTo(controller, (nav) => DetailRoutes.openArtist(nav, id, name: track.artist));
           }
 
+          final spineRoom = budget.slot - budget.cover - DualPaneTokens.ratingColumn;
+          final spine = _BesideCoverSpine.of(state: state, length: budget.cover, room: spineRoom);
+
           return Padding(
             padding: EdgeInsets.only(top: insets.top + budget.frameTop, bottom: budget.frameBottom),
             child: Column(
@@ -3133,6 +3231,12 @@ class _DualPane extends ConsumerWidget {
                                             onLongPress: () => _coverMenu(context, controller, state.track),
                                           ),
                                         ),
+                                      ),
+                                      _BesideCoverSpine(
+                                        length: budget.cover,
+                                        room: spineRoom,
+                                        away: f,
+                                        spine: spine,
                                       ),
                                       // The rating column retreats in focus (its slot closes, it fades).
                                       SizedBox(

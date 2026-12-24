@@ -136,10 +136,6 @@ internal object WidgetData {
     private const val COVER_REQUEST_PX = 300
 }
 
-/** "9.2" — one decimal, half up, the same reading as the Memories seal. */
-internal fun Float.widgetScoreText(): String =
-    String.format(java.util.Locale.US, "%.1f", (Math.round(this * 10.0) / 10.0))
-
 /** "3 Months Ago", "Today" — how long since you last heard it. Null when it was never played in Yoin. */
 internal fun Context.lastHeardText(lastHeardAt: Long?, now: Long = System.currentTimeMillis()): String? {
     lastHeardAt ?: return null

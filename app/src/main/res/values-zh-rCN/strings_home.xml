@@ -19,6 +19,7 @@
     <string name="home_edit_action_header">编辑首页</string>
     <string name="home_edit_action_section">编辑首页</string>
     <string name="home_edit_action_card">编辑首页</string>
+    <string name="home_card_action_menu">更多选项</string>
     <string name="home_edit_footer">编辑首页</string>
     <string name="home_cd_settings">设置</string>
     <string name="home_error_settings">设置</string>
@@ -146,6 +147,8 @@
     <string name="home_rediscover_cd_your_rating">你的评分 %1$s</string>
     <string name="home_rediscover_cd_track_average">曲目均分 %1$s</string>
     <string name="home_lyric_play_from_line">播放歌曲</string>
+    <string name="home_lyric_menu_share">分享这句</string>
+    <string name="home_lyric_menu_another">换一句</string>
     <string name="home_lyric_kind_heavy">常听</string>
     <string name="home_lyric_kind_rediscover">久违</string>
     <string name="home_lyric_kind_user">你选的</string>
@@ -191,12 +194,8 @@
     <string name="home_cd_bubble_memories">Memories</string>
     <string name="home_tip_continue_on_title">在平板上接着听</string>
     <string name="home_tip_continue_on">手机播歌时，点平板任务栏里的 Yoin，选「在这里继续」接着播</string>
-    <string name="home_tip_labs_title">实验功能</string>
-    <string name="home_tip_labs">实验功能、Gemini Nano 模型下载与诊断，现在都在 设置 › 智慧辅助</string>
     <string name="home_tip_lyric_highlight_title">歌词卡片</string>
     <string name="home_tip_lyric_highlight">支持 Gemini Nano 的机型上，轻点首页歌词卡片即可播放，左右滑动翻看；歌词里分享或保存的句子也会加入</string>
-    <string name="home_tip_memory_ledger_title">全部 Memories</string>
-    <string name="home_tip_memory_ledger">点首页的「全部 Memories」，在日历格点一格只看那段时间，往下滚格子会飞到顶栏拼成像素条；下方右侧可切换时间线、卡片或可排序的列表，大屏上时间线和卡片排成 2–3 列</string>
     <string name="home_tip_memories_all_accounts_title">各账号的 Memories</string>
     <string name="home_tip_memories_all_accounts">Memories 会显示你所有账号的记录，播放或去专辑时会先切到对应的账号</string>
     <string name="home_tip_spotify_speakers_title">连接更多音箱</string>
@@ -214,8 +213,6 @@
     <string name="home_tip_edit_home_one_column">编辑首页时双指捏合收成列表，长按直接拖动排序</string>
     <string name="home_tip_pull_memories_title">Memories</string>
     <string name="home_tip_pull_memories">首页往下拉，打开 Memories</string>
-    <string name="home_tip_cover_menu_title">歌曲菜单</string>
-    <string name="home_tip_cover_menu">正在播放里长按封面，打开歌曲菜单与快捷操作</string>
     <string name="home_tip_song_menu_title">长按歌曲操作</string>
     <string name="home_tip_song_menu">长按专辑、歌单或资料库里的歌，下一首播放、加入队列、收藏或分享</string>
     <string name="home_tip_play_modes_title">随机与循环</string>
@@ -227,24 +224,21 @@
     <!-- 定稿文案（Rebecca，2026-12-03）。 -->
     <string name="home_tip_library_collection_title">资料库合为一处</string>
     <string name="home_tip_library_collection">播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表</string>
-    <string name="tip_library_collection_step_1">播放列表、艺术家和专辑，都排在同一个网格里</string>
+    <string name="tip_library_collection_step_1">播放列表、艺术家和专辑排在同一网格里</string>
     <string name="tip_library_collection_step_2">轻点顶部标签，只看这一类</string>
     <string name="tip_library_collection_step_3">选「专辑」后，还能按发行类型再筛</string>
     <string name="tip_library_collection_step_4">点排序栏右侧图标，切换成列表</string>
     <string name="tip_library_collection_step_5">点 ✕ 回到全部，选好的排版会一直保留</string>
     <string name="home_tip_magic_sharing_title">魔法分享</string>
-    <string name="home_tip_magic_sharing">长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开</string>
     <string name="tip_magic_sharing_step_1">在歌曲菜单里长按「分享」</string>
     <string name="tip_magic_sharing_step_2">上方是通用链接，下方按各平台分开展示</string>
     <string name="tip_magic_sharing_step_3">点卡片上的分享，直接发这个平台的链接</string>
     <string name="tip_magic_sharing_step_4">没配准时点搜索，手动换一个版本</string>
-    <string name="tip_magic_sharing_step_5">在智慧辅助 › 魔法链接与魔法分享置顶朋友常用应用</string>
+    <string name="tip_magic_sharing_step_5">在设置里给「朋友常用的音乐 App」排序</string>
     <string name="tip_magic_sharing_step_6">复制朋友发来的链接，回 Yoin 直接打开</string>
     <!-- 定稿文案（Rebecca，2026-11-29）。 -->
     <string name="home_tip_search_by_link_title">粘贴链接直接搜</string>
     <string name="home_tip_search_by_link">在搜索框粘贴音乐链接按回车，会自动换成歌名和艺术家来搜</string>
-    <string name="home_tip_open_in_yoin_title">在 Yoin 中打开</string>
-    <string name="home_tip_open_in_yoin">从其他音乐应用分享链接，或复制链接回 Yoin，可直接打开或切账号搜索</string>
     <string name="home_tip_album_links_title">链接同名专辑</string>
     <string name="home_tip_album_links">在专辑菜单里点「链接到…」，把不同版本的同一张专辑连起来共享笔记与评分</string>
     <string name="home_tip_share_cards_title">把歌词、关于和笔记做成图片</string>
@@ -257,8 +251,6 @@
     <string name="home_tip_sing_mode">在正在播放的歌词栏点麦克风，可调低人声跟着唱</string>
     <string name="home_tip_album_about_title">专辑「关于」</string>
     <string name="home_tip_album_about">在专辑剪贴簿查看制作署名与背景介绍，也可以就这张专辑继续提问</string>
-    <string name="home_tip_library_kind_filter_title">按类型筛选专辑</string>
-    <string name="home_tip_library_kind_filter">在资料库专辑页顶部，可按专辑、单曲与 EP 或合辑筛选</string>
     <string name="home_tip_clear_rating_title">清除评分</string>
     <string name="home_tip_clear_rating">按住评分条，拖到下方清除图标上，松手即可清除评分</string>
     <string name="home_tip_apple_music_names_title">Apple Music 歌曲名</string>
@@ -267,16 +259,12 @@
     <string name="home_tip_album_stickies">轻点专辑剪贴簿的空白处，可以给整张专辑贴上多张笔记</string>
     <string name="home_tip_mentioned_in_title">被提及</string>
     <string name="home_tip_mentioned_in">翻到专辑剪贴簿最下方，可以看到哪些笔记和评论提到过它</string>
-    <string name="home_tip_cloud_export_transfer_title">导出与转移 Memories</string>
-    <string name="home_tip_cloud_export_transfer">在设置 › 云同步里，可随时下载全部数据，也能把 Memories 转给另一个账号</string>
     <string name="home_tip_memory_search_title">搜索 Memories</string>
     <string name="home_tip_memory_search">在资料库搜索，也能找到你的笔记和 Memories</string>
     <string name="home_tip_library_search_title">快速搜索</string>
     <string name="home_tip_library_search">长按底栏的资料库，直接搜索</string>
     <string name="home_tip_library_refresh_title">刷新资料库</string>
     <string name="home_tip_library_refresh">在资料库顶部往下拉，刷新正在看的内容</string>
-    <string name="home_tip_keep_screen_on_title">屏幕常亮</string>
-    <string name="home_tip_keep_screen_on">屏幕常亮在封面的长按菜单里</string>
     <string name="home_tip_scroll_edge_title">滚动边缘</string>
     <string name="home_tip_scroll_edge">设置 › 外观 › 滚动边缘，换掉列表顶部的潮线</string>
     <string name="home_tip_name_title">名字的由来</string>

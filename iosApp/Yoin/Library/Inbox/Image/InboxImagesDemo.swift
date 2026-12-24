@@ -4,7 +4,7 @@ import UIKit
 /// Debug: `-inboxDemo pictures` (with `-screen library-inbox`) is the `few` demo with screenshots and a photo kept
 /// beside it, already read and checked (two found songs and one to check on a chat, one on a post, a photo with no
 /// words yesterday), drawn here so screenshots need no files. `-inboxImageOpen YES` opens the chat's page,
-/// `-inboxImageWords YES` with it opens 选词 with words picked. Release builds never read them.
+/// `-inboxImageOffline YES` leaves its names not looked for (no account answered), `-inboxImageWords YES` with it opens 选词 with words picked. Release builds never read them.
 @MainActor
 enum InboxImagesDemo {
     static var on: Bool { InboxDemo.mode == "pictures" }
@@ -78,6 +78,17 @@ enum InboxImagesDemo {
                       profileId: nav, provider: navProvider, mediaId: "demo-night", title: "夜航星 (Live)", artist: "不才"),
             ImageSong(key: "周末听什么", candidateTitle: "周末听什么", state: .notFound, lines: [0]),
         ]
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "inboxImageOffline") {
+            put(&book, id: chatId, file: "demo-chat.png", size: chat.size, lines: chat.lines, screenshot: true,
+                appName: nil, origin: .pasted, at: now - 10 * 60_000, songs: chatSongs.dropLast().map {
+                    ImageSong(key: $0.key, candidateTitle: $0.candidateTitle, candidateArtist: $0.candidateArtist,
+                              state: .unlooked, lines: $0.lines)
+                }, namesBy: .device)
+            book.images[chatId]?.songsState = .unreached
+            return
+        }
+        #endif
         put(&book, id: chatId, file: "demo-chat.png", size: chat.size, lines: chat.lines, screenshot: true,
             appName: nil, origin: .pasted, at: now - 10 * 60_000, songs: chatSongs, namesBy: .device)
 

@@ -127,7 +127,7 @@ final class StageFocusPose {
 /// The focus pose for a resting [rest] column (NowPlayingBudget.kt
 /// solveFocus / shortWindowFocus), or null when the cover can't grow by
 /// max(40, 12 %): then it is a plain image. Short windows (the lyrics rest
-/// on one line) keep the cover's size, centred, and open the lyrics.
+/// on one line) always keep the cover's size, centred, and open the lyrics.
 /// On the [ink] Focus lays out its own cover, edge to edge, and lyrics: it is
 /// there wherever there is a cover (Android focusOffered).
 StageFocusPose? resolveStageFocus({
@@ -241,21 +241,21 @@ StageFocusPose? resolveStageFocus({
     return ink || coverFocusOffered(rest.cover, chosen.cover) ? chosen : null;
   }
 
-  StageFocusPose? shortWindowFocus(int lines, {required bool coverGives}) {
-    final controls = controlsGap(rest.labelsUnderWave);
+  // The cover keeps its resting size (Android layout v4): where even the squeezed gaps can't hold these
+  // lines fewer are tried, and the last resort ([force]) keeps whatever height is left for them.
+  StageFocusPose? shortWindowFocus(int lines, {bool force = false}) {
+    final controls = enlarged == null
+        ? shortControlsGap(metrics, labelsUnder: rest.labelsUnderWave)
+        : controlsGap(rest.labelsUnderWave);
     final lower = [controls, hero, focusBottom];
     const upper = [coverGap];
     final nominal = _nominal(lower) + _nominal(upper);
     final listMin = focusLyricWindow(metrics, lines);
     final s = squeezeGaps(math.max(0, _F.topShort + rest.cover + nominal + listMin - height), lower, upper);
-    // Only when even the squeezed gaps can't hold the lines does the cover
-    // give — never so far that the lyrics, which share its width, crowd.
-    final cover = math.max(math.max(0.0, rest.cover - s.unmet), math.min(rest.cover, _F.shortMinColumn));
-    if (cover < rest.cover * _F.equalMarginCoverKeep) return null;
-    if (!coverGives && cover < rest.cover - 0.5) return null;
+    final cover = rest.cover;
     final cg = coverGap.at(s.upper), ctl = controls.at(s.lower), hr = hero.at(s.lower), b = focusBottom.at(s.lower);
     final lyric = height - _F.topShort - cover - cg - ctl - hr - b;
-    if (lyric < listMin - 0.5) return null;
+    if (!force && lyric < listMin - 0.5) return null;
     return finish(
       top: _F.topShort,
       cover: cover,
@@ -270,11 +270,7 @@ StageFocusPose? resolveStageFocus({
 
   final shortWindow = rest.lyricFrame == LyricFrame.oneLine;
   if (shortWindow) {
-    // The cover keeps its size before the lyrics keep their second line.
-    return shortWindowFocus(_F.minCleanLines, coverGives: false) ??
-        shortWindowFocus(1, coverGives: false) ??
-        shortWindowFocus(1, coverGives: true) ??
-        (ink ? solveFocus(rest.labelsUnderWave) : null);
+    return shortWindowFocus(_F.minCleanLines) ?? shortWindowFocus(1) ?? shortWindowFocus(1, force: true);
   }
   return solveFocus(rest.labelsUnderWave);
 }

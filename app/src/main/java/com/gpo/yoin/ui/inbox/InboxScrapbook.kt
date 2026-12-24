@@ -46,6 +46,7 @@ import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SwipePillState
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -514,7 +515,7 @@ internal fun InboxPiece(
     expanded: Boolean,
     rollsOffNext: Boolean,
     dissolvePhase: () -> Float,
-    swipe: InboxSwipeState,
+    swipe: SwipePillState,
     onToggle: () -> Unit,
     onAddToLibrary: (profileId: String?) -> Unit,
     onResearch: (profileId: String) -> Unit,

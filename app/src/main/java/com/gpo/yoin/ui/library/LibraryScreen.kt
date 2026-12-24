@@ -113,7 +113,6 @@ import com.gpo.yoin.ui.home.HomeAccountDeferredPick
 import com.gpo.yoin.ui.home.HomeAccountHold
 import com.gpo.yoin.ui.home.HomeAccountSwitcherHost
 import com.gpo.yoin.R
-import com.gpo.yoin.ui.blend.BlendListPane
 import com.gpo.yoin.ui.blend.BlendListViewModel
 import com.gpo.yoin.ui.inbox.InboxAddSheet
 import com.gpo.yoin.ui.inbox.InboxCapacityActivity
@@ -184,6 +183,7 @@ import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -427,51 +427,7 @@ class LibraryInboxSlot(
     val content: @Composable (Modifier) -> Unit,
 )
 
-/** The Blend tab in Library (YOI-137): present only while Labs Blend is enabled. */
-@androidx.compose.runtime.Immutable
-class LibraryBlendSlot(
-    val chip: LibraryBlendChip,
-    // What Library search found among the Blends (YOI-146); null with no query.
-    val found: SearchBlendHits? = null,
-    val content: @Composable (Modifier) -> Unit,
-)
-
-private enum class LibraryBodySurface { Collection, Inbox, Blend }
-
-@Composable
-private fun rememberLibraryBlendSlot(
-    viewModel: BlendListViewModel?,
-    enabled: Boolean,
-    onBlendClick: (String) -> Unit,
-    onMessage: (String) -> Unit,
-    query: String = "",
-): LibraryBlendSlot? {
-    var selected by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(enabled) {
-        if (!enabled && selected) selected = false
-    }
-    if (!enabled || viewModel == null) return null
-    val chip = LibraryBlendChip(
-        selected = selected,
-        onSelectedChange = { selected = it },
-    )
-    // Library search looks in the Blends' names too (YOI-146).
-    val blendState by viewModel.uiState.collectAsState()
-    val blends = (blendState as? com.gpo.yoin.ui.blend.BlendListUiState.Ready)?.blends.orEmpty()
-    val foundRows = remember(query, blends) { blendSearch(query, blends) }
-    val currentOpen by rememberUpdatedState(onBlendClick)
-    val found = remember(query, foundRows, viewModel) {
-        foundRows?.let { rows -> SearchBlendHits(query, rows, viewModel.coverResolver) { id -> currentOpen(id) } }
-    }
-    return LibraryBlendSlot(chip, found = found) { modifier ->
-        BlendListPane(
-            viewModel = viewModel,
-            onBlendClick = onBlendClick,
-            onMessage = onMessage,
-            modifier = modifier,
-        )
-    }
-}
+private enum class LibraryBodySurface { Collection, Inbox }
 
 @Composable
 fun LibraryScreen(
@@ -555,7 +511,14 @@ fun LibraryScreen(
     val blend = rememberLibraryBlendSlot(
         viewModel = blendViewModel,
         enabled = blendEnabled,
-        onBlendClick = { id -> currentLeaveSearchAccount { onBlendClick(id) } },
+        selected = (uiState as? LibraryUiState.Content)?.selectedTab == LibraryTab.Blends,
+        onSelectedChange = { on -> viewModel.selectTab(if (on) LibraryTab.Blends else LibraryTab.All) },
+        onOpen = { id ->
+            currentLeaveSearchAccount {
+                viewModel.recordBlendOpened(id)
+                onBlendClick(id)
+            }
+        },
         onMessage = onBlendMessage,
         query = typedQuery,
     )
@@ -565,7 +528,12 @@ fun LibraryScreen(
     }
     entityMenu?.let { target ->
         appContainer?.let { container ->
-            LibraryEntityMenuSheet(target = target, container = container, onDismissRequest = { entityMenu = null })
+            LibraryEntityMenuSheet(
+                target = target,
+                container = container,
+                onDismissRequest = { entityMenu = null },
+                listed = (uiState as? LibraryUiState.Content)?.lists(target) == true,
+            )
         }
     }
     val notedSongIds by viewModel.notedSongIds.collectAsState()
@@ -1264,7 +1232,7 @@ private fun LibraryContentBody(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
                 onSearch = { onSearchSubmitted(it) },
-                placeholder = { Text(state.searchScope.placeholder()) },
+                placeholder = { SearchPlaceholder(state.searchScope.placeholder()) },
                 colors = inputColors,
                 leadingIcon = {
                     if (expanded) {
@@ -1412,7 +1380,6 @@ private fun LibraryContentBody(
             // The Inbox chip on: its own view in the collection's place, cross-faded.
             val bodySurface = when {
                 inbox?.chip?.selected == true -> LibraryBodySurface.Inbox
-                blend?.chip?.selected == true -> LibraryBodySurface.Blend
                 else -> LibraryBodySurface.Collection
             }
             AnimatedContent(
@@ -1429,10 +1396,6 @@ private fun LibraryContentBody(
                         if (inbox != null) inbox.content(Modifier.fillMaxSize())
                     }
 
-                    LibraryBodySurface.Blend -> {
-                        if (blend != null) blend.content(Modifier.fillMaxSize())
-                    }
-
                     LibraryBodySurface.Collection -> {
                         YoinPullToRefreshBox(
                             isRefreshing = state.isRefreshing,
@@ -1440,7 +1403,8 @@ private fun LibraryContentBody(
                                 haptics.performTick()
                                 onRefresh?.invoke()
                             },
-                            enabled = onRefresh != null,
+                            // The Blends are this device's own: nothing to read again.
+                            enabled = onRefresh != null && state.selectedTab != LibraryTab.Blends,
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             // Spans the page gutter (overhangEnd) so the fast scroller's handle
@@ -1472,6 +1436,7 @@ private fun LibraryContentBody(
                                     onLoadMoreSongs = onLoadMoreSongs,
                                     onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
                                     coverArtUrlBuilder = coverArtUrlBuilder,
+                                    blend = blend,
                                     kindFilter = kindFilter.value,
                                     favoritesSection = favoritesSection.value,
                                 )
@@ -1526,7 +1491,7 @@ private fun LibraryContentBody(
                     pendingHideKeyboard = false
                 }
             }
-            // Library's own chips and order (YOI-146): 收件箱, Blend, then the views, Memories last.
+            // Library's own chips and order (YOI-146): 收件箱, then the views with 拼配 after 播放列表, Memories last.
             LibrarySearchChipRow(
                 catalogScope = state.searchCatalogScope(),
                 selectedScope = state.searchScope,
@@ -1754,7 +1719,8 @@ private fun LibraryWideHeaderRow(
             colors = SearchBarDefaults.colors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             ),
-            modifier = if (showChips) Modifier.widthIn(max = searchMaxWidth) else Modifier.weight(1f),
+            modifier = (if (showChips) Modifier.widthIn(max = searchMaxWidth) else Modifier.weight(1f))
+                .demoTarget("librarySearchPill"),
         )
         if (showChips) {
             LibraryFilterChips(
@@ -2167,13 +2133,15 @@ internal fun SearchResultsContent(
         val rows = memoryRows?.takeIf { shownFilter == LibrarySearchFilter.Memories }
             ?: LibrarySearchRows(resultsQuery, results, memories)
         val query = remember(rows.query) { SearchQuery(rows.query) }
-        val page = remember(query, rows, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+        val columns = searchTileColumns()
+        val page = remember(query, rows, memoryAttachments, profileId, columns, pinnedBest, pinnedRelevantKeys) {
             buildSearchPage(
                 query = query,
                 results = rows.results,
                 memories = rows.memories,
                 attachments = memoryAttachments,
                 activeProfileId = profileId,
+                columns = columns,
                 pinnedBest = pinnedBest,
                 pinnedRelevantKeys = pinnedRelevantKeys,
             )
@@ -2250,7 +2218,7 @@ internal fun SearchResultsContent(
                     actions = actions,
                     coverArtUrlBuilder = coverArtUrlBuilder,
                     modifier = Modifier.weight(1f),
-                    columns = searchTileColumns(),
+                    columns = columns,
                     bottomReserve = SearchResultsBottomReserve,
                 )
             }

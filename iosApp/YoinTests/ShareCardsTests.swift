@@ -1,4 +1,5 @@
 import SwiftUI
+import Photos
 import XCTest
 import YoinShared
 @testable import Yoin
@@ -550,6 +551,14 @@ final class ShareCardsTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func test_should_tellPhotoAccessOff_fromASaveThatFailed() {
+        XCTAssertNil(ShareExport.refused(.authorized))
+        XCTAssertNil(ShareExport.refused(.limited))
+        XCTAssertEqual(ShareExport.refused(.denied), .denied)
+        XCTAssertEqual(ShareExport.refused(.restricted), .denied)
+        XCTAssertEqual(ShareExport.refused(.notDetermined), .failed)
     }
 
     /// Pixels on the image's border whose alpha isn't full.

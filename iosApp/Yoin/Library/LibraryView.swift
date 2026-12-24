@@ -27,6 +27,7 @@ struct LibraryView: View {
     @State private var naming = false
     @State private var newName = ""
     @State private var order = LibraryOrderMemo()
+    @State private var turns = LibraryCollection.Turns()
     /// The Albums view's kind filter (Android PR #343: All / Albums / Singles & EPs / Compilations).
     /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
     @State private var inboxAdding = false
@@ -178,6 +179,7 @@ struct LibraryView: View {
         let ordered = ordered
         let collection = collection(ordered)
         let laid = LibraryCollection.groups(collection.cells)
+        let gridID = gridID(laid)
         ScrollView {
             // One collection for every view (Android LibraryCollection): the chips filter it, so a switch
             // moves the cells two views share instead of swapping pages. Grid contentPadding top 8.
@@ -201,8 +203,8 @@ struct LibraryView: View {
                 .padding(.horizontal, 16)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { leadingHeight = $0 }
                 collectionGrid(laid)
-                    .id(LibraryCollection.layoutMorph && !reduceMotion ? "collection" : layout.rawValue)
-                    .transition(.opacity)
+                    .id(gridID)
+                    .transition(.opacity.animation(Yoin.effects))
                 ForEach(laid.trailing) { wideCell($0, ordered: ordered) }
                 // All with one list failed: the others stay, its Retry under them.
                 if model.store.isReal && collection.itemCount > 0 && filter != .songs && filter != .favorites {
@@ -300,7 +302,7 @@ struct LibraryView: View {
             }
         }
         .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
-            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet == "barcode" ? .barcode
+            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet?.hasPrefix("barcode") == true ? .barcode
                               : InboxDemo.sheet == "identify" ? .identify : .pick),
                           pasteOnOpen: inboxWay == .paste,
                           demoPaste: InboxDemo.paste)
@@ -661,8 +663,15 @@ struct LibraryView: View {
             : cell + LibraryMorph.gridTextGap + 36 + Tokens.library.GRID_GUTTER_V.cg
     }
 
+    /// One grid for every order and layout while its cells glide; under Reduce Motion another for each.
+    private func gridID(_ laid: LibraryCollection.Groups) -> String {
+        if reduceMotion { return "\(layout.rawValue) \(turns.turn(for: laid))" }
+        return LibraryCollection.layoutMorph ? "collection" : layout.rawValue
+    }
+
     /// The items, in the grid's columns or the list's, Favorites' groups under their titles. One grid for
-    /// every view: a cell the next view lists too glides to its new place, the rest fade.
+    /// every view: a cell the next view lists too glides to its new place, the rest fade. Under Reduce Motion
+    /// nothing glides: the grid cross-fades to the new order ([gridID]).
     private func collectionGrid(_ laid: LibraryCollection.Groups) -> some View {
         let groups = laid.groups
         let count = groups.reduce(0) { $0 + $1.cells.count }
@@ -687,7 +696,7 @@ struct LibraryView: View {
         .padding(.horizontal, 16)
         // Android animateItem: arrivals, removals and a new order move on the
         // spatial spring and fade on the effects one.
-        .animation(Yoin.spatial, value: laid.signature)
+        .animation(reduceMotion ? nil : Yoin.spatial, value: laid.signature)
     }
 
     @ViewBuilder
@@ -2436,6 +2445,7 @@ struct LibrarySongRow: View {
                 HStack(spacing: 0) {
                     if current {
                         YoinIcon("equalizer", size: 16).foregroundStyle(scheme.primary).padding(.trailing, 6)
+                            .transition(.opacity)
                     }
                     // The "E" right after the title when the service marks the song explicit (Android PR #343).
                     ExplicitTitle(text: track.title, explicit: track.isExplicit,
@@ -2453,6 +2463,8 @@ struct LibrarySongRow: View {
                             .accessibilityLabel("Has note")
                     }
                 }
+                // As the library's own song title: the mark fades in, the title turns and makes room for it.
+                .animation(Yoin.effects, value: current)
                 // The song's own artist, else the album's (a compilation's rows).
                 LibraryMetaLine(parts: [(track.artist ?? album.artist, false), (album.title, true)], scheme: scheme)
             }

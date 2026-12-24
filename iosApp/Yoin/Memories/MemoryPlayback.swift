@@ -51,11 +51,7 @@ extension AppModel {
                        wait: Duration = AppModel.otherAccountSourceWait) async -> Bool {
         if profiles.activeId != profileId {
             let before = store.generation
-            await profiles.switchTo(profileId)
-            guard profiles.activeId == profileId else {
-                PlaylistActions.shared.show(String(localized: "Couldn't switch account"))
-                return false
-            }
+            guard await profiles.switchOrSay(profileId) else { return false }
             return await libraryFollows(profileId, provider: provider, since: before, wait: wait)
         }
         return store.isReal && store.provider == provider

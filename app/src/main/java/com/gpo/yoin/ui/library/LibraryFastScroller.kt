@@ -97,13 +97,14 @@ internal fun LibraryGridFastScroller(
     )
 }
 
-/** Recents' section names ([RecentsLabel]) in the app's language. */
+/** Recents' section names and the pinned items' ([RecentsLabel]) in the app's language. */
 @Composable
 internal fun recentsLabelNames(): Map<RecentsLabel, String> = mapOf(
     RecentsLabel.Today to stringResource(R.string.library_recents_today),
     RecentsLabel.ThisWeek to stringResource(R.string.library_recents_this_week),
     RecentsLabel.ThisMonth to stringResource(R.string.library_recents_this_month),
-    RecentsLabel.NotOpened to stringResource(R.string.library_recents_not_opened)
+    RecentsLabel.NotOpened to stringResource(R.string.library_recents_not_opened),
+    RecentsLabel.Pinned to stringResource(R.string.library_pinned)
 )
 
 /** The sections with each [RecentsLabel] key drawn as its name; any other label as it is. */

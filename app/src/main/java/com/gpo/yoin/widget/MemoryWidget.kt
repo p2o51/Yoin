@@ -66,7 +66,6 @@ import com.gpo.yoin.ui.component.scoreEmblemBitmap
 import com.gpo.yoin.ui.component.scoreEmblemDescription
 import com.gpo.yoin.ui.component.toScoreEmblemScore
 import com.gpo.yoin.ui.memories.copy.MemorySentences
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 import kotlinx.coroutines.delay
@@ -554,26 +553,3 @@ internal object MemorySample {
         offset = 0,
     )
 }
-
-/**
- * The old 2×2 Cookie12 badge: the score in the middle (unrated: the time since), the time and the title running
- * round it. The Tips demo still draws its Memory widget with it; the widget itself now wears the ScoreEmblem.
- */
-internal fun memoryAnchorBadge(
-    sizePx: Int,
-    unitPx: Float,
-    palette: WidgetPalette,
-    score: Float?,
-    lastHeard: String?,
-    title: String,
-): Bitmap = WidgetArt.cookieBadge(
-    sizePx = sizePx,
-    fill = palette.accent,
-    ink = palette.deep,
-    center = score?.widgetScoreText() ?: (lastHeard ?: "").uppercase(Locale.getDefault()).replace(' ', '\n').take(24),
-    centerSizePx = (if (score != null) 30f else 12f) * unitPx,
-    ring = listOfNotNull(if (score != null) lastHeard else null, title)
-        .joinToString(separator = "  •  ", postfix = "  •  ")
-        .uppercase(Locale.getDefault()),
-    ringSizePx = 8f * unitPx,
-)

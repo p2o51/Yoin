@@ -4,7 +4,7 @@ import YoinShared
 /// Debug: `-inboxDemo YES|few|empty|unlimited|originals` (with `-screen library-inbox`; `originals`: see
 /// InboxOriginalsDemo) fills a memory-only Inbox from the mock
 /// library and two made-up accounts, so the list, its per-account lines, the full mark and the footnote show
-/// signed out. `-inboxSheetDemo pick|barcode|identify` opens the "+" sheet (`paste`: a Spotify playlist link pasted, the
+/// signed out. `-inboxSheetDemo pick|barcode|barcodefailed|identify` opens the "+" sheet (`paste`: a Spotify playlist link pasted, the
 /// receipt; `pastefield`: an empty clipboard, the field; `pastebad`: text with no link in the field), `-inboxExpand YES`
 /// opens the first row's account lines, `-inboxCapacityDemo YES` the capacity page; `-inboxSheetDemo pastelist` pastes a
 /// song list (the text list's confirm page), `-inboxSeedTextList YES` keeps one in the device's Inbox (once), matched in

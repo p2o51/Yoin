@@ -135,7 +135,8 @@ class FocusInkAtlasBuilder(
     private val currentFace: Typeface,
     private val restFace: Typeface,
     private val density: Float,
-    private val activeSizeDp: Float,
+    /** The current line's type size (dp): what [measure] measures at and [build] draws at. */
+    val activeSizeDp: Float,
 ) {
     private fun paint(face: Typeface, sizePx: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = face

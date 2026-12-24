@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
 struct OpenInCardLayer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var menuOpen = false
 
     private var coordinator: OpenInCoordinator { model.openIn }
@@ -45,8 +46,9 @@ struct OpenInCardLayer: View {
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16)
                     .padding(.bottom, bottomPadding)
-                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92)).combined(with: .opacity),
-                                            removal: .move(edge: .bottom).combined(with: .opacity)))
+                    .transition(reduceMotion ? .opacity
+                        : .asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92)).combined(with: .opacity),
+                                      removal: .move(edge: .bottom).combined(with: .opacity)))
                     .id(prompt.serial)
                     .onChange(of: prompt.serial) { _, _ in menuOpen = false }
                     // The countdown starts again when the card turns into its Inbox receipt.

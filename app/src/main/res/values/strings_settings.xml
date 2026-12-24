@@ -43,8 +43,6 @@
     <string name="settings_account_scope_apple">Song and artist names</string>
     <string name="settings_account_scope_spotify">Connection and devices</string>
     <string name="settings_account_pill_manage">Settings ›</string>
-    <string name="home_tip_settings_regrouped_title">Settings, reorganized</string>
-    <string name="home_tip_settings_regrouped">Scroll edge and corners are in Appearance; NeoDB and backups are in Sync and backups</string>
     <string name="settings_about_name" translatable="false">Yoin</string>
     <string name="settings_about_version">Version %1$s</string>
     <string name="settings_about_website">Website</string>
@@ -443,7 +441,7 @@
     <string name="labs_greetings_detail">Generate greetings based on recent activity</string>
     <string name="labs_about_followups_title">Suggested questions</string>
     <string name="labs_about_followups_detail">Follow-up questions from About</string>
-    <string name="labs_blend_title" translatable="false">Yoin Blend</string>
+    <string name="labs_blend_title">Yoin Blend</string>
     <string name="labs_blend_summary">Combine songs and playlists from Apple Music and self-hosted servers (Navidrome / Subsonic) in a standalone Blend tab in Library.</string>
     <string name="labs_blend_note">Spotify is not supported yet due to client playback restrictions.</string>
     <string name="nano_diag_title">Gemini Nano diagnostics</string>

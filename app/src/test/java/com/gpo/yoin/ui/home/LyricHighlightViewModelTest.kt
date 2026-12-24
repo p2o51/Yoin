@@ -226,4 +226,59 @@ class LyricHighlightViewModelTest {
         assertTrue(viewModel.available.value)
         coVerify(atLeast = 1) { h.dao.usable("p1", MediaId.PROVIDER_SPOTIFY) }
     }
+
+    @Test
+    fun should_swapOnlyThatCardsLine_when_askedForAnother() = runTest {
+        val h = harness()
+        h.usableRows = (1..5).map { highlight("s$it") }
+        val viewModel = h.createViewModel()
+        advanceUntilIdle()
+        val before = viewModel.cards.value
+        val left = h.usableRows.map { it.songId }.single { id -> before.none { it.songId.rawId == id } }
+
+        viewModel.another(before[1], shown = 4)
+        advanceUntilIdle()
+
+        val after = viewModel.cards.value
+        assertEquals(listOf(before[0], before[2], before[3]), listOf(after[0], after[2], after[3]))
+        assertEquals(left, after[1].songId.rawId)
+        assertEquals(left, h.markedShown.last().first)
+    }
+
+    @Test
+    fun should_bringForwardALinePastTheOnesShown_when_noOtherIsLeft() = runTest {
+        val h = harness()
+        h.usableRows = (1..3).map { highlight("s$it") }
+        val viewModel = h.createViewModel()
+        advanceUntilIdle()
+        val (first, second, third) = viewModel.cards.value
+
+        // Home shows two of the three: the third takes the first's place, which waits in its.
+        viewModel.another(first, shown = 2)
+        advanceUntilIdle()
+        assertEquals(listOf(third, second, first).map { it.songId }, viewModel.cards.value.map { it.songId })
+
+        // With all three on show there is nothing to change to.
+        viewModel.another(second, shown = 3)
+        advanceUntilIdle()
+        assertEquals(listOf(third, second, first).map { it.songId }, viewModel.cards.value.map { it.songId })
+    }
+
+    @Test
+    fun should_countTheSongsWithALine_soTheMenuKnowsIfThereIsAnother() = runTest {
+        val h = harness()
+        h.usableRows = (1..4).map { highlight("s$it") }
+        coEvery { h.dao.usableCount(any(), any()) } answers { h.usableRows.size }
+        val viewModel = h.createViewModel()
+        advanceUntilIdle()
+        assertEquals(4, viewModel.songs.value)
+
+        // A fifth arrives while the section is full: no card changes, the count does.
+        h.usableRows = (1..5).map { highlight("s$it") }
+        val cards = viewModel.cards.value
+        h.revisionFlow.value = 1L
+        advanceUntilIdle()
+        assertEquals(cards, viewModel.cards.value)
+        assertEquals(5, viewModel.songs.value)
+    }
 }

@@ -174,21 +174,26 @@
           device-native cross-Activity predictive back animation. They inherit
           the application theme, are NOT exported (internal navigation only),
           and register no consuming back callback (back = finish()).
+          They host Now Playing as the main window does, so a turn or a resize
+          re-lays them in place: recreated, Focus played its whole entry again.
         -->
         <activity
             android:name=".ui.detail.AlbumDetailActivity"
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.detail.ArtistDetailActivity"
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.detail.PlaylistDetailActivity"
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
         <!-- Share elsewhere (long-press Share): a sheet in a see-through window over the page. -->
         <activity
@@ -372,11 +377,20 @@
             </intent-filter>
         </service>
 
+        <!-- Only Yoin starts a Spotify sign-in: its result holds the account's tokens. The browser comes back
+             through the callback activity below, as NeoDB's does. -->
         <activity
             android:name=".data.source.spotify.SpotifyOAuthActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".data.source.spotify.SpotifyOAuthCallbackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

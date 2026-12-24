@@ -156,6 +156,23 @@ struct TemporaryKeepSheet: View {
     var entryId: String
     var scheme: CoverScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The heights the sheet can rest at and the one it is at. A new height is picked, not swapped in: the system
+    /// glides the sheet to a height picked and cuts to one that replaces another.
+    @State private var detents: Set<PresentationDetent>
+    @State private var detent: PresentationDetent
+
+    init(entryId: String, scheme: CoverScheme) {
+        self.entryId = entryId
+        self.scheme = scheme
+        let first = Self.fit(TemporaryKeepUI.of(entryId))
+        _detents = State(initialValue: [first, .medium])
+        _detent = State(initialValue: first)
+    }
+
+    private static func fit(_ keep: TemporaryKeepUI) -> PresentationDetent {
+        .height(keep.destinations.isEmpty ? 180 : CGFloat(120 + 60 * keep.destinations.count))
+    }
 
     var body: some View {
         let keep = TemporaryKeepUI.of(entryId)
@@ -173,6 +190,7 @@ struct TemporaryKeepSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
+                    .transition(.opacity)
             }
             ForEach(keep.destinations) { destination in
                 HStack(spacing: 16) {
@@ -208,12 +226,24 @@ struct TemporaryKeepSheet: View {
                 }
                 .frame(minHeight: 60)
                 .padding(.horizontal, 24)
+                .transition(.opacity)
             }
             Spacer(minLength: 16)
         }
+        // An account found while the sheet is open fades in over the line that said it was being looked for.
+        .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: keep)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())
-        .presentationDetents([.height(keep.destinations.isEmpty ? 180 : CGFloat(120 + 60 * keep.destinations.count)), .medium])
+        .presentationDetents(detents, selection: $detent)
+        .task(id: Self.fit(keep)) {
+            let fit = Self.fit(keep)
+            guard !detents.contains(fit) else { return }
+            detents.insert(fit)
+            if detent != .medium { detent = fit }
+            // The old height goes once the sheet has left it.
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { detents = [fit, .medium] }
+        }
         .presentationDragIndicator(.visible)
         .task { InboxCoordinator.shared.matchMissing(entryId) }
     }

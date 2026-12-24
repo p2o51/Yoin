@@ -56,6 +56,32 @@ class SearchCoreTest {
         assertEquals(1..3, SearchQuery("周杰伦").match("《周杰倫》").originalRange)
     }
 
+    /** What [query] lights in each of [fields], as the words lit. */
+    private fun lit(query: String, vararg fields: String): List<List<String>> =
+        SearchQuery(query).marks(*fields).mapIndexed { i, marks -> marks.map { fields[i].substring(it) } }
+
+    @Test
+    fun should_lightEachWordWhereItIsMet_when_theQueryIsSplitAcrossNames() {
+        assertEquals(listOf(listOf("Blinding Lights"), listOf("Weeknd")), lit("blinding lights weeknd", "Blinding Lights", "The Weeknd"))
+        assertEquals(listOf(listOf("Lights"), listOf("Weeknd")), lit("weeknd lights", "Blinding Lights", "The Weeknd"))
+        // Two names run together, as Chinese is typed, in either script.
+        assertEquals(listOf(listOf("七里香"), listOf("周杰倫")), lit("周杰伦七里香", "七里香", "周杰倫"))
+        assertEquals(listOf(listOf("七里香"), listOf("周杰倫")), lit("周杰伦 七里香", "七里香", "周杰倫"))
+        // Punctuation the query left out is no gap; a word between is.
+        assertEquals(listOf(listOf("Heroes / Helden"), listOf("Bowie")), lit("heroes helden bowie", "Heroes / Helden", "David Bowie"))
+        assertEquals(listOf(listOf("Dark", "Moon"), listOf("Floyd")), lit("floyd dark moon", "The Dark Side of the Moon", "Pink Floyd"))
+        // Words of up to three letters only where a word starts, as rows are met.
+        assertEquals(listOf(listOf("Blinding"), listOf("In")), lit("blinding in", "Blinding", "Men In Hats"))
+    }
+
+    @Test
+    fun should_lightTheWholeQueryAlone_when_oneNameHasIt() {
+        assertEquals(listOf(emptyList(), listOf("The Weeknd")), lit("the weeknd", "The Hills", "The Weeknd"))
+        assertEquals(listOf(listOf("Don’t Stop"), emptyList()), lit("dont stop", "Don’t Stop", "Fleetwood Mac"))
+        assertEquals(listOf(emptyList(), emptyList()), lit("swim", "Dune", "Ajala"))
+        assertEquals(listOf(emptyList()), lit("  ", "Dune"))
+    }
+
     @Test
     fun should_meetARowByItsWordsAcrossItsNames_but_aNoteOnlyByTheWholeQuery() {
         assertTrue(SearchQuery("weeknd blinding").holds("Blinding Lights", "The Weeknd", null))

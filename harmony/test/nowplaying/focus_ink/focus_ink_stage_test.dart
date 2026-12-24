@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/data/model/model.dart';
 import 'package:yoin/nowplaying/focus_ink/cover_art.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_host.dart';
 import 'package:yoin/nowplaying/focus_ink/focus_ink_taps.dart';
@@ -17,6 +18,7 @@ import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/transport.dart';
 import 'package:yoin/theme/system_bars.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/ui/component/artwork_image.dart';
 import 'package:yoin/nowplaying/marquee.dart';
 
@@ -534,6 +536,46 @@ void main() {
       await b.close();
     });
   }
+
+  testWidgets('the spine in Focus: its ground follows the length of the fact it shows', (tester) async {
+    final b = await pumpInkFocus(
+      tester,
+      size: const Size(800, 1280),
+      padding: const EdgeInsets.only(top: 24, bottom: 16),
+      dpr: .3,
+    );
+    final state = b.playback.state;
+    b.playback.emit(
+      state.copyWith(
+        queue: [
+          for (final t in state.queue)
+            Track(
+              id: t.id,
+              title: t.title,
+              artist: t.artist,
+              album: t.album,
+              albumId: t.albumId,
+              coverArt: t.coverArt,
+              durationSec: t.durationSec,
+              genre: 'Instrumental hip hop',
+              year: 2003,
+            ),
+        ],
+      ),
+    );
+    await b.open();
+    await b.run(1000);
+    final first = b.host.spineInk.value;
+    expect(first, greaterThan(0));
+    final lengths = {first.round()};
+    for (var i = 0; i < 4; i++) {
+      await b.run(NowPlayingEffectTokens.spineDwellMs ~/ 2, step: 150);
+      lengths.add(b.host.spineInk.value.round());
+    }
+    expect(lengths.length, greaterThan(1), reason: 'a shorter fact has a shorter ground: $lengths');
+    expect(tester.takeException(), isNull);
+    await b.close();
+  });
 
   testWidgets('two columns without lyrics: the title and the keys stand together, with room for the facts', (
     tester,

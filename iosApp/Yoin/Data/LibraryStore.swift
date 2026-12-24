@@ -38,7 +38,8 @@ final class LibraryStore {
         var albums: [Album] = []
         var songs: [PlaylistEntry] = []
         var playlists: [LibraryItem] = []
-        /// Catalog search: the kinds with a next page, and each kind's next offset (Spotify).
+        /// The kinds with a next page, and where each kind's goes on: an offset (Spotify, Apple Music), or how
+        /// many rows were asked for (a server: `serverSearchPage`).
         var more: Set<SearchKind> = []
         var offsets: [SearchKind: Int] = [:]
     }
@@ -111,6 +112,8 @@ final class LibraryStore {
     var searchPaging: [SearchKind: SongsMore] = [:]
     /// Where Liked Songs' next read starts (Spotify; nil: the list is whole).
     @ObservationIgnored var spotifySongsNext: Int?
+    /// The page of Liked Songs being read, shared by Library's scroll and every search that waits for it.
+    @ObservationIgnored private var spotifySongsPage: Task<Void, Never>?
     /// Where Apple Music Library › Songs' next read starts (nil: the list is whole).
     @ObservationIgnored var appleSongsNextOffset: Int?
     /// Last-seen song entries (e.g. removed on unlike or liked from Now Playing) so #65 re-likes stay local.
@@ -222,6 +225,7 @@ final class LibraryStore {
         songsMore = .none
         songsPager = nil
         spotifySongsNext = nil
+        spotifySongsPage = nil
         appleSongsNextOffset = nil
         rememberedSongEntries = [:]
         observedHeartSongs = []
@@ -1358,17 +1362,29 @@ final class LibraryStore {
         }
     }
 
-    /// Spotify's Liked Songs beyond the first read (`savedTracksPage(offset:)`), capped at 2000.
+    /// Spotify's Liked Songs beyond the first read (`savedTracksPage(offset:)`), capped at 2000. A caller that
+    /// comes while a page is read waits for that page, and none of them leaving drops it for the others.
     private func loadMoreSpotifySongs() async {
+        if let running = spotifySongsPage { return await running.value }
         guard let spotify, let from = spotifySongsNext, songsMore == .available || songsMore == .failed else { return }
         guard from < SpotifySource.maxSavedTracks && songs.count < SpotifySource.maxSavedTracks else {
             spotifySongsNext = nil
             songsMore = .none
             return
         }
-        let gen = generation
         songsMore = .loading
         setFailureReport("songsMore", error: nil)
+        let gen = generation
+        let page = Task {
+            await readSpotifySongsPage(spotify, from: from)
+            if gen == generation { spotifySongsPage = nil }
+        }
+        spotifySongsPage = page
+        await page.value
+    }
+
+    private func readSpotifySongsPage(_ spotify: SpotifySource, from: Int) async {
+        let gen = generation
         do {
             let more = try await spotify.savedTracksPage(offset: from)
             guard gen == generation, self.spotify === spotify else { return }
@@ -1888,15 +1904,27 @@ final class LibraryStore {
                 // Android searchWithScope: the catalog, or the saved library.
                 let r = request.scope == .catalog ? try await apple.search(q) : try await apple.searchLibrary(q)
                 hits = SearchHits(query: q, scope: request.scope, artists: r.artists, albums: r.albums,
-                                  songs: r.songs, playlists: r.playlists)
+                                  songs: r.songs, playlists: r.playlists, more: Set(r.next.keys), offsets: r.next)
             } else if let spotify {
                 // Android searchWithScope: the catalog, or what the account has saved.
-                let r = request.scope == .catalog ? try await spotify.search(q) : try await spotifyLibrarySearch(q, spotify)
+                if request.scope == .library, let partial = await spotifyPartialLibrarySearch(q, spotify, request: request) {
+                    // The library is still being read: what it has so far shows, and the search goes on
+                    // (refreshLibrarySearch ends it). Nothing yet is not "No results": the rows before stay.
+                    guard !Task.isCancelled, searchRequest == request, searchPhase == .loading else { return }
+                    if !(partial.artists.isEmpty && partial.albums.isEmpty && partial.songs.isEmpty && partial.playlists.isEmpty) {
+                        search = SearchHits(query: q, scope: .library, artists: partial.artists, albums: partial.albums,
+                                            songs: partial.songs, playlists: partial.playlists)
+                    }
+                    return
+                }
+                let r = request.scope == .catalog ? try await spotify.search(q) : try await spotifyLibrarySearch(q)
                 hits = SearchHits(query: q, scope: request.scope, artists: r.artists, albums: r.albums,
                                   songs: r.songs, playlists: r.playlists, more: r.more,
                                   offsets: r.counts)
             } else if let client, let mapping {
-                let r = try await client.search3(query: q, artistCount: 20, albumCount: 30, songCount: 40)
+                let counts = Self.serverSearchCounts
+                let r = try await client.search3(query: q, artistCount: Int32(counts[.artists]!),
+                                                 albumCount: Int32(counts[.albums]!), songCount: Int32(counts[.songs]!))
                 // Android SubsonicMusicSource.search: search3 alone, which has no
                 // playlists (and so no Playlists chip, searchFiltersFor), so All
                 // never lists a Playlists section for a server either.
@@ -1904,7 +1932,10 @@ final class LibraryStore {
                                   artists: r.artists.map(mapping.artistItem),
                                   albums: r.albums.map(mapping.album),
                                   songs: r.songs.enumerated().map { mapping.entry($1, index: $0) },
-                                  playlists: [])
+                                  playlists: [],
+                                  more: Self.serverSearchMore([.artists: r.artists.count, .albums: r.albums.count,
+                                                               .songs: r.songs.count], asked: counts),
+                                  offsets: counts)
             } else { return }
             if request.scope == .catalog,
                let matchMetadata,
@@ -1932,7 +1963,8 @@ final class LibraryStore {
             log.error("search failed: \(message, privacy: .public)")
             // A failure is not "no results": the old request's rows go too.
             search = nil
-            searchFailure = message
+            // A server's transport error is an NSError dump: one line says it over the notes that stay.
+            searchFailure = client != nil ? ProfileManager.short(error) : message
             setFailureReport("search", error: error)
             searchPhase = .failed
         }
@@ -1974,25 +2006,17 @@ final class LibraryStore {
     }
 
     /// A saved-library search answered from local lists, run again once the reads behind it land
-    /// (audit 11-15 #69): only while the same search shows; a failure replaces "No results" only.
+    /// (audit 11-15 #69): only while the same search shows; it ends the search, and a failure shows only
+    /// where nothing was found.
     func refreshLibrarySearch(_ term: String, request: SearchRequest) {
         guard searchRequest == request, request.scope == .library else { return }
         do {
             let r = try spotifyLibraryResults(term)
-            guard let shown = search, shown.query == request.query else { return }
-            var next = shown
-            next.artists = r.artists
-            next.albums = r.albums
-            next.songs = r.songs
-            next.playlists = r.playlists
-            guard next.artists != shown.artists || next.albums != shown.albums || next.songs != shown.songs
-                    || next.playlists != shown.playlists else { return }
-            search = next
+            search = SearchHits(query: request.query, scope: .library, artists: r.artists, albums: r.albums,
+                                songs: r.songs, playlists: r.playlists)
             searchPhase = .loaded
             setFailureReport("search", error: nil)
         } catch {
-            guard search.map({ $0.artists.isEmpty && $0.albums.isEmpty && $0.songs.isEmpty && $0.playlists.isEmpty }) ?? true
-            else { return }
             search = nil
             searchFailure = message(for: error)
             setFailureReport("search", error: error)

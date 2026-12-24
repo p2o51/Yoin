@@ -46,7 +46,9 @@ struct ShareRepickContent: View {
             .padding(.top, 24)
             .padding(.bottom, 12)
             field.padding(.horizontal, 16)
-            results
+            // The next search's rows, its placeholder and what it says fade over each other.
+            ZStack(alignment: .topLeading) { results }
+                .animation(Yoin.effects, value: state.slot(service)?.result)
             Spacer(minLength: 0)
         }
         .sensoryFeedback(.selection, trigger: tapped)
@@ -61,6 +63,8 @@ struct ShareRepickContent: View {
                 .tint(scheme.primary)
                 .submitLabel(.search)
                 .onSubmit(search)
+            ClearSearchButton(text: binding, color: scheme.onSurfaceVariant)
+                .padding(.trailing, 4)
             Button(action: search) {
                 YoinIcon("search", size: 20)
                     .foregroundStyle(scheme.onSecondaryContainer)
@@ -99,6 +103,7 @@ struct ShareRepickContent: View {
                 .padding(16)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .transition(.opacity)
         case .failed(let reason):
             HStack {
                 Text(reason == .rateLimited ? String(localized: "shareElsewhere.rateLimited", defaultValue: "Busy, try again")
@@ -118,6 +123,7 @@ struct ShareRepickContent: View {
             .padding(.leading, 24)
             .padding(.trailing, 16)
             .padding(.top, 20)
+            .transition(.opacity)
         case .loading:
             ShareSkeleton { alpha in
                 VStack(spacing: 2) {
@@ -136,12 +142,14 @@ struct ShareRepickContent: View {
                 }
             }
             .padding(16)
+            .transition(.opacity)
         default:
             Text("shareElsewhere.noResults", comment: "Android share_elsewhere_no_results")
                 .yoinRole(Tokens.type.bodyMedium)
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
+                .transition(.opacity)
         }
     }
 }

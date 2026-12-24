@@ -120,7 +120,7 @@ import kotlin.math.roundToInt
  */
 
 /**
- * Rearranging Home on a tablet on its side (two columns): long-press Home into edit mode, pinch
+ * Rearranging Home on a tablet on its side (two columns): long-press a title into edit mode, pinch
  * the sections into a list and back out, long-press a section and drag it up, then drop one
  * beside another and the two share a row. The real header and bar; the sections are drawn
  * simply (plate, title, covers, handle), each step as the app answers it. On a device whose Home
@@ -141,8 +141,8 @@ internal fun EditHomeDemo(playing: Boolean, twoColumn: Boolean = rememberHomeTwo
         editing = false
         state.reset()
         delay(400)
-        // Long-press Home: edit mode.
-        moveTo(DemoEditFeed.keyOf(HomeSection.JumpBackIn), fx = 0.3f, fy = 0.55f)
+        // Long-press a section's title: edit mode (a cover would open its menu, YOI-163).
+        moveTo(DemoEditFeed.keyOf(HomeSection.JumpBackIn), fx = 0.2f, fy = 0.19f)
         hold { editing = true }
         delay(700)
         // Pinch: the sections close into a list, then open back out.
@@ -611,7 +611,7 @@ private val DemoAccountBox = 48.dp
 private val DemoFanItemFy = listOf(1f + 36f / 48f, 1f + 96f / 48f)
 
 @Composable
-private fun BoxScope.DemoHomePage(
+internal fun BoxScope.DemoHomePage(
     editProgress: () -> Float,
     editing: Boolean,
     onEnterEdit: () -> Unit,
