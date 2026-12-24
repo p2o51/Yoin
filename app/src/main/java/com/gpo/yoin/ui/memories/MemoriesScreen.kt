@@ -76,9 +76,11 @@ import com.gpo.yoin.ui.experience.rememberEdgeAdvanceState
 import com.gpo.yoin.ui.experience.rememberEdgeHintShiftPx
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.voteHighFrameRate
+import com.gpo.yoin.ui.experience.withSteadyFrames
 import com.gpo.yoin.ui.memories.award.MemoriesAwardLifecycle
 import com.gpo.yoin.ui.memories.award.rememberMemoriesAwardLifecycle
 import com.gpo.yoin.ui.memories.emblem.rememberGrooveReducedMotion
+import com.gpo.yoin.ui.memories.showcase.MemoriesDeckWashLayer
 import com.gpo.yoin.ui.memories.showcase.MemoriesDiaryHost
 import com.gpo.yoin.ui.memories.showcase.MemoriesDiaryState
 import com.gpo.yoin.ui.memories.showcase.MemoriesGestureRouter
@@ -554,7 +556,10 @@ internal fun MemoriesContent(
     val awaitingDeck by rememberUpdatedState(contentState.isLoadingAdjacentDeck)
     LaunchedEffect(edgeAdvanceState, slideSpec) {
         snapshotFlow { edgeAdvanceState.isHintLoose && !awaitingDeck }
-            .collectLatest { loose -> if (loose) edgeAdvanceState.settleHint(slideSpec) }
+            .collectLatest { loose ->
+                // on the turn's own steady frames: the two moves are one
+                if (loose) withSteadyFrames(MemoriesDeckStrip.MaxStepNanos) { edgeAdvanceState.settleHint(slideSpec) }
+            }
     }
     // Only the content state has a top bar and a card face; without them the
     // whole page is card body and a pull-down has nothing to rubber-band.
@@ -568,6 +573,20 @@ internal fun MemoriesContent(
         // moves pages; what the decks share (the Home pill, the dots' place, the wash) stays put. Each pane
         // shows its own deck's snapshot, so the leaving one never shows the new deck's memories. Reduced
         // motion: the panes fade in place on the same value.
+        // The washes first, all of them: one drawn with its own deck would tint the other deck's cards.
+        strip.panes.forEach { pane ->
+            key(pane.content.deckRevision) {
+                val slot = pane.slot
+                MemoriesDeckWashLayer(
+                    wash = pane.pages.wash,
+                    visible = auroraVisible,
+                    turn = { if (reducedMotion) 0f else strip.turn(slot) },
+                    modifier = Modifier
+                        .backPreviewTransform(diaryBackPreview)
+                        .then(if (reducedMotion) Modifier.deckFade { strip.turn(slot) } else Modifier),
+                )
+            }
+        }
         strip.panes.forEach { pane ->
             key(pane.content.deckRevision) {
                 val deckState = pane.content
@@ -696,6 +715,7 @@ internal fun MemoriesContent(
                     pagerConnection = pagerEdgeConnection,
                     dotsShiftPx = { edgeAdvanceState.hint * dotsShiftPx },
                     auroraVisible = auroraVisible,
+                    wash = pane.pages.wash,
                     reducedMotion = reducedMotion,
                     diaryHost = diaryHost,
                     router = router,

@@ -167,8 +167,10 @@ class MemoryCardFaceTest {
         assertEquals(0f, barVisibility(0.5f), 1e-6f)
         assertEquals(0.56f, barVisibility(-0.2f), 1e-4f)
         assertEquals(0f, barVisibility(2f), 1e-6f)
-        // the slots travel at 40% of the page: page −rel·W plus 0.6·W·rel
-        assertEquals(0.6f * 400f * 0.5f, parallaxPx(0.5f, 400f), 1e-4f)
+        // in from the right the slots travel at 40% of the page: page −rel·W plus 0.6·W·rel
+        assertEquals(-0.6f * 400f * 0.5f, parallaxPx(-0.5f, 400f), 1e-4f)
+        // going left they stand still beside the Home pill, which would cut them
+        assertEquals(400f * 0.5f, parallaxPx(0.5f, 400f), 1e-4f)
         assertEquals(0.5f, smoothstep(0f, 1f, 0.5f), 1e-6f)
     }
 
