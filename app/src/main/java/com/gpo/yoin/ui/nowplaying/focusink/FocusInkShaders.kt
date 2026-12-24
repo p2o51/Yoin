@@ -686,10 +686,14 @@ vec4 coverDraw(vec2 P, float gr) {
   if (uSideT.x + uSideT.y < .01) return o;
   vec2 L = (P - uCovR.xy) / uPx;
   float n = .5 * vn(L / 23. + 5.);
+  // over and under the picture its dye runs far out, pale: there the side goes much deeper, from the first of it
+  float out1 = smoothstep(0., 36., max(-L.y, L.y - uCovR.w / uPx));
+  vec2 far = min(uSideT / max(uCovShape.y, .05), vec2(40.)) * 2.;
+  vec2 deep = mix(uSideT, far, out1);
   float a = 1.;
-  if (uSideT.x > .01) a *= smoothstep(n * uSideT.x, (n + 1.) * uSideT.x, L.x);
-  if (uSideT.y > .01) a *= smoothstep(n * uSideT.y, (n + 1.) * uSideT.y, uCovR.z / uPx - L.x);
-  return o * mix(1., a, smoothstep(0., .25, uCovShape.y));
+  if (uSideT.x > .01) a *= smoothstep(n * deep.x, (n + 1.) * deep.x, L.x);
+  if (uSideT.y > .01) a *= smoothstep(n * deep.y, (n + 1.) * deep.y, uCovR.z / uPx - L.x);
+  return o * mix(1., a, max(out1, smoothstep(0., .25, uCovShape.y)));
 }
 """
 

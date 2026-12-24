@@ -28,6 +28,8 @@ import kotlinx.coroutines.ensureActive
  * heavy the same tap starts.
  *
  * Closing by the scrim, a swipe or system back stays M3's own: the sheet is already down when the state flips.
+ *
+ * [whenGone]: what a tap in the sheet leaves for when it is down ([SheetAfter]).
  */
 @Composable
 fun SheetPresence(visible: Boolean, content: @Composable () -> Unit) {
@@ -37,8 +39,9 @@ fun SheetPresence(visible: Boolean, content: @Composable () -> Unit) {
 /** [SheetPresence] for a sheet about something: [content] keeps the last non-null [target] while it leaves. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
+fun <T : Any> SheetPresence(target: T?, whenGone: SheetAfter? = null, content: @Composable (T) -> Unit) {
     val presence = remember { SheetPresenceState<T>() }
+    if (whenGone != null) DisposableEffect(whenGone) { onDispose { whenGone.run() } }
     if (target != null) presence.last = target
     val shown = presence.last ?: run {
         presence.hiding = false
@@ -52,6 +55,7 @@ fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
             // Asked for again while it was going down: back up. A first opening is the sheet's own.
             if (presence.hiding) presence.sheets.toList().forEach { it.show() }
             presence.hiding = false
+            whenGone?.run()
             return@LaunchedEffect
         }
         presence.hiding = true
@@ -60,6 +64,27 @@ fun <T : Any> SheetPresence(target: T?, content: @Composable (T) -> Unit) {
         withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { presence.sheets.toList().forEach { it.hideFully() } }
         // Still hiding until it has left composition: asked for again before that, it has to be shown again.
         presence.last = null
+        whenGone?.run()
+    }
+}
+
+/**
+ * Heavy work a tap in a sheet starts behind it (the next song: its title, words and colours are all composed anew).
+ * In the same tap it took the frames the sheet needs for its short way down. Here it waits for that, and still runs if
+ * the page goes first.
+ */
+@Stable
+class SheetAfter {
+    private var work: (() -> Unit)? = null
+
+    fun put(work: () -> Unit) {
+        this.work = work
+    }
+
+    fun run() {
+        val now = work ?: return
+        work = null
+        now()
     }
 }
 

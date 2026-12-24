@@ -652,7 +652,8 @@ fun FocusInkStage(
                 host.armed = true
                 host.drivesFocus = true
             }
-            if (atRest && ((settled && ready) || restFrames > RestPrepareFrames)) {
+            // The app's keys come back on this clock too: asleep before that, they stayed a shade dim.
+            if (atRest && ((settled && ready && state.chromeHome) || restFrames > RestPrepareFrames)) {
                 last = 0L
                 restFrames = 0
                 // wake for focus, or when a new song's cover or lyrics arrive after this point
@@ -1254,6 +1255,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier,
     private val scroll = FocusLyricScroll()
     private var clockJumped = false
     private var chromeK = 0f
+
+    /** The app's own chrome is all the way back. */
+    val chromeHome: Boolean get() = chromeK == 0f
     private var quietInset = 0f
     private var poolArtKey: String? = null
     private var poolIn = 0f
