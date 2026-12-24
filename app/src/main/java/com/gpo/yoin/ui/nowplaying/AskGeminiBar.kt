@@ -1,8 +1,5 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package com.gpo.yoin.ui.nowplaying
 
-import android.view.View
 import com.gpo.yoin.shared.ondevice.AboutFollowUpPrompt
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.pointerPressPreview
@@ -29,8 +26,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,10 +64,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -85,14 +78,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QuickPrompts
 import com.gpo.yoin.ui.component.heldWhile
+import com.gpo.yoin.ui.component.isImeStaying
 import com.gpo.yoin.ui.component.quickPromptsFor
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -178,14 +170,11 @@ internal fun AskGeminiBar(
     // transition, not on the initial hidden state when Focused is entered.
     // It counts as hidden from the start of its way out, so the card shrinks
     // as it rides down, in one move.
-    val imeVisible = WindowInsets.isImeVisible
-    val imeEndsUp = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
-    val view = LocalView.current
+    val imeStaying = isImeStaying()
     var imeHasOpened by remember(askState) { mutableStateOf(false) }
-    LaunchedEffect(imeVisible, imeEndsUp, askState) {
+    LaunchedEffect(imeStaying, askState) {
         if (askState is AskBarState.Focused) {
-            // A floating keyboard takes no room either, but the window still calls it visible.
-            if (imeVisible && (imeEndsUp || view.imeShown())) {
+            if (imeStaying) {
                 imeHasOpened = true
             } else if (imeHasOpened) {
                 onCollapseRequest()
@@ -395,10 +384,6 @@ private fun AskMovingWords(opened: () -> Float) {
             },
     )
 }
-
-/** Whether the window has a keyboard, wherever it is: false from the moment one is told to go. */
-private fun View.imeShown(): Boolean =
-    ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
 /** The open card's @: whether its menu is up, and what is attached to the question. */
 @Stable
