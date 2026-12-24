@@ -68,6 +68,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -310,6 +311,18 @@ private fun ContentDrawScope.drawSpot(edge: Float, hidden: Float, feather: Float
     translate(top = end - feather) {
         drawRect(fade, size = Size(size.width, feather), blendMode = BlendMode.DstIn)
     }
+}
+
+/** What is wider than its spot ends [soft] px before the spot's [edge], not with a letter cut through. */
+private fun ContentDrawScope.drawSpotEnd(edge: Float, soft: Float) {
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    val end = if (ltr) edge else size.width - edge
+    val fade = Brush.horizontalGradient(
+        listOf(Color.Black, Color.Transparent),
+        startX = if (ltr) end - soft else end + soft,
+        endX = end,
+    )
+    drawRect(fade, blendMode = BlendMode.DstIn)
 }
 
 /**
@@ -759,8 +772,8 @@ internal fun <S> FoldSwap(
     val reduced = rememberAboutReducedMotion()
     val (held, drop) = rememberHeldItems(listOf(target), contentKey)
     val sides = remember { mutableSetOf<SwapSide>() }
-    // How tall the spot is on this frame, px: the taller of the two is cut there, feathered as a fold is.
-    val spot = remember { floatArrayOf(Float.MAX_VALUE) }
+    // How tall, and how wide, the spot is on this frame, px: the larger of the two is cut there, feathered as a fold is.
+    val spot = remember { floatArrayOf(Float.MAX_VALUE, Float.MAX_VALUE) }
     Layout(
         content = {
             held.forEach { item ->
@@ -783,6 +796,8 @@ internal fun <S> FoldSwap(
                                     val short = presence.fraction < 1f && !byItself
                                     val hidden = if (short) size.height - bleed * 2 - spot[0] else 0f
                                     if (hidden <= 0f) drawContent() else drawSpot(bleed + spot[0], hidden, feather, fade)
+                                    val over = if (wide && short) size.width - bleed * 2 - spot[1] else 0f
+                                    if (over > 0f) drawSpotEnd(bleed + spot[1], minOf(over, feather / 2))
                                 }
                             }
                             .padding(FoldBleed),
@@ -823,6 +838,7 @@ internal fun <S> FoldSwap(
         }
         val widest = placeables.maxOfOrNull { it.width } ?: 0
         val width = constraints.constrainWidth(if (wide) across.roundToInt() else widest)
+        spot[1] = width.toFloat()
         layout(width, constraints.constrainHeight(height.roundToInt())) {
             placeables.forEachIndexed { i, it ->
                 it.place(

@@ -63,6 +63,9 @@ private val BubbleAboveGap = 4.dp
 private val SeekWaveLength = 24.dp
 internal const val SeekWaveAmplitudeScale = 0.28f
 
+/** The largest step (of the song) the playhead glides over; more than that is a seek or another song, and it snaps. */
+private const val GlideReach = 0.06f
+
 // M3E's own amplitude easing (WavyProgressIndicatorKt's Increasing/
 // DecreasingAmplitudeAnimationSpec: tween 500ms at 1x), plus a few frames of
 // slack before the recheck re-sends the final target.
@@ -221,7 +224,7 @@ fun WaveProgressBar(
     LaunchedEffect(settledProgress, animating) {
         // Hidden: snap. Shown again: the first tick snaps too, so the head
         // never sweeps over the time it spent hidden.
-        if (!animating || kotlin.math.abs(settledProgress - glidedProgress.value) > 0.06f) {
+        if (!animating || kotlin.math.abs(settledProgress - glidedProgress.value) > GlideReach) {
             glidedProgress.snapTo(settledProgress)
         } else {
             glidedProgress.animateTo(
@@ -241,6 +244,8 @@ fun WaveProgressBar(
             when {
                 !latestPlaying.value -> latestSettled.value
                 isDragging || previewFraction != null || latestActed.value != null -> latestDisplay.value
+                // The snap above comes a frame or two after the time beside the bar: a new song's bar starts with it.
+                kotlin.math.abs(latestSettled.value - glidedProgress.value) > GlideReach -> latestSettled.value
                 else -> glidedProgress.value
             }
         }
