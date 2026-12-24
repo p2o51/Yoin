@@ -4,6 +4,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.withFrameNanos
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.endsSoftly
 import com.gpo.yoin.ui.component.measuresRoom
@@ -190,7 +191,7 @@ fun NoteFullscreenPane(
             .graphicsLayer { alpha = regionAlpha.value }
             // Faded out = out of reach too: a tap there must not land on an
             // unseen line's seek or menu.
-            .then(if (regionFits) Modifier else Modifier.swallowTouches()),
+            .leaving(!regionFits),
     ) {
         val latest = NoteListShown(
             current.songId, notes, rows, sortMode, deleted, currentNoteId, currentIndex, draftIndex, writing,
@@ -207,7 +208,7 @@ fun NoteFullscreenPane(
         ) { doodle ->
             val leaving = doodle != empty
             val shown = heldWhile(leaving, latest)
-            Column(modifier = Modifier.fillMaxSize().then(if (leaving) Modifier.swallowTouches() else Modifier)) {
+            Column(modifier = Modifier.fillMaxSize().leaving(leaving)) {
                 if (doodle) {
                     NoteEmptyState(songId = shown.songId, modifier = Modifier.weight(1f))
                 } else {
@@ -617,15 +618,6 @@ private fun Modifier.noteListTouch(onDown: () -> Unit, onHeldChange: (Boolean) -
             }
         }
     }
-
-/** Consumes every pointer change on the way in (Initial pass), so nothing inside reacts. */
-private fun Modifier.swallowTouches(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
-    }
-}
 
 /** The undo row's height — also how far the rows below glide when it collapses. */
 private val NoteDeletedRowHeight = 48.dp
