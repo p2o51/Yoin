@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -171,57 +172,77 @@ internal fun SettingsSegments(
     // Read here: a row that has closed is dropped on the next pass.
     // What the pass itself turns is not read as state, or it would run twice.
     val rows = key(state.gone) { Snapshot.withoutReadObservation { state.update(items, animate = state.animates) } }
-    val swaps = state.swaps
+    val oneCard = state.oneCard
     CompositionLocalProvider(LocalSettingsRows provides state) {
         Layout(
             modifier = modifier.fillMaxWidth(),
             content = {
-                if (swaps) Box(Modifier.seamDissolve().background(rowColor, settingsSegmentShape(0, 1)))
                 rows.forEach { row ->
                     key(row.key) {
                         SettingsSegment(
                             row,
                             row.item,
-                            row.index,
-                            row.count,
+                            // The corners of the row that goes become those of the one that comes.
+                            if (row in oneCard) state.cardStands.index else row.index,
+                            if (row in oneCard) state.cardStands.count else row.count,
                             rowColor,
                             cornersMove = state.animates && !state.reordered,
-                            swaps = swaps,
+                            swaps = row in oneCard,
                             onGone = { state.gone++ },
                         )
                     }
                 }
+                oneCard.firstOrNull()?.shape?.let { Box(Modifier.seamDissolve().background(rowColor, it)) }
             },
         ) { measurables, constraints ->
-            if (swaps) {
-                // The two rows lie on one card, whose height goes from the one's to the other's.
-                val placeables = measurables.drop(1).map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
-                val height = placeables.withIndex().sumOf { (i, it) -> (it.height * rows[i].unfold.fraction).toDouble() }
-                val width = constraints.constrainWidth(placeables.maxOf { it.width })
-                val card = measurables[0].measure(Constraints.fixed(width, constraints.constrainHeight(height.roundToInt())))
-                return@Layout layout(width, card.height) {
-                    card.place(0, 0)
-                    placeables.forEach { it.placeRelative(0, 0) }
-                }
-            }
             val gap = ListItemDefaults.SegmentedGap.roundToPx()
-            val tops = FloatArray(measurables.size)
+            val tops = FloatArray(rows.size)
             var bottom = 0f
-            val placeables = measurables.mapIndexed { i, measurable ->
-                val left = if (constraints.hasBoundedHeight) {
-                    (constraints.maxHeight - bottom.roundToInt()).coerceAtLeast(0)
-                } else {
-                    Constraints.Infinity
-                }
-                tops[i] = bottom
-                measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = left)).also {
+            fun measure(i: Int) = measurables[i].measure(
+                constraints.copy(
+                    minWidth = 0,
+                    minHeight = 0,
+                    maxHeight = if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - bottom.roundToInt()).coerceAtLeast(0)
+                    } else {
+                        Constraints.Infinity
+                    },
+                ),
+            )
+            // Rows on one card all lie where the first of them does; its height goes from the one's to the other's.
+            val placeables = arrayOfNulls<Placeable>(rows.size)
+            var card: Placeable? = null
+            var cardTop = 0f
+            rows.forEachIndexed { i, row ->
+                if (placeables[i] != null) return@forEachIndexed
+                if (row !in oneCard) {
+                    tops[i] = bottom
                     // A row's gap opens and closes with it, whichever row it is.
-                    bottom += it.height + gap * rows[i].unfold.fraction
+                    placeables[i] = measure(i).also { bottom += it.height + gap * row.unfold.fraction }
+                    return@forEachIndexed
                 }
+                var height = 0f
+                var width = 0
+                var open = 0f
+                oneCard.forEach { on ->
+                    val at = rows.indexOf(on)
+                    tops[at] = bottom
+                    val placeable = measure(at)
+                    placeables[at] = placeable
+                    height += placeable.height * on.unfold.fraction
+                    width = maxOf(width, placeable.width)
+                    open += on.unfold.fraction
+                }
+                cardTop = bottom
+                card = measurables.getOrNull(rows.size)
+                    ?.measure(Constraints.fixed(constraints.constrainWidth(width), height.roundToInt()))
+                bottom += height + gap * open.coerceAtMost(1f)
             }
             val height = constraints.constrainHeight((bottom - gap).roundToInt().coerceAtLeast(0))
-            layout(constraints.constrainWidth(placeables.maxOfOrNull { it.width } ?: 0), height) {
-                placeables.forEachIndexed { i, placeable -> placeable.placeRelative(0, tops[i].roundToInt()) }
+            layout(constraints.constrainWidth(placeables.maxOfOrNull { it?.width ?: 0 } ?: 0), height) {
+                // Placed first, it lies under the texts.
+                card?.placeRelative(0, cardTop.roundToInt())
+                placeables.forEachIndexed { i, placeable -> placeable?.placeRelative(0, tops[i].roundToInt()) }
             }
         }
     }
@@ -241,6 +262,7 @@ private fun SettingsSegment(
 ) {
     UnfoldEffect(row.unfold, onGone)
     val shape = animateShapeAsState(remember(index, count) { settingsSegmentShape(index, count) }, cornersMove)
+    row.shape = shape
     Surface(
         // Under the bar a segment breaks up (dots, the tide or the cookie lip); its text fades.
         modifier = Modifier.fillMaxWidth().then(if (swaps) Modifier else Modifier.endFade(row)).seamDissolve(),

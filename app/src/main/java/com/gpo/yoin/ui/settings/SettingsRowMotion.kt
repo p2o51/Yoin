@@ -16,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -187,6 +188,9 @@ internal class SettingsRowState(val key: Any, item: SettingsGroupScope.Row) {
         private set
     val unfold = Unfold(shown = false)
 
+    /** The row's own moving corners, as last composed: a card shared with another row takes them over. */
+    var shape: Shape? = null
+
     /** Nothing that stays is above it, or nothing below: [endFade]. */
     var atEnd = false
         private set
@@ -240,11 +244,15 @@ internal class SettingsRowsState {
         private set
 
     /**
-     * The group's only row is giving way to another (the last download to the line that says there are none): one
-     * card that goes from the one's height to the other's, one text and then the other, not two cards.
+     * What there was gives way to one other row (the last download to the line that says there are none). The two lie
+     * on one card that goes from the one's height to the other's, one text and then the other, not two cards. Of
+     * several that go at once it is the first; the others, and any already closing, close beside it as ever.
      */
-    var swaps = false
+    var oneCard: List<SettingsRowState> = emptyList()
         private set
+
+    /** Of [oneCard], the row whose place the card has: the one that stays, else the last. */
+    val cardStands: SettingsRowState get() = oneCard.firstOrNull { it.unfold.shown } ?: oneCard.last()
 
     /**
      * The rows to show for [items], in order: one no longer asked for stays where it was until it has closed. More
@@ -263,6 +271,7 @@ internal class SettingsRowsState {
         val asked = next.toHashSet()
         val changed = next.count { it.key !in old } + rows.count { it !in asked && it.unfold.shown }
         val moves = animate && changed <= SettingsRowsMoved
+        val givesWay = rows.firstOrNull { it !in asked && it.unfold.shown }
         next.forEach { it.unfold.turn(true, moves) }
         reordered = rows.filter { it in asked } != next.filter { it.key in old }
         val result = next.toMutableList()
@@ -278,8 +287,14 @@ internal class SettingsRowsState {
         val first = result.indexOfFirst { it in asked }
         val last = result.indexOfLast { it in asked }
         result.forEachIndexed { i, row -> row.stand(atEnd = i <= first || i >= last) }
-        swaps = result.size == 2 && asked.size == 1 && result.none { it.item.paintsOwnSegment } &&
-            (swaps || (rows.size == 1 && next.single().key !in old))
+        val comes = next.singleOrNull()?.takeIf { it.key !in old }
+        val sharing = when {
+            comes == null || !moves -> oneCard
+            oneCard.any { it in result } -> oneCard + comes
+            givesWay != null -> listOf(givesWay, comes)
+            else -> emptyList()
+        }.filter { it in result }
+        oneCard = sharing.takeIf { it.size > 1 && it.count(asked::contains) <= 1 && it.none { row -> row.item.paintsOwnSegment } }.orEmpty()
         rows = result
         return result
     }

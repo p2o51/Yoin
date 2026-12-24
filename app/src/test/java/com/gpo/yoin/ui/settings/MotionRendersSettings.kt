@@ -111,6 +111,15 @@ class MotionRendersSettings {
         }
     }
 
+    @Test fun downloadsRemoveLastTwo() {
+        albums = listOf("Blue Rev", "Antisocialites")
+        spot("downloads-last-two", { Downloads() }, midway = 3 to { albums = emptyList() }) {
+            rule.onNodeWithContentDescription("Remove Blue Rev").performClick()
+        }
+    }
+
+    @Test fun downloadsRemoveAll() = spot("downloads-remove-all", { Downloads() }) { albums = emptyList() }
+
     @Test fun downloadsMobileData() = spot("downloads-mobile-data", { Downloads() }) {
         rule.onNodeWithText("Download using mobile data").performClick()
     }
