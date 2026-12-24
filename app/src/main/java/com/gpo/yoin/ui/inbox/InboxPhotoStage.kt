@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -195,7 +196,7 @@ internal fun BoxScope.InboxPhotoStage(
         if (live || (shot != null && !arrived && view.held == null && view.taking)) {
             val label = stringResource(R.string.inbox_add_viewfinder)
             Box(Modifier.fillMaxSize().semantics { contentDescription = label }) {
-                finder.Show(view, width / height, Modifier.fillMaxSize(), onPhoto, onUnavailable)
+                finder.Show(view, rememberSettled(width / height), Modifier.fillMaxSize(), onPhoto, onUnavailable)
             }
         }
         view.held?.takeIf { (view.taking || shot != null) && !away }?.let {
@@ -420,3 +421,20 @@ internal fun BoxScope.InboxShutter(state: AddPanelState, sight: InboxSight, enab
         }
     }
 }
+
+/**
+ * [shape] once it has stopped changing: the camera is bound anew for each shape it is given, and the stage's changes
+ * with every frame the keyboard slides away.
+ */
+@Composable
+internal fun rememberSettled(shape: Float): Float {
+    var settled by remember { mutableFloatStateOf(shape) }
+    LaunchedEffect(shape) {
+        if (shape == settled) return@LaunchedEffect
+        delay(SettleMs)
+        settled = shape
+    }
+    return settled
+}
+
+private const val SettleMs = 150L
