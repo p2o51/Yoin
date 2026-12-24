@@ -1,11 +1,5 @@
 package com.gpo.yoin.ui.settings.ai
 
-import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.endsSoftly
-import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.component.leaving
-import com.gpo.yoin.ui.component.measuresRoom
-import com.gpo.yoin.ui.component.rememberOpeningRoom
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -88,25 +82,30 @@ import com.gpo.yoin.data.remote.ai.AiThinking
 import com.gpo.yoin.data.remote.ai.AiTier
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveTextField
-import com.gpo.yoin.ui.component.keepInViewAboveKeyboard
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.endsSoftly
+import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.keepInViewAboveKeyboard
+import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
+import com.gpo.yoin.ui.component.toneGap
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SecretTextField
-import com.gpo.yoin.ui.settings.answerLanguageName
 import com.gpo.yoin.ui.settings.SettingsFeature
 import com.gpo.yoin.ui.settings.SettingsFeatureActivity
 import com.gpo.yoin.ui.settings.SettingsItem
 import com.gpo.yoin.ui.settings.SettingsSegments
+import com.gpo.yoin.ui.settings.answerLanguageName
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
-import kotlin.math.abs
-import kotlin.math.ln
 
 /**
  * Settings › Smart assist › Online AI (owner 2026-11-12, prototype v2; under Smart assist since 2026-12-02):
@@ -165,18 +164,20 @@ internal fun AiSettingsPageBody(
         // each other), and the page takes its new height on the spatial spring. The other services share a
         // body, so picking among them swaps nothing; the tier choice folds away for a service with one tier (Qwen).
         val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+        val body = rememberOpeningRoom()
         AnimatedContent(
             targetState = prefs.provider,
             transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
             contentKey = { it == AiProvider.Custom },
             label = "aiServiceBody",
-            modifier = Modifier.fillMaxWidth(),
+            // A body taller than its room ends softly there: the edge went straight through a row's letters.
+            modifier = Modifier.fillMaxWidth().measuresRoom(body),
         ) { provider ->
             val leaves = (prefs.provider == AiProvider.Custom) != (provider == AiProvider.Custom)
             if (provider != AiProvider.Custom) {
                 // Everything here reads [provider], not the choice: on its way out for Custom this
                 // body still shows the service it was for.
-                Column(Modifier.leaving(leaves)) {
+                Column(Modifier.leaving(leaves).endsSoftly(body)) {
                     val room = rememberOpeningRoom()
                     AnimatedVisibility(
                         visible = provider.tiers.size > 1,
@@ -251,7 +252,7 @@ internal fun AiSettingsPageBody(
                     }
                 }
             } else {
-                Box(Modifier.leaving(leaves)) { CustomSection(state = state, actions = actions, onOpenLink = onOpenLink) }
+                Box(Modifier.leaving(leaves).endsSoftly(body)) { CustomSection(state = state, actions = actions, onOpenLink = onOpenLink) }
             }
         }
 
@@ -307,9 +308,8 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun onChoice(container: Color): Color {
     val scheme = MaterialTheme.colorScheme
-    // How far apart two colours read: their contrast, as a log.
-    fun apart(a: Color, b: Color) = abs(ln((a.luminance() + 0.05f) / (b.luminance() + 0.05f)))
-    return if (apart(container, scheme.primary) < apart(container, scheme.surfaceBright)) scheme.onPrimary else scheme.onSurface
+    val filled = toneGap(container, scheme.primary) < toneGap(container, scheme.surfaceBright)
+    return if (filled) scheme.onPrimary else scheme.onSurface
 }
 
 /** A choice that rounds into a pill and fills when picked (the services, formats, thinking, models). */
