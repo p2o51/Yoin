@@ -29,6 +29,7 @@ import '../platform/browser/url_opener.dart';
 import '../platform/storage/stores.dart';
 import '../settings/settings_screen.dart' show openSettings;
 import '../shell/shell_state.dart';
+import '../sing/sing_controller.dart';
 import '../theme/motion.dart';
 import '../theme/playback_theme.dart';
 import '../theme/tokens.dart';
@@ -89,6 +90,7 @@ import 'now_playing_spine.dart';
 import 'now_playing_view_model.dart';
 import 'note_empty_doodle.dart';
 import 'nowplaying_strings.dart';
+import 'sing_scope.dart';
 import 'overlay_controller.dart';
 import 'play_mode_cycle.dart';
 import 'playhead_clock.dart';
@@ -451,22 +453,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
 
   /// The tools step away only while synced lyrics play and follow on the
   /// Lyrics page with the tools on screen, and not while picking lines.
-  void _trackToolsIdle(NowPlayingUiState state) {
-    final c = widget.controller;
-    final presentation = c.frame.presentation;
+  void _trackToolsIdle(NowPlayingUiState state, {required bool singEnabled}) {
     final lyricsPage = _pageTarget == NowPlayingDetailPage.lyrics;
-    final toolsOnScreen = switch (presentation) {
-      NowPlayingPresentation.dualPane || NowPlayingPresentation.landscape => c.stage != NowPlayingStage.immersive,
-      _ => c.stage == NowPlayingStage.expanded,
-    };
     final eligible = lyricToolsIdleEligible(
       isPlaying: state is NowPlayingContent && state.isPlaying,
       hasSyncedLyrics:
           state is NowPlayingContent && state.lyrics is LyricsReady && (state.lyrics as LyricsReady).sheet.isSynced,
       autoScroll: _autoFollow.value,
       lyricsPageSelected: lyricsPage,
-      toolsOnScreen: toolsOnScreen,
+      toolsOnScreen: _toolsOnStage,
       selectingLines: _tools.selection.active,
+      singEnabled: singEnabled,
       screenReader: MediaQuery.accessibleNavigationOf(context),
     );
     if (eligible == _toolsIdleEligible) return;
@@ -479,14 +476,21 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
   /// Select mode lives on the Lyrics page of its song: it ends with a song
   /// change, a lyrics swap, or the page leaving the screen.
   void _syncSelection(NowPlayingUiState state) {
-    final c = widget.controller;
-    final onScreen =
-        _pageTarget == NowPlayingDetailPage.lyrics &&
-        switch (c.frame.presentation) {
-          NowPlayingPresentation.dualPane || NowPlayingPresentation.landscape => c.stage != NowPlayingStage.immersive,
-          _ => c.stage == NowPlayingStage.expanded,
-        };
-    _lyricActions.syncSelection(state, onScreen: onScreen);
+    _lyricActions.syncSelection(state, onScreen: _pageTarget == NowPlayingDetailPage.lyrics && _toolsOnStage);
+  }
+
+  /// The stage shows the page's tools: always in two columns (out of Focus), elsewhere once it is Expanded.
+  bool get _toolsOnStage => switch (widget.controller.frame.presentation) {
+    NowPlayingPresentation.dualPane ||
+    NowPlayingPresentation.landscape => widget.controller.stage != NowPlayingStage.immersive,
+    _ => widget.controller.stage == NowPlayingStage.expanded,
+  };
+
+  /// Sing turned on from the cover's menu: its level is in the lyric keys.
+  void _openLyrics() {
+    _selectPage(NowPlayingDetailPage.lyrics);
+    // In landscape they are beside the cover already.
+    if (widget.controller.presentation != NowPlayingPresentation.landscape) widget.controller.expandStage();
   }
 
   /// The player's inner back levels the overlay controller asks first: the
@@ -854,7 +858,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _syncLyricsLaid(state);
     _syncFormat(state);
     _syncSelection(state);
-    _trackToolsIdle(state);
+    final singing = ref.watch(singControllerProvider.select((s) => s.shown && s.enabled));
+    _trackToolsIdle(state, singEnabled: singing);
     _tools.actions = _lyricActions.actionsFor(state);
     ref.listen(memoryStoreProvider, (_, next) {
       final store = next.value;
@@ -921,7 +926,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     final pulseKey = content == null
         ? null
         : TransportPulseKey(songId: content.songKey, isPlaying: content.isPlaying, queueIndex: content.currentIndex);
-    final screen = LyricToolsScope(
+    final player = LyricToolsScope(
       controller: _tools,
       // Any touch on the player re-arms the tools' idle count (lyricToolsTouchTracker)
       // and tells the background where the finger went down, for a tapped
@@ -1135,6 +1140,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
           ),
         ),
       ),
+    );
+    final screen = SingHost(
+      lyricKeys: _pageTarget == NowPlayingDetailPage.lyrics && _toolsOnStage && !_tools.selection.active,
+      openLyrics: _openLyrics,
+      child: player,
     );
     return NoteMentionLeave(
       // A note's mention opens its page the way Go to album does: the player closes first.
@@ -1864,7 +1874,7 @@ ValueChanged<double> _barSeek(BuildContext context, NowPlayingViewModel vm) => (
 void _coverMenu(BuildContext context, NowPlayingOverlayController controller, Track track) {
   final signal = NowPlayingSignalScope.maybeOf(context);
   signal?.glow(ActionGlowKind.coverHold, signal.cover.rect);
-  showNowPlayingTrackMenu(context, controller, track);
+  showNowPlayingTrackMenu(context, controller, track, onSing: SingScope.read(context)?.openLyrics);
 }
 
 /// Closes the player, then opens a detail page on the app Navigator (the
@@ -1882,12 +1892,19 @@ void _leaveTo(NowPlayingOverlayController controller, void Function(BuildContext
 /// The playing song's long-press sheet (cover and pill): Go to album /
 /// artist close the player first, Add to playlist runs over it, messages go
 /// to the shell's snackbar.
-Future<void> showNowPlayingTrackMenu(BuildContext context, NowPlayingOverlayController controller, Track track) {
+/// [onSing] (the cover's own menu): the sheet can turn Sing on, and this brings its keys up.
+Future<void> showNowPlayingTrackMenu(
+  BuildContext context,
+  NowPlayingOverlayController controller,
+  Track track, {
+  VoidCallback? onSing,
+}) {
   final say = ProviderScope.containerOf(context, listen: false).read(playbackControllerProvider.notifier).showMessage;
   return showTrackMenuSheet(
     context,
     track: track,
     nowPlaying: true,
+    onSing: onSing,
     onGoToAlbum: (id) => _leaveTo(controller, (nav) => DetailRoutes.openAlbum(nav, id)),
     onGoToArtist: (id) => _leaveTo(controller, (nav) => DetailRoutes.openArtist(nav, id, name: track.artist)),
     onAddToPlaylist: (tracks) {

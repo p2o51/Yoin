@@ -16,7 +16,7 @@ import 'playback_engine.dart';
 /// The event channel carries an envelope: `{type: 'state', …}` (or no type,
 /// the pre-v1 shape) is an [EngineState]; `{type: 'command' | 'openNowPlaying'}`
 /// is an [EngineEvent].
-final class ChannelPlaybackEngine implements QueuePlaybackEngine, RemoteSessionMirror, SystemLyricsMirror, OutputVolume {
+final class ChannelPlaybackEngine implements QueuePlaybackEngine, RemoteSessionMirror, SystemLyricsMirror, OutputVolume, SingPlayback {
   ChannelPlaybackEngine({
     MethodChannel methods = const MethodChannel(methodChannelName),
     EventChannel events = const EventChannel(eventChannelName),
@@ -152,6 +152,24 @@ final class ChannelPlaybackEngine implements QueuePlaybackEngine, RemoteSessionM
   @override
   Future<void> setOutputVolume(double volume) =>
       _methods.invokeMethod<void>('setOutputVolume', {'volume': volume});
+
+  @override
+  Future<bool> singSupported() async {
+    try {
+      return await _methods.invokeMethod<bool>('singSupported') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> setSing({required bool on, required double gain}) =>
+      _methods.invokeMethod<void>('setSing', {'on': on, 'gain': gain});
+
+  @override
+  Future<void> setSingGain(double gain) => _methods.invokeMethod<void>('setSingGain', {'gain': gain});
 
   @override
   Future<EngineSnapshot?> snapshot() async {

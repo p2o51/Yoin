@@ -105,6 +105,23 @@ export default class YoinPlaybackPlugin implements FlutterPlugin, MethodCallHand
         case 'setOutputVolume':
           engine.setOutputVolume(numberArg(call, 'volume', 1));
           break;
+        case 'singSupported':
+          // Whether this device can turn vocals down (HarmonyOS 6.0.2 and an NPU). Asked before anything of Sing shows.
+          engine.equipSing(this.context.cacheDir)
+            .then((supported: boolean) => {
+              result.success(supported);
+              if (supported) {
+                host.sendSing();
+              }
+            })
+            .catch(() => result.success(false));
+          return;
+        case 'setSing':
+          engine.sing.set(boolArg(call, 'on', false), numberArg(call, 'gain', 1));
+          break;
+        case 'setSingGain':
+          engine.sing.setGain(numberArg(call, 'gain', 1));
+          break;
         case 'getSnapshot':
           result.success(host.snapshotMap());
           return;
