@@ -82,9 +82,12 @@ suspend fun SnackbarHostState.showYoinSnackbar(
     YoinSnackbarVisuals(message = message, actionLabel = actionLabel, duration = duration, icon = icon),
 )
 
-/** The host every screen uses in place of M3's SnackbarHost: same queue, Yoin's look and motion. */
+/**
+ * The host every screen uses in place of M3's SnackbarHost: same queue, Yoin's look and motion. [notice] goes on the
+ * snackbar itself: room around it that is only there with it opens and closes with it.
+ */
 @Composable
-fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier, notice: Modifier = Modifier) {
     val current = hostState.currentSnackbarData
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(current) {
@@ -127,7 +130,7 @@ fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier
         if (data == null) {
             Box(Modifier)
         } else {
-            YoinSnackbar(data, Modifier.graphicsLayer { alpha = (solid * SOLID_EARLY).coerceAtMost(1f) })
+            YoinSnackbar(data, notice.graphicsLayer { alpha = (solid * SOLID_EARLY).coerceAtMost(1f) })
         }
     }
 }
