@@ -106,6 +106,19 @@ class InboxMotionTest {
     }
 
     @Test
+    fun a_quick_answer_while_typing_is_one_change() {
+        search = InboxMotionScenes.replace(loading = false, results = 8)
+        replaceSheet()
+        val title = rule.onNodeWithText("Replace song")
+        val full = title.top()
+        search = InboxMotionScenes.replace(loading = true, results = 0)
+        val waiting = frames(count = 5) { title.top() }
+        assertTrue("the results stay: $full $waiting", waiting.all { it == full })
+        search = InboxMotionScenes.replace(loading = false, results = 0)
+        assertOneSmoothWay(full, frames { title.top() })
+    }
+
+    @Test
     fun with_motion_reduced_the_replace_sheet_has_its_height_at_once() {
         replaceSheet(reduced = true)
         val title = rule.onNodeWithText("Replace song")

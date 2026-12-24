@@ -72,6 +72,7 @@ import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.component.withoutShortWaits
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 
 /**
@@ -260,8 +261,11 @@ internal fun BlendPickerSheetBody(
         }
 
         // Search's rows: Library's playlist row and song row, an add button at their end.
+        // Those of the tab or search before stay until the next ones are there, or the wait is worth a spinner.
+        val body = withoutShortWaits(state, waiting = state.phase == BlendPickerPhase.Loading)
+        val outdated = body !== state
         AnimatedContent(
-            targetState = state,
+            targetState = body,
             // The rows of one phase change in place; only the phases trade places.
             contentKey = { it.phase },
             transitionSpec = { blendSwap() },
@@ -270,7 +274,7 @@ internal fun BlendPickerSheetBody(
                 .fillMaxWidth()
                 .weight(1f),
         ) { shown ->
-            Box(modifier = Modifier.fillMaxSize().leaving(isLeaving)) {
+            Box(modifier = Modifier.fillMaxSize().leaving(isLeaving || outdated)) {
                 BlendPickerPhaseBody(
                     state = shown,
                     onRetry = onRetry,
@@ -415,17 +419,19 @@ internal fun PickerAddButton(isAdding: Boolean, isAdded: Boolean, onAdd: () -> U
         enabled = !isAdding && !isAdded,
         modifier = Modifier.handPointer(enabled = !isAdding && !isAdded),
     ) {
+        val face = when {
+            isAdding -> PickerAddFace.Adding
+            isAdded -> PickerAddFace.Added
+            else -> PickerAddFace.Add
+        }
         AnimatedContent(
-            targetState = when {
-                isAdding -> PickerAddFace.Adding
-                isAdded -> PickerAddFace.Added
-                else -> PickerAddFace.Add
-            },
+            // Added at once: the plus turns straight into the tick.
+            targetState = withoutShortWaits(face, waiting = isAdding),
             transitionSpec = { blendSwap() },
             contentAlignment = Alignment.Center,
             label = "pickerAdd",
-        ) { face ->
-            when (face) {
+        ) { shown ->
+            when (shown) {
                 PickerAddFace.Adding -> CircularProgressIndicator(
                     modifier = Modifier.silentWhile(isLeaving).size(22.dp),
                     strokeWidth = 2.dp,

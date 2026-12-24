@@ -55,6 +55,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendAddResult
 import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SHORT_WAIT_MS
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
@@ -62,6 +63,7 @@ import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -88,6 +90,8 @@ internal fun AddToBlendSheet(
     // Both hold until the sheet is gone, so it goes down as it was: the spinner on its row, and the rows in the
     // order they had (the Blend just added to is now the newest).
     var workingBlendId by remember(target) { mutableStateOf<String?>(null) }
+    // The row's spinner: only for an add that takes a while.
+    var spinningBlendId by remember(target) { mutableStateOf<String?>(null) }
     var heldOrder by remember(target) { mutableStateOf<List<String>?>(null) }
     // One made just now isn't in the held order: it stays first, as the newest.
     val blends = heldOrder?.let { held -> loaded.sortedBy { held.indexOf(it.id) } } ?: loaded
@@ -103,6 +107,10 @@ internal fun AddToBlendSheet(
         workingBlendId = blendId
         heldOrder = stored?.map { it.id }
         scope.launch {
+            val spinner = launch {
+                delay(SHORT_WAIT_MS)
+                spinningBlendId = blendId
+            }
             val result = runSuspendCatching {
                 when (target) {
                     is AddToBlendTarget.TrackTarget ->
@@ -111,6 +119,7 @@ internal fun AddToBlendSheet(
                         container.blendRepository.addPlaylistBlock(blendId, target.playlist, profileId)
                 }
             }.getOrNull()
+            spinner.cancel()
             when (result) {
                 is BlendAddResult.Added -> {
                     val msg = when (target) {
@@ -128,6 +137,7 @@ internal fun AddToBlendSheet(
                 }
                 else -> {
                     workingBlendId = null
+                    spinningBlendId = null
                     heldOrder = null
                     onMessage(resources.getString(R.string.blend_msg_add_failed))
                 }
@@ -181,7 +191,7 @@ internal fun AddToBlendSheet(
 
             AddToBlendList(
                 blends = blends,
-                workingBlendId = workingBlendId,
+                workingBlendId = spinningBlendId,
                 coverResolver = coverResolver,
                 onPick = { summary ->
                     haptics.performContextClick()
