@@ -77,6 +77,50 @@ class SheetPresenceTest {
         rule.onAllNodesWithText("Lantern").assertCountEquals(0)
     }
 
+    /** What a tap starts behind the sheet waits for it to be down, and runs once; the page going first lets it run too. */
+    @Test
+    fun what_a_tap_starts_waits_until_the_sheet_is_down() {
+        var ran = 0
+        var page by mutableStateOf(true)
+        val after = SheetAfter()
+        rule.setContent {
+            YoinTheme {
+                if (page) {
+                    SheetPresence(picked, whenGone = after) { name ->
+                        YoinModalBottomSheet(onDismissRequest = { picked = null }) {
+                            Text(
+                                text = name,
+                                modifier = Modifier.fillMaxWidth().height(200.dp).clickable {
+                                    picked = null
+                                    after.put { ran++ }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Lantern").performClick()
+        repeat(3) { rule.mainClock.advanceTimeByFrame() }
+        assertEquals("the sheet is still on its way", 0, ran)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Lantern").assertCountEquals(0)
+        assertEquals(1, ran)
+
+        picked = "Lantern"
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Lantern").performClick()
+        rule.mainClock.advanceTimeByFrame()
+        page = false
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(2, ran)
+    }
+
     @Test
     fun a_second_tap_on_the_way_down_does_nothing() {
         open()
