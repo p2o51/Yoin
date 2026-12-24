@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.navigation
 
 import com.gpo.yoin.data.memory.mediaId
+import com.gpo.yoin.ui.component.TakingTurns
+import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.library.seekWhenCurrent
 import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
@@ -2001,7 +2003,8 @@ private fun YoinShell(
             AnimatedContent<YoinSection>(
                 targetState = selectedSection,
                 // One page, then the other: both are words and covers all over. Between them is the wash they share.
-                transitionSpec = { YoinMotion.outThenIn(ShellSectionSwapMs) },
+                // Often turned back half-way (a double tap), so they take turns on one spring.
+                transitionSpec = { TakingTurns },
                 // AOSP "entering target": while a detail page's predictive back
                 // collapses its card above this (now-visible) window, the shell
                 // CONTENT sits 96dp left, scales in sync and follows the finger,
@@ -2017,7 +2020,7 @@ private fun YoinShell(
                     ),
                 label = "shellSection",
             ) { section: YoinSection ->
-                shellSectionPage(section)
+                Box(takesTurns(ShellSectionSwapMs, reduced = false).fillMaxSize()) { shellSectionPage(section) }
             }
         }
             },

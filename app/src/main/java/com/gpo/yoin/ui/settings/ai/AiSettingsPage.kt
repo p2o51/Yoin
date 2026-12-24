@@ -537,7 +537,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     val dotLabel = typography.labelMedium.copy(color = scheme.onSurface)
     val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard), label = "flipTurn")
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         // The plot is a graphic (its labels are drawn on the canvas): under the bar it breaks up whole.
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(200.dp).seamDissolve()) {
             val density = LocalDensity.current
@@ -663,7 +663,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 }
             }
         }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             val showText = maxWidth >= 360.dp
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -703,8 +703,10 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 }
             }
         }
+        val noteRoom = rememberOpeningRoom()
         AnimatedVisibility(
             visible = set == AiChartSet.Search,
+            modifier = Modifier.measuresRoom(noteRoom),
             enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard),
             exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
@@ -714,7 +716,8 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 text = stringResource(R.string.ai_search_chart_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp).seamFade(),
+                // The gap above folds away with the note: a gap of the column's would go in one frame at the end.
+                modifier = Modifier.endsSoftly(noteRoom).padding(start = 4.dp, top = 8.dp).seamFade(),
             )
         }
     }
