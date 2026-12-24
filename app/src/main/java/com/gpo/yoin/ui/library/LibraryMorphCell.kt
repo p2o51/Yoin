@@ -35,7 +35,6 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /*
  * Text never travels (owner review 2026-12-02: no text on text mid-morph). Mid-morph the cells
@@ -257,17 +256,9 @@ internal fun LibraryMorphCell(
         if (crossing.value < 1f) crossing.animateTo(1f, arrivalSpec)
     }
     val words = { ((arrival.value - NameFrom) / (1f - NameFrom)).coerceIn(0f, 1f) * crossing.value }
-    // A cell starting to shrink lets its words go over a few frames, before they wait ([shrinkingWordsAlpha]).
-    // [leftFor] is the width they are leaving for: until this effect has run, they still stand.
-    val leave = remember { Animatable(0f) }
-    var leftFor by remember { mutableIntStateOf(0) }
     LaunchedEffect(cellTarget, reducedMotion) {
         val target = cellTarget.toFloat()
         if (target <= 0f) return@LaunchedEffect
-        val shrinks = !reducedMotion && shownCell.value > target
-        leave.snapTo(if (shrinks) 1f else 0f)
-        leftFor = cellTarget
-        if (shrinks) launch { leave.animateTo(0f, arrivalSpec) }
         if (shownCell.value <= 0f || reducedMotion) shownCell.snapTo(target) else shownCell.animateTo(target, cellSpec)
     }
     Layout(
@@ -305,9 +296,9 @@ internal fun LibraryMorphCell(
         } else {
             shownCell.value.roundToInt().takeIf { it > 0 } ?: own
         }
-        // Larger than its place, the cell reaches over its neighbours, which are there at once: its words wait.
+        // Larger than its place, the cell reaches over its neighbours, which are there at once: its words wait, from
+        // that same frame.
         val fit = if (list) 1f else shrinkingWordsAlpha(shown = grid, own = own)
-        val fits = { if (fit >= 1f) 1f else maxOf(fit, if (leftFor != own) 1f else leave.value) }
         val row = if (list) own else metrics.listRowPx.takeIf { it > 0 } ?: own
 
         val art = lerp(grid.toFloat(), thumb.toFloat(), p).roundToInt().coerceAtLeast(1)
@@ -341,12 +332,12 @@ internal fun LibraryMorphCell(
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
             titlePlaceable?.let {
-                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() * fits() }
+                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) * words() * fit }
             }
             val subtitleY = textY + titleHeight
             gridSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = gridOnlyAlpha(progress()) * words() * fits()
+                    alpha = gridOnlyAlpha(progress()) * words() * fit
                 }
             }
             listSubPlaceable?.let {

@@ -18,7 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.golden.rootBitmap
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -128,5 +131,30 @@ class OpeningRoomTest {
         open = false
         frames { check(it) }
         assertTrue("frames on the way: $part", part >= 6)
+    }
+
+    @Test
+    fun should_goOutAtTheSpotsEnd_when_aSwapTakesItsWidthAlong() {
+        var width = 0
+        rule.setContent {
+            YoinTheme {
+                Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
+                    FoldSwap(target = open, modifier = Modifier.clipToBounds().onSizeChanged { width = it.width }, wide = true) { long ->
+                        Box(Modifier.size(width = if (long) 160.dp else 60.dp, height = 40.dp).background(Color.Black))
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        var cut = 0
+        open = true
+        frames { frame ->
+            if (width !in 66..150) return@frames
+            cut++
+            assertTrue("cut at $width: ${frame.ink(width - 1, 20)}", frame.ink(width - 1, 20) < 65)
+        }
+        assertTrue("frames on the way: $cut", cut >= 3)
+        assertEquals("whole", 255, rule.rootBitmap().ink(159, 20))
     }
 }
