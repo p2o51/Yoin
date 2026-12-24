@@ -531,9 +531,15 @@ final class FocusInkEngine {
         }
     }
 
+    /// The song's cover and its pool texture are here: enough for the stage to draw focus.
+    private func poolReady(_ a: FocusInkTrackArt?) -> Bool {
+        guard let a else { return false }
+        return poolArtKey == a.coverKey && renderer.poolB != nil
+    }
+
     /// At rest: the song's pool texture and glyphs are ready for focus.
     private func prepared(_ a: FocusInkTrackArt?) -> Bool {
-        guard let a, poolArtKey == a.coverKey, renderer.poolB != nil else { return false }
+        guard poolReady(a) else { return false }
         guard let l = lyricsNow, l.lineCount > 0 else { return true }
         return atlas != nil || atlasFailed
     }
@@ -731,7 +737,8 @@ final class FocusInkEngine {
         let preparedNow = prepared(art)
         // once driving, it drives until back at rest: a track change re-prepares the next song in the middle of
         // focus (its first pool texture, its glyphs), which must not hand focus back to the app for a frame
-        let drives = host.eligible && (preparedNow || (host.drives && (handoff.active || e > 0)))
+        let drives = focusDrives(eligible: host.eligible, prepared: preparedNow, poolReady: poolReady(art),
+                                 driving: host.drives, showing: handoff.active || e > 0)
         if host.drives != drives { host.drives = drives }
         host.stageProgress = e
         // a rotation or a resize: the latched places are the old window's
@@ -1200,7 +1207,7 @@ final class FocusInkEngine {
             ? CGRect(x: origin.x + CGFloat(frame.lyricX - 12), y: origin.y + CGFloat(frame.winTop - 24),
                      width: CGFloat(frame.lyricWidth + 24), height: CGFloat(frame.winBottom - frame.winTop + 24))
             : nil
-        if let lyr, !ownLines.isEmpty, let win0 = focusAtlasWindow(ownLines, lyr.lineCount) {
+        if let lyr, let win0 = focusReadyWindow(ownLines, lyr.lineCount, current: lyr.lineAt(songAt)) {
             // carried, the glyphs wanted are those round the line under the finger, wherever the stack is by now
             let carried = scroll.on ? focusCarriedWindow(lyr.lineAt(songAt), above: frame.history + 1, below: linesBelow,
                                                          lyr.lineCount) : nil

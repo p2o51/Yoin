@@ -204,6 +204,15 @@ func focusAtlasWindow(_ lines: [FocusLineState], _ lineCount: Int) -> ClosedRang
     return lo <= hi ? lo...hi : nil
 }
 
+/// The lines whose glyphs are built ahead: those drawn and the next; with none drawn (the song's intro, before its first
+/// line) the ones coming up. Waiting for the first line kept Focus from being ready all through an intro.
+func focusReadyWindow(_ lines: [FocusLineState], _ lineCount: Int, current: Int) -> ClosedRange<Int>? {
+    if let drawn = focusAtlasWindow(lines, lineCount) { return drawn }
+    guard lineCount > 0 else { return nil }
+    let c = min(max(current, 0), lineCount - 1)
+    return c...min(lineCount - 1, c + 1)
+}
+
 /// The lines to have ready while the stack is carried to line `current`: those round it, and some to go on.
 func focusCarriedWindow(_ current: Int, above: Int, below: Int, _ lineCount: Int) -> ClosedRange<Int>? {
     guard lineCount > 0 else { return nil }

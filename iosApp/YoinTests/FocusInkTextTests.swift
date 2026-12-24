@@ -90,6 +90,13 @@ final class FocusInkTextTests: XCTestCase {
         XCTAssertNil(focusAtlasWindow([], 10))
     }
 
+    func test_should_buildTheFirstLinesGlyphs_whenTheSongIsStillInItsIntro() {
+        XCTAssertEqual(focusReadyWindow([], 10, current: -1), 0...1)
+        XCTAssertEqual(focusReadyWindow([], 1, current: -1), 0...0)
+        XCTAssertEqual(focusReadyWindow([], 10, current: 9), 9...9)
+        XCTAssertNil(focusReadyWindow([], 0, current: -1))
+    }
+
     func test_should_bakeTriangularGrainAroundMidGrey_when_baked() {
         let t = focusGrainTile()
         XCTAssertEqual(focusGrainTileSize * focusGrainTileSize, t.count)

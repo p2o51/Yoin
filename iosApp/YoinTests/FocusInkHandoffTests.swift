@@ -237,4 +237,14 @@ final class FocusInkHandoffTests: XCTestCase {
         XCTAssertEqual(focusReturnInkShare(0.4), 1, accuracy: 1e-6)
         XCTAssertEqual(focusReturnInkShare(0.15), 0, accuracy: 1e-6)
     }
+
+    func test_should_stepTheAppAside_whenTheStageDrawsBeforeTheGlyphsAreBuilt() {
+        XCTAssertTrue(focusDrives(eligible: true, prepared: false, poolReady: true, driving: false, showing: true))
+        // at rest only a prepared song drives; nothing to draw yet: the app keeps its own look
+        XCTAssertFalse(focusDrives(eligible: true, prepared: false, poolReady: true, driving: false, showing: false))
+        XCTAssertFalse(focusDrives(eligible: true, prepared: false, poolReady: false, driving: false, showing: true))
+        // a track change in the middle of Focus keeps it
+        XCTAssertTrue(focusDrives(eligible: true, prepared: false, poolReady: false, driving: true, showing: true))
+        XCTAssertFalse(focusDrives(eligible: false, prepared: true, poolReady: true, driving: true, showing: true))
+    }
 }

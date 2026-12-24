@@ -754,6 +754,13 @@ struct FocusHandover: Equatable, Sendable {
     var poolActive: Bool
 }
 
+/// The app's focus rides the stage (its colours, its clock; the controls step aside). At rest: once the song is prepared,
+/// glyphs and all. Asked for earlier, from when the stage can draw (cover and pool): lines whose glyphs aren't built yet
+/// come in on their own, and the app's look must not stay over the ink meanwhile. Once driving, until back at rest.
+func focusDrives(eligible: Bool, prepared: Bool, poolReady: Bool, driving: Bool, showing: Bool) -> Bool {
+    eligible && (prepared || (showing && (driving || poolReady)))
+}
+
 /// The hand-over for stage progress `e`: from the first frame the stage moves it draws, and owns the cover (if its
 /// art is ready) and the lyric list (as the transition says); at rest the app draws its own.
 func focusHandover(_ e: Float, artReady: Bool, hasLyrics: Bool, glyphsFailed: Bool, poolReady: Bool,
