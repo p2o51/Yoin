@@ -1,8 +1,10 @@
 package com.gpo.yoin.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.shared.tokens.YoinTokens
 
@@ -166,3 +168,7 @@ val YoinTypography = Typography(
         letterSpacing = 0.1.sp,
     ),
 )
+
+/** One letter drawn as a mark in this style's family: its own weight and size, and nothing else of the style. */
+fun TextStyle.glyph(weight: FontWeight, size: TextUnit): TextStyle =
+    TextStyle(fontFamily = fontFamily, fontWeight = weight, fontSize = size, letterSpacing = 0.sp)

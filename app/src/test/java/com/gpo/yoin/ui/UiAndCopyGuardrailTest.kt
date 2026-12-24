@@ -3,6 +3,7 @@ package com.gpo.yoin.ui
 import com.gpo.yoin.appAndSharedUiSources
 import com.gpo.yoin.rel
 import com.gpo.yoin.resolveProjectRoot
+import com.gpo.yoin.sharedUiModules
 import com.gpo.yoin.sharedUiSourceSets
 import com.gpo.yoin.walkKotlinFiles
 import java.nio.file.Files
@@ -343,6 +344,7 @@ class UiAndCopyGuardrailTest {
         val resourceFiles = buildList {
             Files.list(enDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
             Files.list(zhDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
+            addAll(sharedUiStringFiles(root))
             addAll(requiredIosCatalogs)
         }
 
@@ -392,6 +394,7 @@ class UiAndCopyGuardrailTest {
             Files.list(zhDir).use { s ->
                 addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" })
             }
+            addAll(sharedUiStringFiles(root))
         }
 
         xmlFiles.forEach { xmlFile ->
@@ -447,6 +450,14 @@ class UiAndCopyGuardrailTest {
             violations.isEmpty(),
         )
     }
+
+    /** The shared UI's texts, both languages. That they match is checked where they are compiled (`yoin.ui-text`). */
+    private fun sharedUiStringFiles(root: Path): List<Path> = sharedUiModules(root)
+        .map { it.resolve("src/sharedRes") }
+        .filter(Files::exists)
+        .flatMap { dir ->
+            Files.walk(dir).use { files -> files.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }.toList() }
+        }
 
     private fun collectTranslatableStringKeys(valuesDir: Path): Set<String> {
         val keys = mutableSetOf<String>()

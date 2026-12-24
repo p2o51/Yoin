@@ -189,6 +189,8 @@ android {
     // One of two ShazamKitRecognizers objects: the real one with the AAR, the stand-in without it.
     val recognizerSources = if (shazamKitAar != null) "src/shazamkit/java" else "src/noShazamkit/java"
     sourceSets.getByName("main").kotlin.srcDir(recognizerSources)
+    // AndroidStringsTest reads the app's strings with the reader that gives the desktop the shared UI's (yoin.ui-text).
+    sourceSets.getByName("test").kotlin.srcDir(rootProject.file("build-logic/src/main/kotlin/strings"))
 
     testOptions {
         unitTests {

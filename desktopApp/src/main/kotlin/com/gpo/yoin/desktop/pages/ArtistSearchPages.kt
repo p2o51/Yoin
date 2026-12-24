@@ -328,7 +328,7 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
                         Text(highlight(t.track.title, query), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (t.explicit) {
                             Spacer(Modifier.width(6.dp))
-                            com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyMedium)
+                            com.gpo.yoin.ui.component.ExplicitBadge(MaterialTheme.typography.bodyMedium)
                         }
                         if (t.key in noted) {
                             Spacer(Modifier.width(6.dp))

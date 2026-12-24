@@ -101,6 +101,7 @@ import com.gpo.yoin.ui.theme.rememberCoverColorScheme
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.component.releaseKindFilterLabel
 import com.gpo.yoin.ui.component.ReleaseKindFilter
+import com.gpo.yoin.ui.component.releaseKindLabel
 
 /*
  * Artist page, rebuilt 2026-09 around what every provider can actually supply.
@@ -1240,13 +1241,7 @@ private fun ArtistReleaseRow(
 /** Latest, release kind, and song count. Empty when a release has none of them. */
 @Composable
 private fun ReleaseMetaLine(album: ArtistAlbum, isLatest: Boolean) {
-    val kind = when (album.releaseType) {
-        ReleaseType.Album -> stringResource(R.string.detail_artist_kind_album)
-        ReleaseType.EP -> stringResource(R.string.detail_artist_kind_ep)
-        ReleaseType.Single -> stringResource(R.string.detail_artist_kind_single)
-        ReleaseType.Compilation -> stringResource(R.string.detail_artist_kind_compilation)
-        null -> null
-    }
+    val kind = releaseKindLabel(album.releaseType)
     val groups = buildList {
         if (isLatest) add(MetaGroup.Kind(stringResource(R.string.detail_artist_latest), accent = true))
         if (kind != null) add(MetaGroup.Kind(kind))

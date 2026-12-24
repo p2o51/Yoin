@@ -10,9 +10,15 @@ plugins {
     alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.kotlin.compose)
     id("com.android.lint")
+    id("yoin.ui-text")
 }
 
 apply(from = rootProject.file("gradle/ui-cmp-floor.gradle.kts"))
+
+val uiText = tasks.named<GenerateUiText>("generateUiText") {
+    packageName = "com.gpo.yoin.ui.text"
+    rClass = "com.gpo.yoin.ui.components.R"
+}
 
 kotlin {
     android {
@@ -23,6 +29,7 @@ kotlin {
             }
         }
         minSdk = 26
+        androidResources { enable = true }
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         withHostTest {}
     }
@@ -31,11 +38,26 @@ kotlin {
     }
 
     sourceSets {
-        commonMain.dependencies {
-            api(project(":ui:core"))
+        commonMain {
+            kotlin.srcDir(uiText.flatMap { it.common })
+            dependencies {
+                api(project(":ui:core"))
+            }
+        }
+        androidMain {
+            kotlin.srcDir(uiText.flatMap { it.android })
+        }
+        jvmMain {
+            kotlin.srcDir(uiText.flatMap { it.jvm })
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addStaticSourceDirectory(layout.projectDirectory.dir("src/sharedRes").asFile.path)
     }
 }

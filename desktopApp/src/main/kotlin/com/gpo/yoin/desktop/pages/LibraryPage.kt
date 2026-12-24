@@ -84,9 +84,9 @@ import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
-import com.gpo.yoin.desktop.ported.component.ExplicitBadge
+import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.desktop.ported.component.ReleaseLabel
-import com.gpo.yoin.desktop.ported.component.coverKindTag
+import com.gpo.yoin.ui.component.coverKindTag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.testTag

@@ -405,7 +405,7 @@ private fun Header(
                 // The album's E (Android: after the title in the header).
                 if (head.explicit || (head.kind == ItemKind.ALBUM && c.tracks.any { it.explicit })) {
                     Spacer(Modifier.width(10.dp))
-                    com.gpo.yoin.desktop.ported.component.ExplicitBadge(titleStyle)
+                    com.gpo.yoin.ui.component.ExplicitBadge(titleStyle)
                 }
             }
             val line = MaterialTheme.typography.bodyLarge
@@ -422,7 +422,7 @@ private fun Header(
                     dot()
                 }
                 // Android's header kind (`headerKind`: the real one, Album when unknown).
-                val kind = if (head.kind == ItemKind.ALBUM) com.gpo.yoin.desktop.ported.component.releaseKindLabel(com.gpo.yoin.shared.release.YoinReleaseMarks.headerKind(head.releaseKind))
+                val kind = if (head.kind == ItemKind.ALBUM) com.gpo.yoin.ui.component.releaseKindLabel(com.gpo.yoin.shared.release.YoinReleaseMarks.headerKind(head.releaseKind)).orEmpty()
                 else stringResource(Res.string.kind_playlist)
                 Text(kind, style = line.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 head.year?.let {
@@ -591,7 +591,7 @@ private fun TrackList(
                         )
                         if (t.explicit) {
                             Spacer(Modifier.width(6.dp))
-                            com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyLarge)
+                            com.gpo.yoin.ui.component.ExplicitBadge(MaterialTheme.typography.bodyLarge)
                         }
                         if (store.notes[t.key].orEmpty().isNotEmpty()) {
                             Icon(YoinSymbols.Note, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(14.dp))

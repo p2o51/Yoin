@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.R
 import com.gpo.yoin.ui.nowplaying.NowPlayingMarqueeTitle
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
@@ -48,7 +47,7 @@ class ExplicitBadgeTest {
 
     private val explicitLabel: String
         get() = ApplicationProvider.getApplicationContext<android.content.Context>()
-            .getString(R.string.cmp_explicit_badge_cd)
+            .getString(com.gpo.yoin.ui.components.R.string.explicit_badge_cd)
 
     private val longTitle = "Sing About Me, I'm Dying of Thirst (Extended Version, Remastered 2025)"
 

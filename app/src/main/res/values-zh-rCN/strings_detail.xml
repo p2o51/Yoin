@@ -110,10 +110,6 @@
     <string name="detail_artist_show_fewer">收起</string>
     <string name="detail_artist_show_all">显示全部 %1$d</string>
     <string name="detail_artist_latest">最新</string>
-    <string name="detail_artist_kind_album">专辑</string>
-    <string name="detail_artist_kind_ep">EP</string>
-    <string name="detail_artist_kind_single">单曲</string>
-    <string name="detail_artist_kind_compilation">合辑</string>
 
     <string name="detail_playlist_share">分享</string>
     <string name="detail_playlist_delete_title">删除播放列表？</string>

@@ -26,7 +26,7 @@ One Compose UI for Android, the Mac and Windows. iOS stays SwiftUI.
 
 - `:shared` — logic only, no Compose.
 - `:ui:core` — colours, type, shapes and icons, and the platform seams: `LocalYoinImages`, `LocalYoinCoverColors`, `rememberYoinHaptics`, `LocalYoinWindowInfo`, `LocalYoinMotionSpecs` (until the motion files move here). Each app provides them in its theme.
-- `:ui:components` — small components built on `:ui:core`.
+- `:ui:components` — small components built on `:ui:core`, and their texts: `uiText(UiText.name)`, written once as Android string XML in `ui/components/src/sharedRes` (`values`, `values-zh-rCN`). A string moves there with the component that needs it; its name must not exist in `app/src/main/res`.
 - `:app` and `:desktopApp` keep their shells: navigation, back, windows, menus, player.
 
 Android is the reference look. Where the desktop differs on purpose, the shared component takes a parameter for it.

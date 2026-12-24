@@ -135,6 +135,18 @@ class SharedUiGuardrailTest {
         )
     }
 
+    /** An app resource with the same name replaces a library's without a word: Android alone would show another text. */
+    @Test
+    fun should_nameTextsOnce_when_comparingTheAppWithTheSharedUi() {
+        fun names(dir: String) = Files.walk(root.resolve(dir)).use { files ->
+            files.toList().filter { it.toString().endsWith(".xml") && "/values" in it.toString() }
+                .flatMap { file -> Regex("""<(?:string|plurals) name="(\w+)"""").findAll(file.readText()).map { it.groupValues[1] } }
+        }.toSet()
+        val shared = names("ui/components/src/sharedRes")
+        assertTrue("No shared texts found", shared.isNotEmpty())
+        assertTrue("In the app and in ui/: ${shared intersect names("app/src/main/res")}", (shared intersect names("app/src/main/res")).isEmpty())
+    }
+
     /** `ported/` is the desktop's old hand-made copies of Android UI. It empties into `ui/` and then goes. */
     @Test
     fun should_onlyShrinkDesktopCopies_when_scanningPorted() {

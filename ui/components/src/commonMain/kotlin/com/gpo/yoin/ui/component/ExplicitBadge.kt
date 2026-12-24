@@ -1,16 +1,11 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -26,7 +21,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -34,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -42,9 +35,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
-import com.gpo.yoin.R
 import com.gpo.yoin.shared.release.YoinReleaseMarks
-import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.text.UiText
+import com.gpo.yoin.ui.text.uiText
+import com.gpo.yoin.ui.theme.glyph
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -88,7 +82,7 @@ private const val CornerShare = YoinReleaseMarks.cornerShare
  * The square's side for [style]: its cap height, at least [MinSide] so the E still reads on small text.
  * [hero] (Now Playing's big titles): its x-height instead, at most [HeroMaxSide].
  */
-internal fun Density.explicitBadgeSidePx(style: TextStyle, fallback: TextUnit, hero: Boolean = false): Float {
+fun Density.explicitBadgeSidePx(style: TextStyle, fallback: TextUnit, hero: Boolean = false): Float {
     val fontSize = if (style.fontSize.isSpecified) style.fontSize else fallback
     val size = if (fontSize.isSpecified) fontSize else 14.sp
     return YoinReleaseMarks.badgeSide(size.toPx(), hero, MinSide.toPx(), HeroMaxSide.toPx())
@@ -101,7 +95,7 @@ private val MinSide = YoinReleaseMarks.minSideDp.dp
  * the note marker's), growing with large type (a third of the type size). A [hero] badge, smaller
  * than its title's capitals, sits half its own side away instead (at least [ExplicitBadgeGap]).
  */
-internal fun Density.explicitBadgeGapPx(style: TextStyle, fallback: TextUnit, hero: Boolean = false): Int {
+fun Density.explicitBadgeGapPx(style: TextStyle, fallback: TextUnit, hero: Boolean = false): Int {
     val fontSize = if (style.fontSize.isSpecified) style.fontSize else fallback
     val size = if (fontSize.isSpecified) fontSize else 14.sp
     return YoinReleaseMarks.badgeGap(size.toPx(), hero, MinSide.toPx(), HeroMaxSide.toPx(), ExplicitBadgeGap.toPx())
@@ -112,7 +106,7 @@ internal fun Density.explicitBadgeGapPx(style: TextStyle, fallback: TextUnit, he
  * keeps at least half the box, or all of itself if it is shorter ([naturalTitle]). On a tile too narrow
  * for that the badge is left out, so the name is never squeezed to a couple of glyphs beside it. Pure.
  */
-internal fun explicitBadgeFits(maxWidth: Int, titleRoom: Int, naturalTitle: Int): Boolean =
+fun explicitBadgeFits(maxWidth: Int, titleRoom: Int, naturalTitle: Int): Boolean =
     YoinReleaseMarks.explicitBadgeFits(maxWidth, titleRoom, naturalTitle)
 
 /**
@@ -121,8 +115,8 @@ internal fun explicitBadgeFits(maxWidth: Int, titleRoom: Int, naturalTitle: Int)
  * (the badge inside is drawn with `describe = false`).
  */
 @Composable
-internal fun Modifier.explicitTitleSemantics(): Modifier {
-    val description = stringResource(R.string.cmp_explicit_badge_cd)
+fun Modifier.explicitTitleSemantics(): Modifier {
+    val description = uiText(UiText.explicit_badge_cd)
     return semantics { contentDescription = description }
 }
 
@@ -155,14 +149,9 @@ fun ExplicitBadge(
     val sidePx = with(density) { explicitBadgeSidePx(textStyle, fallbackSize, hero) }
     val measurer = rememberTextMeasurer(cacheSize = 2)
     val letterStyle = remember(textStyle, sidePx) {
-        TextStyle(
-            fontFamily = textStyle.fontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = with(density) { (sidePx * LetterShare / CapHeightEm).toSp() },
-            letterSpacing = 0.sp,
-        )
+        textStyle.glyph(FontWeight.Bold, with(density) { (sidePx * LetterShare / CapHeightEm).toSp() })
     }
-    val description = stringResource(R.string.cmp_explicit_badge_cd)
+    val description = uiText(UiText.explicit_badge_cd)
     Canvas(
         modifier = modifier
             .testTag(ExplicitBadgeTestTag)
@@ -294,40 +283,6 @@ fun ExplicitTitle(
         layout(width, height, alignmentLines = lines) {
             titlePlaceable.placeRelative(0, 0)
             badge.placeRelative(badgeX, badgeY.coerceAtLeast(0))
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun ExplicitTitlePreview() {
-    YoinTheme {
-        Column(modifier = Modifier.padding(16.dp)) {
-            listOf(
-                MaterialTheme.typography.titleSmall,
-                MaterialTheme.typography.titleMedium,
-                MaterialTheme.typography.headlineSmall,
-            ).forEach { style ->
-                ExplicitTitle(text = "HUMBLE.", explicit = true, style = style) { m ->
-                    Text("HUMBLE.", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = m)
-                }
-            }
-            Row(modifier = Modifier.width(200.dp), verticalAlignment = Alignment.CenterVertically) {
-                val style = MaterialTheme.typography.titleMedium
-                ExplicitTitle(
-                    text = "A title far too long to fit in the row",
-                    explicit = true,
-                    style = style,
-                ) { m ->
-                    Text(
-                        "A title far too long to fit in the row",
-                        style = style,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = m,
-                    )
-                }
-            }
         }
     }
 }
