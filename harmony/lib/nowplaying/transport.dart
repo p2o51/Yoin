@@ -15,6 +15,7 @@ import '../ui/component/expressive/expressive_surface_button.dart';
 import '../playback/play_mode.dart';
 import 'action_glow.dart';
 import 'playhead_clock.dart';
+import 'repeat_off_slash.dart';
 import 'transport_pulse.dart';
 import 'transport_signal.dart';
 import 'wave_progress_bar.dart';
@@ -1041,7 +1042,6 @@ class PlayModeButtonState extends State<PlayModeButton> with TickerProviderState
                     symbol: leftSymbol,
                     size: glyph,
                     color: leftFg,
-                    halo: leftBg,
                     slash: slash * (1 - f).clamp(0.0, 1.0),
                   ),
                 ),
@@ -1055,7 +1055,6 @@ class PlayModeButtonState extends State<PlayModeButton> with TickerProviderState
                       symbol: rightSymbol,
                       size: glyph,
                       color: rightFg,
-                      halo: rightBg,
                       slash: slash * f.clamp(0.0, 1.0),
                     ),
                   ),
@@ -1131,18 +1130,11 @@ enum _PlayModeSymbol {
 
 /// One play-mode symbol, [slash] of a repeat-off stroke drawn over it.
 class _PlayModeGlyph extends StatelessWidget {
-  const _PlayModeGlyph({
-    required this.symbol,
-    required this.size,
-    required this.color,
-    required this.halo,
-    required this.slash,
-  });
+  const _PlayModeGlyph({required this.symbol, required this.size, required this.color, required this.slash});
 
   final _PlayModeSymbol symbol;
   final double size;
   final Color color;
-  final Color halo;
   final double slash;
 
   @override
@@ -1154,8 +1146,9 @@ class _PlayModeGlyph extends StatelessWidget {
     };
     return SizedBox.square(
       dimension: size,
-      child: CustomPaint(
-        foregroundPainter: _SlashPainter(progress: slash, color: color, halo: halo),
+      child: RepeatOffSlash(
+        progress: slash,
+        color: color,
         child: Stack(
           clipBehavior: Clip.none,
           alignment: Alignment.center,
@@ -1176,45 +1169,6 @@ class _PlayModeGlyph extends StatelessWidget {
       ),
     );
   }
-}
-
-/// repeatOffSlash: a diagonal stroke from the top-left, [progress] of it drawn,
-/// with a [halo]-coloured gap so it reads over the strands it crosses.
-class _SlashPainter extends CustomPainter {
-  const _SlashPainter({required this.progress, required this.color, required this.halo});
-
-  final double progress;
-  final Color color;
-  final Color halo;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (progress <= 0) return;
-    final inset = size.shortestSide * 0.08;
-    final start = Offset(inset, inset);
-    final end = Offset(size.width - inset, size.height - inset);
-    final head = Offset.lerp(start, end, progress.clamp(0.0, 1.0))!;
-    final stroke = size.shortestSide * 0.09;
-    canvas.drawLine(
-      start,
-      head,
-      Paint()
-        ..color = halo
-        ..strokeWidth = stroke * 2.2
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawLine(
-      start,
-      head,
-      Paint()
-        ..color = color
-        ..strokeWidth = stroke
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SlashPainter old) => old.progress != progress || old.color != color || old.halo != halo;
 }
 
 /// Elapsed / -remaining (labelLarge, tabular): rebuilds only when the shown

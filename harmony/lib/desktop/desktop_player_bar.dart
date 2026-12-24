@@ -15,6 +15,7 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/rating_and_heart.dart' show formatRating, ratingVerticalFillPath;
+import '../nowplaying/repeat_off_slash.dart';
 import '../nowplaying/wave_progress_bar.dart';
 import '../platform/playback/playback_engine.dart' show OutputVolume;
 import '../playback/play_mode.dart';
@@ -354,6 +355,7 @@ class _Transport extends ConsumerWidget {
                       tooltip: repeatState,
                       value: repeatState,
                       lit: !mode.isRepeatOff,
+                      struck: mode.isRepeatOff,
                       // off → all → one → off, shuffle kept.
                       onTap: () {
                         YoinHaptics.tick();
@@ -410,7 +412,8 @@ class _Transport extends ConsumerWidget {
 /// A plain glyph key (prototype .b3-i): no fill, a soft wash of the glyph's own colour under the pointer
 /// and while pressed; [height] lets PREVIOUS stay as short as its row.
 /// Shuffle or repeat (YOI-153, as on the Mac and Android): a bare glyph in a [DesktopShellTokens.barModeKey]
-/// box, onSurfaceVariant at rest, primary with a [DesktopShellTokens.barModeDot] dot under it while [lit].
+/// box, onSurfaceVariant at rest, primary with a [DesktopShellTokens.barModeDot] dot under it while [lit], struck
+/// through while [struck] (repeat off).
 /// Shuffle is a toggle ([toggled]); repeat, three states, reads its [value].
 class _ModeKey extends StatefulWidget {
   const _ModeKey({
@@ -423,6 +426,7 @@ class _ModeKey extends StatefulWidget {
     this.shortcut,
     this.toggled,
     this.value,
+    this.struck = false,
   });
 
   final IconData icon;
@@ -430,6 +434,9 @@ class _ModeKey extends StatefulWidget {
   final String tooltip;
   final String? shortcut;
   final bool lit;
+
+  /// Struck through: repeat off, as on the phone.
+  final bool struck;
   final VoidCallback onTap;
   final bool? toggled;
   final String? value;
@@ -438,27 +445,37 @@ class _ModeKey extends StatefulWidget {
   State<_ModeKey> createState() => _ModeKeyState();
 }
 
-class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin {
+class _ModeKeyState extends State<_ModeKey> with TickerProviderStateMixin {
   late final SpringValue _lit = SpringValue(
     vsync: this,
     initial: widget.lit ? 1 : 0,
+    spring: YoinSprings.defaultEffects,
+  );
+  late final SpringValue _slash = SpringValue(
+    vsync: this,
+    initial: widget.struck ? 1 : 0,
     spring: YoinSprings.defaultEffects,
   );
 
   @override
   void didUpdateWidget(_ModeKey oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.lit == widget.lit) return;
-    final target = widget.lit ? 1.0 : 0.0;
+    if (oldWidget.lit != widget.lit) _drive(_lit, widget.lit);
+    if (oldWidget.struck != widget.struck) _drive(_slash, widget.struck);
+  }
+
+  void _drive(SpringValue spring, bool on) {
+    final target = on ? 1.0 : 0.0;
     if (MediaQuery.disableAnimationsOf(context)) {
-      _lit.snapTo(target);
+      spring.snapTo(target);
     } else {
-      _lit.animateTo(target);
+      spring.animateTo(target);
     }
   }
 
   @override
   void dispose() {
+    _slash.dispose();
     _lit.dispose();
     super.dispose();
   }
@@ -475,7 +492,7 @@ class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin 
       value: widget.value,
       excludeSemantics: true,
       child: AnimatedBuilder(
-        animation: _lit.animation,
+        animation: Listenable.merge([_lit.animation, _slash.animation]),
         builder: (context, _) {
           final lit = _lit.value.clamp(0.0, 1.0);
           final tint = Color.lerp(colors.onSurfaceVariant, colors.primary, lit)!;
@@ -493,7 +510,11 @@ class _ModeKeyState extends State<_ModeKey> with SingleTickerProviderStateMixin 
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
+                    RepeatOffSlash(
+                      progress: _slash.value.clamp(0.0, 1.0),
+                      color: tint,
+                      child: Icon(widget.icon, size: DesktopShellTokens.barKeyIcon, color: tint),
+                    ),
                     // The lit dot, 2 under the glyph's foot.
                     Positioned(
                       top: (box + DesktopShellTokens.barKeyIcon) / 2 + 2,
