@@ -78,6 +78,7 @@ import com.gpo.yoin.ui.notes.editor.NoteMarkupField
 import com.gpo.yoin.ui.notes.editor.noteEditorContainer
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.nowplaying.roomInk
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
@@ -183,25 +184,26 @@ fun NoteLine(
     interactive: Boolean = true,
 ) {
     val glance = emphasis == NoteLineEmphasis.Glance
-    val scheme = MaterialTheme.colorScheme
+    // The scheme's own, but for the two-column player's page over a pale room.
+    val ink = roomInk()
     // Colours are read at draw time (ColorProducer): a highlight hand-over
     // repaints the two lines involved, it doesn't recompose them per frame.
     val textColor = animateColorAsState(
         targetValue = when {
-            isActive -> scheme.primary
-            glance -> scheme.onSurfaceVariant
-            else -> scheme.onSurface
+            isActive -> ink.accent
+            glance -> ink.quiet
+            else -> ink.strong
         },
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineColor",
     )
     val stampColor = animateColorAsState(
-        targetValue = if (isActive) scheme.primary else scheme.onSurfaceVariant,
+        targetValue = if (isActive) ink.accent else ink.quiet,
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineStamp",
     )
     val alpha = animateFloatAsState(
-        targetValue = noteLineAlpha(isActive, distance, emphasis),
+        targetValue = ink.restAlpha(noteLineAlpha(isActive, distance, emphasis)),
         animationSpec = YoinMotion.effectsSpring(),
         label = "noteLineAlpha",
     )
@@ -257,7 +259,7 @@ fun NoteLine(
                     modifier = Modifier
                         .padding(start = 2.dp)
                         .size(6.dp)
-                        .border(width = 1.5.dp, color = scheme.onSurfaceVariant, shape = CircleShape),
+                        .border(width = 1.5.dp, color = ink.quiet, shape = CircleShape),
                 )
             }
         }
@@ -265,7 +267,7 @@ fun NoteLine(
             // The stored Markdown drawn: headings, lists, to-dos, bold / italic and mentions.
             NoteMarkupBody(
                 text = text,
-                mentionColor = scheme.primary,
+                mentionColor = ink.accent,
                 onMentionClick = onMentionClick,
                 onToggleChecklist = onToggleChecklist,
                 interactive = interactive,
@@ -283,7 +285,7 @@ fun NoteLine(
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
+                    color = ink.quiet,
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
