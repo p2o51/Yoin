@@ -1138,6 +1138,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         key: key,
         text: line.text,
         hidden: oneLineSeat && index != _oneLineShown,
+        single: oneLineSeat,
         active: active && !selecting,
         distance: synced ? distance : 0,
         above: synced && focus >= 0 && index < focus,
@@ -1557,6 +1558,7 @@ class _LyricLineView extends StatefulWidget {
     required this.synced,
     required this.stretch,
     this.hidden = false,
+    this.single = false,
     this.readable = false,
     this.linesAbove = NowPlayingFocusTokens.linesAbove,
     this.secondary,
@@ -1580,6 +1582,9 @@ class _LyricLineView extends StatefulWidget {
 
   /// Not the line a one-line window shows: drawn clear (alpha 0).
   final bool hidden;
+
+  /// In a one-line window: a line too long for it ends in an ellipsis (OneLineLyricPreview), never a second row.
+  final bool single;
 
   /// Sung already (above the current line): focus fades these out.
   final bool above;
@@ -1850,6 +1855,8 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
         final line = Text(
           widget.text,
           locale: widget.textLocale,
+          maxLines: widget.single ? 1 : null,
+          overflow: widget.single ? TextOverflow.ellipsis : null,
           style: style.copyWith(color: color),
         );
         // Focus prints the row through its dots, its translation too (inside

@@ -28,7 +28,7 @@ typedef _T = NowPlayingEffectTokens;
 /// of text clear of both sides, a narrow one keeps the ribbon up to the rating's own air. 0: too thin for
 /// the spine ([NowPlayingEffectTokens.spineMinWidth]).
 double spineBand(double room) {
-  final band = room >= _T.spineFillRoom ? room - 2 * _T.spineAir : room - _T.spineAir;
+  final band = room >= _T.spineFillRoom ? room - _T.spineAir - _T.spineAirBeforeRating : room - _T.spineAirBeforeRating;
   // (a window's fractional width may leave it a hair short)
   return band >= _T.spineMinWidth - 0.01 ? band : 0;
 }
@@ -223,6 +223,7 @@ class NowPlayingSpine extends StatefulWidget {
     required this.length,
     required this.thickness,
     this.quiet = 0.6,
+    this.ink,
     this.onCurrent,
   });
 
@@ -233,6 +234,9 @@ class NowPlayingSpine extends StatefulWidget {
 
   /// How much of the ink the label takes.
   final double quiet;
+
+  /// The value's ink; null: onSurfaceVariant.
+  final Color? ink;
 
   /// The fact it shows now, as it turns.
   final ValueChanged<int>? onCurrent;
@@ -420,6 +424,7 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
                       length: widget.length,
                       thickness: widget.thickness,
                       quiet: widget.quiet,
+                      ink: widget.ink,
                       pan: !reduced,
                       onPanMs: entering ? _onPanMs : null,
                     ),
@@ -496,6 +501,7 @@ class _SpineLine extends StatefulWidget {
     required this.length,
     required this.thickness,
     required this.quiet,
+    required this.ink,
     required this.pan,
     this.onPanMs,
   });
@@ -506,6 +512,7 @@ class _SpineLine extends StatefulWidget {
   /// The band across (the room for more lines).
   final double thickness;
   final double quiet;
+  final Color? ink;
   final bool pan;
   final ValueChanged<int>? onPanMs;
 
@@ -552,7 +559,7 @@ class _SpineLineState extends State<_SpineLine> with SingleTickerProviderStateMi
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final style = Theme.of(context).textTheme.labelLarge!;
-    final ink = colors.onSurfaceVariant;
+    final ink = widget.ink ?? colors.onSurfaceVariant;
     TextSpan fact(String separator) => TextSpan(
       children: [
         if (widget.item.label.isNotEmpty) ...[

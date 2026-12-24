@@ -233,10 +233,9 @@ abstract final class NowPlayingTokens {
   static const double phoneCoverMax = 312;
 
   /// A phone column whose lyrics rest on one line: the cover takes a Fold 8 outer screen's share of the
-  /// width, never under the floor for the spine's sake, reached over this much height below the list's.
+  /// width, never under the floor for the spine's sake.
   static const double shortCoverShare = phoneCoverMax / 475;
-  static const double shortCoverFloor = 200;
-  static const double shortCoverRamp = 24;
+  static const double shortCoverFloor = 180;
   static const double phoneFocusCoverMax = 420;
   static const double coverFloor = 96;
   static const double enlargedCoverComfort = 168;
@@ -1918,6 +1917,10 @@ abstract final class NowPlayingEffectTokens {
   /// The air beside the band: before the rating bar, and on the cover's side too where the room between
   /// them is [spineFillRoom] or more (a block of text stands clear of both).
   static const double spineAir = 12;
+
+  /// [spineAir] before the rating bar, from its column's edge: the bar stands inside its column.
+  static const double spineAirBeforeRating =
+      spineAir - (NowPlayingTokens.phoneRatingColumn - NowPlayingTokens.ratingBarWidth) / 2;
   static const double spineFillRoom = 84;
 
   /// A fact rests this long; one longer than the band waits, then pans at this speed.

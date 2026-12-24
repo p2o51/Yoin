@@ -129,7 +129,7 @@ void main() {
       expect(b.lyricFrame, LyricFrame.oneLine);
       expect(b.cover, closeTo(434 * 312 / 475, 0.6));
       expect(room(b), closeTo(45, 0.6));
-      expect(stageSpineBand(b), closeTo(33, 0.6));
+      expect(stageSpineBand(b), closeTo(37, 0.6), reason: '12 before the bar, which stands 4 into its column');
       expect(b.controls, closeTo(148, 1), reason: 'the height the cover gives goes to the gaps');
       expect(b.accessory, closeTo(68, 1.5));
       expect(_sum(b), closeTo(670, 0.01));
@@ -138,21 +138,48 @@ void main() {
     test('should_matchAndroid_when_aFold8OuterWindow', () {
       final b = window(475, 750);
       expect(b.cover, 312);
-      expect(stageSpineBand(b), 47);
+      expect(stageSpineBand(b), 51);
       final low = window(420, 640);
       expect(low.cover, 236, reason: 'the height binds before the width does');
-      expect(stageSpineBand(low), 68, reason: 'under 84 of room the ribbon takes it up to the rating');
+      expect(stageSpineBand(low), 72, reason: 'under 84 of room the ribbon takes it up to the rating');
     });
 
     test('should_leaveTheSpineItsLeastBand_when_360Wide', () {
       final b = window(360, 640);
       expect(b.cover, 220);
-      expect(stageSpineBand(b), 24);
+      expect(stageSpineBand(b), 28);
     });
 
-    test('should_neverGoUnderTheFloorForTheSpine_when_veryNarrow', () {
+    test('should_leaveTheCoverAlone_when_tooNarrowForTheSpine', () {
       expect(shortCoverCap(320), NowPlayingTokens.shortCoverFloor);
-      expect(spineBand(320 - 48 - 56 - 200), 0);
+      expect(shortCoverCap(319), double.infinity, reason: 'no spine: the cover gives nothing for it');
+      expect(window(300, 700).cover, 300 - 48 - 12 - 56);
+    });
+
+    test('should_alwaysShowTheSpine_when_theCoverIsSmallerThanItsWidthAllows', () {
+      for (final (scale, metrics) in [
+        (1.0, const StageMetrics()),
+        (
+          1.3,
+          const StageMetrics(
+            activeLyricLine: 24 * 1.3,
+            inactiveLyricLine: 20 * 1.3,
+            timeLabelLine: 20 * 1.3,
+            heroTitleLine: 44 * 1.3,
+            heroArtistLine: 24 * 1.3,
+            tabTextLine: 20 * 1.3,
+          ),
+        ),
+      ]) {
+        for (var w = 320.0; w <= 475; w++) {
+          final full = (w - 48 - 12 - 56).clamp(0, NowPlayingTokens.phoneCoverMax);
+          for (var h = 560.0; h <= 900; h += 2) {
+            final b = resolveStageColumnBudget(width: w, height: h - 68, metrics: metrics, devicePixelRatio: 2);
+            if (b.cover >= full - 0.5) continue;
+            expect(stageSpineBand(b), greaterThan(0), reason: '$w x $h at $scale: cover ${b.cover} of $full');
+          }
+        }
+      }
     });
 
     test('should_leaveTallPhonesAlone_when_theLyricsAreAList', () {
@@ -190,16 +217,20 @@ void main() {
           );
           expect(_sum(b), closeTo(h - 68, 0.01));
           if (before != null) {
-            expect((b.cover - before.cover).abs(), lessThanOrEqualTo(2), reason: 'cover at $h');
+            // The cover takes its short size with the fold, in one step: the spine is there at once.
+            final folds = b.lyricFrame != before.lyricFrame;
+            expect((b.cover - before.cover).abs(), lessThanOrEqualTo(folds ? 27.5 : 2), reason: 'cover at $h');
+            if (folds) {
+              before = b;
+              continue;
+            }
             // (the list has steps of its own, where its title folds)
             if (b.lyricFrame == LyricFrame.list && before.lyricFrame == LyricFrame.list) {
               before = b;
               continue;
             }
-            // Only the fold itself may move them, by its 8 of hysteresis.
-            final most = b.lyricFrame == before.lyricFrame ? 3.5 : 8;
             for (final (name, a, z) in _slots(before, b)) {
-              expect((a - z).abs(), lessThanOrEqualTo(most), reason: '$name at $h');
+              expect((a - z).abs(), lessThanOrEqualTo(3.5), reason: '$name at $h');
             }
           }
           before = b;
@@ -208,11 +239,11 @@ void main() {
     });
 
     test('should_standClearOfBothSides_when_theRoomIsWide', () {
-      expect(spineBand(35), 0);
-      expect(spineBand(36), 24);
-      expect(spineBand(83), 71);
-      expect(spineBand(84), 60);
-      expect(spineBand(160), 136);
+      expect(spineBand(31), 0);
+      expect(spineBand(32), 24);
+      expect(spineBand(83), 75);
+      expect(spineBand(84), 64);
+      expect(spineBand(160), 140);
     });
 
     test('should_neverShrinkTheCoverInFocus_when_theWindowIsShort', () {
@@ -220,6 +251,13 @@ void main() {
         final rest = window(w, h);
         final focus = resolveStageFocus(rest: rest, ink: true)!;
         expect(focus.cover, greaterThanOrEqualTo(rest.cover), reason: '$w x $h');
+      }
+    });
+
+    test('should_keepTheTransportsHeight_when_focusOpensInAShortWindow', () {
+      for (final (w, h) in const [(434.0, 738.0), (475.0, 750.0)]) {
+        final rest = window(w, h);
+        expect(resolveStageFocus(rest: rest, ink: true)!.controls, closeTo(rest.controls, 1), reason: '$w x $h');
       }
     });
   });

@@ -14,6 +14,7 @@ import 'package:yoin/nowplaying/lyrics_view.dart';
 import 'package:yoin/nowplaying/now_playing_chrome.dart';
 import 'package:yoin/nowplaying/now_playing_presentation.dart';
 import 'package:yoin/nowplaying/now_playing_screen.dart';
+import 'package:yoin/nowplaying/now_playing_spine.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/rating_and_heart.dart';
@@ -22,6 +23,7 @@ import 'package:yoin/nowplaying/transport.dart';
 import 'package:yoin/playback/playhead.dart';
 import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
+import 'package:yoin/ui/component/explicit_badge.dart';
 
 import '../support/nowplaying_fakes.dart';
 
@@ -29,6 +31,10 @@ Future<NowPlayingOverlayController> _pump(
   WidgetTester tester,
   Size size, {
   EdgeInsets padding = EdgeInsets.zero,
+  String title = 'Song',
+  String line = 'line',
+  ContentRating? rating,
+  Brightness brightness = Brightness.light,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -41,12 +47,19 @@ Future<NowPlayingOverlayController> _pump(
   addTearDown(tester.view.reset);
   final tracks = [
     for (var i = 0; i < 2; i++)
-      Track(id: MediaId.subsonic('t$i'), title: 'Song $i', artist: 'Artist $i', album: 'Album', durationSec: 200),
+      Track(
+        id: MediaId.subsonic('t$i'),
+        title: '$title $i',
+        artist: 'Artist $i',
+        album: 'Album',
+        durationSec: 200,
+        contentRating: rating,
+      ),
   ];
   final playback = NowPlayingFakeController(playingState(tracks));
   final source = NowPlayingFakeSource(
     lyrics: {
-      't0': SyncedLyrics([for (var i = 0; i < 30; i++) LyricLine(i * 4000, 'line $i')]),
+      't0': SyncedLyrics([for (var i = 0; i < 30; i++) LyricLine(i * 4000, '$line $i')]),
     },
   );
   final controller = NowPlayingOverlayController(vsync: tester);
@@ -61,6 +74,7 @@ Future<NowPlayingOverlayController> _pump(
         upNextPrefetchDelayProvider.overrideWithValue(Duration.zero),
       ],
       child: MaterialApp(
+        theme: ThemeData(brightness: brightness),
         home: YoinWindowScope(
           info: info,
           child: Material(
@@ -122,6 +136,49 @@ void main() {
     expect(artist.right, lessThan(434 - 24 - 20), reason: 'not at the far end of the row');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('should_keepTheArtistOnTheTitlesBaseline_when_theTitleScrolls', (tester) async {
+    await _pump(tester, const Size(434, 670));
+    final still = tester.getRect(find.text('Artist 0'));
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, const Size(434, 670), title: 'A title far too long for its row');
+    final beside = tester.getRect(find.text('Artist 0'));
+    expect(beside.left, greaterThan(still.left), reason: 'the title fills its room');
+    expect(beside.top, closeTo(still.top, 0.5));
+  });
+
+  testWidgets('should_setTheArtistAfterTheExplicitBadge_when_theSongIsExplicit', (tester) async {
+    await _pump(tester, const Size(434, 670), title: 'Sun', rating: ContentRating.explicit);
+    final badge = tester.getRect(find.byType(ExplicitBadge));
+    final artist = tester.getRect(find.text('Artist 0'));
+    expect(artist.left - badge.right, inInclusiveRange(NowPlayingTokens.heroOneLineGap - 2, 24));
+  });
+
+  testWidgets('should_endTheOneLineLyricInAnEllipsis_when_itIsTooLong', (tester) async {
+    await _pump(tester, const Size(434, 670));
+    final short = tester.getSize(find.descendant(of: _window, matching: find.text('line 0')));
+    await tester.pumpWidget(const SizedBox());
+    const long = 'Hold on to every word I never said when the evening came';
+    await _pump(tester, const Size(434, 670), line: long);
+    final shown = find.descendant(of: _window, matching: find.text('$long 0'));
+    expect(tester.getSize(shown).height, short.height, reason: 'one row, as the row is high enough for');
+    expect(tester.widget<Text>(shown).overflow, TextOverflow.ellipsis);
+    final (line, window) = (tester.getRect(shown), tester.getRect(_window));
+    expect(line.top, greaterThanOrEqualTo(window.top));
+    expect(line.bottom, lessThanOrEqualTo(window.bottom));
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('should_inkTheSpineForItsRoom_when_${brightness.name}', (tester) async {
+      await _pump(tester, const Size(434, 670), brightness: brightness);
+      final text = find.descendant(of: find.byType(NowPlayingSpine), matching: find.byType(Text));
+      final colors = Theme.of(tester.element(text.first)).colorScheme;
+      expect(
+        tester.widget<Text>(text.first).textSpan!.style!.color,
+        brightness == Brightness.dark ? colors.onSurface : colors.onSurfaceVariant,
+      );
+    });
+  }
 
   group('dense two columns (phone landscape)', () {
     for (final size in const [Size(915, 412), Size(851, 393), Size(740, 360), Size(568, 320)]) {

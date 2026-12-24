@@ -1265,7 +1265,7 @@ class _StageDelegate extends MultiChildLayoutDelegate {
       final band = stageSpineBand(budget);
       final end = restX + budget.stageWidth - NowPlayingTokens.columnPadding - budget.ratingColumn;
       layoutChild(_Slot.spine, BoxConstraints.tight(Size(band, budget.cover)));
-      positionChild(_Slot.spine, Offset(end - NowPlayingEffectTokens.spineAir - band, s.topBar));
+      positionChild(_Slot.spine, Offset(end - NowPlayingEffectTokens.spineAirBeforeRating - band, s.topBar));
     }
     if (hasChild(_Slot.rating)) {
       layoutChild(_Slot.rating, BoxConstraints.tight(Size(budget.ratingColumn, budget.cover)));
@@ -1353,6 +1353,7 @@ class _CoverSpine extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final track = state.track;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return NowPlayingSpine(
       items: spineItems(
         // The cached About rows only: the spine never asks the AI.
@@ -1370,6 +1371,9 @@ class _CoverSpine extends ConsumerWidget {
       songKey: state.songKey,
       length: length,
       thickness: thickness,
+      // It stands where the dark room glows brightest: the page's own ink, the label less far back.
+      ink: dark ? Theme.of(context).colorScheme.onSurface : null,
+      quiet: dark ? 0.8 : 0.6,
     );
   }
 }
@@ -1394,20 +1398,25 @@ class _BesideCoverSpine extends StatelessWidget {
   Widget build(BuildContext context) {
     final band = spineBand(room);
     if (band <= 0) return const SizedBox.shrink();
+    // The rating keeps its own gap in the row; the band reaches into it as far as its air allows.
+    const reach = NowPlayingTokens.ratingGap - NowPlayingEffectTokens.spineAirBeforeRating;
     return SizedBox(
-      width: (room - NowPlayingEffectTokens.spineAir) * (1 - away),
-      child: ClipRect(
-        child: OverflowBox(
-          alignment: AlignmentDirectional.topEnd,
-          minWidth: band,
-          maxWidth: band,
-          minHeight: length,
-          maxHeight: length,
-          child: IgnorePointer(
-            ignoring: away > 0.5,
-            child: Opacity(
-              opacity: (1 - away).clamp(0.0, 1.0),
-              child: spine,
+      width: (room - NowPlayingTokens.ratingGap) * (1 - away),
+      child: Transform.translate(
+        offset: Offset(Directionality.of(context) == TextDirection.ltr ? reach : -reach, 0),
+        child: ClipRect(
+          child: OverflowBox(
+            alignment: AlignmentDirectional.topEnd,
+            minWidth: band,
+            maxWidth: band,
+            minHeight: length,
+            maxHeight: length,
+            child: IgnorePointer(
+              ignoring: away > 0.5,
+              child: Opacity(
+                opacity: (1 - away).clamp(0.0, 1.0),
+                child: spine,
+              ),
             ),
           ),
         ),

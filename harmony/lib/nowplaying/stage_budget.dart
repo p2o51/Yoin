@@ -175,23 +175,23 @@ NpGap shortControlsGap(StageMetrics m, {required bool labelsUnder}) {
 
 /// The widest cover that leaves the spine its band beside it in a short phone window [width] wide: a
 /// Fold 8 outer screen's share of the width (312 of 475), less where that is still too wide for the
-/// band, and never under [NowPlayingTokens.shortCoverFloor] for its sake. It only grows with the width.
+/// band. A window too narrow for both ([NowPlayingTokens.shortCoverFloor]) has no spine, and no limit.
 double shortCoverCap(double width, {double ratingColumn = NowPlayingTokens.phoneRatingColumn}) {
   const band = NowPlayingEffectTokens.spineMinWidth + NowPlayingEffectTokens.spineAir;
   final besideBand = width - 2 * _T.columnPadding - ratingColumn - band;
-  return math.max(_T.shortCoverFloor, math.min(width * _T.shortCoverShare, besideBand));
+  if (besideBand < _T.shortCoverFloor) return double.infinity;
+  return math.min(width * _T.shortCoverShare, besideBand);
 }
 
 /// A phone column whose lyrics rest on one line (a Fold's outer screen, 16:9, a phone-shaped PC
 /// window). Its gaps are solved anew for the one line, not left as the list squeezed them
 /// (NowPlayingBudget.kt), and the cover gives way to the spine: [shortCoverCap]. That is the owner's
 /// rule for the PC's 434-wide window (2026-12-24); Android keeps 312 at every width, so the two are
-/// the same from a Fold 8's 475 up. [short]: how much the squeezed list falls short by. Both changes
-/// come in over the first [NowPlayingTokens.shortCoverRamp] of it, so nothing moves where the list folds.
+/// the same from a Fold 8's 475 up. The cover takes this size where the list folds, as the gaps do
+/// (as on Android): a smaller cover never stands beside an empty band.
 ({double topBar, double cover, double coverGap, double controls, double hero, double accessory}) _oneLineColumn({
   required double width,
   required double height,
-  required double short,
   required double coverCap,
   required double ratingColumn,
   required StageMetrics metrics,
@@ -213,20 +213,18 @@ double shortCoverCap(double width, {double ratingColumn = NowPlayingTokens.phone
   final least = gaps.fold(0.0, (a, g) => a + g.min);
   final nominal = gaps.fold(0.0, (a, g) => a + g.nominal);
 
-  final t = (short / _T.shortCoverRamp).clamp(0.0, 1.0);
-  final wanted = lerpDouble(coverCap, math.min(coverCap, shortCoverCap(width, ratingColumn: ratingColumn)), t)!;
+  final wanted = math.min(coverCap, shortCoverCap(width, ratingColumn: ratingColumn));
   // Rounded down: a pixel more would take the spine's band under its least width.
   var cover = (math.min(wanted, height - least) * devicePixelRatio + 1e-3).floorToDouble() / devicePixelRatio;
   if (cover < _T.coverFloor) cover = 0;
   final s = squeezeGaps(math.max(0, nominal + cover - height), lower, upper);
-  double at(NpGap g, double squeeze) => lerpDouble(g.min, g.at(squeeze), t)!;
   return (
-    topBar: at(topBar, s.upper),
+    topBar: topBar.at(s.upper),
     cover: cover,
-    coverGap: cover > 0 ? at(coverGap, s.upper) : 0,
-    controls: at(controls, s.lower),
-    hero: at(hero, s.lower),
-    accessory: at(accessory, s.lower),
+    coverGap: cover > 0 ? coverGap.at(s.upper) : 0,
+    controls: controls.at(s.lower),
+    hero: hero.at(s.lower),
+    accessory: accessory.at(s.lower),
   );
 }
 
@@ -323,7 +321,6 @@ StageColumnBudget resolveStageColumnBudget({
 
   // (4) lyrics fold to one tappable line.
   var need = listNeeds;
-  final short = deficit(listMin);
   if (deficit(listNeeds) > 0) {
     frame = LyricFrame.oneLine;
     need = oneLineMin;
@@ -337,7 +334,6 @@ StageColumnBudget resolveStageColumnBudget({
     final line = _oneLineColumn(
       width: width,
       height: height,
-      short: short,
       coverCap: cover,
       ratingColumn: ratingColumn,
       metrics: metrics,
