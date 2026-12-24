@@ -101,13 +101,40 @@ internal fun LibrarySwitching(metrics: LibraryMorphMetrics, view: Any, cells: Li
     val first = cells.firstOrNull { it !is LibraryCell.Head && it !is LibraryCell.Section }
         ?.takeIf { it !is LibraryCell.Status }?.key
     val last = remember { arrayOfNulls<Any>(2) }
+    val seen = remember { SeenCells() }
     // While composing: the cells are composed right after, as the grid is measured.
-    if (last[1] != null && first != null && (last[0] != view || last[1] != first)) metrics.switching = true
+    val moved = seen.takesInAhead(cells)
+    if (last[1] != null && first != null && (last[0] != view || last[1] != first || moved)) metrics.switching = true
     last[0] = view
     last[1] = first
-    LaunchedEffect(view, first) {
+    LaunchedEffect(view, first, seen.moves) {
         repeat(SwitchFrames) { withFrameNanos {} }
         metrics.switching = false
+    }
+}
+
+/** The cells of the last list, to tell one that came in between them from the next page at their end. */
+internal class SeenCells {
+    private var cells: List<LibraryCell>? = null
+    private var keys: Set<Any> = emptySet()
+
+    /** How many times a cell came in ahead of others. */
+    var moves = 0
+        private set
+
+    /** Whether [now] has a new cell ahead of one that was there: those behind it move, and it lands on their place. */
+    fun takesInAhead(now: List<LibraryCell>): Boolean {
+        if (now === cells) return false
+        cells = now
+        val before = keys
+        keys = now.mapTo(HashSet(now.size)) { it.key }
+        var fresh = false
+        val ahead = before.isNotEmpty() && now.any { cell ->
+            if (cell.key !in before) fresh = true
+            fresh && cell.key in before
+        }
+        if (ahead) moves++
+        return ahead
     }
 }
 

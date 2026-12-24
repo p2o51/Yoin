@@ -434,7 +434,9 @@ internal fun PickerAddButton(isAdding: Boolean, isAdded: Boolean, onAdd: () -> U
         AnimatedContent(
             // Added at once: the plus turns straight into the tick.
             targetState = withoutShortWaits(face, waiting = isAdding),
-            transitionSpec = { blendSwap() },
+            transitionSpec = {
+                if (initialState == PickerAddFace.Add && targetState == PickerAddFace.Added) blendTick() else blendSwap()
+            },
             contentAlignment = Alignment.Center,
             label = "pickerAdd",
         ) { shown ->

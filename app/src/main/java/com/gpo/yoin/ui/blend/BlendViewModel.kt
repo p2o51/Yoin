@@ -20,6 +20,7 @@ import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -168,6 +169,8 @@ class BlendViewModel(
     fun delete() {
         val currentTitle = (uiState.value as? BlendDetailUiState.Content)?.detail?.title.orEmpty()
         viewModelScope.launchToTheEnd {
+            // The confirm dialog fades first; saving takes the last of its fade.
+            delay(DialogFadeMs)
             runSuspendCatching { blendRepository.deleteBlend(blendId) }
                 .onSuccess {
                     if (currentTitle.isNotEmpty()) {
@@ -305,6 +308,9 @@ internal fun buildPlayableIndexMap(entries: List<BlendQueueEntry>): Map<String, 
             put(entry.entryId, index)
         }
     }
+
+/** The part of a dialog's fade the save doesn't cover. */
+private const val DialogFadeMs = 90L
 
 internal fun reorderBlockIds(ids: List<String>, fromIndex: Int, toIndex: Int): List<String>? {
     if (fromIndex !in ids.indices || toIndex !in ids.indices || fromIndex == toIndex) return null

@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.library
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,5 +50,19 @@ class LibraryMorphTextTest {
         assertEquals(0f, titleAlpha(0.15f), 0f)
         assertEquals(0f, gridOnlyAlpha(0.15f), 0f)
         assertTrue(titleAlpha(0.85f) > 0f)
+    }
+
+    @Test
+    fun should_tellACellTakenInAhead_from_theNextPage() {
+        val (one, two) = LibraryFavoritesSection.entries.take(2).map { LibraryCell.Section(it) }
+        val seen = SeenCells()
+        val head = LibraryCell.Head
+        assertFalse("the first cells to load", seen.takesInAhead(listOf(head, one)))
+        assertFalse("the next page", seen.takesInAhead(listOf(head, one, two)))
+        assertFalse("one goes", seen.takesInAhead(listOf(head, two)))
+        val back = listOf(head, one, two)
+        assertTrue("one comes in ahead", seen.takesInAhead(back))
+        assertFalse("the same list again", seen.takesInAhead(back))
+        assertEquals(1, seen.moves)
     }
 }

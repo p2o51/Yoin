@@ -47,8 +47,10 @@ class BlendListViewModel(
         viewModelScope.launch {
             runSuspendCatching { blendRepository.createBlend(trimmed) }
                 .onSuccess { entity ->
-                    _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
                     onCreated?.invoke(entity.id)
+                    // The new Blend slides over this page: said at once, the message only flickered at its edge.
+                    if (onCreated != null) delay(PageInMs)
+                    _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
                 }
         }
     }
@@ -78,6 +80,9 @@ class BlendListViewModel(
     private companion object {
         /** The system's fade of a dialog's window, and a frame. */
         const val DialogFadeMs = 170L
+
+        /** A page sliding in, all of it. */
+        const val PageInMs = 600L
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

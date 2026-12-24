@@ -450,7 +450,8 @@ internal fun BlendDetailScreen(
                                     items(items = rows, key = { it.key }, contentType = { it::class }) { row ->
                                         when (row) {
                                             BlendDetailRow.ReorderHint -> BlendReorderHint(
-                                                modifier = blendItemMotion(turn),
+                                                // Its place is free sooner than the songs': only one block passes it.
+                                                modifier = blendItemMotion(),
                                             )
 
                                             BlendDetailRow.Empty -> BlendDetailEmptyBlocks(

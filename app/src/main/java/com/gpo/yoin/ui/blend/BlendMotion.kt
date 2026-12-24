@@ -14,7 +14,6 @@ import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -58,6 +57,11 @@ internal fun blendCut(): ContentTransform =
 
 private const val SwapMs = 160
 
+/** An add button answers a tap: its plus turns into the tick sooner than a whole surface changes over. */
+internal fun blendTick(): ContentTransform = YoinMotion.outThenIn(TickMs)
+
+private const val TickMs = 100
+
 /**
  * Whether the page's list is just turning into its reorder cards or back. A playlist's songs go or come all at once
  * then, and the blocks under them travel over their whole place: the songs are gone before the blocks set off, and
@@ -69,8 +73,9 @@ internal class BlendListTurn(internal var reordering: Boolean) {
     internal var turning = false
 
     // motion-allow: alpha alone, at a fixed time, once the rows on the move have cleared the place.
-    internal val rowIn = SpecAtStart { tween(RowInMs, delayMillis = if (turning) TurnRowInDelayMs else RowInDelayMs) }
-    internal val rowOut = SpecAtStart { if (turning) snap() else rowOutSpec() }
+    internal val rowIn = SpecAtStart { if (turning) tween(TurnRowInMs, delayMillis = TurnRowInDelayMs) else tween(RowInMs, delayMillis = RowInDelayMs) }
+    // motion-allow: alpha alone, over in two frames, before the blocks have moved.
+    internal val rowOut = SpecAtStart { if (turning) tween(TurnRowOutMs) else rowOutSpec() }
 }
 
 /** An alpha spec chosen as the fade starts. */
@@ -121,7 +126,11 @@ private const val RowInDelayMs = 90
 private const val RowInMs = 120
 
 /** The blocks have the height of a whole playlist to go. */
-private const val TurnRowInDelayMs = 150
+private const val TurnRowInDelayMs = 115
+private const val TurnRowInMs = 90
+
+/** Two frames: the blocks have hardly set off by then. */
+private const val TurnRowOutMs = 30
 
 /** Long enough for every fade of the turn to have started. */
 private const val TurnMs = 250L
