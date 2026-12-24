@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -461,7 +462,9 @@ private fun DesktopFocusStage(
             val wordsY = y + coverPlaceable.height + gap
             val into = x + wordsPlaceable.width + 8.dp.roundToPx() - lyricsX
             titleOverLyrics = if (!hasLyrics && into > 0) {
-                Rect(0f, wordsY.toFloat(), into.toFloat(), (wordsY + wordsPlaceable.height).toFloat())
+                // From the lyrics' start edge, which is their right one when the layout is mirrored.
+                val left = if (layoutDirection == LayoutDirection.Rtl) lyricsPlaceable.width - into else 0
+                Rect(left.toFloat(), wordsY.toFloat(), (left + into).toFloat(), (wordsY + wordsPlaceable.height).toFloat())
             } else {
                 Rect.Zero
             }

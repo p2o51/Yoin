@@ -56,6 +56,7 @@ import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
+import java.util.Locale
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -214,6 +215,11 @@ class MotionRendersSwaps {
     @Config(qualifiers = "en-w1280dp-h800dp-notnight-mdpi")
     fun desktopFocusBeside() = desktop("desktop-focus-beside", from = false)
 
+    /** The same mirrored: the title runs into the lyrics from their right edge. */
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w1280dp-h800dp-notnight-mdpi")
+    fun desktopFocusAloneMirrored() = desktop("desktop-focus-alone-rtl", from = true)
+
     private fun desktop(name: String, from: Boolean) {
         var sung by mutableStateOf(from)
         spot(name, { DesktopFocus(pages = pages(sung), onExit = {}) }, width = 1280) { sung = !from }
@@ -261,7 +267,7 @@ class MotionRendersSwaps {
 
     private fun save(dir: File, name: String, shot: Int) {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
-        Goldens.saveRender(bitmap, File(dir, "%s-%02d.png".format(name, shot)), golden = null)
+        Goldens.saveRender(bitmap, File(dir, "%s-%02d.png".format(Locale.ROOT, name, shot)), golden = null)
     }
 
     private companion object {
