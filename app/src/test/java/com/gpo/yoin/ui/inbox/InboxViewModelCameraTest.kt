@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.room.Room
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.inbox.InboxCoordinator
@@ -23,6 +24,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -336,6 +338,17 @@ class InboxViewModelCameraTest {
         advanceUntilIdle()
         assertEquals(1, discarded)
         assertNull(vm.sheet.value.shot)
+    }
+
+    @Test
+    fun should_throwAwayAPhotoNotSaved_when_theInboxGoes() = runTest {
+        val vm = viewModel(backgroundScope)
+        val store = ViewModelStore().apply { put("inbox", vm) }
+        look = { awaitCancellation() }
+        vm.onPhoto(photo, null) { discarded++ }
+        settle()
+        store.clear()
+        assertEquals(1, discarded)
     }
 
     @Test

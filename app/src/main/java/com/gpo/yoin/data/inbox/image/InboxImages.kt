@@ -62,6 +62,8 @@ class InboxImages(
     private val lookupsAgain: Flow<Any?> = emptyFlow(),
     /** How long the names of one picture are looked for before the look-up counts as not reached. */
     private val lookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
+    /** Where the camera's photos wait to be saved ([PHOTO_DIR]); null: nowhere. */
+    private val photos: File? = null,
     /** How long after a failed round the worker tries again, one after another ([RETRY_DELAYS]). */
     private val retryDelays: List<Long> = RETRY_DELAYS,
 ) {
@@ -511,6 +513,8 @@ class InboxImages(
 
     /** Sweeps whenever an image entry leaves the list, once its Undo has had its time; and once now. */
     private suspend fun watch(scope: CoroutineScope) {
+        // A photo not saved when the app went: its page is gone, and it was never kept.
+        withContext(Dispatchers.IO) { photos?.listFiles()?.forEach { it.delete() } }
         sweep()
         var listed: Set<String>? = null
         repository.images.map { it.keys }.collect { now ->
@@ -602,6 +606,9 @@ class InboxImages(
     companion object {
         /** How long a copy outlives its entry leaving the list: the archive's Undo has had its time. */
         const val GRACE_MS: Long = 30_000L
+
+        /** The camera's photos, in the cache, until each is saved or thrown away. */
+        const val PHOTO_DIR = "inbox-camera"
 
         /** A beat past the grace before a watched sweep, so the entry that left is surely past it. */
         private const val SWEEP_MARGIN_MS = 1_000L

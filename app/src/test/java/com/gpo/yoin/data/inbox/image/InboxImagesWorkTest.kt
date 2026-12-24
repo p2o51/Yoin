@@ -156,6 +156,22 @@ class InboxImagesWorkTest {
     private suspend fun state(id: String) = repository.image(id)?.songsState
 
     @Test
+    fun should_throwAwayAPhotoNeverSaved_when_theAppStartsAgain() = runBlocking {
+        val photos = tmp.newFolder("inbox-camera")
+        val left = File(photos, "left.jpg").apply { writeText("a photo") }
+        InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = reader,
+            finder = ImageSongFinder(accounts),
+            names = ImageNameReader(device = { null }, cloud = { null }),
+            onScreen = MutableStateFlow(true),
+            photos = photos,
+        ).start(scope)
+        waitFor("the photo has gone") { !left.exists() }
+    }
+
+    @Test
     fun should_leaveAPictureForNano_whileYoinIsOffScreen_andReadItWhenYoinIsBack() = runBlocking {
         val onScreen = MutableStateFlow(false)
         val asked = AtomicInteger()

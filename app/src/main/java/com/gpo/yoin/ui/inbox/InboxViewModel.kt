@@ -386,7 +386,10 @@ class InboxViewModel internal constructor(
         viewModelScope.launch { last.back() }
     }
 
-    override fun onCleared() = settleUndo()
+    override fun onCleared() {
+        settleUndo()
+        _sheet.value.shot?.takeUnless { it.image === saving }?.discard()
+    }
 
     /**
      * 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. In the

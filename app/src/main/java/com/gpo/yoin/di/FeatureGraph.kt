@@ -536,6 +536,7 @@ internal class FeatureGraph(
         val profiles = profileManager()
         com.gpo.yoin.data.inbox.image.InboxImages(
             dir = java.io.File(context.noBackupFilesDir, "inbox-images"),
+            photos = java.io.File(context.cacheDir, com.gpo.yoin.data.inbox.image.InboxImages.PHOTO_DIR),
             repository = inboxRepository,
             reader = com.gpo.yoin.data.inbox.image.MlKitInboxTextReader(context),
             finder = com.gpo.yoin.data.inbox.image.ImageSongFinder(
