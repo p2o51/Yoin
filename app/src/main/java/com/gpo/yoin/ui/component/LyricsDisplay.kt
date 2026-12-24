@@ -617,13 +617,17 @@ private fun LyricLineItem(
         animationSpec = YoinMotion.effectsSpring(),
         label = "lyricAlpha",
     )
-    // The active line springs up to full scale (anchored at its left edge) while
-    // neighbours sit a touch smaller — it "lands" as it becomes current.
-    val scale by animateFloatAsState(
-        targetValue = if (isActive) 1f else 0.94f,
+    // The active line springs up to full size (anchored at its left edge) while neighbours sit a touch
+    // smaller: it "lands" as it becomes current. The type style itself changes at once, so what springs is
+    // the letters' size on screen, and the draw scale makes up the difference to the style laid out.
+    val activeSize = MaterialTheme.typography.bodyLarge.fontSize.value
+    val restingSize = MaterialTheme.typography.bodyMedium.fontSize.value
+    val letterSize by animateFloatAsState(
+        targetValue = if (isActive) activeSize else restingSize * InactiveLyricScale,
         animationSpec = YoinMotion.spatialSpring(),
-        label = "lyricScale",
+        label = "lyricLetterSize",
     )
+    val laidOutSize = if (isActive) activeSize else restingSize
     // Focus's halftone: the line's own dot radius. The current line develops
     // from dots to solid, a sung line breaks back into dots, the rest stay
     // fine dots. Lines that are current when they first show start solid.
@@ -677,6 +681,7 @@ private fun LyricLineItem(
             .graphicsLayer {
                 this.alpha = alpha * blockAlpha()
                 translationY = blockOffsetY()
+                val scale = letterSize / laidOutSize
                 scaleX = scale * lastLineStretchScale(held.progress.value * focus().coerceIn(0f, 1f))
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0.5f)
@@ -768,6 +773,9 @@ private fun LyricsDisplayLoadingPreview() {
         )
     }
 }
+
+/** How large a line that is not being sung is drawn, against its own type style. */
+private const val InactiveLyricScale = 0.94f
 
 /** The next line surfaces to this strength during the outro (full at the hand-over). */
 private const val UpNextRevealAlpha = 0.4f
