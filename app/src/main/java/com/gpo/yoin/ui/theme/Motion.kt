@@ -657,6 +657,12 @@ object YoinMotion {
         )
     }
 
+    /**
+     * What stands on the plates of a [stateSwap] with samePlates (`animateEnterExit`): gone before the next one's
+     * comes, so neither is read over the other. Its exit is also a whole row's that the next state has no plate for.
+     */
+    fun plateContentSwap(): ContentTransform = outThenIn(STATE_SWAP_MS)
+
     /** Two halves, one for each: over before the height is there. */
     private const val STATE_SWAP_MS = 180
 

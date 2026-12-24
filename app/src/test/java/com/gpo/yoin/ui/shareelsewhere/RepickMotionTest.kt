@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.shareelsewhere.ServiceResult
+import com.gpo.yoin.data.shareelsewhere.ShareElsewhereState
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -79,6 +80,34 @@ class RepickMotionTest {
             assertTrue("no jump: $heights", a - b < whole * 0.35f)
         }
     }
+
+    /** Found, searched again, found: the sheet over the keyboard stays where it is, and folds only for less. */
+    @Test
+    fun searching_again_keeps_the_height_of_the_last_answer() {
+        val found = fixtures.filling(setOf(YoinMusicLinkService.AppleMusic), linkReady = true).withRows(5)
+        state = found
+        rule.mainClock.autoAdvance = false
+        show()
+        val from = frames(5).last()
+        state = searching
+        val again = frames(40)
+        assertTrue("still while it searches: $from $again", again.all { abs(it - from) < 0.5f })
+        state = found
+        val back = frames(40)
+        assertTrue("still as the answer comes: $from $back", back.all { abs(it - from) < 0.5f })
+        state = searching
+        frames(40)
+        state = none
+        assertTrue("less folds", frames(60).last() < from - 60f)
+    }
+
+    private fun ShareElsewhereState.withRows(count: Int) = copy(
+        slots = slots.map { slot ->
+            val first = (slot.result as? ServiceResult.Found)?.candidates?.first()
+            if (slot.service != YoinMusicLinkService.AppleMusic || first == null) return@map slot
+            slot.copy(result = ServiceResult.Found(List(count) { first.copy(title = "Row $it", url = "https://example.com/$it") }))
+        },
+    )
 
     private fun count(text: String) = rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
 
