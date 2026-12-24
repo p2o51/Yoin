@@ -1585,7 +1585,8 @@ private fun CompactPlayingContent(
     val detailBegun by remember(resolvedStageProgress) {
         derivedStateOf { resolvedStageProgress.detail > HiddenLayerVisibilityThreshold }
     }
-    val immersiveProgress = resolvedStageProgress.immersive
+    // The same for Focus: read at layout and draw, never here (the ink stage moves it on every frame).
+    val immersiveNow: () -> Float = { resolvedStageProgress.immersive }
     // Stage reshapes (Compact ⇄ Expanded) settle after the finger lifts —
     // vote High while any stage value is moving.
     val stageMoving by remember(resolvedStageProgress) {
@@ -1852,30 +1853,30 @@ private fun CompactPlayingContent(
             }
         }
         // Focus v15: the ink lyrics stay clear of the transport while it shows (Rebecca's review, YOI-31)
+        // Portrait keeps its cover at the top. Only the empty lyric space becomes About. (Read here, for the
+        // effect to run again as it moves: with lyrics there is nothing to read.)
+        val aboutNow = if (maxHeight > maxWidth && !hasSyncedLyrics) focusIdleShown * (1f - linePresence) else 0f
         SideEffect {
             focusInkHost?.liveControlsShown = { 1f - focusIdleShown }
-            // Portrait keeps its cover at the top. Only the empty lyric space becomes About.
-            focusInkHost?.aboutShown = if (maxHeight > maxWidth && !hasSyncedLyrics) {
-                focusIdleShown * (1f - linePresence)
-            } else {
-                0f
-            }
+            focusInkHost?.aboutShown = aboutNow
         }
         val focusLyricInset = budget.focusLyricInset * compactFocusProgress
         // Awake, the lyrics fade out just above the transport; at ease it
         // fades and the lyrics run on through its whole slot to the title,
         // which stays put (layout v4).
-        val focusLyricOverflow = focusPose.controls * focusIdleShown
-        val focusLyricOverflowPx = with(LocalDensity.current) { focusLyricOverflow.roundToPx() }
+        // (all three at layout and draw: the way in and out of Focus moves them on every frame)
+        val focusLyricOverflow: () -> Dp = { focusPose.controls * focusIdleShown }
+        val focusDensity = LocalDensity.current
+        val focusLyricOverflowPx: () -> Int = { with(focusDensity) { focusLyricOverflow().roundToPx() } }
         // Awake, the lyrics are clear well above the transport's first row; at
         // ease only the run-on's last stretch fades, over the title.
         val focusShown by remember(resolvedStageProgress) {
             derivedStateOf { (resolvedStageProgress.immersive * (1f - resolvedStageProgress.detail)).coerceIn(0f, 1f) }
         }
-        val focusLyricFadePx = with(LocalDensity.current) {
+        val focusLyricFadePx: () -> Float = {
             val shown = if (focusKeepsList) focusShown else 0f
-            val awake = FocusLyricsEndFade.toPx() * shown
-            awake + (focusLyricOverflowPx * RunOnFadeShareAtEase - awake) * focusIdleShown
+            val awake = with(focusDensity) { FocusLyricsEndFade.toPx() } * shown
+            awake + (focusLyricOverflowPx() * RunOnFadeShareAtEase - awake) * focusIdleShown
         }
         // Focus v15: the chrome that steps away for focus (top bar, rating, pills) follows the stage's own
         // progress too, so it stays away until the stage has run home (no pop-in over a full-bleed cover).
@@ -1887,7 +1888,6 @@ private fun CompactPlayingContent(
         // Focus is the shared stage's Immersive, offered where the budget says the cover grows
         // (focusOffered); elsewhere the cover is a plain image. There is no private short-window
         // focus any more (owner 2026-11-27): the short window's focus is the budget's compactFocus.
-        val visibleCoverHeight = lerpDp(restPose.cover, focusPose.cover, immersiveProgress)
         val coverRowHeight: () -> Dp = { resolvedStageProgress.stageDp(restPose.cover, focusPose.cover, 0.dp) }
         val topBarHeight: () -> Dp = {
             resolvedStageProgress.stageDp(restPose.topBar, focusPose.topBar, ExpandedTopBarHeight)
@@ -1905,7 +1905,7 @@ private fun CompactPlayingContent(
         val ratingSlotWidth: () -> Dp = { lerpDp(ratingColumn, 0.dp, ratingRetreat()) }
         // Focus: the bar and the heart go whole, over the edge of their closing slot. The lyrics page keeps its cut.
         val ratingLeavesWhole: () -> Float = { ratingWhole(resolvedStageProgress.immersive, resolvedStageProgress.detail) }
-        val ratingDots: () -> Float = { if (inkArmed) chromeFocus() else immersiveProgress }
+        val ratingDots: () -> Float = { if (inkArmed) chromeFocus() else immersiveNow() }
         val lyricsPageSelected = detailPage == NowPlayingDetailPage.Lyrics
         val portraitSingEnabled = LocalNowPlayingSing.current?.isEnabled == true
         // A back gesture's preview (and its cancel) is not idle time: the system gesture sends the player no
@@ -1972,6 +1972,7 @@ private fun CompactPlayingContent(
             animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
             label = "noteHeroYield",
         )
+        val noteTitleAway by remember { derivedStateOf { noteHeroYield > 0f } }
         val expandedAccessoryTargetHeight = when {
             detailPage == NowPlayingDetailPage.About && askState is AskBarState.Focused -> 276.dp
             // The write bar: its capsule at rest (= the slot), its card's own
@@ -2020,7 +2021,7 @@ private fun CompactPlayingContent(
                 lyricsViewportGrowthAbovePx() + controlsHeight().roundToPx() +
                     heroHeight().roundToPx() - expandedHeroHeight().roundToPx() +
                     bottomAccessoryHeight().roundToPx() - expandedAccessoryHeight.roundToPx() -
-                    focusLyricOverflowPx
+                    focusLyricOverflowPx()
             }
         }
         val viewportGrowthNow by rememberUpdatedState(lyricsViewportGrowthPx)
@@ -2034,8 +2035,6 @@ private fun CompactPlayingContent(
                 growthPx = { viewportGrowthNow() },
             )
         }.takeIf { !lyricOneLine }
-        // The cover as drawn (the budget's row IS the cover square).
-        val compactCoverSize = visibleCoverHeight
         val noteFocusReached by remember(resolvedStageProgress) {
             derivedStateOf { resolvedStageProgress.detail >= NoteWriteFocusStageProgress }
         }
@@ -2133,7 +2132,7 @@ private fun CompactPlayingContent(
                 height = { maxOf(topBarHeight(), TopBarTouchHeight) },
                 // Writing with the keyboard up: the title that stepped aside
                 // reads here, beside the docked cover.
-                trackTitleFraction = if (noteOwnsBottom || noteHeroYield > 0f) {
+                trackTitleFraction = if (noteOwnsBottom || noteTitleAway) {
                     { noteHeroYield }
                 } else {
                     null
@@ -2191,10 +2190,15 @@ private fun CompactPlayingContent(
                                     .weight(1f)
                                     .fillMaxHeight(),
                                 // Focus centres the cover in its column.
-                                contentAlignment = BiasAlignment(
-                                    horizontalBias = -1f + immersiveProgress,
-                                    verticalBias = -1f,
-                                ),
+                                contentAlignment = remember(resolvedStageProgress) {
+                                    // (asked at placement, so the way there only places the cover again)
+                                    Alignment { size, space, direction ->
+                                        BiasAlignment(
+                                            horizontalBias = -1f + resolvedStageProgress.immersive,
+                                            verticalBias = -1f,
+                                        ).align(size, space, direction)
+                                    }
+                                },
                             ) {
                                 if (showSpine) {
                                     NowPlayingSpine(
@@ -2398,7 +2402,7 @@ private fun CompactPlayingContent(
                         expandedInTopBar = tabsInTopBar,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
-                            .dotDissolve { immersiveProgress },
+                            .dotDissolve(immersiveNow),
                     )
 
                     Spacer(modifier = Modifier.liveHeight(tabSpacerHeight))
@@ -2478,13 +2482,13 @@ private fun CompactPlayingContent(
                                         pageInset = if (focusOpensList) budget.focusLyricInset else focusLyricInset,
                                         // The run-on under the transport: looser dots
                                         // while it shows (owner 2026-11-05).
-                                        listCoveredPx = { focusLyricOverflowPx },
+                                        listCoveredPx = focusLyricOverflowPx,
                                         listCoveredShown = { 1f - focusIdleShown },
                                         state = state,
                                         positionMs = positionMs,
                                         aboutUiState = aboutUiState,
                                         notes = notesState,
-                                        immersiveProgress = if (focusKeepsList) 0f else immersiveProgress,
+                                        immersiveProgress = if (focusKeepsList) NoFocus else immersiveNow,
                                         onRetryFetchSongInfo = onRetryFetchSongInfo,
                                         onWriteNote = {
                                             noteBar.requestWriting()
@@ -2518,7 +2522,7 @@ private fun CompactPlayingContent(
                                             // (round 7c: scaling while it faded read as jitter)
                                             1f
                                         } else if (focusKeepsList) {
-                                            1f + (FocusLyricScale - 1f) * immersiveProgress
+                                            1f + (FocusLyricScale - 1f) * immersiveNow()
                                         } else {
                                             1f
                                         },
@@ -2624,8 +2628,8 @@ private fun CompactPlayingContent(
                                     // gap. The gap's own spring carries it into Expanded, and focus
                                     // keeps its slot centring.
                                     .offset {
-                                        val rest = coverSpacerHeight().toPx() * (1f - immersiveProgress) / 2f
-                                        IntOffset(0, -focusLyricOverflowPx / 2 - rest.roundToInt())
+                                        val rest = coverSpacerHeight().toPx() * (1f - immersiveNow()) / 2f
+                                        IntOffset(0, -focusLyricOverflowPx() / 2 - rest.roundToInt())
                                     }
                                     .fillMaxWidth()
                                     .heightIn(max = OneLineLyricRowHeight)
@@ -2646,7 +2650,7 @@ private fun CompactPlayingContent(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     // Not the run-on: the transport's gaps stay the transport's.
-                                    .padding(bottom = focusLyricOverflow)
+                                    .padding(bottom = focusLyricOverflow())
                                     .handPointer()
                                     .clickable(
                                         interactionSource = pagerClickSource,
@@ -2687,7 +2691,7 @@ private fun CompactPlayingContent(
                                 controlSize = stageControlSize,
                                 live = stageControlsLive,
                                 prevToTopRow = compactFocusProgress,
-                                atEase = focusIdleShown,
+                                atEase = { focusIdleShown },
                                 modifier = Modifier
                                     .padding(horizontal = horizontalPadding)
                                     .graphicsLayer {
@@ -2707,8 +2711,8 @@ private fun CompactPlayingContent(
                         ),
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
-                        titleStretchScale = titleStretchScale,
-                        artistStretchScale = artistStretchScale,
+                        titleStretchScale = { titleStretchScale },
+                        artistStretchScale = { artistStretchScale },
                         titleRouteInteraction = titleRouteInteraction,
                         artistRouteInteraction = artistRouteInteraction,
                         height = heroHeight,
@@ -2787,7 +2791,7 @@ private fun CompactPlayingContent(
                                                 compactNow()
                                             }
                                         }
-                                        .dotDissolve { if (inkArmed) 0f else immersiveProgress }
+                                        .dotDissolve { if (inkArmed) 0f else immersiveNow() }
                                         .retreatInput { if (inkArmed) chromeFocus() else resolvedStageProgress.immersive },
                                 )
                                 // Only compose the accessory action-bar pager while
@@ -2887,12 +2891,15 @@ private fun CompactPlayingContent(
         // Lyrics takes ownership as soon as its stage starts moving. Keeping
         // the opening shared cover enabled would bypass the hero's alpha/clip
         // and leave a full-size cover in the shared overlay until it settles.
+        // The flight's start follows a Focus still on its way out, only while there is a flight.
+        val flightFocus = if (detailBegun) immersiveNow() else 0f
         CoverTransitionOverlay(
             coverArtUrl = state.coverArtUrl,
             progress = detailNow,
             startX = { stageOffsetX() + horizontalPadding },
-            startY = lerpDp(restPose.topBar, focusPose.topBar, immersiveProgress),
-            startSize = compactCoverSize,
+            startY = lerpDp(restPose.topBar, focusPose.topBar, flightFocus),
+            // The cover as drawn (the budget's row IS the cover square).
+            startSize = lerpDp(restPose.cover, focusPose.cover, flightFocus),
             requestSize = maxOf(restPose.cover, focusPose.cover),
             endX = { stageOffsetX() + horizontalPadding + 56.dp },
             // The docked cover's 48dp slot is centred in the 56dp bar.
@@ -3211,6 +3218,9 @@ private fun TwoColumnPlayingContent(
         }
     }
     val focusGate by rememberUpdatedState(focusOffered)
+    val noteFocusReached by remember(resolvedStageProgress) {
+        derivedStateOf { resolvedStageProgress.detail >= NoteWriteFocusStageProgress }
+    }
     val focusNow: () -> Float = { if (focusGate) resolvedStageProgress.immersive else 0f }
     // The rating and buttons fade before the growing print crosses their slots.
     // Their layout and the cover continue to travel on the same geometry curve.
@@ -3410,7 +3420,7 @@ private fun TwoColumnPlayingContent(
             controlSize = if (dense) DenseControlSize else 56.dp,
             prevToTopRow = if (dense) 1f else 0f,
             progressFirst = dense,
-            atEase = if (form == TwoColumnForm.Hinge) 0f else focusIdleAmount(focusIdleProgress, chromeNow()),
+            atEase = { if (form == TwoColumnForm.Hinge) 0f else focusIdleAmount(focusIdleProgress, chromeNow()) },
             // Focus: taps here are the controls', never a lyric line's (YOI-47)
             modifier = transportModifier.onGloballyPositioned { c -> focusInkHost?.controlsRect = c.boundsInRoot() },
         )
@@ -3568,7 +3578,7 @@ private fun TwoColumnPlayingContent(
                 inline = dense,
                 focusGate = if (spineShown) {
                     leftPageOpen && detailPage == NowPlayingDetailPage.Note &&
-                        resolvedStageProgress.detail >= NoteWriteFocusStageProgress
+                        noteFocusReached
                 } else {
                     pagerState.settledPage == NowPlayingDetailPage.Note.ordinal
                 },
@@ -3635,14 +3645,14 @@ private fun TwoColumnPlayingContent(
             ) { lead -> pageLeadFor(detail, askFocusedHeight, lead) }
         }
     }
-    val pageActions: @Composable (Modifier, Dp, Dp) -> Unit = { actionsModifier, height, askFocusedHeight ->
+    val pageActions: @Composable (Modifier, () -> Dp, Dp) -> Unit = { actionsModifier, height, askFocusedHeight ->
         val lyricKeys = detailPage == NowPlayingDetailPage.Lyrics
         val open = if (dense) DenseActionsHeight else WideAccessoryHeight
         StageHeightSlot(
-            height = { height },
-            alpha = { if (lyricKeys) lyricKeysShown(height, open, keySize) else 1f },
+            height = height,
+            alpha = { if (lyricKeys) lyricKeysShown(height(), open, keySize) else 1f },
             modifier = actionsModifier,
-            clip = { !lyricKeys || lyricKeysClipped(height, open, keySize) },
+            clip = { !lyricKeys || lyricKeysClipped(height(), open, keySize) },
         ) {
             Box(
                 modifier = Modifier
@@ -3669,10 +3679,11 @@ private fun TwoColumnPlayingContent(
         }
     }
     // The row's height: small by default, Ask growing when focused; the lyric tools step away in
-    // focus and when idle (the lyrics grow into their room).
+    // focus and when idle (the lyrics grow into their room). Read at layout: read here, every frame of
+    // its spring recomposed the whole form.
     val noteBarHeight = noteBar.height(density) + NoteWriteBarDefaults.TopGap
     @Composable
-    fun pageActionsHeight(askFocusedHeight: Dp, rest: Dp): Dp {
+    fun pageActionsHeight(askFocusedHeight: Dp, rest: Dp): () -> Dp {
         val target = when {
             detailPage == NowPlayingDetailPage.About && askState is AskBarState.Focused ->
                 askFocusedHeight + AskBarFocusedSlack
@@ -3681,11 +3692,12 @@ private fun TwoColumnPlayingContent(
             detailPage == NowPlayingDetailPage.Note -> noteBarHeight
             else -> rest
         }
-        return animateDpAsState(
+        val height = animateDpAsState(
             targetValue = target,
             animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
             label = "twoColumnActionsHeight",
-        ).value
+        )
+        return remember(height) { { height.value } }
     }
 
     // ── The forms ────────────────────────────────────────────────────────
@@ -3775,7 +3787,10 @@ private fun TwoColumnPlayingContent(
                 }
                 // The left page (About / Notes, the phone's expanded page) over the resting left
                 // column, on the stage's own detail progress (the host's stage spring).
-                val leftPage = if (shelf != null) resolvedStageProgress.detail.coerceIn(0f, 1f) else 0f
+                // Read per frame where it is drawn; composition only learns whether it shows.
+                val leftPageShown by remember(resolvedStageProgress, shelf != null) {
+                    derivedStateOf { shelf != null && resolvedStageProgress.detail > HiddenLayerVisibilityThreshold }
+                }
                 val leftPageNow: () -> Float = {
                     if (shelf != null) resolvedStageProgress.detail.coerceIn(0f, 1f) else 0f
                 }
@@ -4011,7 +4026,7 @@ private fun TwoColumnPlayingContent(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .keepOpen(lyricKeysHeight, WideAccessoryHeight)
+                                                .keepOpen({ lyricKeysHeight }, WideAccessoryHeight)
                                                 .padding(horizontal = pageInset),
                                             contentAlignment = Alignment.BottomStart,
                                         ) {
@@ -4025,7 +4040,7 @@ private fun TwoColumnPlayingContent(
                     // The left page: the phone's expanded About / Notes page over the left column
                     // (its header with the back arrow and docked cover, the two tabs, the page, the
                     // title, Ask or the write bar at its foot). Composed only while it shows.
-                    if (shelf != null && (leftPageOpen || leftPage > HiddenLayerVisibilityThreshold)) {
+                    if (shelf != null && (leftPageOpen || leftPageShown)) {
                         TwoColumnLeftPage(
                             state = state,
                             page = if (detailPage.opensSpine) detailPage else NowPlayingDetailPage.About,
@@ -4512,7 +4527,7 @@ private fun TwoColumnShelf(
                     positionMs = positionMs,
                     aboutUiState = aboutUiState,
                     notes = notes,
-                    immersiveProgress = 0f,
+                    immersiveProgress = NoFocus,
                     onRetryFetchSongInfo = onRetryFetchSongInfo,
                     onWriteNote = onWriteNote,
                     aboutScrollEnabled = pagerState.settledPage == index,
@@ -4608,7 +4623,7 @@ private fun TwoColumnLeftPage(
     onBlendClick: ((String) -> Unit)? = null,
     albumRoute: NowPlayingRouteInteraction?,
     artistRoute: NowPlayingRouteInteraction?,
-    actionsHeight: Dp,
+    actionsHeight: () -> Dp,
     pageContent: @Composable (NowPlayingDetailPage) -> Unit,
     share: (NowPlayingDetailPage) -> PageShare,
     showsShare: (NowPlayingDetailPage) -> Boolean,
@@ -4660,8 +4675,8 @@ private fun TwoColumnLeftPage(
                 role = YoinMotionRole.Expressive,
                 expressiveScheme = MaterialTheme.motionScheme,
             ),
-            titleStretchScale = 1f,
-            artistStretchScale = 1f,
+            titleStretchScale = { 1f },
+            artistStretchScale = { 1f },
             titleRouteInteraction = albumRoute,
             artistRouteInteraction = artistRoute,
             sharedTransitionScope = null,
@@ -4670,7 +4685,7 @@ private fun TwoColumnLeftPage(
             alpha = { 1f },
         )
         StageHeightSlot(
-            height = { actionsHeight },
+            height = actionsHeight,
             alpha = { 1f },
             modifier = Modifier
                 .fillMaxWidth()
@@ -4772,7 +4787,7 @@ private fun WideTitleBlock(
                 explicit = state.isExplicit,
                 style = MaterialTheme.typography.headlineMedium,
                 color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
-                stretchScale = 1f,
+                stretchScale = { 1f },
                 modifier = Modifier
                     .fillMaxWidth()
                     .routeTap(albumRoute),
@@ -4806,7 +4821,7 @@ private fun DenseTitleBlock(
             explicit = state.isExplicit,
             style = MaterialTheme.typography.titleLarge,
             color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false),
-            stretchScale = 1f,
+            stretchScale = { 1f },
             modifier = Modifier
                 .offset(y = artistHeight * titleLast)
                 .setAtScale(titleScale)
@@ -4856,7 +4871,7 @@ private fun HingeTitleBlock(
             explicit = state.isExplicit,
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
-            stretchScale = 1f,
+            stretchScale = { 1f },
             modifier = Modifier
                 .fillMaxWidth()
                 .routeTap(albumRoute),
@@ -5572,6 +5587,9 @@ internal const val TextTabTag = "np_text_tab"
 /** The resting one-line lyric row (its text is centred in it). */
 internal const val OneLineLyricTag = "np_one_line_lyric"
 
+/** The resting page: no Focus over it. */
+private val NoFocus: () -> Float = { 0f }
+
 @Composable
 private fun CompactDetailPage(
     page: NowPlayingDetailPage,
@@ -5579,7 +5597,8 @@ private fun CompactDetailPage(
     positionMs: () -> Long,
     aboutUiState: AboutUiState,
     notes: List<SongNote>,
-    immersiveProgress: Float,
+    // Read at layout and draw.
+    immersiveProgress: () -> Float,
     onRetryFetchSongInfo: () -> Unit,
     modifier: Modifier = Modifier,
     // The empty Note pane's 写笔记: the same as the Write pill (open the write bar).
@@ -5639,20 +5658,20 @@ private fun CompactDetailPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .ignoreParentHorizontalPadding(start = { 0.dp }, end = { endOverflow })
-                    .graphicsLayer { translationY = -8.dp.toPx() * immersiveProgress }
+                    .graphicsLayer { translationY = -8.dp.toPx() * immersiveProgress() }
                     // Focus: the list breaks into dots as the one line takes over.
-                    .dotDissolve { immersiveProgress },
+                    .dotDissolve(immersiveProgress),
             )
             // Nothing of it shows until focus: the window changing around it doesn't lay it out again.
-            Box(Modifier.fillMaxSize().holdHeight { immersiveProgress <= 0f }) {
+            Box(Modifier.fillMaxSize().holdHeight { immersiveProgress() <= 0f }) {
                 OneLineLyricPreview(
                     state = state,
                     positionMs = positionMs,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = immersiveProgress.coerceIn(0f, 1f)
-                            translationY = 8.dp.toPx() * (1f - immersiveProgress)
+                            alpha = immersiveProgress().coerceIn(0f, 1f)
+                            translationY = 8.dp.toPx() * (1f - immersiveProgress())
                         },
                 )
             }
@@ -6037,7 +6056,7 @@ private fun TickingPlaybackControls(
     modifier: Modifier = Modifier,
     live: Boolean = true,
     prevToTopRow: Float = 0f,
-    atEase: Float = 0f,
+    atEase: () -> Float = { 0f },
     labelsBesideWave: Boolean = false,
     progressFirst: Boolean = false,
 ) {
@@ -6133,10 +6152,10 @@ internal fun lyricKeysClipped(height: Dp, open: Dp, key: Dp): Boolean =
     height >= open || lyricKeysShown(height, open, key) <= 0f
 
 /** Keeps the height the content has in the [open] slot, on its foot, while the slot is lower. */
-private fun Modifier.keepOpen(height: Dp, open: Dp): Modifier = this
+private fun Modifier.keepOpen(height: () -> Dp, open: Dp): Modifier = this
     .fillMaxWidth()
     .wrapContentHeight(Alignment.Bottom, unbounded = true)
-    .height(maxOf(height, open))
+    .liveHeight { maxOf(height(), open) }
 
 /** The gap between the lyrics and their keys. */
 private val LyricKeysReach = 12.dp
@@ -6161,8 +6180,9 @@ private fun Modifier.spreadSideways(by: () -> Dp): Modifier = layout { measurabl
 internal fun CompactBottomHero(
     state: NowPlayingUiState.Playing,
     heroBoundsSpec: androidx.compose.animation.core.FiniteAnimationSpec<Rect>,
-    titleStretchScale: Float,
-    artistStretchScale: Float,
+    // Read in the layer and draw only: every press of the transport springs them.
+    titleStretchScale: () -> Float,
+    artistStretchScale: () -> Float,
     titleRouteInteraction: NowPlayingRouteInteraction?,
     artistRouteInteraction: NowPlayingRouteInteraction?,
     sharedTransitionScope: SharedTransitionScope?,
@@ -6273,7 +6293,7 @@ internal fun CompactBottomHero(
                     modifier = textModifier
                         .width(IntrinsicSize.Max)
                         .graphicsLayer {
-                            scaleX = artistStretchScale
+                            scaleX = artistStretchScale()
                             transformOrigin = TransformOrigin(0f, 0.5f)
                         },
                 )
@@ -6297,7 +6317,7 @@ internal fun CompactBottomHero(
                 val gapPx = with(LocalDensity.current) { HeroOneLineGap.toPx() }
                 val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
                 fun titleGrowthPx(): Float {
-                    val grown = titleStretchScale * (titleRouteInteraction?.scaleX ?: 1f) - 1f
+                    val grown = titleStretchScale() * (titleRouteInteraction?.scaleX ?: 1f) - 1f
                     return ceil(titleWidthPx * grown.coerceAtLeast(0f))
                 }
                 fun rowFreePx(): Float = (rowWidthPx - titleWidthPx - gapPx - artistWidthPx).coerceAtLeast(0f)
@@ -6931,7 +6951,7 @@ internal fun NowPlayingMarqueeTitle(
     text: String,
     style: androidx.compose.ui.text.TextStyle,
     color: androidx.compose.ui.graphics.Color,
-    stretchScale: Float,
+    stretchScale: () -> Float,
     modifier: Modifier = Modifier,
     overflowStretchScale: Float = 1f,
     explicit: Boolean = false,
@@ -7018,7 +7038,7 @@ internal fun NowPlayingMarqueeTitle(
                                 }
                             }
                             .graphicsLayer {
-                                scaleX = stretchScale
+                                scaleX = stretchScale()
                                 transformOrigin = TransformOrigin(originX, 0.5f)
                             },
                     )
@@ -7035,7 +7055,7 @@ internal fun NowPlayingMarqueeTitle(
                         softWrap = false,
                         overflow = TextOverflow.Clip,
                         modifier = Modifier.graphicsLayer {
-                            scaleX = stretchScale
+                            scaleX = stretchScale()
                             transformOrigin = TransformOrigin(originX, 0.5f)
                         },
                     )
@@ -7059,7 +7079,7 @@ internal fun NowPlayingMarqueeTitle(
                     .graphicsLayer {
                         // Rides the fitted title's stretch, so the gap stays the same.
                         if (!shouldMarquee) {
-                            val growth = measuredWidthPx * (stretchScale - 1f)
+                            val growth = measuredWidthPx * (stretchScale() - 1f)
                             translationX = if (layoutDirection == LayoutDirection.Ltr) growth else -growth
                         }
                     },
@@ -7298,47 +7318,41 @@ private fun NowPlayingFormatTags(state: NowPlayingUiState.Playing) {
  * Measures the content [runOnPx] taller than its slot but reports the slot:
  * the extra runs on under the rows that follow (drawn over it).
  */
-private fun Modifier.runOnBelow(runOnPx: Int): Modifier = if (runOnPx <= 0) {
-    this
-} else {
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(
-            if (constraints.hasBoundedHeight) {
-                constraints.copy(
-                    minHeight = constraints.minHeight + runOnPx,
-                    maxHeight = constraints.maxHeight + runOnPx,
-                )
-            } else {
-                constraints
-            },
-        )
-        val height = (placeable.height - runOnPx).coerceIn(constraints.minHeight, constraints.maxHeight)
-        layout(placeable.width, height) { placeable.place(0, 0) }
-    }
+private fun Modifier.runOnBelow(runOnPx: () -> Int): Modifier = layout { measurable, constraints ->
+    val runOn = runOnPx().coerceAtLeast(0)
+    val placeable = measurable.measure(
+        if (constraints.hasBoundedHeight) {
+            constraints.copy(
+                minHeight = constraints.minHeight + runOn,
+                maxHeight = constraints.maxHeight + runOn,
+            )
+        } else {
+            constraints
+        },
+    )
+    val height = (placeable.height - runOn).coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(placeable.width, height) { placeable.place(0, 0) }
 }
 
 /**
  * Fades the content's last [fadePx] out, on its own alpha. Sits inside an
  * offscreen layer (edgeFade's).
  */
-private fun Modifier.fadeBottom(fadePx: Float): Modifier = if (fadePx <= 0f) {
-    this
-} else {
-    drawWithContent {
-        drawContent()
-        val fade = fadePx.coerceAtMost(size.height)
-        val top = size.height - fade
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = RunOnFadeStops,
-                startY = top,
-                endY = size.height,
-            ),
-            topLeft = Offset(0f, top),
-            size = Size(size.width, fade),
-            blendMode = BlendMode.DstIn,
-        )
-    }
+private fun Modifier.fadeBottom(fadePx: () -> Float): Modifier = drawWithContent {
+    drawContent()
+    val fade = fadePx().coerceAtMost(size.height)
+    if (fade <= 0f) return@drawWithContent
+    val top = size.height - fade
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = RunOnFadeStops,
+            startY = top,
+            endY = size.height,
+        ),
+        topLeft = Offset(0f, top),
+        size = Size(size.width, fade),
+        blendMode = BlendMode.DstIn,
+    )
 }
 
 // At ease the lines are the content there: only the last stretch fades.

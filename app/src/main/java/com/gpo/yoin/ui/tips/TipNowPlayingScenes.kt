@@ -578,8 +578,8 @@ private fun DemoNowPlaying(
             CompactBottomHero(
                 state = state,
                 heroBoundsSpec = heroSpec,
-                titleStretchScale = if (playing) 1.03f else 0.97f,
-                artistStretchScale = if (playing) 1.02f else 0.98f,
+                titleStretchScale = { if (playing) 1.03f else 0.97f },
+                artistStretchScale = { if (playing) 1.02f else 0.98f },
                 titleRouteInteraction = null,
                 artistRouteInteraction = null,
                 sharedTransitionScope = null,

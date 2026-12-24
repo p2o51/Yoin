@@ -150,7 +150,7 @@ internal fun PlaybackControls(
     prevToTopRow: Float = 0f,
     // Focus at ease, 0..1: both rows and the progress bar fade together, in
     // place (layout v4); nothing around them moves.
-    atEase: Float = 0f,
+    atEase: () -> Float = { 0f },
     // The two-column forms (DualPane, landscape, tabletop): the times on the
     // wave's two sides. The single column: under it.
     labelsBesideWave: Boolean = false,
@@ -158,7 +158,6 @@ internal fun PlaybackControls(
     // ABOVE the row of keys, right under the title.
     progressFirst: Boolean = false,
 ) {
-    val away = atEase.coerceIn(0f, 1f)
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         val haptics = rememberYoinHaptics()
         // Publish the PLAY/PAUSE press to the reactive background so it can gather
@@ -231,7 +230,7 @@ internal fun PlaybackControls(
         val previousInk = rememberFocusKeyColors(KeyColors(scheme.secondary, scheme.onSecondary)) { it.middle }
         val trackInk = rememberFocusTextColor(scheme.surfaceContainerHighest, dim = false)
         val bubbleInk = rememberFocusKeyColors(KeyColors(scheme.secondaryContainer, scheme.onSecondaryContainer)) { it.middle }
-        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(away) }) {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(atEase().coerceIn(0f, 1f)) }) {
             val fit = rememberPlaybackControlsFit(
                 maxWidth = maxWidth,
                 controlSize = controlSize,
