@@ -119,8 +119,10 @@ internal fun RepickContent(
         // Another service's results are another sheet's: only this one's own answers move.
         key(service) {
             // The last answer's height, kept while the next one is searched: the sheet stands still over the keyboard
-            // instead of sinking behind it and coming back.
+            // instead of sinking behind it and coming back. Every answer counts, a line of text too: after "nothing
+            // found" the skeleton has only its own height, not that of a longer list before it.
             val answerHeight = remember { intArrayOf(0) }
+            val answer = remember { Modifier.onSizeChanged { answerHeight[0] = it.height } }
             val swap = remember { YoinMotion.plateContentSwap() }
             AnimatedContent(
                 targetState = RepickBody(slot.result, state.shown(service)?.url),
@@ -177,7 +179,7 @@ internal fun RepickContent(
                     }
                     is ServiceResult.Found -> LazyColumn(
                         state = listState,
-                        modifier = gone.onSizeChanged { answerHeight[0] = it.height }.heightIn(max = 560.dp).sheetScrollEdge(listState),
+                        modifier = gone.then(answer).heightIn(max = 560.dp).sheetScrollEdge(listState),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(SegmentGap),
                     ) {
@@ -195,7 +197,7 @@ internal fun RepickContent(
                         }
                     }
                     is ServiceResult.Failed -> Row(
-                        gone.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
+                        gone.then(answer).padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -212,7 +214,7 @@ internal fun RepickContent(
                         text = stringResource(R.string.share_elsewhere_no_results),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = gone.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
+                        modifier = gone.then(answer).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
                     )
                 }
             }
