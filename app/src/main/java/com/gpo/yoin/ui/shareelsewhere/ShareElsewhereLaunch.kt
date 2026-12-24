@@ -10,6 +10,12 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.shareelsewhere.ShareKind
 import com.gpo.yoin.data.shareelsewhere.ShareSubject
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 /**
@@ -21,12 +27,34 @@ object ShareElsewhere {
     internal const val EXTRA_SUBJECT = "share_elsewhere_subject"
     internal val json = Json { ignoreUnknownKeys = true }
 
-    fun open(context: Context, subject: ShareSubject) {
+    private val panelUp = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** False when the panel couldn't start. */
+    fun open(context: Context, subject: ShareSubject): Boolean {
         val intent = Intent(context, ShareElsewhereActivity::class.java)
             .putExtra(EXTRA_SUBJECT, json.encodeToString(ShareSubject.serializer(), subject))
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
+
+    /**
+     * [open], back once the panel has risen over what it was opened from: a sheet that opens it stays until then, so
+     * the page under both doesn't show between them. Back at once when it can't start, and in any case after
+     * [PANEL_UP_TIMEOUT_MS].
+     */
+    suspend fun openAndAwaitUp(context: Context, subject: ShareSubject) = coroutineScope {
+        // Listening before the panel starts.
+        val up = launch(start = CoroutineStart.UNDISPATCHED) { panelUp.first() }
+        if (open(context, subject)) withTimeoutOrNull(PANEL_UP_TIMEOUT_MS) { up.join() }
+        up.cancel()
+    }
+
+    /** The panel is up, or already gone again. */
+    internal fun onPanelUp() {
+        panelUp.tryEmit(Unit)
+    }
+
+    internal const val PANEL_UP_TIMEOUT_MS = 700L
 
     /** A song as the panel's subject: [coverUrl] as shown, [webLink] its Spotify / Apple Music page when it has one. */
     fun trackSubject(context: Context, container: AppContainer, track: Track, coverUrl: String?, webLink: String?): ShareSubject =

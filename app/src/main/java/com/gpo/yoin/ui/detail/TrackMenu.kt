@@ -252,13 +252,21 @@ internal fun TrackMenuSheet(
     val share: (() -> Unit)? = track?.let { song ->
         { shareTrack(listOfNotNull(song.title, song.artist).joinToString(" — ")) }
     }
-    // Hold Share: the song's links on the other services (docs/share-elsewhere.md); the sheet goes down first.
+    // Hold Share: the song's links on the other services (docs/share-elsewhere.md). This sheet goes
+    // down once the panel is over it: gone before, the bare page would show between the two.
     val context = LocalContext.current
+    val openingShare = remember { booleanArrayOf(false) }
     val shareElsewhere: (() -> Unit)? = track?.takeIf { !it.title.isNullOrBlank() }?.let { song ->
         {
-            haptics.performLongPress()
-            ShareElsewhere.open(context, ShareElsewhere.trackSubject(context, host.container, song, coverUrl, link))
-            close()
+            if (!openingShare[0]) {
+                openingShare[0] = true
+                haptics.performLongPress()
+                scope.launch {
+                    ShareElsewhere.openAndAwaitUp(context, ShareElsewhere.trackSubject(context, host.container, song, coverUrl, link))
+                    openingShare[0] = false
+                    close()
+                }
+            }
         }
     }
     val shareElsewhereLabel = stringResource(R.string.share_elsewhere_entry)
