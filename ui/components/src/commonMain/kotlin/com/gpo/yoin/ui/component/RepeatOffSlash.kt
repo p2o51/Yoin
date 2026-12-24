@@ -1,5 +1,4 @@
-/* Ported from app/src/main/java/com/gpo/yoin/ui/nowplaying/PlaybackControls.kt (Android), repeatOffSlash. */
-package com.gpo.yoin.desktop.ported.component
+package com.gpo.yoin.ui.component
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent

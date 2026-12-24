@@ -7,6 +7,5 @@ component/FocusBackdrop.kt
 component/LyricsList.kt
 component/NoteMarkupText.kt
 component/RatingBar.kt
-component/RepeatOffSlash.kt
 component/ScrapbookPieces.kt
 theme/YoinShapesMotion.kt

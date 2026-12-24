@@ -53,18 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.geometry.toRect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -95,13 +90,13 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.SymbolPlayMode
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
 import com.gpo.yoin.ui.component.WaveProgressBar
 import com.gpo.yoin.ui.component.formatTrackDurationMs
+import com.gpo.yoin.ui.component.repeatOffSlash
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
@@ -828,30 +823,6 @@ internal fun PlayModeButton(
             )
         }
     }
-}
-
-/**
- * A diagonal stroke across a play-mode symbol for repeat off, [progress] of it drawn from the
- * top-left. It cuts a gap in the symbol, not in what is behind, so it reads over the strands it
- * crosses on any container ([YoinTokens.RepeatOffSlash]).
- */
-internal fun Modifier.repeatOffSlash(progress: Float, color: Color): Modifier = drawWithContent {
-    if (progress <= 0f) {
-        drawContent()
-        return@drawWithContent
-    }
-    val side = size.minDimension
-    val inset = side * YoinTokens.RepeatOffSlash.INSET.toFloat()
-    val start = Offset(inset, inset)
-    val end = Offset(size.width - inset, size.height - inset)
-    val tip = start + (end - start) * progress.coerceAtMost(1f)
-    val stroke = side * YoinTokens.RepeatOffSlash.STROKE.toFloat()
-    val halo = stroke * YoinTokens.RepeatOffSlash.HALO.toFloat()
-    drawContext.canvas.saveLayer(size.toRect().inflate(halo), Paint())
-    drawContent()
-    drawLine(Color.Black, start, tip, strokeWidth = halo, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
-    drawContext.canvas.restore()
-    drawLine(color, start, tip, strokeWidth = stroke, cap = StrokeCap.Round)
 }
 
 /**

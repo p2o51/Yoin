@@ -108,7 +108,6 @@ import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.app.RepeatChoice
 import com.gpo.yoin.desktop.app.repeatChoice
 import com.gpo.yoin.desktop.ported.component.RatingColumnBar
-import com.gpo.yoin.desktop.ported.component.repeatOffSlash
 import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -169,6 +168,7 @@ import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyMark
 import com.gpo.yoin.desktop.app.latencyTarget
 import com.gpo.yoin.ui.component.formatTrackDurationMs
+import com.gpo.yoin.ui.component.repeatOffSlash
 
 /** The playback position now, ticking while playing (the player samples it; the UI extrapolates). */
 @Composable
