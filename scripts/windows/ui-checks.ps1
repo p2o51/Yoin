@@ -14,6 +14,9 @@
 #             player (scrollReal)
 #   scrollbar dragging the scrollbar thumb scrolls Settings
 #   scrollAfterUse the wheel still scrolls Settings after the drags, click and maximise / restore above
+#   focus     a click on Focus's leave key (left of the caption buttons) leaves Yoin running (YOI-167; screenshots
+#             checks-focus-before/after.png: Focus is gone in the second, checked by eye)
+#   esc       Esc closes the About window and leaves the main one (YOI-167)
 #   covers    Home's covers load (screenshot covers-home.png after a long settle; checked by eye)
 #   shortcut-appid  the Start menu shortcut carries Yoin's AppUserModelID (YOI-80; WindowsAppIdentity.kt)
 #   appid-name      Windows names that AppUserModelID "Yoin" (Get-StartApps: the Start menu's own app list)
@@ -47,6 +50,7 @@ public static class YoinIn {
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int w, int h, bool repaint);
     [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     public const uint DOWN = 0x0002, UP = 0x0004, WHEEL = 0x0800;
 }
@@ -257,6 +261,39 @@ try {
     Write-Host "scrollbar: drag at $sx,$sy changed the page: $($a -ne $b)"
     Quit
     Remove-Item Env:JAVA_TOOL_OPTIONS -ErrorAction SilentlyContinue
+
+    # focus: the leave key sits left of the caption buttons, and a click on it doesn't quit Yoin. Its centre is 10 + 22
+    # px under the frame's top, 141 (caption) + 16 + 22 px from its right edge.
+    $h = Launch "focus" 10
+    $f = Frame $h
+    $lx = $f.Right - 141 - 16 - 22; $ly = $f.Top + 32
+    [YoinIn]::SetCursorPos($lx - 60, $ly + 200) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [YoinIn]::SetCursorPos($lx, $ly) | Out-Null
+    Start-Sleep -Milliseconds 1200
+    Shot $h "checks-focus-before.png"
+    [YoinIn]::mouse_event([YoinIn]::DOWN, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
+    Release
+    Start-Sleep -Seconds 3
+    $alive = Get-Process -Name Yoin -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+    $results["focus"] = [bool]$alive
+    if ($alive) { Shot $h "checks-focus-after.png" }
+    Write-Host "focus: clicked the leave key at $lx,$ly; Yoin still open: $([bool]$alive)"
+    Quit
+
+    # esc: About opens over Home; Esc closes it and only it.
+    $h = Launch "home,about" 10
+    $about = [YoinIn]::FindWindow($null, "About Yoin")
+    [YoinIn]::SetForegroundWindow($about) | Out-Null
+    Start-Sleep -Seconds 1
+    Screen "checks-about.png"
+    [YoinIn]::keybd_event(0x1B, 0, 0, [UIntPtr]::Zero); [YoinIn]::keybd_event(0x1B, 0, 2, [UIntPtr]::Zero)
+    Start-Sleep -Seconds 2
+    $gone = [YoinIn]::FindWindow($null, "About Yoin") -eq [IntPtr]::Zero
+    $alive = Get-Process -Name Yoin -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }
+    $results["esc"] = ($about -ne [IntPtr]::Zero -and $gone -and [bool]$alive)
+    Write-Host "esc: About was open: $($about -ne [IntPtr]::Zero); closed by Esc: $gone; Yoin still open: $([bool]$alive)"
+    Quit
 
     # covers: Home after a long settle
     $h = Launch "home" 40

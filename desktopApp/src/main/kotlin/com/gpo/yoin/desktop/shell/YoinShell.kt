@@ -285,9 +285,19 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
 /**
  * Keys in the About and licenses windows: the window chords (⌘W closes that window, ⌘M, ⌘0 the main window, ⌘, Settings)
  * and the playback ones (⌘← ⌘→ ⌘↑ ⌘↓ ⌘D). Everything else — ⌘C / ⌘A in a selected license text, Tab — stays with the window.
+ * On Windows Esc closes them too, as it closes such windows there (YOI-167); a Mac window stays open.
  */
-fun handleSideWindowShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
-    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)) return false
+fun handleSideWindowShortcut(
+    app: YoinApp,
+    e: java.awt.event.KeyEvent,
+    escCloses: Boolean = com.gpo.yoin.desktop.DesktopOs.isWindows,
+): Boolean {
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED) return false
+    if (escCloses && e.keyCode == VK.VK_ESCAPE && e.modifiersEx == 0) {
+        app.windows.closeKeyWindow()
+        return true
+    }
+    if (!com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)) return false
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
     return when (e.keyCode) {
