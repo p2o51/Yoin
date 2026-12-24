@@ -1986,6 +1986,19 @@ abstract final class DesktopMenuTokens {
   static const Duration close = Duration(milliseconds: 100);
 }
 
+/// Repeat off's line across the play-mode symbol (`:shared` YoinTokens.RepeatOffSlash): fractions of the
+/// symbol's shorter side.
+abstract final class RepeatOffSlashTokens {
+  /// The line's width: Yoin Symbols' own line, 1.5 on the 24 artboard.
+  static const double stroke = 0.0625;
+
+  /// The gap it cuts in the symbol, in line widths (the line included).
+  static const double halo = 2.2;
+
+  /// From the symbol's corners to the line's ends: as far as the repeat arrows reach.
+  static const double inset = 0.18;
+}
+
 /// The desktop shell (Android ui/desktop/DesktopShellMetrics.kt, DesktopLayout.kt, DesktopPlayerBar.kt,
 /// DesktopRail.kt, AlbumDesktopOverview.kt, HomeMemoryDeck.kt; prototype V1 "tinted rooms", owner
 /// 2026-12-03): the title row, three rounded rooms over a full-width playback bar, and full-window Focus.

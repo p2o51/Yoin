@@ -118,7 +118,7 @@ class DetailBarHandoffTest {
         // During commit the shell also settles. Multiplying both progresses
         // would double-scrub the incoming bar and create a hand-off jump.
         rule.runOnIdle {
-            back.committed = true
+            back.commit()
             runBlocking {
                 back.chased.snapTo(0.6f)
                 store.shellBarChromeMorph.snapTo(0.2f)

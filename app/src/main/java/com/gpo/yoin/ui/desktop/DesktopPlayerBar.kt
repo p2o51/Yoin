@@ -131,6 +131,7 @@ import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.nowplaying.repeatOffSlash
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -385,6 +386,7 @@ private fun BarTransport(
                     },
                 ),
                 lit = !playMode.repeatOff,
+                struck = playMode.repeatOff,
                 tag = DesktopBarTags.REPEAT,
                 shortcut = RepeatShortcut,
                 onClick = {
@@ -529,8 +531,9 @@ private fun BarPlainKey(
 
 /**
  * Shuffle or repeat (YOI-153): a bare 32dp symbol, `onSurfaceVariant` at rest, `primary` with a
- * 4dp dot under it while [lit] (the Mac app's keys). Shuffle is a switch; repeat, three states, is
- * a button that reads its [state] (its tip shows the state).
+ * 4dp dot under it while [lit] (the Mac app's keys), struck through while [struck] (repeat off, as
+ * on the phone). Shuffle is a switch; repeat, three states, is a button that reads its [state] (its
+ * tip shows the state).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -543,6 +546,7 @@ private fun BarModeKey(
     onClick: () -> Unit,
     role: Role = Role.Button,
     state: String? = null,
+    struck: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tint by animateColorAsState(
@@ -554,6 +558,11 @@ private fun BarModeKey(
         targetValue = if (lit) 1f else 0f,
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "desktopModeDot",
+    )
+    val slash by animateFloatAsState(
+        targetValue = if (struck) 1f else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopRepeatOff",
     )
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
@@ -580,7 +589,12 @@ private fun BarModeKey(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painter = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Icon(
+                painter = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp).repeatOffSlash(slash, tint),
+            )
             if (dot > 0f) {
                 Box(
                     modifier = Modifier

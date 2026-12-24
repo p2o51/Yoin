@@ -59,7 +59,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -92,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.SymbolPlayMode
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
@@ -809,7 +813,7 @@ internal fun PlayModeButton(
                 .offset { IntOffset(with(density) { (leftCentre - glyph / 2).roundToPx() }, 0) }
                 .size(glyph)
                 // Merged, the one symbol carries repeat off; split, the repeat segment's does.
-                .repeatOffSlash(slash * (1f - f), leftColors.second, leftColors.first),
+                .repeatOffSlash(slash * (1f - f), leftColors.second),
         )
         if (f > PlayModeSplitShownFrom || split) {
             Icon(
@@ -820,7 +824,7 @@ internal fun PlayModeButton(
                     .align(Alignment.CenterStart)
                     .offset { IntOffset(with(density) { (rightCentre - glyph / 2).roundToPx() }, 0) }
                     .size(glyph)
-                    .repeatOffSlash(slash * f, rightColors.second, rightColors.first),
+                    .repeatOffSlash(slash * f, rightColors.second),
             )
         }
     }
@@ -828,17 +832,25 @@ internal fun PlayModeButton(
 
 /**
  * A diagonal stroke across a play-mode symbol for repeat off, [progress] of it drawn from the
- * top-left, with a [gap] coloured halo so it reads over the strands it crosses.
+ * top-left. It cuts a gap in the symbol, not in what is behind, so it reads over the strands it
+ * crosses on any container ([YoinTokens.RepeatOffSlash]).
  */
-internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color): Modifier = drawWithContent {
-    drawContent()
-    if (progress <= 0f) return@drawWithContent
-    val inset = size.minDimension * 0.08f
+internal fun Modifier.repeatOffSlash(progress: Float, color: Color): Modifier = drawWithContent {
+    if (progress <= 0f) {
+        drawContent()
+        return@drawWithContent
+    }
+    val side = size.minDimension
+    val inset = side * YoinTokens.RepeatOffSlash.INSET.toFloat()
     val start = Offset(inset, inset)
     val end = Offset(size.width - inset, size.height - inset)
     val tip = start + (end - start) * progress.coerceAtMost(1f)
-    val stroke = size.minDimension * 0.09f
-    drawLine(gap, start, tip, strokeWidth = stroke * 2.2f, cap = StrokeCap.Round)
+    val stroke = side * YoinTokens.RepeatOffSlash.STROKE.toFloat()
+    val halo = stroke * YoinTokens.RepeatOffSlash.HALO.toFloat()
+    drawContext.canvas.saveLayer(size.toRect().inflate(halo), Paint())
+    drawContent()
+    drawLine(Color.Black, start, tip, strokeWidth = halo, cap = StrokeCap.Round, blendMode = BlendMode.Clear)
+    drawContext.canvas.restore()
     drawLine(color, start, tip, strokeWidth = stroke, cap = StrokeCap.Round)
 }
 

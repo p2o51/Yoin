@@ -139,6 +139,13 @@ class YoinTokensTest {
         assertEquals(listOf(6, 144), listOf(t.OPTICAL_SIZE_MIN.toInt(), t.OPTICAL_SIZE_MAX.toInt()))
     }
 
+    @Test
+    fun should_match_the_symbols_line_when_repeat_is_struck_through() {
+        val r = YoinTokens.RepeatOffSlash
+        // Yoin Symbols draw 1.5 on a 24 artboard; HarmonyOS copies these three (tokens.dart).
+        assertEquals(listOf(1.5 / 24, 2.2, 0.18), listOf(r.STROKE, r.HALO, r.INSET))
+    }
+
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Test
     fun should_mirror_material_motion_schemes_and_keep_yoin_springs_when_comparing_motion_tokens() {

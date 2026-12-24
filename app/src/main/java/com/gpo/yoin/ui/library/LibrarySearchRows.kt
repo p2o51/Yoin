@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.SearchResults
@@ -162,6 +163,15 @@ private fun SearchRetryButton(onRetry: () -> Unit) {
     ) {
         Text(stringResource(R.string.library_search_retry))
     }
+}
+
+/**
+ * A search field's placeholder, always one line: the open search takes the collapsed pill's height, so one that wrapped
+ * in the narrow pill left the open field a line taller (YOI-166).
+ */
+@Composable
+internal fun SearchPlaceholder(text: String) {
+    Text(text = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /**
