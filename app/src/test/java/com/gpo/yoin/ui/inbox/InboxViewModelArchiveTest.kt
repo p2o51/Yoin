@@ -12,6 +12,8 @@ import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxPlaylistMatch
+import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
 import com.gpo.yoin.data.local.Profile
@@ -22,6 +24,7 @@ import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.testProfile
 import com.gpo.yoin.ui.common.AppNotices
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +60,8 @@ class InboxViewModelArchiveTest {
     private val writes = mutableListOf<String>()
     private var release: BarcodeRelease? = null
     private var source: MusicSource? = null
+    private var signedIn = emptyList<Profile>()
+    private val queued = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -94,13 +99,14 @@ class InboxViewModelArchiveTest {
         )
         val vm = InboxViewModel(
             coordinator = coordinator,
-            profiles = flowOf(emptyList()),
+            profiles = flowOf(signedIn),
             activeProfileId = MutableStateFlow(account),
             activeSource = MutableStateFlow(source),
             barcodeLookup = { release },
             notices = notices,
             archiveNoteSeen = { noteSeen },
             markArchiveNoteSeen = { noteSeen = true },
+            enqueuePlaylistMatch = { queued += it },
         )
         return vm to repository
     }
@@ -161,6 +167,23 @@ class InboxViewModelArchiveTest {
         repository.add(InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", coverKey = key, coverProfileId = "nav", origin = InboxOrigin.Searched))
         val row = eventually({ vm.state.value.rows }) { it.size == 1 }.single()
         assertEquals("https://test.invalid/cover?size=1024", row.coverUrl)
+    }
+
+    @Test
+    fun should_matchAPlaylistOn_when_theLastRunWasCutShort() = runTest {
+        signedIn = listOf(testProfile(id = "sp", provider = MediaId.PROVIDER_SPOTIFY))
+        val (vm, repository) = viewModel(backgroundScope)
+        val tracks = List(3) { InboxPlaylistTrack("Song $it", listOf("Mira Sol"), null, null) }
+        suspend fun keep(name: String, checked: Int): String {
+            val id = repository.keepTextPlaylist(name, "", tracks).entry.id
+            repository.savePlaylistMatch(InboxPlaylistMatch(id, "sp", MediaId.PROVIDER_SPOTIFY, checked, 3, emptyList(), completed = checked == 3, updatedAt = 0))
+            return id
+        }
+        keep("Whole", checked = 3)
+        val cut = keep("Cut short", checked = 1)
+        backgroundScope.launch { vm.state.collect {} }
+        eventually({ vm.state.value.rows.size }) { it == 2 }
+        assertEquals(listOf(cut), queued)
     }
 
     @Test
