@@ -357,8 +357,11 @@ private fun Modifier.slideOnReorder(onEntry: String?, leading: Boolean): Modifie
         .zIndex(if (leading) 1f else 0f)
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
+            // The shell looks ahead for its shared covers: there a split pill already stands unfolded, and a jump
+            // taken from that pass threw every chip after it aside by the pill's whole width.
+            val ahead = isLookingAhead
             layout(placeable.width, placeable.height) {
-                val x = coordinates?.positionInParent()?.x
+                val x = if (ahead) null else coordinates?.positionInParent()?.x
                 if (x != null) {
                     val last = holder.x
                     holder.x = x
