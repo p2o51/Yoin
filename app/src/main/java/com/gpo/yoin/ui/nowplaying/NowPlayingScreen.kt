@@ -2657,7 +2657,7 @@ private fun CompactPlayingContent(
                                                 else -> compact
                                             } * (1f - inkOwned)
                                             translationY = 12.dp.toPx() * resolvedStageProgress.detail
-                                        },
+                                        }.drawUnless { page == NowPlayingDetailPage.Lyrics.ordinal && hasSyncedLyrics && focusInkHost?.listGone == true },
                                     )
                                 }
                                 if (expandedMounted && expandedPageShown) {
@@ -3598,6 +3598,7 @@ private fun TwoColumnPlayingContent(
     } else {
         Modifier
             .graphicsLayer { alpha = focusInkHost.listShown }
+            .drawUnless { focusInkHost.listGone }
             .onGloballyPositioned { c ->
                 val p = c.positionInRoot()
                 focusInkHost.lyricsLeft = p.x
@@ -7483,6 +7484,9 @@ private fun Modifier.runOnBelow(runOnPx: () -> Int): Modifier = layout { measura
     val height = (placeable.height - runOn).coerceIn(constraints.minHeight, constraints.maxHeight)
     layout(placeable.width, height) { placeable.place(0, 0) }
 }
+
+/** Under a layer that has faded out: its rows' own layers were rendered on, unseen. Layout and semantics stay. */
+private fun Modifier.drawUnless(gone: () -> Boolean): Modifier = drawWithContent { if (!gone()) drawContent() }
 
 /**
  * Fades the content's last [fadePx] out, on its own alpha. Sits inside an
