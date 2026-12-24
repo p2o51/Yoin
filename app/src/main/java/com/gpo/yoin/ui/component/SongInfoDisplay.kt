@@ -44,6 +44,7 @@ import com.gpo.yoin.ui.nowplaying.SpineSourceFacts
 import com.gpo.yoin.ui.nowplaying.aboutParagraphs
 import com.gpo.yoin.ui.nowplaying.aboutReceiptRows
 import com.gpo.yoin.ui.nowplaying.resourceAboutLabels
+import com.gpo.yoin.ui.nowplaying.retreatInput
 import com.gpo.yoin.ui.settings.SettingsActivity
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -233,17 +234,24 @@ private fun SongInfoBody(
                 val open = transition.animateFloat({ spring }, label = "songInfoStatusRoom") {
                     if (it == EnterExitState.Visible || reduced) 1f else 0f
                 }
-                Box(Modifier.graphicsLayer { alpha = ((open.value - 0.7f) / 0.3f).coerceIn(0f, 1f) }) {
-                    AboutStatus(heldWhile(told, aboutUiState), onRetry)
+                Box(
+                    Modifier
+                        .graphicsLayer { alpha = ((open.value - 0.7f) / 0.3f).coerceIn(0f, 1f) }
+                        .then(if (told) Modifier else Modifier.retreatInput { 1f }),
+                ) {
+                    AboutStatus(heldWhile(told, aboutUiState), onRetry, live = told)
                 }
             }
         }
     }
 }
 
-/** Gemini's side of the compact About: tap to load, no key, or the error with Retry. */
+/**
+ * Gemini's side of the compact About: tap to load, no key, or the error with Retry. A line on its way out (not
+ * [live], or giving way to the next one here) takes no more taps, not even from a finger that was already down.
+ */
 @Composable
-private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
+private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit, live: Boolean = true) {
     AnimatedContent(
         targetState = state,
         transitionSpec = {
@@ -254,8 +262,9 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
         contentKey = { it::class },
         label = "songInfoStatus",
     ) { shown ->
+        val answers = live && shown::class == state::class
         when (shown) {
-            is AboutUiState.Idle -> TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
+            is AboutUiState.Idle -> TextButton(onClick = { if (answers) onRetry() }, modifier = Modifier.handPointer()) {
                 Text(stringResource(R.string.cmp_song_info_tap_load))
             }
             // About set not to write itself: the offer has its own place (GenerateOffer), never this line.
@@ -271,7 +280,7 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    TextButton(onClick = { context.startActivity(SettingsActivity.intent(context)) }, modifier = Modifier.handPointer()) {
+                    TextButton(onClick = { if (answers) context.startActivity(SettingsActivity.intent(context)) }, modifier = Modifier.handPointer()) {
                         Text(stringResource(R.string.cmp_song_info_settings))
                     }
                 }
@@ -285,7 +294,7 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                TextButton(onClick = onRetry, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_song_info_retry)) }
+                TextButton(onClick = { if (answers) onRetry() }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_song_info_retry)) }
             }
             // Ready with nothing in it: say so rather than leave the page blank.
             is AboutUiState.Ready -> Text(
