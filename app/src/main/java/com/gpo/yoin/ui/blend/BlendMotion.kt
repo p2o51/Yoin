@@ -126,8 +126,8 @@ private const val RowInDelayMs = 90
 private const val RowInMs = 120
 
 /** The blocks have the height of a whole playlist to go. */
-private const val TurnRowInDelayMs = 115
-private const val TurnRowInMs = 90
+private const val TurnRowInDelayMs = 150
+private const val TurnRowInMs = 60
 
 /** Two frames: the blocks have hardly set off by then. */
 private const val TurnRowOutMs = 30

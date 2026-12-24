@@ -397,8 +397,8 @@ private fun ColumnScope.NoteRowsList(
         itemsIndexed(items = rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
             val rowModifier = Modifier.animateItem(
                 fadeInSpec = if (row is NoteRow.Deleted) {
-                    // motion-allow: alpha alone; it has its note's own place, clear as soon as the note is gone.
-                    tween(RowInMs, delayMillis = RowOutMs, easing = LinearOutSlowInEasing)
+                    // motion-allow: alpha alone; it has its note's own place, clear once the note is all but gone.
+                    tween(RowInMs, delayMillis = UndoInDelayMs, easing = LinearOutSlowInEasing)
                 } else {
                     // motion-allow: alpha alone, at a fixed time, once the rows below have cleared the place.
                     tween(RowInMs, delayMillis = RowInDelayMs)
@@ -429,6 +429,7 @@ private fun ColumnScope.NoteRowsList(
 
 /** A row's fades, as a Blend list's: words never cross other words. */
 private const val RowOutMs = 60
+private const val UndoInDelayMs = 30
 private const val RowInDelayMs = 90
 private const val RowInMs = 120
 

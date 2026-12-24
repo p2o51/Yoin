@@ -59,8 +59,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.gpo.yoin.ui.experience.voteHighFrameRate
 import com.gpo.yoin.ui.theme.CoverNeighbours
+import com.gpo.yoin.ui.theme.PACED_FRAME_SINGLE_STEP_NANOS
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.withPacedFrames
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -1241,8 +1243,11 @@ private class RestWash(initial: WashColors) {
         this.dir = dir
         job?.cancel()
         job = scope.launch {
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(durationMillis = WASH_FLOW_MS, easing = EaseOutCubic))
+            // Paced: it starts in the frames the new song is composed in, and a late one took it a step further at once.
+            withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) {
+                progress.snapTo(0f)
+                progress.animateTo(1f, tween(durationMillis = WASH_FLOW_MS, easing = EaseOutCubic))
+            }
         }
     }
 }

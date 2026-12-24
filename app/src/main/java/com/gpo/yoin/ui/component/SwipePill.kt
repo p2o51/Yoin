@@ -1,9 +1,14 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -54,6 +59,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
@@ -379,7 +385,7 @@ private fun SwipePill(
     val labelled = armed && widthDp > LabelMinPill
     val said = animateFloatAsState(
         targetValue = if (labelled) 1f else 0f,
-        animationSpec = YoinMotion.effectsSpring(),
+        animationSpec = YoinMotion.fastEffectsSpec(),
         label = "swipePillLabel",
     )
     val saying by remember { derivedStateOf { said.value > 0f } }
@@ -430,6 +436,7 @@ private fun SwipePill(
                     )
                 }
                 if (labelled || saying) {
+                    val wordRoom = YoinMotion.spatialSpring(IntSize.VisibilityThreshold)
                     val room = ((widthDp - LabelMinPill) / 60.dp).coerceIn(0f, 1f)
                     Row(
                         modifier = Modifier
@@ -445,12 +452,27 @@ private fun SwipePill(
                             },
                     ) {
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (committed) action.doneLabel else action.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = content,
-                            maxLines = 1,
-                        )
+                        // On release: one word after the other, the room between them gliding, so the icon does too.
+                        AnimatedContent(
+                            targetState = committed,
+                            transitionSpec = {
+                                if (reduced) {
+                                    ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                                } else {
+                                    YoinMotion.outThenIn(LabelSwapMs) using SizeTransform(clip = false) { _, _ ->
+                                        wordRoom
+                                    }
+                                }
+                            },
+                            label = "swipePillWord",
+                        ) { done ->
+                            Text(
+                                text = if (done) action.doneLabel else action.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = content,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -462,7 +484,9 @@ private fun SwipePill(
 private val LabelMinPill = 150.dp
 
 /** How far the label's place opens before its words begin to show. */
-private const val LabelUnseen = 0.35f
+private const val LabelUnseen = 0.15f
+
+private const val LabelSwapMs = 120
 
 @Preview(showBackground = true, widthDp = 412)
 @Composable

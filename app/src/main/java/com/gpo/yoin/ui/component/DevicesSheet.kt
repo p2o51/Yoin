@@ -186,7 +186,12 @@ fun DevicesSheet(
                     AnimatedContent(
                         targetState = loading,
                         transitionSpec = {
-                            if (reduced) YoinMotion.fillInPlace(true) else YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                            // The sheet starts looking as it opens: on its way up it has the arc from the start.
+                            if (reduced || sheetState.moving) {
+                                YoinMotion.fillInPlace(true)
+                            } else {
+                                YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                            }
                         },
                         contentAlignment = Alignment.Center,
                         label = "devicesRefresh",

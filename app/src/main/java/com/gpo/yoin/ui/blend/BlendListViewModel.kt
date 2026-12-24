@@ -31,7 +31,7 @@ class BlendListViewModel(
 ) : ViewModel() {
 
     val uiState: StateFlow<BlendListUiState> = blendRepository.observeBlends()
-        .map<List<BlendSummary>, BlendListUiState> { BlendListUiState.Ready(it) }
+        .map { BlendListUiState.Ready(it) as BlendListUiState }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -45,13 +45,20 @@ class BlendListViewModel(
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            runSuspendCatching { blendRepository.createBlend(trimmed) }
-                .onSuccess { entity ->
-                    onCreated?.invoke(entity.id)
-                    // The new Blend slides over this page: said at once, the message only flickered at its edge.
-                    if (onCreated != null) delay(PageInMs)
-                    _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
+            val created = if (onCreated == null) {
+                runSuspendCatching { blendRepository.createBlend(trimmed) }
+            } else {
+                // Its page slides over Library: the list, and the message, wait until that is in.
+                blendRepository.keepingListStill {
+                    runSuspendCatching { blendRepository.createBlend(trimmed) }.onSuccess { entity ->
+                        onCreated(entity.id)
+                        delay(PageInMs)
+                    }
                 }
+            }
+            created.onSuccess { entity ->
+                _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
+            }
         }
     }
 

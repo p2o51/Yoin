@@ -233,6 +233,7 @@ import com.gpo.yoin.ui.component.NoteWriteBarDefaults
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.QueueSheet
 import com.gpo.yoin.ui.component.RatingLabelMinHorizontal
+import com.gpo.yoin.ui.component.SheetAfter
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.SongInfoDisplay
 import com.gpo.yoin.ui.component.rememberTogglePop
@@ -3034,8 +3035,9 @@ private fun CompactPlayingContent(
         }
     }
 
-    // Queue bottom sheet: a song picked in it changes the queue, but not the one sliding away.
-    SheetPresence(state.takeIf { queueSheet.open }) { shown ->
+    // Queue bottom sheet: a song picked in it starts once the sheet is down.
+    val afterQueue = remember { SheetAfter() }
+    SheetPresence(state.takeIf { queueSheet.open }, whenGone = afterQueue) { shown ->
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             QueueSheet(
                 queue = shown.queue,
@@ -3047,7 +3049,7 @@ private fun CompactPlayingContent(
                 shuffling = shown.playMode.shuffle,
                 onItemClick = { index ->
                     queueSheet.setOpen(false)
-                    onSkipToQueueItem(index)
+                    afterQueue.put { onSkipToQueueItem(index) }
                 },
                 editor = queueEditor,
                 onDismiss = { queueSheet.setOpen(false) },
@@ -3764,13 +3766,22 @@ private fun TwoColumnPlayingContent(
         val open = if (dense) DenseActionsHeight else WideAccessoryHeight
         StageHeightSlot(
             height = height,
-            alpha = { if (lyricKeys) lyricKeysShown(height(), open, keySize) else 1f },
+            alpha = { 1f },
             modifier = actionsModifier,
             clip = { !lyricKeys || lyricKeysClipped(height(), open, keySize) },
         ) {
             Box(
                 modifier = Modifier
-                    .then(if (lyricKeys) Modifier.keepOpen(height, open) else Modifier.fillMaxSize())
+                    .then(
+                        if (lyricKeys) {
+                            // Faded here, as tall as they are: on the lower slot the fade's own layer cut their tops.
+                            Modifier
+                                .keepOpen(height, open)
+                                .graphicsLayer { alpha = lyricKeysShown(height(), open, keySize) }
+                        } else {
+                            Modifier.fillMaxSize()
+                        },
+                    )
                     .edgeFade(start = pageInset, end = pageInset),
                 contentAlignment = Alignment.BottomStart,
             ) {
@@ -4142,7 +4153,7 @@ private fun TwoColumnPlayingContent(
                                 } else {
                                     StageHeightSlot(
                                         height = { lyricKeysHeight },
-                                        alpha = { lyricKeysShown(lyricKeysHeight, WideAccessoryHeight, keySize) },
+                                        alpha = { 1f },
                                         clip = { lyricKeysClipped(lyricKeysHeight, WideAccessoryHeight, keySize) },
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -4151,6 +4162,7 @@ private fun TwoColumnPlayingContent(
                                         Box(
                                             modifier = Modifier
                                                 .keepOpen({ lyricKeysHeight }, WideAccessoryHeight)
+                                                .graphicsLayer { alpha = lyricKeysShown(lyricKeysHeight, WideAccessoryHeight, keySize) }
                                                 .padding(horizontal = pageInset),
                                             contentAlignment = Alignment.BottomStart,
                                         ) {
@@ -4530,7 +4542,8 @@ private fun TwoColumnSheets(
             },
         )
     }
-    SheetPresence(state.takeIf { showQueue }) { shown ->
+    val afterQueue = remember { SheetAfter() }
+    SheetPresence(state.takeIf { showQueue }, whenGone = afterQueue) { shown ->
         ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
             QueueSheet(
                 queue = shown.queue,
@@ -4542,7 +4555,7 @@ private fun TwoColumnSheets(
                 shuffling = shown.playMode.shuffle,
                 onItemClick = { index ->
                     onDismissQueue()
-                    onSkipToQueueItem(index)
+                    afterQueue.put { onSkipToQueueItem(index) }
                 },
                 editor = queueEditor,
                 onDismiss = onDismissQueue,

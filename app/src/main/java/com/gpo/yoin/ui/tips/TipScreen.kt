@@ -1,9 +1,9 @@
 package com.gpo.yoin.ui.tips
 
-import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.YoinButtonDefaults
-import com.gpo.yoin.ui.component.growsWithRoom
-import com.gpo.yoin.ui.component.handPointer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
@@ -13,16 +13,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -68,11 +68,16 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.FloatingActionsBox
 import com.gpo.yoin.ui.component.FloatingBarItemGap
 import com.gpo.yoin.ui.component.MorphProgressShape
+import com.gpo.yoin.ui.component.YoinButton
+import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.floatingActionsField
+import com.gpo.yoin.ui.component.growsWithRoom
+import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.measuresRoom
 import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.seamDissolve
+import com.gpo.yoin.ui.component.turningInk
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -82,14 +87,10 @@ import com.gpo.yoin.ui.settings.SettingsBackButton
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
-import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.absoluteValue
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
+import kotlinx.coroutines.launch
 
 /**
  * The tips, one per page, starting at [startTip]. Swiping looks around;
@@ -155,9 +156,7 @@ internal fun TipScreen(
                     val container by animateColorAsState(
                         if (isRead) rest.checkedContainerColor else rest.containerColor, fade, label = "readContainer",
                     )
-                    val ink by animateColorAsState(
-                        if (isRead) rest.checkedContentColor else rest.contentColor, fade, label = "readContent",
-                    )
+                    val ink = turningInk(container, rest.contentColor, rest.checkedContentColor)
                     ToggleButton(
                         checked = isRead,
                         onCheckedChange = { checked ->

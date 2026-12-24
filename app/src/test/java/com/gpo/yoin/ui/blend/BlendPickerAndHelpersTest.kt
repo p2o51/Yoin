@@ -306,6 +306,32 @@ class BlendPickerAndHelpersTest {
     }
 
     @Test
+    fun should_keepTheListStill_when_aNewBlendsPageSlidesIn() = runTest(mainDispatcher) {
+        val profiles = object : BlendProfiles {
+            override val profiles: Flow<List<Profile>> = MutableStateFlow(listOf(appleProfile))
+            override suspend fun activeProfile(): Profile = appleProfile
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = null
+        }
+        val repo = BlendRepository(dao = db.blendDao(), profiles = profiles, clock = { 5_000L })
+        val vm = BlendListViewModel(blendRepository = repo, coverResolver = BlendCoverResolver.DirectOnly)
+        var openedAt = -1L
+        var listedAt = -1L
+        val collector = launch {
+            vm.uiState.collect { state ->
+                val listed = (state as? BlendListUiState.Ready)?.blends.orEmpty().isNotEmpty()
+                if (listed && listedAt < 0) listedAt = testScheduler.currentTime
+            }
+        }
+        vm.uiState.first { it is BlendListUiState.Ready }
+        vm.createBlend("Road Trip") { openedAt = testScheduler.currentTime }
+        vm.uiState.first { it is BlendListUiState.Ready && it.blends.size == 1 }
+        advanceUntilIdle()
+        assertTrue("the page opened", openedAt >= 0)
+        assertTrue("listed ${listedAt - openedAt} ms after the page", listedAt - openedAt >= 500)
+        collector.cancel()
+    }
+
+    @Test
     fun should_stillDeleteABlend_when_thePageGoesWhileItsDialogFades() = runTest(mainDispatcher) {
         val profiles = object : BlendProfiles {
             override val profiles: Flow<List<Profile>> = MutableStateFlow(listOf(appleProfile))

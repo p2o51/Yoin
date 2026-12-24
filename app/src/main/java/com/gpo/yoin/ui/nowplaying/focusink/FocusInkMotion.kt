@@ -963,10 +963,11 @@ fun focusEntry(e: Float, reduced: Boolean = false, outward: Boolean = false): Fo
         sink = if (outward) 0f else s(0.0, 0.12) * (1f - s(0.14, 0.45)),
         fray = if (outward) 0f else s(0.02, 0.35),
         melt = s(0.03, 0.55),
-        damp = s(0.03, 0.75),
+        // Out, both fronts draw back with e itself: a second ease on the spring took half the way in one frame.
+        damp = if (outward) (x / 0.85f).coerceAtMost(1f) else s(0.03, 0.75),
         geo = if (outward) focusExitPose(x) else s(0.08, 0.82),
         soak = if (outward) 0f else kotlin.math.sin(Math.PI * s(0.10, 0.60)).toFloat(),
-        ink = s(0.10, 0.92),
+        ink = if (outward) x else s(0.10, 0.92),
         spin = (0.22 * (s(0.15, 0.95) - 1f)).toFloat(),
         stir = kotlin.math.sin(Math.PI * s(0.20, 0.95)).toFloat(),
         outward = outward,

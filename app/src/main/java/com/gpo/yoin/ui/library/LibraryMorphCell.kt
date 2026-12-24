@@ -3,6 +3,7 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -32,6 +34,7 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -90,7 +93,14 @@ internal class LibraryMorphMetrics {
 
     /** Another view or order is just being laid out: the names it brings in wait for the old ones to go. */
     var switching: Boolean = false
+
+    /** How many times the same cells were put in another order, and which of them changed their place the last time. */
+    var reorders by mutableIntStateOf(0)
+    var carried: Set<Any> = emptySet()
 }
+
+/** The key of the cell a [LibraryMorphCell] is drawn for. */
+internal val LocalLibraryCellKey = staticCompositionLocalOf<Any?> { null }
 
 /**
  * Sets [LibraryMorphMetrics.switching] for the frames in which another [view], or another order of it, is laid out:
@@ -104,6 +114,10 @@ internal fun LibrarySwitching(metrics: LibraryMorphMetrics, view: Any, cells: Li
     val seen = remember { SeenCells() }
     // While composing: the cells are composed right after, as the grid is measured.
     val moved = seen.takesInAhead(cells)
+    if (seen.carried.isNotEmpty() && last[0] == view && metrics.carried !== seen.carried) {
+        metrics.carried = seen.carried
+        metrics.reorders++
+    }
     if (last[1] != null && first != null && (last[0] != view || last[1] != first || moved)) metrics.switching = true
     last[0] = view
     last[1] = first
@@ -117,6 +131,11 @@ internal fun LibrarySwitching(metrics: LibraryMorphMetrics, view: Any, cells: Li
 internal class SeenCells {
     private var cells: List<LibraryCell>? = null
     private var keys: Set<Any> = emptySet()
+    private var order: List<Any> = emptyList()
+
+    /** The cells that changed their place in the last change, if that put the list in another order; none otherwise. */
+    var carried: Set<Any> = emptySet()
+        private set
 
     /** How many times a cell came in ahead of others. */
     var moves = 0
@@ -128,6 +147,9 @@ internal class SeenCells {
         cells = now
         val before = keys
         keys = now.mapTo(HashSet(now.size)) { it.key }
+        val placed = now.map { it.key }
+        carried = reordered(order, placed)
+        order = placed
         var fresh = false
         val ahead = before.isNotEmpty() && now.any { cell ->
             if (cell.key !in before) fresh = true
@@ -138,11 +160,31 @@ internal class SeenCells {
     }
 }
 
+/**
+ * The keys of [now] that stand elsewhere than in [before], when the ones both have come in another order. None when
+ * only one of them moved (a pin, which goes over the others) or cells just came or went.
+ */
+internal fun reordered(before: List<Any>, now: List<Any>): Set<Any> {
+    if (before.isEmpty()) return emptySet()
+    val here = now.toHashSet()
+    val there = before.toHashSet()
+    val old = before.filter { it in here }
+    val new = now.filter { it in there }
+    val at = old.indices.firstOrNull { old[it] != new[it] } ?: return emptySet()
+    if (old - old[at] == new - old[at] || old - new[at] == new - new[at]) return emptySet()
+    val places = before.withIndex().associate { (i, key) -> key to i }
+    return now.filterIndexedTo(HashSet()) { i, key -> places[key]?.let { it != i } == true }
+}
+
 /** The grid lays a view out, puts it back to its own place, and is done. */
 private const val SwitchFrames = 3
 
 /** An arriving name starts to show this far into the spring the old ones leave on. */
 private const val NameFrom = 0.88f
+
+/** Another order: how soon the words are gone, and how long the covers are left to cross without them. */
+private const val CrossingOutMs = 34
+private const val CrossingMs = 120L
 
 /**
  * A collection cell that is a grid card and a list row at once: [progress] 0
@@ -199,7 +241,22 @@ internal fun LibraryMorphCell(
     val arrival = remember { Animatable(if (metrics.switching) 0f else 1f) }
     val arrivalSpec = YoinMotion.fastEffectsSpec<Float>()
     LaunchedEffect(arrival) { if (arrival.value < 1f) arrival.animateTo(1f, arrivalSpec) }
-    val words = { ((arrival.value - NameFrom) / (1f - NameFrom)).coerceIn(0f, 1f) }
+    // In another order the cells cross each other: their words go first and are back as the covers land.
+    val key = LocalLibraryCellKey.current
+    val crossing = remember { Animatable(1f) }
+    val turn = metrics.reorders
+    val turnSeen = remember { intArrayOf(turn) }
+    LaunchedEffect(turn) {
+        val carried = turn != turnSeen[0] && !reducedMotion && key != null && key in metrics.carried
+        turnSeen[0] = turn
+        if (carried) {
+            // motion-allow: alpha alone, over in two frames, before the covers have gone far.
+            crossing.animateTo(0f, tween(CrossingOutMs))
+            delay(CrossingMs)
+        }
+        if (crossing.value < 1f) crossing.animateTo(1f, arrivalSpec)
+    }
+    val words = { ((arrival.value - NameFrom) / (1f - NameFrom)).coerceIn(0f, 1f) * crossing.value }
     // A cell starting to shrink lets its words go over a few frames, before they wait ([shrinkingWordsAlpha]).
     // [leftFor] is the width they are leaving for: until this effect has run, they still stand.
     val leave = remember { Animatable(0f) }
@@ -273,10 +330,13 @@ internal fun LibraryMorphCell(
         val gridHeight = (if (list) grid else own) + GridTextGap.roundToPx() + titleHeight + (gridSubPlaceable?.height ?: 0)
         val listTextHeight = titleHeight + (listSubPlaceable?.height ?: 0)
         val listTextTop = (thumb - listTextHeight) / 2
-        val textX = lerp(0f, (thumb + ListTextGap.roundToPx()).toFloat(), p).roundToInt()
+        // Beside the cover it is a gap away from the cover as it is just now: on a line of its own the first letters
+        // came back over a cover still wide. It changes over where it is hidden, as the title's width does.
+        val beside = p >= TitleSwap
+        val textX = if (beside) art + ListTextGap.roundToPx() else lerp(0f, (thumb + ListTextGap.roundToPx()).toFloat(), p).roundToInt()
         val textY = lerp(gridTextTop.toFloat(), listTextTop.toFloat(), p).roundToInt()
         fun centring(width: Int): Int =
-            if (centered) lerp(((grid - width) / 2).coerceAtLeast(0).toFloat(), 0f, p).roundToInt() else 0
+            if (centered && !beside) lerp(((grid - width) / 2).coerceAtLeast(0).toFloat(), 0f, p).roundToInt() else 0
 
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
