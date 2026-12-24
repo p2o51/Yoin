@@ -628,10 +628,11 @@ private fun primaryKey(row: InboxRowUi, host: InboxHost): CardKey = when {
         CardKey(YoinSymbols.Launch, stringResource(R.string.inbox_open_in_yoin), plays = row.accounts.isEmpty()) { host.open(row.id) }
     else -> {
         val account = row.accounts.firstOrNull { it.isActive } ?: row.accounts.firstOrNull()
+        val searching = account?.state is InboxAccountState.Searching
         CardKey(
             YoinSymbols.Refresh,
-            stringResource(R.string.inbox_match_not_found),
-            enabled = account != null && account.state !is InboxAccountState.Searching,
+            stringResource(if (searching) R.string.inbox_match_searching else R.string.inbox_match_not_found),
+            enabled = account != null && !searching,
         ) { account?.let { host.research(row.id, it.profileId) } }
     }
 }
