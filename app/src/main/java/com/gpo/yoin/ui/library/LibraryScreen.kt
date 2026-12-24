@@ -179,6 +179,9 @@ import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.component.doodle.EmptyStateDoodle
 import com.gpo.yoin.ui.component.doodle.doodleSize
+import com.gpo.yoin.ui.component.SearchFieldEnd
+import com.gpo.yoin.ui.component.SearchFieldLoaderSize
+import com.gpo.yoin.ui.component.SearchPlaceholder
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics

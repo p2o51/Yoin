@@ -21,9 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -51,10 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +68,7 @@ import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -431,40 +426,14 @@ private fun Modifier.combinedClickableCompat(label: String, onClick: () -> Unit)
 
 @Composable
 private fun QueryField(query: String, onSearch: (String) -> Unit) {
-    var value by remember { mutableStateOf(TextFieldValue(query, TextRange(0, query.length))) }
+    val field = rememberTextFieldState(query)
     val focus = remember { FocusRequester() }
-    val style = MaterialTheme.typography.bodyLarge.copy(
-        color = MaterialTheme.colorScheme.onSurface,
-        fontWeight = FontWeight.SemiBold,
-    )
-    BasicTextField(
-        value = value,
-        onValueChange = { value = it },
-        singleLine = true,
-        textStyle = style,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch(value.text) }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        decorationBox = { field ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                if (value.text.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.share_elsewhere_search_hint),
-                        style = style.copy(fontWeight = FontWeight.Normal),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                field()
-            }
-        },
+    YoinSearchField(
+        field = field,
+        placeholder = stringResource(R.string.share_elsewhere_search_hint),
+        onSearch = onSearch,
+        modifier = Modifier.padding(top = 2.dp),
+        fieldModifier = Modifier.focusRequester(focus),
     )
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
