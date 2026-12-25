@@ -3,9 +3,11 @@ package com.gpo.yoin.ui.settings
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +30,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -52,8 +58,11 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
@@ -66,6 +75,7 @@ import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
+import kotlin.math.roundToInt
 
 // Shared building blocks for Settings and its service setup pages, after
 // Pixel Settings (Android 16 Expressive): a quiet primary label over a stack
@@ -140,31 +150,133 @@ internal fun SettingsGroup(
  * shaped by its position ([settingsSegmentShape]). When a row's position
  * changes (a row above or below comes or goes) its corners settle on the
  * spatial spring instead of snapping.
+ *
+ * A row that comes opens under the one above it, a row that goes closes
+ * there, still showing what it showed, and its gap goes with it
+ * (SettingsRowMotion.kt). Rows in another order are simply there: opaque cards
+ * passing over each other would cut their texts. So key rows that come and
+ * go, and let a row read the values it was built with. [rowsMove] false: a
+ * list typed into a search field just shows what matches.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsSegments(
     modifier: Modifier = Modifier,
+    rowsMove: Boolean = true,
     content: SettingsGroupScope.() -> Unit,
 ) {
     val items = SettingsGroupScope().apply(content).items
     val rowColor = settingsSurfaces().row
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-    ) {
-        items.forEachIndexed { index, item ->
-            key(item.key) {
-                val shape = animateShapeAsState(remember(index, items.size) { settingsSegmentShape(index, items.size) })
-                Surface(
-                    // Under the bar a segment breaks up (dots, the tide or the cookie lip); its text fades.
-                    modifier = Modifier.fillMaxWidth().seamDissolve(),
-                    shape = shape,
-                    color = if (item.paintsOwnSegment) Color.Transparent else rowColor,
-                ) {
-                    CompositionLocalProvider(LocalSettingsRowShape provides shape, content = item.content)
+    val state = rememberSettingsRows()
+    state.move = rowsMove
+    // Read here: a row that has closed is dropped on the next pass.
+    // What the pass itself turns is not read as state, or it would run twice.
+    val rows = key(state.gone) { Snapshot.withoutReadObservation { state.update(items, animate = state.animates) } }
+    val oneCard = state.oneCard
+    CompositionLocalProvider(LocalSettingsRows provides state) {
+        Layout(
+            modifier = modifier.fillMaxWidth(),
+            content = {
+                rows.forEach { row ->
+                    key(row.key) {
+                        SettingsSegment(
+                            row,
+                            row.item,
+                            // The corners of the row that goes become those of the one that comes.
+                            if (row in oneCard) state.cardStands.index else row.index,
+                            if (row in oneCard) state.cardStands.count else row.count,
+                            rowColor,
+                            cornersMove = state.animates && !state.reordered,
+                            swaps = row in oneCard,
+                            onGone = { state.gone++ },
+                        )
+                    }
                 }
+                oneCard.firstOrNull()?.shape?.let { Box(Modifier.seamDissolve().background(rowColor, it)) }
+            },
+        ) { measurables, constraints ->
+            val gap = ListItemDefaults.SegmentedGap.roundToPx()
+            val tops = FloatArray(rows.size)
+            var bottom = 0f
+            fun measure(i: Int) = measurables[i].measure(
+                constraints.copy(
+                    minWidth = 0,
+                    minHeight = 0,
+                    maxHeight = if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - bottom.roundToInt()).coerceAtLeast(0)
+                    } else {
+                        Constraints.Infinity
+                    },
+                ),
+            )
+            // Rows on one card all lie where the first of them does; its height goes from the one's to the other's.
+            val placeables = arrayOfNulls<Placeable>(rows.size)
+            var card: Placeable? = null
+            var cardTop = 0f
+            rows.forEachIndexed { i, row ->
+                if (placeables[i] != null) return@forEachIndexed
+                if (row !in oneCard) {
+                    tops[i] = bottom
+                    // A row's gap opens and closes with it, whichever row it is.
+                    placeables[i] = measure(i).also { bottom += it.height + gap * row.unfold.fraction }
+                    return@forEachIndexed
+                }
+                var height = 0f
+                var width = 0
+                var open = 0f
+                oneCard.forEach { on ->
+                    val at = rows.indexOf(on)
+                    tops[at] = bottom
+                    val placeable = measure(at)
+                    placeables[at] = placeable
+                    height += placeable.height * on.unfold.fraction
+                    width = maxOf(width, placeable.width)
+                    open += on.unfold.fraction
+                }
+                cardTop = bottom
+                card = measurables.getOrNull(rows.size)
+                    ?.measure(Constraints.fixed(constraints.constrainWidth(width), height.roundToInt()))
+                bottom += height + gap * open.coerceAtMost(1f)
             }
+            val height = constraints.constrainHeight((bottom - gap).roundToInt().coerceAtLeast(0))
+            layout(constraints.constrainWidth(placeables.maxOfOrNull { it?.width ?: 0 } ?: 0), height) {
+                // Placed first, it lies under the texts.
+                card?.placeRelative(0, cardTop.roundToInt())
+                placeables.forEachIndexed { i, placeable -> placeable?.placeRelative(0, tops[i].roundToInt()) }
+            }
+        }
+    }
+}
+
+/** One segment. [item], [index] and [count] are [row]'s as this pass has them; a leaving row keeps its last. */
+@Composable
+private fun SettingsSegment(
+    row: SettingsRowState,
+    item: SettingsGroupScope.Row,
+    index: Int,
+    count: Int,
+    rowColor: Color,
+    cornersMove: Boolean,
+    swaps: Boolean,
+    onGone: () -> Unit,
+) {
+    UnfoldEffect(row.unfold, onGone)
+    val shape = animateShapeAsState(remember(index, count) { settingsSegmentShape(index, count) }, cornersMove)
+    row.shape = shape
+    Surface(
+        // Under the bar a segment breaks up (dots, the tide or the cookie lip); its text fades.
+        modifier = Modifier.fillMaxWidth().then(if (swaps) Modifier else Modifier.endFade(row)).seamDissolve(),
+        shape = shape,
+        color = if (item.paintsOwnSegment || swaps) Color.Transparent else rowColor,
+    ) {
+        // Inside the segment: its corners are cut from the height it has right now.
+        val way = if (swaps) {
+            Modifier.unfolding(row.unfold, goneAt = if (row.unfold.shown) SwapComesAt else SwapGoneAt, whole = true)
+        } else {
+            Modifier.unfolding(row.unfold)
+        }
+        Box(modifier = way, propagateMinConstraints = true) {
+            CompositionLocalProvider(LocalSettingsRowShape provides shape, content = item.content)
         }
     }
 }
@@ -240,6 +352,8 @@ internal fun SettingsRowIcon(
  * One settings row: icon · title/summary · optional trailing control. [checked]: the row is a switch (its
  * trailing [androidx.compose.material3.Switch] draws it with `onCheckedChange = null`), so TalkBack hears
  * "Switch, on / off" on the whole row rather than a plain button.
+ *
+ * A [summary] that comes, goes or wraps to another number of lines takes the row's height with it.
  */
 @Composable
 internal fun SettingsItem(
@@ -257,45 +371,50 @@ internal fun SettingsItem(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val haptics = rememberYoinHaptics()
+    val rows = LocalSettingsRows.current ?: rememberSettingsRows()
+    val height = remember { SettingsRowHeight() }
+    if (trailing == null) height.trailing = 0
+    val heightSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val animates = remember(rows) { { rows.animates } }
+    // A line with another under it ends at its own bottom while it moves; one that had it still does.
+    val hadSummary = remember { booleanArrayOf(false) }
+    val hadDetail = remember { booleanArrayOf(false) }
+    if (summary != null || summaryContent != null) hadSummary[0] = true
+    if (summaryDetail != null) hadDetail[0] = true
     val row: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .followLines(height, least = SettingsRowMinHeight, padding = SettingsRowPadding)
                 .heightIn(min = SettingsRowMinHeight)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = SettingsRowPadding),
             horizontalArrangement = Arrangement.spacedBy(SettingsRowIconGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) leading() else SettingsRowIcon(icon, tone = iconTone)
-            Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f).reportHeight { height.text = it }.seamFade(),
+                // A summary line carries its own gap, so the two come and go as one.
+                verticalArrangement = Arrangement.spacedBy(if (summaryContent != null) SettingsRowLineGap else 0.dp),
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.glideHeight(height, height.title, heightSpec, clip = hadSummary[0] || hadDetail[0], animates),
                 )
                 if (summaryContent != null) {
                     summaryContent()
                 } else {
                     // Summaries wrap in full: no mid-page truncation (docs/design.md), and on a narrow phone
                     // in English two lines cut the Labs descriptions short.
-                    if (summary != null) {
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (summaryDetail != null) {
-                        Text(
-                            text = summaryDetail,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    SummaryLine(summary, height, height.summary, heightSpec, clip = hadDetail[0], animates)
+                    SummaryLine(summaryDetail, height, height.detail, heightSpec, clip = false, animates)
                 }
             }
             if (trailing != null) {
                 Row(
+                    modifier = Modifier.reportHeight { height.trailing = it },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = trailing,
@@ -326,8 +445,47 @@ internal fun SettingsItem(
     }
 }
 
+/** A line under a row's title; gone (null), it closes showing what it last said. */
+@Composable
+internal fun SummaryLine(
+    text: String?,
+    row: SettingsRowHeight,
+    line: SettingsRowLine,
+    spec: FiniteAnimationSpec<Float>,
+    clip: Boolean,
+    animates: () -> Boolean,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val unfold = remember { Unfold(shown = text != null) }
+    // Plain, not state: only the pass that writes it reads it.
+    val last = remember { arrayOf(text) }
+    if (text != null) last[0] = text
+    unfold.turn(text != null, animates())
+    UnfoldEffect(unfold)
+    val said = last[0]
+    if (said == null || !(unfold.shown || unfold.moving)) {
+        line.ahead = 0
+        return
+    }
+    Text(
+        text = said,
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+        modifier = Modifier
+            .unfolding(unfold, clip, line)
+            .padding(top = SettingsRowLineGap)
+            .glideHeight(row, line, spec, clip, animates),
+    )
+}
+
+/** Between a row's title and the lines under it. */
+private val SettingsRowLineGap = 2.dp
+
 /** Pixel / M3 two-line list row height. */
 internal val SettingsRowMinHeight = 72.dp
+
+/** Above and under what a row holds. */
+internal val SettingsRowPadding = 14.dp
 
 /** Icon column (40dp) to text, as in Pixel Settings and M3 list tokens. */
 internal val SettingsRowIconGap = 12.dp
@@ -464,23 +622,47 @@ internal fun SecretTextField(
  * [target], but when it changes the corners travel there on the spatial
  * spring (segments whose position changes, a row turning selected). Rounded
  * outlines lerp corner by corner; anything else swaps at the midpoint.
+ * [animate] false: they are simply there.
  */
 @Composable
-internal fun animateShapeAsState(target: Shape): Shape {
-    var from by remember { mutableStateOf(target) }
-    var to by remember { mutableStateOf(target) }
-    val progress = remember { Animatable(1f) }
+internal fun animateShapeAsState(target: Shape, animate: Boolean = true): Shape {
+    val shape = remember { MovingShape(target) }
     val spec = YoinMotion.spatialSpring<Float>()
-    LaunchedEffect(target) {
-        if (target == to) return@LaunchedEffect
+    if (!animate) shape.jumpTo(target)
+    LaunchedEffect(target) { shape.moveTo(target, spec) }
+    return shape
+}
+
+/** One shape for good: the outline reads how far it is as it is drawn, so its corners move without recomposing the row. */
+@Stable
+private class MovingShape(target: Shape) : Shape {
+    private var from by mutableStateOf(target)
+    private var to by mutableStateOf(target)
+    private val progress = Animatable(1f)
+
+    fun jumpTo(target: Shape) {
+        if (target == to) return
+        from = target
+        to = target
+    }
+
+    suspend fun moveTo(target: Shape, spec: FiniteAnimationSpec<Float>) {
+        if (target == to) {
+            progress.snapTo(1f)
+            return
+        }
         // Start from wherever the corners are right now.
         from = if (progress.value >= 1f) to else LerpShape(from, to, progress.value)
         to = target
         progress.snapTo(0f)
         progress.animateTo(1f, spec)
     }
-    val value = progress.value
-    return if (value >= 1f) to else LerpShape(from, to, value)
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val value = progress.value
+        val shape = if (value >= 1f) to else LerpShape(from, to, value)
+        return shape.createOutline(size, layoutDirection, density)
+    }
 }
 
 private class LerpShape(

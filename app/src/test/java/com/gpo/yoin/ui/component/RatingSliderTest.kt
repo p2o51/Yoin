@@ -23,10 +23,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -171,4 +173,29 @@ class RatingSliderTest {
         }
         assertEquals(1f, fill.fraction, 0.01f)
     }
+
+    /** Every frame of a bar coming up, a short one without its number and a long one with it, is the bar at rest. */
+    private fun assertComesUpAtRest(length: Dp) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                RatingSlider(rating = 8.4f, onRatingChange = {}, modifier = Modifier.height(length).testTag("bar"))
+            }
+        }
+        fun drawn() = rule.onNodeWithTag("bar").captureToImage().asAndroidBitmap()
+        val coming = List(6) {
+            rule.waitForIdle()
+            drawn().also { rule.mainClock.advanceTimeByFrame() }
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        val rest = drawn()
+        coming.forEachIndexed { frame, bar -> assertTrue("frame $frame is not the bar at rest", bar.sameAs(rest)) }
+    }
+
+    @Test
+    fun should_notFlashItsNumber_when_aShortBarAppears() = assertComesUpAtRest(140.dp)
+
+    @Test
+    fun should_showItsNumberAtOnce_when_aLongBarAppears() = assertComesUpAtRest(200.dp)
 }

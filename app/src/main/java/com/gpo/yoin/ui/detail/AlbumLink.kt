@@ -1,9 +1,5 @@
 package com.gpo.yoin.ui.detail
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,12 +36,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,13 +66,12 @@ import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.hideFully
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.notes.LocalNoteMentions
 import com.gpo.yoin.ui.notes.NoteDestination
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.launch
 
@@ -132,7 +125,7 @@ internal fun albumLinkRecords(notes: Int, ratings: Int, plays: Int, list: Boolea
 /**
  * The hint: a dashed outline in the shape of the "write a note" sticky (the page's placeholder language), the
  * link glyph, "You have 3 notes and a rating on another version", the other copy's name, and 不是同一张 / 链接起来.
- * It grows in when it first appears and folds away once answered, before the answer is sent.
+ * Answered, it takes no second tap; the page folds it away.
  */
 @Composable
 internal fun ScrapLinkHint(
@@ -144,105 +137,83 @@ internal fun ScrapLinkHint(
 ) {
     val hint = piece.hint
     val haptics = rememberYoinHaptics()
-    val shown = remember(hint.albumId) { MutableTransitionState(false).apply { targetState = true } }
-    var answer by remember(hint.albumId) { mutableStateOf<Boolean?>(null) }
-    val latestLink by rememberUpdatedState(onLink)
-    val latestDismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(shown.isIdle, shown.currentState, answer) {
-        val linked = answer ?: return@LaunchedEffect
-        if (shown.isIdle && !shown.currentState) {
-            if (linked) latestLink(hint.albumId) else latestDismiss(hint.albumId)
+    var answered by remember(hint.albumId) { mutableStateOf(false) }
+    val answer = { linked: Boolean ->
+        if (!answered) {
+            answered = true
+            if (linked) haptics.performConfirm() else haptics.performTick()
+            if (linked) onLink(hint.albumId) else onDismiss(hint.albumId)
         }
     }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        AnimatedVisibility(
-            visibleState = shown,
-            enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-            exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
-                YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        Column(
+            modifier = Modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .scrapLayer(piece.tilt, depth = 0.35f)
+                .seamFade()
+                .clip(StickyShape)
+                .dashedOutline(StickyShape, color = { colors.outline }, width = 1.5.dp, gap = 5.dp)
+                .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 420.dp)
-                    .fillMaxWidth()
-                    .scrapLayer(piece.tilt, depth = 0.35f)
-                    .seamFade()
-                    .clip(StickyShape)
-                    .dashedOutline(StickyShape, color = { colors.outline }, width = 1.5.dp, gap = 5.dp)
-                    .padding(start = 18.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        imageVector = YoinSymbols.Link,
-                        contentDescription = null,
-                        tint = colors.muted,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(18.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(
-                                R.string.detail_album_link_hint,
-                                albumLinkRecords(hint.notes, hint.ratings, hint.plays),
-                            ),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = listOfNotNull(
-                                hint.name,
-                                hint.artist.takeIf(String::isNotBlank),
-                                hint.year?.toString(),
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.muted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
-                Row(
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    imageVector = YoinSymbols.Link,
+                    contentDescription = null,
+                    tint = colors.muted,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = {
-                            if (answer == null) {
-                                haptics.performTick()
-                                answer = false
-                                shown.targetState = false
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.ink),
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Text(stringResource(R.string.detail_album_link_dismiss))
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    YoinFilledTonalButton(
-                        onClick = {
-                            if (answer == null) {
-                                haptics.performConfirm()
-                                answer = true
-                                shown.targetState = false
-                            }
-                        },
-                        // The listener's own colour family (the review's paper): linking joins their records.
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colors.review,
-                            contentColor = colors.onReview,
+                        .padding(top = 2.dp)
+                        .size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(
+                            R.string.detail_album_link_hint,
+                            albumLinkRecords(hint.notes, hint.ratings, hint.plays),
                         ),
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Text(stringResource(R.string.detail_album_link_action))
-                    }
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            hint.name,
+                            hint.artist.takeIf(String::isNotBlank),
+                            hint.year?.toString(),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { answer(false) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.ink),
+                    modifier = Modifier.handPointer(),
+                ) {
+                    Text(stringResource(R.string.detail_album_link_dismiss))
+                }
+                Spacer(Modifier.width(4.dp))
+                YoinFilledTonalButton(
+                    onClick = { answer(true) },
+                    // The listener's own colour family (the review's paper): linking joins their records.
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.review,
+                        contentColor = colors.onReview,
+                    ),
+                    modifier = Modifier.handPointer(),
+                ) {
+                    Text(stringResource(R.string.detail_album_link_action))
                 }
             }
         }
@@ -358,11 +329,11 @@ internal fun AlbumLinkPickerSheet(
     val pickThenLeave: (String) -> Unit = { albumId ->
         if (!leaving) {
             leaving = true
-            scope.launch { sheetState.hide() }.invokeOnCompletion { onPick(albumId) }
+            scope.launch { sheetState.hideFully() }.invokeOnCompletion { onPick(albumId) }
         }
     }
     YoinModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!leaving) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = {

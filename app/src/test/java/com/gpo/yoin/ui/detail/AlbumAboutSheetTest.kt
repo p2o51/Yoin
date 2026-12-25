@@ -1,7 +1,11 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +50,38 @@ class AlbumAboutSheetTest {
         rule.onNodeWithText("Generate with Gemini").performClick()
         rule.onNodeWithText("Gemini had nothing new").assertIsDisplayed()
         assertEquals(listOf<ScrapEdit>(ScrapEdit.RegenerateAlbumAbout), edits)
+    }
+
+    @Test
+    fun should_openTheAnswerInTheCardThatWaited() {
+        var gemini by mutableStateOf(ScrapGemini(albumAsking = listOf("Who played the organ?")))
+        var about by mutableStateOf(ScrapPiece.AlbumAbout(text = "A record.", pending = false, tilt = 0f))
+        rule.setContent {
+            YoinTheme(darkTheme = false) {
+                AlbumAboutSheetBody(
+                    albumName = "Harbor Lights",
+                    about = about,
+                    credits = emptyList(),
+                    colors = rememberScrapbookColors(MaterialTheme.colorScheme),
+                    gemini = gemini,
+                    onEdit = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        val question = rule.onNodeWithText("Who played the organ?")
+        val at = question.getUnclippedBoundsInRoot().top
+        rule.mainClock.autoAdvance = false
+        // The answer lands a moment before the question stops waiting.
+        about = about.copy(asks = listOf(AlbumAboutAsk("Who played the organ?", "The organ", "A borrowed pump organ.")))
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        gemini = ScrapGemini()
+        repeat(60) {
+            rule.mainClock.advanceTimeByFrame()
+            question.assertExists()
+            assertEquals(at, question.getUnclippedBoundsInRoot().top)
+        }
+        rule.onNodeWithText("A borrowed pump organ.").assertIsDisplayed()
     }
 
     @Test

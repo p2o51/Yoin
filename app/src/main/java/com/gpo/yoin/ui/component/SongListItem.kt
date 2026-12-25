@@ -77,6 +77,7 @@ fun SongListItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     var showUnavailableReason by remember { mutableStateOf(false) }
+    val noteTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     val titleColor by animateColorAsState(
         targetValue = if (isCurrentTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         animationSpec = YoinMotion.effectsSpring(),
@@ -186,14 +187,11 @@ fun SongListItem(
                             modifier = Modifier.padding(start = ExplicitBadgeGap),
                         )
                     }
-                    if (hasNote) {
-                        Icon(
-                            imageVector = YoinSymbols.Note,
-                            contentDescription = stringResource(R.string.cmp_song_cd_has_note),
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                            modifier = Modifier.padding(start = 6.dp).size(12.dp),
-                        )
-                    }
+                    NoteMarker(
+                        visible = hasNote,
+                        description = stringResource(R.string.cmp_song_cd_has_note),
+                        tint = { noteTint },
+                    )
                 }
                 MetaLine(
                     groups = buildList {

@@ -13,7 +13,6 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -34,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -70,6 +71,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.blend.AddToBlendSheet
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.QueueEditActions
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.showYoinSnackbar
@@ -464,17 +466,19 @@ fun NowPlayingOverlayHost(
     }
 
     // ── Background scrim ─────────────────────────────────────────────────
-    val scrimAlpha by animateFloatAsState(
+    // Its fade is read in draw: read here, every frame of the rise and the fall recomposed the whole host.
+    val scrimAlpha = animateFloatAsState(
         targetValue = if (expanded) 0.5f else 0f,
         animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
         label = "scrimAlpha",
     )
-    if (scrimAlpha > 0f) {
+    val scrimUp by remember { derivedStateOf { scrimAlpha.value > 0f } }
+    if (scrimUp) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = 1f - inkDeparture.value }
-                .background(Color.Black.copy(alpha = scrimAlpha)),
+                .drawBehind { drawRect(Color.Black.copy(alpha = scrimAlpha.value.coerceIn(0f, 1f))) },
         )
     }
 
@@ -1052,12 +1056,12 @@ fun BoxScope.NowPlayingAccessories(
     }
 
     val keepSheet by viewModel.keepSheet.collectAsState()
-    keepSheet?.let { keep ->
+    SheetPresence(keepSheet) { keep ->
         TemporaryKeepSheet(keep = keep, onKeep = viewModel::keep, onDismiss = viewModel::closeKeep)
     }
 
     val addToBlendTarget by container.blendQuickAdd.pendingTarget.collectAsState()
-    addToBlendTarget?.let { target ->
+    SheetPresence(addToBlendTarget) { target ->
         AddToBlendSheet(
             target = target,
             container = container,
@@ -1151,7 +1155,17 @@ private fun ShareSheetRequestHost(
     onMessage: (String) -> Unit,
     container: AppContainer,
 ) {
-    val request = host.request ?: return
+    SheetPresence(host.request) { request -> RequestedShareSheet(request, host, sources, onMessage, container) }
+}
+
+@Composable
+private fun RequestedShareSheet(
+    request: ShareRequest,
+    host: ShareSheetHost,
+    sources: ShareSources,
+    onMessage: (String) -> Unit,
+    container: AppContainer,
+) {
     val resources = LocalContext.current.resources
     // Frozen on the host when first read: a rotation redraws the same image, not the playhead's new line.
     val content = remember(request) {

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.theme.YoinTheme
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -22,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 /** The playlist rows wear the album row's note marker on the songs that carry a note. */
 @RunWith(RobolectricTestRunner::class)
@@ -74,6 +76,7 @@ class PlaylistTrackNoteMarkerTest {
             }
         }
         rule.waitForIdle()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1)) // the page has long loaded
         val bare = titleWidth(title)
 
         rule.mainClock.autoAdvance = false

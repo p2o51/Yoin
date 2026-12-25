@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
@@ -23,13 +23,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,9 +46,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.component.LocalSheetPresence
+import com.gpo.yoin.ui.component.SelfLeaving
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.hideFully
+import com.gpo.yoin.ui.component.risingWithKeyboard
+import com.gpo.yoin.ui.component.sheetImeInsets
 import com.gpo.yoin.ui.detail.findActivityOrNull
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -105,62 +111,70 @@ internal fun NewNameSheet(
     val trimmed = name.trim()
     val focus = remember { FocusRequester() }
     val wide = LocalYoinWindowInfo.current.isWidthAtLeastMedium
+    // Closing, by 创建 or Esc: nothing else closes it again, or makes the playlist twice.
+    val way = remember { SelfLeaving() }
     fun create() {
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty() || way.leaving) return
+        way.leaving = true
         haptics.performConfirm()
         val picked = trimmed
         // The sheet sinks first, then the playlist is made (and Library's toast says so).
-        scope.launch { sheetState.hide() }.invokeOnCompletion { onCreate(picked) }
+        scope.launch { sheetState.hideFully() }.invokeOnCompletion { onCreate(picked) }
     }
     // Esc from a hardware keyboard closes the sheet as back does (the sheet's window doesn't turn Esc into back).
     fun dismiss() {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
+        if (way.leaving) return
+        way.leaving = true
+        scope.launch { sheetState.hideFully() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
     }
-    YoinModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        sheetMaxWidth = if (wide) NewNameSheetWideWidth else BottomSheetDefaults.SheetMaxWidth,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = {
-            BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        },
-    ) {
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // Both edges used up, the sheet sinking on the release, so the release can't reach the page under it.
-                .onPreviewKeyEvent { event ->
-                    if (event.key != Key.Escape) return@onPreviewKeyEvent false
-                    if (event.type == KeyEventType.KeyUp) dismiss()
-                    true
-                }
-                .imePadding()
-                // A phone on its side has no room for the choice, the cover and a keyboard at once.
-                .then(if (choices.size > 1) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+    CompositionLocalProvider(LocalSheetPresence provides way) {
+        YoinModalBottomSheet(
+            // The scrim tapped on the way down: what closes it already is told when it is down.
+            onDismissRequest = { if (!way.leaving) onDismiss() },
+            sheetState = sheetState,
+            sheetMaxWidth = if (wide) NewNameSheetWideWidth else BottomSheetDefaults.SheetMaxWidth,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentWindowInsets = {
+                BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            },
         ) {
-            if (choices.size > 1) NewNameKindChoice(kind = kind, choices = choices, onKindChange = onKindChange)
-            NewNameTitleField(
-                value = name,
-                onValueChange = { name = it },
-                placeholder = stringResource(kind.titleRes),
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
-                onDone = ::create,
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
-            // In the sheet's own composition, so the field is attached when it is asked.
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                NewNameCover(name = name, kind = kind, modifier = Modifier.size(NewNameSheetCover))
-                Spacer(Modifier.weight(1f))
-                YoinButton(
-                    onClick = ::create,
-                    enabled = trimmed.isNotEmpty(),
-                    modifier = Modifier.handPointer(enabled = trimmed.isNotEmpty()),
-                ) {
-                    Text(stringResource(kind.createRes), style = MaterialTheme.typography.titleSmall)
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Both edges used up, the sheet sinking on the release, so the release can't reach the page under it.
+                    .onPreviewKeyEvent { event ->
+                        if (event.key != Key.Escape) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyUp) dismiss()
+                        true
+                    }
+                    .windowInsetsPadding(risingWithKeyboard(sheetState, way.leaving, sheetImeInsets()))
+                    // A phone on its side has no room for the choice, the cover and a keyboard at once.
+                    .then(if (choices.size > 1) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                if (choices.size > 1) NewNameKindChoice(kind = kind, choices = choices, onKindChange = onKindChange)
+                NewNameTitleField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = stringResource(kind.titleRes),
+                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Medium),
+                    onDone = ::create,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                // In the sheet's own composition, so the field is attached when it is asked.
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    NewNameCover(name = name, kind = kind, modifier = Modifier.size(NewNameSheetCover))
+                    Spacer(Modifier.weight(1f))
+                    YoinButton(
+                        onClick = ::create,
+                        enabled = trimmed.isNotEmpty(),
+                        modifier = Modifier.handPointer(enabled = trimmed.isNotEmpty()),
+                    ) {
+                        Text(stringResource(kind.createRes), style = MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
         }

@@ -46,6 +46,16 @@ fun YoinPullToRefreshBox(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    // The mark itself, for a place that keeps Material's plain one.
+    indicator: @Composable BoxScope.(PullToRefreshState) -> Unit = { state ->
+        PullToRefreshDefaults.LoadingIndicator(
+            state = state,
+            isRefreshing = isRefreshing,
+            modifier = Modifier.align(Alignment.TopCenter),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    },
     content: @Composable BoxScope.() -> Unit,
 ) {
     val settle = YoinMotion.spatialSpring<Float>()
@@ -57,15 +67,7 @@ fun YoinPullToRefreshBox(
         modifier = modifier,
         state = state,
         enabled = enabled,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = state,
-                isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        },
+        indicator = { indicator(state) },
         content = content,
     )
 }

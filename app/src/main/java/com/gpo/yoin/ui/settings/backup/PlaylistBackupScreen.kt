@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.settings.backup
 
+import androidx.compose.animation.core.animateFloatAsState
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
@@ -61,6 +62,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +81,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.backup.BackupTrack
 import com.gpo.yoin.data.inbox.InboxPlaylist
@@ -89,6 +92,7 @@ import com.gpo.yoin.data.backup.RestoreTarget
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -154,11 +158,16 @@ internal fun PlaylistBackupRoute(
         modifier = modifier,
         missingText = if (sharedPlaylist) stringResource(R.string.inbox_playlist_unreadable) else null,
     )
-    if (sheetOpen) {
+    // What the sheet is about, whole: a finished restore is put away as the sheet closes, and the sheet
+    // still shows it on its way down.
+    val shown = (uiState as? PlaylistBackupUiState.Content)?.backup
+        ?.takeIf { sheetOpen && restore != RestoreUiState.Idle }
+        ?.let { RestoreSheetSubject(restore, restoreSnapshot(it, restoreVersion), restoreVersion) }
+    SheetPresence(shown) { subject ->
         PlaylistRestoreSheet(
-            state = restore,
-            backup = (uiState as? PlaylistBackupUiState.Content)?.backup?.let { restoreSnapshot(it, restoreVersion) },
-            versionSince = restoreVersion,
+            state = subject.state,
+            backup = subject.backup,
+            versionSince = subject.versionSince,
             targets = targets,
             search = search,
             onChooseTarget = restoreTo,
@@ -174,6 +183,13 @@ internal fun PlaylistBackupRoute(
         )
     }
 }
+
+/** One showing of the restore sheet: how far the restore is, and the songs (of which version) it restores. */
+private data class RestoreSheetSubject(
+    val state: RestoreUiState,
+    val backup: PlaylistBackupRecord,
+    val versionSince: Long?,
+)
 
 /**
  * One backup (docs/playlist-transfer.md §7): where it came from and when,
@@ -302,6 +318,9 @@ internal fun PlaylistBackupScreen(
     }
 }
 
+/** The indicator grows in from, and goes back to, this share of its size. */
+private const val BackUpIndicatorScale = 0.8f
+
 private fun LazyListScope.backupBody(
     backup: PlaylistBackupRecord,
     nowMs: Long,
@@ -352,11 +371,33 @@ private fun LazyListScope.backupBody(
                     contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
                     modifier = Modifier.heightIn(min = 56.dp).handPointer(enabled = !backingUp).seamDissolve(),
                 ) {
-                    if (backingUp) {
-                        YoinLoadingIndicator(size = 24.dp)
-                    } else {
-                        Icon(YoinSymbols.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                        Text(stringResource(R.string.playlist_backup_now), modifier = Modifier.seamFade())
+                    // The label gives way to the indicator in its own place, and is gone before that comes: the button
+                    // keeps its width, and so does the one beside it. 1 is the label, -1 the indicator.
+                    val turn = animateFloatAsState(
+                        targetValue = if (backingUp) -1f else 1f,
+                        animationSpec = YoinMotion.handOverSpec(YoinMotion.FILL_IN_PLACE_MS),
+                        label = "backUpNow",
+                    )
+                    val spins by remember { derivedStateOf { turn.value < 0f } }
+                    Box(contentAlignment = Alignment.Center) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.graphicsLayer { alpha = turn.value.coerceAtLeast(0f) },
+                        ) {
+                            Icon(YoinSymbols.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                            Text(stringResource(R.string.playlist_backup_now), modifier = Modifier.seamFade())
+                        }
+                        if (spins) {
+                            YoinLoadingIndicator(
+                                size = 24.dp,
+                                modifier = Modifier.graphicsLayer {
+                                    val shown = -turn.value.coerceAtMost(0f)
+                                    alpha = shown
+                                    scaleX = lerp(BackUpIndicatorScale, 1f, shown)
+                                    scaleY = scaleX
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -401,7 +442,8 @@ private fun LazyListScope.backupBody(
                 SettingsGroup(title = stringResource(R.string.playlist_backup_section_restores)) {
                     // Newest first, like the backups themselves.
                     backup.restores.asReversed().forEachIndexed { index, record ->
-                        item(key = "restore-$index") { RestoreHistoryRow(record, nowMs) }
+                        // Counted from the oldest, so a new restore at the top is the only new row.
+                        item(key = "restore-${backup.restores.size - index}") { RestoreHistoryRow(record, nowMs) }
                     }
                 }
             }

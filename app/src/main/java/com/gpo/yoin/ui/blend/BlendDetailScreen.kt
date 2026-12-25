@@ -6,6 +6,8 @@
 
 package com.gpo.yoin.ui.blend
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,7 +62,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
+import com.gpo.yoin.data.blend.BlendBlockDetail
 import com.gpo.yoin.data.blend.BlendBlockKind
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.symbols.YoinSymbols
@@ -70,11 +73,13 @@ import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.SeamTop
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPullToRefreshBox
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
@@ -87,7 +92,9 @@ import com.gpo.yoin.ui.settings.SettingsBackButton
 import com.gpo.yoin.ui.settings.handoffProgress
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun BlendDetailRoute(
@@ -102,7 +109,9 @@ internal fun BlendDetailRoute(
     onOpenNowPlaying: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsState()
+    var deleting by remember(viewModel) { mutableStateOf<BlendDetailUiState.Content?>(null) }
+    val uiState = blendShownWhileDeleting(state, deleting)
     val context = LocalContext.current
     val currentOnBack by rememberUpdatedState(onBackClick)
     val currentOnMessage by rememberUpdatedState(onMessage)
@@ -128,7 +137,10 @@ internal fun BlendDetailRoute(
         onAddClick = { showPicker = true },
         onRefresh = viewModel::refresh,
         onRename = viewModel::rename,
-        onDelete = viewModel::delete,
+        onDelete = {
+            deleting = state as? BlendDetailUiState.Content
+            viewModel.delete()
+        },
         onToggleReorderMode = viewModel::toggleReorderMode,
         onMoveBlockByDelta = viewModel::moveBlockByDelta,
         onPlayTrackBlock = viewModel::playTrackBlock,
@@ -145,7 +157,7 @@ internal fun BlendDetailRoute(
         modifier = modifier,
     )
 
-    if (showPicker) {
+    SheetPresence(showPicker) {
         BlendPickerSheet(
             profileManager = profileManager,
             onAddTrack = viewModel::addTrackBlock,
@@ -184,12 +196,31 @@ internal fun BlendDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val content = uiState as? BlendDetailUiState.Content
+    val savedBlocks = content?.detail?.blocks.orEmpty()
     val title = content?.detail?.title ?: stringResource(R.string.blend_tab)
+    // A Blend is on the device and there within a frame or two: the page then simply has it. Only a load that takes
+    // longer shows the spinner, which then goes as any other state does.
+    val loading = uiState == BlendDetailUiState.Loading
+    val spinner = remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (!loading) return@LaunchedEffect
+        spinner.value = false
+        delay(SpinnerAfterMs)
+        spinner.value = true
+    }
+    val swapFrom = { wasLoading: Boolean -> if (wasLoading && !spinner.value) blendCut() else blendSwap() }
     val viewportTop = remember { mutableFloatStateOf(0f) }
     val headlineTop = remember { mutableFloatStateOf(Float.NaN) }
     val headlineHeight = remember { mutableFloatStateOf(1f) }
     val listState = rememberLazyListState()
     val haptics = rememberYoinHaptics()
+    val reorder = rememberBlendReorderState(listState, savedBlocks, onMoveBlockByDelta)
+    // The reorder button makes room for itself as the second block comes; reduced motion only fades it.
+    val fadeIn = YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+    val fadeOut = YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+    val reducedMotion = blendMotionReduced()
+    val roomIn = if (reducedMotion) fadeIn else fadeIn + YoinMotion.expandHorizontally(role = YoinMotionRole.Standard)
+    val roomOut = if (reducedMotion) fadeOut else fadeOut + YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard)
     var overflowOpen by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -216,96 +247,112 @@ internal fun BlendDetailScreen(
                         },
                         navigationIcon = { SettingsBackButton(onClick = onBackClick) },
                         actions = {
-                            if (content != null) {
-                                if (content.isReorderMode) {
-                                    TextButton(
-                                        onClick = {
-                                            haptics.performContextClick()
-                                            onToggleReorderMode()
-                                        },
-                                        modifier = Modifier.handPointer(),
-                                    ) {
-                                        Text(stringResource(R.string.blend_detail_reorder_done))
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = {
-                                            haptics.performContextClick()
-                                            onAddClick()
-                                        },
-                                        modifier = Modifier.handPointer(),
-                                    ) {
-                                        Icon(
-                                            imageVector = YoinSymbols.Add,
-                                            contentDescription = stringResource(R.string.blend_detail_add),
-                                        )
-                                    }
-                                    if (content.detail.blocks.size > 1) {
-                                        IconButton(
+                            AnimatedContent(
+                                targetState = blendTopActions(content),
+                                contentKey = { it?.reordering },
+                                transitionSpec = { swapFrom(initialState == null) },
+                                contentAlignment = Alignment.CenterEnd,
+                                label = "blendTopActions",
+                            ) { actions ->
+                                Row(
+                                    modifier = Modifier.leaving(isLeaving),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (actions == null) return@Row
+                                    if (actions.reordering) {
+                                        TextButton(
                                             onClick = {
-                                                haptics.performTick()
+                                                haptics.performContextClick()
                                                 onToggleReorderMode()
                                             },
                                             modifier = Modifier.handPointer(),
                                         ) {
-                                            Icon(
-                                                imageVector = YoinSymbols.DragHandle,
-                                                contentDescription = stringResource(R.string.blend_detail_reorder),
-                                            )
+                                            Text(stringResource(R.string.blend_detail_reorder_done))
                                         }
-                                    }
-                                    Box {
+                                    } else {
                                         IconButton(
                                             onClick = {
-                                                haptics.performTick()
-                                                overflowOpen = true
+                                                haptics.performContextClick()
+                                                onAddClick()
                                             },
                                             modifier = Modifier.handPointer(),
                                         ) {
                                             Icon(
-                                                imageVector = YoinSymbols.MoreVertical,
-                                                contentDescription = stringResource(R.string.blend_menu_more),
+                                                imageVector = YoinSymbols.Add,
+                                                contentDescription = stringResource(R.string.blend_detail_add),
                                             )
                                         }
-                                        DropdownMenu(
-                                            expanded = overflowOpen,
-                                            onDismissRequest = { overflowOpen = false },
+                                        AnimatedVisibility(
+                                            visible = actions.canReorder,
+                                            enter = roomIn,
+                                            exit = roomOut,
                                         ) {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.blend_menu_refresh)) },
-                                                leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
+                                            IconButton(
                                                 onClick = {
-                                                    overflowOpen = false
-                                                    onRefresh()
+                                                    haptics.performTick()
+                                                    onToggleReorderMode()
                                                 },
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.blend_menu_rename)) },
-                                                leadingIcon = { Icon(YoinSymbols.Edit, contentDescription = null) },
+                                                modifier = Modifier.handPointer(),
+                                            ) {
+                                                Icon(
+                                                    imageVector = YoinSymbols.DragHandle,
+                                                    contentDescription = stringResource(R.string.blend_detail_reorder),
+                                                )
+                                            }
+                                        }
+                                        Box {
+                                            IconButton(
                                                 onClick = {
-                                                    overflowOpen = false
-                                                    showRenameDialog = true
+                                                    haptics.performTick()
+                                                    overflowOpen = true
                                                 },
-                                            )
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = stringResource(R.string.blend_menu_delete),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        YoinSymbols.Delete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                onClick = {
-                                                    overflowOpen = false
-                                                    showDeleteDialog = true
-                                                },
-                                            )
+                                                modifier = Modifier.handPointer(),
+                                            ) {
+                                                Icon(
+                                                    imageVector = YoinSymbols.MoreVertical,
+                                                    contentDescription = stringResource(R.string.blend_menu_more),
+                                                )
+                                            }
+                                            DropdownMenu(
+                                                expanded = overflowOpen,
+                                                onDismissRequest = { overflowOpen = false },
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.blend_menu_refresh)) },
+                                                    leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
+                                                    onClick = {
+                                                        overflowOpen = false
+                                                        onRefresh()
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.blend_menu_rename)) },
+                                                    leadingIcon = { Icon(YoinSymbols.Edit, contentDescription = null) },
+                                                    onClick = {
+                                                        overflowOpen = false
+                                                        showRenameDialog = true
+                                                    },
+                                                )
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = stringResource(R.string.blend_menu_delete),
+                                                            color = MaterialTheme.colorScheme.error,
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            YoinSymbols.Delete,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        overflowOpen = false
+                                                        showDeleteDialog = true
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -319,192 +366,173 @@ internal fun BlendDetailScreen(
                 },
             ) { innerPadding ->
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                when (uiState) {
-                    BlendDetailUiState.Loading -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        YoinLoadingIndicator()
-                    }
-
-                    BlendDetailUiState.NotFound -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.blend_detail_not_found),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 32.dp),
-                        )
-                    }
-
-                    is BlendDetailUiState.Content -> {
-                        YoinPullToRefreshBox(
-                            isRefreshing = uiState.isRefreshing,
-                            onRefresh = {
-                                haptics.performTick()
-                                onRefresh()
-                            },
-                            enabled = !uiState.isReorderMode,
+                AnimatedContent(
+                    targetState = uiState,
+                    contentKey = { it::class },
+                    transitionSpec = { swapFrom(initialState == BlendDetailUiState.Loading) },
+                    label = "blendDetail",
+                    modifier = Modifier.fillMaxSize(),
+                ) { shown ->
+                    when (shown) {
+                        BlendDetailUiState.Loading -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            LazyColumn(
-                                state = listState,
-                                contentPadding = PaddingValues(
-                                    start = 16.dp,
-                                    top = 8.dp,
-                                    end = 16.dp,
-                                    bottom = navBottom + 96.dp,
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(if (uiState.isReorderMode) 8.dp else 2.dp),
+                            if (spinner.value) YoinLoadingIndicator()
+                        }
+
+                        BlendDetailUiState.NotFound -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.blend_detail_not_found),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 32.dp),
+                            )
+                        }
+
+                        is BlendDetailUiState.Content -> {
+                            YoinPullToRefreshBox(
+                                isRefreshing = shown.isRefreshing,
+                                onRefresh = {
+                                    haptics.performTick()
+                                    onRefresh()
+                                },
+                                enabled = !shown.isReorderMode,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .yoinPageContentWidth()
-                                    .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
-                                    .seamDissolveViewport(top = SeamTop.Chrome) { listState.seamScrolledPx() },
+                                    .leaving(isLeaving)
+                                    .padding(innerPadding),
                             ) {
-                                item(key = "blend-header") {
-                                    BlendDetailHeader(
-                                        content = uiState,
-                                        coverResolver = coverResolver,
-                                        nowMs = nowMs,
-                                        titleModifier = Modifier.onGloballyPositioned {
-                                            headlineTop.floatValue = it.positionInWindow().y
-                                            headlineHeight.floatValue = it.size.height.toFloat().coerceAtLeast(1f)
-                                        },
-                                        onPlayAll = onPlayAll,
-                                        onShufflePlay = onShufflePlay,
-                                        onAddClick = onAddClick,
-                                        modifier = Modifier.seamDissolve(),
-                                    )
+                                val blocks = reorder.arrange(shown.detail.blocks)
+                                val rows = remember(blocks, shown.isReorderMode, shown.expandedHiddenBlocks) {
+                                    blendDetailRows(blocks, shown.isReorderMode, shown.expandedHiddenBlocks)
                                 }
-
-                                if (uiState.isReorderMode) {
-                                    item(key = "blend-reorder-hint") {
-                                        Surface(
-                                            shape = YoinContainerShapes.Card,
-                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                                            tonalElevation = 0.dp,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(vertical = 4.dp)
-                                                .seamFade(),
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.blend_detail_reorder_hint),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            )
-                                        }
-                                    }
-
-                                    itemsIndexed(
-                                        items = uiState.detail.blocks,
-                                        key = { _, block -> "reorder:${block.id}" },
-                                    ) { index, block ->
-                                        BlendReorderBlockCard(
-                                            block = block,
-                                            canMoveUp = index > 0,
-                                            canMoveDown = index < uiState.detail.blocks.lastIndex,
-                                            onMoveUp = { onMoveBlockByDelta(block.id, -1) },
-                                            onMoveDown = { onMoveBlockByDelta(block.id, +1) },
+                                val turn = rememberBlendListTurn(shown.isReorderMode)
+                                LazyColumn(
+                                    state = listState,
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        top = 8.dp,
+                                        end = 16.dp,
+                                        bottom = navBottom + 96.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(if (shown.isReorderMode) 8.dp else 2.dp),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .yoinPageContentWidth()
+                                        .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
+                                        .seamDissolveViewport(top = SeamTop.Chrome) { listState.seamScrolledPx() },
+                                ) {
+                                    item(key = "blend-header") {
+                                        BlendDetailHeader(
+                                            content = shown,
+                                            coverResolver = coverResolver,
+                                            nowMs = nowMs,
+                                            titleModifier = Modifier.onGloballyPositioned {
+                                                headlineTop.floatValue = it.positionInWindow().y
+                                                headlineHeight.floatValue = it.size.height.toFloat().coerceAtLeast(1f)
+                                            },
+                                            onPlayAll = onPlayAll,
+                                            onShufflePlay = onShufflePlay,
+                                            onAddClick = onAddClick,
                                             modifier = Modifier.seamDissolve(),
                                         )
                                     }
-                                } else if (uiState.detail.blocks.isEmpty()) {
-                                    item(key = "blend-empty") {
-                                        BlendDetailEmptyBlocks(
-                                            onAddClick = onAddClick,
-                                            modifier = Modifier.padding(top = 28.dp),
-                                        )
-                                    }
-                                } else {
-                                    uiState.detail.blocks.forEach { block ->
-                                        when (block.kind) {
-                                            BlendBlockKind.TRACK -> {
-                                                item(key = "track-block:${block.id}") {
-                                                    BlendStandaloneTrackRow(
-                                                        block = block,
-                                                        coverResolver = coverResolver,
-                                                        isCurrentTrack = currentTrackId != null &&
-                                                            block.track?.id?.toString() == currentTrackId,
-                                                        onClick = {
-                                                            if (block.isAvailable) {
-                                                                onPlayTrackBlock(block.id)
-                                                            } else {
-                                                                onUnavailableClick()
-                                                            }
+
+                                    items(items = rows, key = { it.key }, contentType = { it::class }) { row ->
+                                        when (row) {
+                                            BlendDetailRow.ReorderHint -> BlendReorderHint(
+                                                // Its place is free sooner than the songs': only one block passes it.
+                                                modifier = blendItemMotion(),
+                                            )
+
+                                            BlendDetailRow.Empty -> BlendDetailEmptyBlocks(
+                                                onAddClick = onAddClick,
+                                                modifier = blendItemMotion(turn).padding(top = 28.dp),
+                                            )
+
+                                            is BlendDetailRow.Block -> {
+                                                val card = reorder.card(row.block.id)
+                                                Box(
+                                                    // In hand or landing, the card's own offset moves it.
+                                                    modifier = blendItemMotion(turn, glides = !card.raised)
+                                                        .zIndex(reorder.zIndex(row.block.id))
+                                                        .graphicsLayer { translationY = reorder.drawnOffset(row.block.id) },
+                                                ) {
+                                                    BlendItemFaces(
+                                                        showBack = shown.isReorderMode,
+                                                        front = {
+                                                            BlendBlockRow(
+                                                                block = row.block,
+                                                                coverResolver = coverResolver,
+                                                                currentTrackId = currentTrackId,
+                                                                onPlayTrackBlock = onPlayTrackBlock,
+                                                                onUnavailableClick = onUnavailableClick,
+                                                                onRemoveBlock = onRemoveBlock,
+                                                                onUnlinkPlaylistBlock = onUnlinkPlaylistBlock,
+                                                            )
                                                         },
-                                                        onRemove = { onRemoveBlock(block.id) },
-                                                        modifier = Modifier.seamDissolve(),
+                                                        back = {
+                                                            val index = blocks.indexOfFirst { it.id == row.block.id }
+                                                            BlendReorderBlockCard(
+                                                                block = row.block,
+                                                                reorder = reorder,
+                                                                canMoveUp = index > 0,
+                                                                canMoveDown = index < blocks.lastIndex,
+                                                                onMoveUp = {
+                                                                    reorder.passInFront(row.block.id)
+                                                                    onMoveBlockByDelta(row.block.id, -1)
+                                                                },
+                                                                onMoveDown = {
+                                                                    reorder.passInFront(row.block.id)
+                                                                    onMoveBlockByDelta(row.block.id, +1)
+                                                                },
+                                                                modifier = Modifier.seamDissolve(),
+                                                            )
+                                                        },
                                                     )
                                                 }
                                             }
 
-                                            BlendBlockKind.PLAYLIST -> {
-                                                item(key = "playlist-header:${block.id}") {
-                                                    BlendPlaylistBlockHeader(
-                                                        block = block,
-                                                        onUnlink = { onUnlinkPlaylistBlock(block.id) },
-                                                        onRemove = { onRemoveBlock(block.id) },
-                                                        modifier = Modifier.seamDissolve(),
-                                                    )
-                                                }
-                                                val visibleTracks = block.tracks.filterNot { it.isHidden }
-                                                val hiddenTracks = block.tracks.filter { it.isHidden }
-                                                items(
-                                                    items = visibleTracks,
-                                                    key = { item -> "playlist-track:${item.id}" },
-                                                ) { item ->
-                                                    BlendPlaylistTrackRow(
-                                                        item = item,
-                                                        coverResolver = coverResolver,
-                                                        isCurrentTrack = currentTrackId != null &&
-                                                            item.track.id.toString() == currentTrackId,
-                                                        onClick = {
-                                                            if (item.isPlayable) {
-                                                                onPlayPlaylistTrack(block.id, item.id)
-                                                            } else {
-                                                                onUnavailableClick()
-                                                            }
-                                                        },
-                                                        onSkip = { onSetPlaylistTrackHidden(item.id, true) },
-                                                        modifier = Modifier.seamDissolve(),
-                                                    )
-                                                }
-                                                if (hiddenTracks.isNotEmpty()) {
-                                                    val hiddenExpanded = block.id in uiState.expandedHiddenBlocks
-                                                    item(key = "playlist-hidden-toggle:${block.id}") {
-                                                        BlendHiddenTracksToggleRow(
-                                                            hiddenCount = hiddenTracks.size,
-                                                            expanded = hiddenExpanded,
-                                                            onToggle = { onToggleHiddenTracksVisible(block.id) },
-                                                            modifier = Modifier.seamFade(),
-                                                        )
-                                                    }
-                                                    if (hiddenExpanded) {
-                                                        items(
-                                                            items = hiddenTracks,
-                                                            key = { item -> "playlist-hidden:${item.id}" },
-                                                        ) { item ->
-                                                            BlendHiddenTrackRow(
-                                                                item = item,
-                                                                onRestore = { onSetPlaylistTrackHidden(item.id, false) },
-                                                                modifier = Modifier.seamFade(),
-                                                            )
+                                            is BlendDetailRow.PlaylistTrack -> {
+                                                val item = row.item
+                                                BlendPlaylistTrackRow(
+                                                    item = item,
+                                                    coverResolver = coverResolver,
+                                                    isCurrentTrack = currentTrackId != null &&
+                                                        item.track.id.toString() == currentTrackId,
+                                                    onClick = {
+                                                        if (item.isPlayable) {
+                                                            onPlayPlaylistTrack(row.blockId, item.id)
+                                                        } else {
+                                                            onUnavailableClick()
                                                         }
-                                                    }
-                                                }
+                                                    },
+                                                    onSkip = { onSetPlaylistTrackHidden(item.id, true) },
+                                                    modifier = blendItemMotion(turn).seamDissolve(),
+                                                )
                                             }
+
+                                            is BlendDetailRow.SkippedTrack -> BlendHiddenTrackRow(
+                                                item = row.item,
+                                                onRestore = { onSetPlaylistTrackHidden(row.item.id, false) },
+                                                modifier = blendItemMotion(turn).seamFade(),
+                                            )
+
+                                            is BlendDetailRow.SkippedToggle -> BlendHiddenTracksToggleRow(
+                                                hiddenCount = row.count,
+                                                expanded = row.expanded,
+                                                onToggle = { onToggleHiddenTracksVisible(row.blockId) },
+                                                modifier = blendItemMotion(turn).seamFade(),
+                                            )
                                         }
                                     }
                                 }
@@ -551,6 +579,72 @@ internal fun BlendDetailScreen(
                 onDelete()
             },
             onDismiss = { showDeleteDialog = false },
+        )
+    }
+}
+
+/** A load shorter than this shows no spinner. */
+private const val SpinnerAfterMs = 200L
+
+/** The top bar's actions; null while there is no Blend to act on. */
+private data class BlendTopActions(val reordering: Boolean, val canReorder: Boolean)
+
+private fun blendTopActions(content: BlendDetailUiState.Content?): BlendTopActions? = content?.let {
+    BlendTopActions(reordering = it.isReorderMode, canReorder = it.detail.blocks.size > 1)
+}
+
+/** A block in the list: a song's row, or a playlist's header. */
+@Composable
+private fun BlendBlockRow(
+    block: BlendBlockDetail,
+    coverResolver: BlendCoverResolver,
+    currentTrackId: String?,
+    onPlayTrackBlock: (blockId: String) -> Unit,
+    onUnavailableClick: () -> Unit,
+    onRemoveBlock: (blockId: String) -> Unit,
+    onUnlinkPlaylistBlock: (blockId: String) -> Unit,
+) {
+    when (block.kind) {
+        BlendBlockKind.TRACK -> BlendStandaloneTrackRow(
+            block = block,
+            coverResolver = coverResolver,
+            isCurrentTrack = currentTrackId != null && block.track?.id?.toString() == currentTrackId,
+            onClick = {
+                if (block.isAvailable) {
+                    onPlayTrackBlock(block.id)
+                } else {
+                    onUnavailableClick()
+                }
+            },
+            onRemove = { onRemoveBlock(block.id) },
+            modifier = Modifier.seamDissolve(),
+        )
+
+        BlendBlockKind.PLAYLIST -> BlendPlaylistBlockHeader(
+            block = block,
+            onUnlink = { onUnlinkPlaylistBlock(block.id) },
+            onRemove = { onRemoveBlock(block.id) },
+            modifier = Modifier.seamDissolve(),
+        )
+    }
+}
+
+@Composable
+private fun BlendReorderHint(modifier: Modifier = Modifier) {
+    Surface(
+        shape = YoinContainerShapes.Card,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+        tonalElevation = 0.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .seamFade(),
+    ) {
+        Text(
+            text = stringResource(R.string.blend_detail_reorder_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         )
     }
 }

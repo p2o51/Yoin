@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,33 +73,36 @@ internal fun NanoDiagnosticsPageContent(modifier: Modifier = Modifier) {
         )
 
         val current = report
-        SettingsGroup(title = stringResource(R.string.nano_diag_models_section)) {
-            if (current == null) {
-                item {
-                    SettingsItem(
-                        icon = YoinSymbols.Sparkle,
-                        title = stringResource(R.string.labs_nano_checking),
-                        trailing = { Spinner() },
-                    )
-                }
-            } else {
-                current.probes.forEach { probe ->
-                    item(key = probe.label) {
+        // The check's answer is the page loading, not rows moving: a group of its own, simply there.
+        key(current == null) {
+            SettingsGroup(title = stringResource(R.string.nano_diag_models_section)) {
+                if (current == null) {
+                    item {
                         SettingsItem(
-                            icon = when (probe.status) {
-                                NanoStatus.AVAILABLE -> YoinSymbols.Check
-                                NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> YoinSymbols.Download
-                                NanoStatus.UNAVAILABLE -> YoinSymbols.Error
-                            },
-                            title = probe.label,
-                            summary = stringResource(probe.status.labelRes()),
-                            summaryDetail = probe.baseModel ?: probe.error,
-                            trailing = if (checking) {
-                                { Spinner() }
-                            } else {
-                                null
-                            },
+                            icon = YoinSymbols.Sparkle,
+                            title = stringResource(R.string.labs_nano_checking),
+                            trailing = { Spinner() },
                         )
+                    }
+                } else {
+                    current.probes.forEach { probe ->
+                        item(key = probe.label) {
+                            SettingsItem(
+                                icon = when (probe.status) {
+                                    NanoStatus.AVAILABLE -> YoinSymbols.Check
+                                    NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> YoinSymbols.Download
+                                    NanoStatus.UNAVAILABLE -> YoinSymbols.Error
+                                },
+                                title = probe.label,
+                                summary = stringResource(probe.status.labelRes()),
+                                summaryDetail = probe.baseModel ?: probe.error,
+                                trailing = if (checking) {
+                                    { Spinner() }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -107,7 +111,7 @@ internal fun NanoDiagnosticsPageContent(modifier: Modifier = Modifier) {
         if (current != null) {
             SettingsGroup(title = stringResource(R.string.nano_diag_actions_section)) {
                 if (current.canDownload) {
-                    item {
+                    item(key = "download") {
                         NanoDownloadRow(
                             // Running, whoever started it: this row, or AICore already fetching a Stable variant.
                             downloading = downloading || current.downloadInFlight,
@@ -117,7 +121,7 @@ internal fun NanoDiagnosticsPageContent(modifier: Modifier = Modifier) {
                     }
                 }
                 if (current.anyAvailable) {
-                    item {
+                    item(key = "test") {
                         val result = test
                         SettingsItem(
                             icon = YoinSymbols.Send,
@@ -152,7 +156,7 @@ internal fun NanoDiagnosticsPageContent(modifier: Modifier = Modifier) {
                         )
                     }
                 }
-                item {
+                item(key = "check") {
                     SettingsItem(
                         icon = YoinSymbols.Refresh,
                         title = stringResource(R.string.labs_nano_check_again),
@@ -163,7 +167,7 @@ internal fun NanoDiagnosticsPageContent(modifier: Modifier = Modifier) {
                         },
                     )
                 }
-                item {
+                item(key = "aicore") {
                     SettingsItem(
                         icon = YoinSymbols.Launch,
                         title = stringResource(R.string.nano_diag_update_aicore),
@@ -171,7 +175,7 @@ internal fun NanoDiagnosticsPageContent(modifier: Modifier = Modifier) {
                         onClick = { openAiCoreInPlay(context) },
                     )
                 }
-                item {
+                item(key = "copy") {
                     SettingsItem(
                         icon = YoinSymbols.Copy,
                         title = stringResource(R.string.nano_diag_copy),

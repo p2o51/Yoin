@@ -36,14 +36,17 @@ import kotlinx.coroutines.withContext
 
 /**
  * Runs [block] on a frame clock that never moves more than
- * [PACED_FRAME_MAX_STEP_NANOS] between two frames: animations it starts (an
+ * [maxStepNanos] between two frames: animations it starts (an
  * [Animatable], `withFrameNanos`) are held, not skipped, by a late frame.
  * Nested calls share the outer pacing.
  */
-suspend fun <R> withPacedFrames(block: suspend CoroutineScope.() -> R): R {
+suspend fun <R> withPacedFrames(
+    maxStepNanos: Long = PACED_FRAME_MAX_STEP_NANOS,
+    block: suspend CoroutineScope.() -> R,
+): R {
     val clock = coroutineContext[MonotonicFrameClock]
     if (clock == null || clock is PacedFrameClock) return coroutineScope(block)
-    return withContext(PacedFrameClock(clock), block)
+    return withContext(PacedFrameClock(clock, maxStepNanos), block)
 }
 
 /**
@@ -110,3 +113,6 @@ internal class PacedFrameClock(
  * A frame or two dropped still reads at speed; a longer stall holds it.
  */
 const val PACED_FRAME_MAX_STEP_NANOS = 33_333_333L
+
+/** One frame at 60 Hz: for a spring so short that two frames of it at once already read as a jump. */
+const val PACED_FRAME_SINGLE_STEP_NANOS = 16_700_000L

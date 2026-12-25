@@ -5,7 +5,6 @@ package com.gpo.yoin.ui.navigation
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,9 +44,12 @@ import com.gpo.yoin.ui.component.BarPlaySplitActions
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.QueueSheet
+import com.gpo.yoin.ui.component.SheetPresence
+import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.desktop.DesktopBarActions
 import com.gpo.yoin.ui.desktop.DesktopBarTools
 import com.gpo.yoin.ui.desktop.DesktopFocus
@@ -80,8 +82,6 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.localizedForSheet
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -264,13 +264,13 @@ internal fun DesktopShellHost(
                         AnimatedContent(
                             targetState = paneTop ?: selectedSection,
                             contentKey = { if (it is DetailPaneRoute) "pane" else it },
-                            transitionSpec = {
-                                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                            },
+                            // One page, then the other, as on the narrower shell.
+                            transitionSpec = { TakingTurns },
                             label = "desktopStage",
                         ) { target ->
-                            if (target is DetailPaneRoute) panePage() else sectionPage(target as YoinSection)
+                            Box(takesTurns(ShellSectionSwapMs, reduced = false).fillMaxSize()) {
+                                if (target is DetailPaneRoute) panePage() else sectionPage(target as YoinSection)
+                            }
                         }
                         if (paneTop != null && paneBarActions != null) {
                             DesktopPagePlayActions(
@@ -372,18 +372,18 @@ internal fun DesktopShellHost(
     }
 
     val state = playing
-    if (showQueue && state != null) {
+    SheetPresence(state.takeIf { showQueue }) { shown ->
         QueueSheet(
-            queue = state.queue,
-            currentIndex = state.currentQueueIndex,
-            upcoming = state.upcomingQueue,
-            activityContext = state.activityContext,
-            isPlaying = state.isPlaying,
-            edit = state.queueEdit,
-            shuffling = state.playMode.shuffle,
+            queue = shown.queue,
+            currentIndex = shown.currentQueueIndex,
+            upcoming = shown.upcomingQueue,
+            activityContext = shown.activityContext,
+            isPlaying = shown.isPlaying,
+            edit = shown.queueEdit,
+            shuffling = shown.playMode.shuffle,
             onItemClick = { index ->
-                nowPlayingViewModel.skipToQueueItem(index)
                 showQueue = false
+                nowPlayingViewModel.skipToQueueItem(index)
             },
             editor = remember(nowPlayingViewModel) {
                 QueueEditActions(
@@ -395,7 +395,7 @@ internal fun DesktopShellHost(
             onDismiss = { showQueue = false },
         )
     }
-    if (showDevices) {
+    SheetPresence(showDevices) {
         DevicesSheet(
             providerId = devicesState.providerId,
             devices = devicesState.devices.localizedForSheet(),
