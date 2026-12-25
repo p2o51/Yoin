@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.component.pagePieceFace
 import com.gpo.yoin.ui.component.pointerPressPreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.ui.component.NoteMarkupText
@@ -9,8 +10,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -756,6 +755,7 @@ private fun AlbumDetailContent(
                     contentDescription = content.albumName,
                     modifier = Modifier
                         .fillMaxSize()
+                        .pagePieceFace()
                         .then(
                             if (barLayout == AlbumBarLayout.Compact || barLayout == AlbumBarLayout.Short) {
                                 // Opaque: it lies on the butterfly blocks, which a fade shows through it.
@@ -1592,9 +1592,9 @@ internal fun AlbumHeroMetaBlocks(
                 val shownTime = remember { mutableStateOf("") }.apply { labels?.let { value = it.second } }
                 AnimatedVisibility(
                     visible = labels != null,
-                    enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+                    enter = YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Top) +
                         YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-                    exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+                    exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Top) +
                         YoinMotion.fadeOut(role = YoinMotionRole.Standard),
                 ) {
                     // The gap rides inside the row so it grows in with it.
@@ -1984,7 +1984,7 @@ private fun AlbumWideOverview(
                 ExpressiveMediaArtwork(
                     model = content.coverArtUrl,
                     contentDescription = content.albumName,
-                    modifier = Modifier.size(AlbumWideCoverSide),
+                    modifier = Modifier.size(AlbumWideCoverSide).pagePieceFace(),
                     shape = YoinArtworkShapes.Hero,
                     fallbackIcon = YoinSymbols.Album,
                     border = null,

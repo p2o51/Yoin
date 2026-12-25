@@ -58,7 +58,6 @@
     <string name="cmp_playlist_saved_in">已收进</string>
     <string name="cmp_playlist_new">新建播放列表</string>
     <string name="cmp_playlist_find">查找播放列表</string>
-    <string name="cmp_playlist_clear_find">清除搜索</string>
     <string name="cmp_playlist_sort_recent">最近更新</string>
     <string name="cmp_playlist_liked_songs">喜欢的歌曲</string>
     <string name="cmp_playlist_favorites">收藏</string>

@@ -72,6 +72,22 @@ class FocusInkTransitionTest {
     }
 
     @Test
+    fun should_drawTheInkBackEvenly_when_leaving() {
+        fun fronts(e: Float): FloatArray {
+            val en = focusEntry(e, outward = true)
+            return focusEntryFronts(en, focusEntryRect(rest, full, en), 412f, 915f)
+        }
+        val both = (0..100).map { fronts(it / 100f) }
+        both.forEachIndexed { i, f -> assertTrue("damp ahead of ink at $i", f[0] >= f[1]) }
+        val steps = both.zipWithNext { a, b -> b[1] - a[1] }
+        assertTrue("one way: $steps", steps.all { it >= 0f })
+        assertTrue("no leap: ${steps.max()} of ${steps.average()}", steps.max() < 1.6f * steps.average())
+        // Both ends are the entry's own.
+        assertEquals(focusEntry(1f).ink, focusEntry(1f, outward = true).ink, 0f)
+        assertEquals(0f, focusEntry(0f, outward = true).ink, 0f)
+    }
+
+    @Test
     fun should_surfaceALineWithTheInk_butNeverWaitForAFarFront() {
         val line = FocusLineState(
             index = 3, rel = 0, cur = 1f, scale = 1f, y = 500f, yCenter = 520f, soak = 0f, start = 0f, entry = 0f,

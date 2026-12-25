@@ -108,7 +108,8 @@ class AboutMotionRenders {
                             color = colors.muted,
                             modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
                         )
-                        piece?.let { shown ->
+                        // Folding in as the paper has it (ScrapbookPaper).
+                        FoldColumn(items = listOfNotNull(piece), itemKey = { it.key }) { shown, _ ->
                             AlbumAboutCard(
                                 piece = shown,
                                 albumName = "玻璃果园",

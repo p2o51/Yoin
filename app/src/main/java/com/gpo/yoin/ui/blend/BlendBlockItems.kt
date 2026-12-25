@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.blend
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,9 +25,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,11 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendBlockDetail
 import com.gpo.yoin.data.blend.BlendBlockKind
@@ -55,13 +57,18 @@ import com.gpo.yoin.data.blend.BlendUnavailableReason
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.CoverSizes
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.symbols.LocalSymbolMotion
+import com.gpo.yoin.symbols.rememberExpandSymbolPainter
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.withTabularFigures
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Horizontal divider section header for a followed `PLAYLIST` block:
@@ -77,6 +84,7 @@ internal fun BlendPlaylistBlockHeader(
 ) {
     val haptics = rememberYoinHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
+    val menuPick = rememberBlendMenuPick()
     val unavailable = block.unavailableReason != null
 
     Column(
@@ -120,6 +128,7 @@ internal fun BlendPlaylistBlockHeader(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.blendFaceTitle(),
                 )
             },
             badge = {
@@ -158,12 +167,13 @@ internal fun BlendPlaylistBlockHeader(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
+                        menuPick.RunsWhenMenuIsGone()
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.blend_block_unlink)) },
                             leadingIcon = { Icon(YoinSymbols.Link, contentDescription = null) },
                             onClick = {
                                 menuExpanded = false
-                                onUnlink()
+                                menuPick.pick(onUnlink)
                             },
                         )
                         DropdownMenuItem(
@@ -182,7 +192,7 @@ internal fun BlendPlaylistBlockHeader(
                             },
                             onClick = {
                                 menuExpanded = false
-                                onRemove()
+                                menuPick.pick(onRemove)
                             },
                         )
                     }
@@ -293,6 +303,7 @@ internal fun BlendPlaylistTrackRow(
 ) {
     val haptics = rememberYoinHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
+    val menuPick = rememberBlendMenuPick()
     val unavailable = item.unavailableReason != null || !item.isPlayable
 
     BlendTrackRowFrame(
@@ -330,12 +341,13 @@ internal fun BlendPlaylistTrackRow(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    menuPick.RunsWhenMenuIsGone()
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.blend_block_skip_track)) },
                         leadingIcon = { Icon(YoinSymbols.VisibilityOff, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
-                            onSkip()
+                            menuPick.pick(onSkip)
                         },
                     )
                 }
@@ -354,6 +366,8 @@ internal fun BlendHiddenTracksToggleRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
+    // The chevron folds over without the symbol's own bounce: this is a tool row.
+    val symbolMotion = LocalSymbolMotion.current.copy(spatial = YoinMotion.spatialSpring())
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -368,7 +382,7 @@ internal fun BlendHiddenTracksToggleRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            imageVector = if (expanded) YoinSymbols.ChevronUp else YoinSymbols.ChevronDown,
+            painter = rememberExpandSymbolPainter(expanded, symbolMotion),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(16.dp),
@@ -445,6 +459,7 @@ internal fun BlendStandaloneTrackRow(
 ) {
     val haptics = rememberYoinHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
+    val menuPick = rememberBlendMenuPick()
     val unavailable = !block.isAvailable
 
     BlendTrackRowFrame(
@@ -488,6 +503,7 @@ internal fun BlendStandaloneTrackRow(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                 ) {
+                    menuPick.RunsWhenMenuIsGone()
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -504,7 +520,7 @@ internal fun BlendStandaloneTrackRow(
                         },
                         onClick = {
                             menuExpanded = false
-                            onRemove()
+                            menuPick.pick(onRemove)
                         },
                     )
                 }
@@ -514,14 +530,26 @@ internal fun BlendStandaloneTrackRow(
     )
 }
 
+/** A finger that has not moved for this long has stopped (Compose's own rule for a fling). */
+private const val FingerStoppedMs = 40L
+
+/** Tells [onLift] the time of every finger going up, before the gesture it ends hears of it. */
+private suspend fun PointerInputScope.eachLift(onLift: (uptimeMillis: Long) -> Unit) = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (it.changedToUp()) onLift(it.uptimeMillis) }
+    }
+}
+
 /**
  * Compact block card used in Reorder mode (`歌单 — 歌曲 — 歌曲 — 歌单`).
  * Supports both vertical drag on the drag handle and one-tap up/down arrow controls,
- * using flat tonal emphasis (no drop shadows while dragging).
+ * using flat tonal emphasis (no drop shadows while dragging). [reorder] owns the drag: the list item
+ * around the card moves, not the card in it.
  */
 @Composable
 internal fun BlendReorderBlockCard(
     block: BlendBlockDetail,
+    reorder: BlendReorderState,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -529,9 +557,18 @@ internal fun BlendReorderBlockCard(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
-    var dragOffsetY by remember(block.id) { mutableFloatStateOf(0f) }
-    var rowHeightPx by remember { mutableIntStateOf(1) }
-    var activeDrag by remember(block.id) { mutableStateOf(false) }
+    var held by remember(block.id) { mutableStateOf(false) }
+    // Scrolled away, or reorder mode closed, with the card in hand: it lands where it is.
+    DisposableEffect(reorder, block.id) { onDispose { reorder.drop(block.id) } }
+    val container by animateColorAsState(
+        targetValue = if (held) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "blendReorderCard",
+    )
 
     val subtitle = when (block.kind) {
         BlendBlockKind.PLAYLIST -> pluralStringResource(
@@ -544,17 +581,9 @@ internal fun BlendReorderBlockCard(
 
     Surface(
         shape = YoinContainerShapes.Card,
-        color = if (activeDrag) {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        color = container,
         tonalElevation = 0.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .zIndex(if (activeDrag) 1f else 0f)
-            .graphicsLayer { translationY = dragOffsetY }
-            .onSizeChanged { rowHeightPx = it.height.coerceAtLeast(1) },
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
@@ -566,35 +595,40 @@ internal fun BlendReorderBlockCard(
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .pointerInput(block.id, canMoveUp, canMoveDown) {
-                        detectDragGestures(
-                            onDragStart = {
-                                activeDrag = true
-                                haptics.performTick()
-                            },
-                            onDragEnd = {
-                                activeDrag = false
-                                dragOffsetY = 0f
-                            },
-                            onDragCancel = {
-                                activeDrag = false
-                                dragOffsetY = 0f
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffsetY += dragAmount.y
-                                val threshold = rowHeightPx * 0.6f
-                                if (dragOffsetY > threshold && canMoveDown) {
-                                    dragOffsetY -= rowHeightPx
-                                    haptics.performTick()
-                                    onMoveDown()
-                                } else if (dragOffsetY < -threshold && canMoveUp) {
-                                    dragOffsetY += rowHeightPx
-                                    haptics.performTick()
-                                    onMoveUp()
-                                }
-                            },
-                        )
+                    .pointerInput(reorder, block.id) {
+                        // The handle goes with the finger, so the speed is read off the way made, not off its places.
+                        val speed = VelocityTracker()
+                        var way = 0f
+                        var movedAt = 0L
+                        var liftedAt = 0L
+                        coroutineScope {
+                            launch { eachLift { liftedAt = it } }
+                            detectDragGestures(
+                                onDragStart = {
+                                    held = true
+                                    way = 0f
+                                    speed.resetTracking()
+                                    reorder.grab(block.id)
+                                },
+                                onDragEnd = {
+                                    held = false
+                                    // Held still before it let go, the finger has no speed left to hand over.
+                                    val stopped = liftedAt - movedAt > FingerStoppedMs
+                                    reorder.drop(block.id, if (stopped) 0f else speed.calculateVelocity().y)
+                                },
+                                onDragCancel = {
+                                    held = false
+                                    reorder.drop(block.id)
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    way += dragAmount.y
+                                    movedAt = change.uptimeMillis
+                                    speed.addPosition(change.uptimeMillis, Offset(0f, way))
+                                    reorder.drag(block.id, dragAmount.y)
+                                },
+                            )
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -628,6 +662,7 @@ internal fun BlendReorderBlockCard(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.blendFaceTitle(),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -739,6 +774,7 @@ private fun BlendTrackRowFrame(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.blendFaceTitle(),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

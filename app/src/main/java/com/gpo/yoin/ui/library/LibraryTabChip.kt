@@ -3,14 +3,17 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
@@ -25,6 +28,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -42,7 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -50,7 +58,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
@@ -117,6 +124,8 @@ internal fun LibraryTabChip(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     trailingShown: Boolean = false,
     restContainer: Color = Color.Unspecified,
+    // How much of the accent's container it takes for a moment (a cover from the Inbox landing in it), 0 to 1.
+    glow: () -> Float = { 0f },
 ) {
     val split = selected && parts != null
     partsVisibility.targetState = split
@@ -142,29 +151,32 @@ internal fun LibraryTabChip(
         animationSpec = YoinMotion.effectsSpring(),
         label = "libraryTabContent",
     )
-    // Reduced motion: the pill takes its shape at once (its colours still cross-fade).
+    // Reduced motion: the pill takes its shape at once, in the frame its parts come in (a snap would be a frame
+    // late), and keeps it until the frame they leave, one after the tap; its colours still cross-fade.
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    val shapeSpec = if (reduced) snap() else YoinMotion.spatialSpring<Dp>()
+    val splitShape = split || (reduced && partsVisibility.currentState)
+    val cornerTarget = if (splitShape) SplitCorner else ChipCorner
+    val nameEndTarget = when {
+        splitShape -> 4.dp
+        trailingShown -> 8.dp
+        else -> 16.dp
+    }
     val corner by animateDpAsState(
-        targetValue = if (split) SplitCorner else ChipCorner,
-        animationSpec = shapeSpec,
+        targetValue = cornerTarget,
+        animationSpec = if (reduced) snap() else YoinMotion.spatialSpring(),
         label = "libraryTabCorner",
     )
     val nameEnd by animateDpAsState(
-        targetValue = when {
-            split -> 4.dp
-            trailingShown -> 8.dp
-            else -> 16.dp
-        },
-        animationSpec = shapeSpec,
+        targetValue = nameEndTarget,
+        animationSpec = if (reduced) snap() else YoinMotion.spatialSpring(),
         label = "libraryTabNameEnd",
     )
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(corner)
+    val shape = RoundedCornerShape(if (reduced) cornerTarget else corner)
     Surface(
         shape = shape,
-        color = container,
-        contentColor = content,
+        color = lerp(container, scheme.primaryContainer, glow().coerceIn(0f, 1f)),
+        contentColor = lerp(content, scheme.onPrimaryContainer, glow().coerceIn(0f, 1f)),
         // A 48dp touch target around the 44dp chip, as the buttons the chips were before.
         modifier = modifier.minimumInteractiveComponentSize().heightIn(min = LibraryTabChipHeight),
     ) {
@@ -182,14 +194,14 @@ internal fun LibraryTabChip(
                         onClick = onClick,
                     )
                     .handPointer()
-                    .padding(start = 16.dp, end = nameEnd),
+                    .padding(start = 16.dp, end = if (reduced) nameEndTarget else nameEnd),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = label,
                     // A Latin name among CJK ones (Blend between 收件箱 and 播放列表) is set to their size by eye.
                     style = MaterialTheme.typography.labelLarge.matchedAmongCjk(label),
-                    fontWeight = if (split) FontWeight.SemiBold else null,
+                    fontWeight = if (splitShape) FontWeight.SemiBold else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -200,25 +212,54 @@ internal fun LibraryTabChip(
                 enter = if (reduced) {
                     EnterTransition.None
                 } else {
-                    YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
-                        YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+                    YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start)
                 },
                 exit = if (reduced) {
                     ExitTransition.None
                 } else {
-                    YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                    YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start)
                 },
             ) {
-                shownParts?.let { LibraryTabPartsRow(it) }
+                // The parts fade with the fold by their own colours' alpha. fadeOut would draw them through a layer
+                // of its own, made on the first frame of the fade: inside the row's edge-fade layer that frame
+                // showed the pill empty.
+                // Reduced motion has no fade at all: a snap from 0 would still leave the open pill empty for a frame.
+                val partsFade = if (reduced) {
+                    Modifier
+                } else {
+                    val partsAlpha = transition.animateFloat(
+                        { YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard) },
+                        label = "libraryTabPartsAlpha",
+                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+                    Modifier.graphicsLayer {
+                        alpha = partsAlpha.value
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+                }
+                shownParts?.let {
+                    // The check opening in one part and closing in another moves the pill's end: without a bounce.
+                    MaterialTheme(motionScheme = MotionScheme.standard()) {
+                        LibraryTabPartsRow(parts = it, modifier = partsFade)
+                    }
+                }
             }
         }
     }
 }
 
+private val PartLabelGap = 6.dp
+private val PartPadding = 10.dp
+
+/** The check of a part takes 4dp less than it is wide, the blank of its glyph either side ([PartLabelGap]). */
+private fun Modifier.partCheckRoom(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val room = 14.dp.roundToPx()
+    layout(room, placeable.height) { placeable.place((room - placeable.width) / 2, 0) }
+}
+
 /** The pill's parts after a ›: M3 Expressive filter chips, the one in use in the ink. */
 @Composable
-private fun LibraryTabPartsRow(parts: LibraryTabParts) {
+private fun LibraryTabPartsRow(parts: LibraryTabParts, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
@@ -226,16 +267,8 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
     // The tip page's phone (null in the app) picks a part without a click: it comes into view all the same.
     val demo = LocalDemoTargets.current
     val firstShown = remember { parts.selected }
-    val colors = FilterChipDefaults.filterChipColors(
-        containerColor = Color.Transparent,
-        labelColor = scheme.onPrimaryContainer,
-        iconColor = scheme.onPrimaryContainer,
-        selectedContainerColor = scheme.primary,
-        selectedLabelColor = scheme.onPrimary,
-        selectedLeadingIconColor = scheme.onPrimary,
-    )
     Row(
-        modifier = Modifier.padding(end = PartsInset),
+        modifier = modifier.padding(end = PartsInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(YoinSymbols.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -257,6 +290,25 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
                         )
                     }
                 }
+                // The ink goes from one part to the next as the chips' own does; the chip itself would swap it at once.
+                val ink by animateColorAsState(
+                    targetValue = if (on) scheme.primary else scheme.primary.copy(alpha = 0f),
+                    animationSpec = YoinMotion.effectsSpring(),
+                    label = "libraryPartInk",
+                )
+                val onInk by animateColorAsState(
+                    targetValue = if (on) scheme.onPrimary else scheme.onPrimaryContainer,
+                    animationSpec = YoinMotion.effectsSpring(),
+                    label = "libraryPartOnInk",
+                )
+                val colors = FilterChipDefaults.filterChipColors(
+                    containerColor = ink,
+                    labelColor = onInk,
+                    iconColor = onInk,
+                    selectedContainerColor = ink,
+                    selectedLabelColor = onInk,
+                    selectedLeadingIconColor = onInk,
+                )
                 FilterChip(
                     selected = on,
                     onClick = {
@@ -277,13 +329,18 @@ private fun LibraryTabPartsRow(parts: LibraryTabParts) {
                             Icon(
                                 YoinSymbols.Check,
                                 contentDescription = null,
-                                modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                modifier = Modifier.partCheckRoom().size(FilterChipDefaults.IconSize),
                             )
                         }
                     } else {
                         null
                     },
                     colors = colors,
+                    // The chip's own gap before the label is 8dp without a check and 4dp with one, and changes at
+                    // once while the check's room opens: the label hopped. One gap for both; the check's room and
+                    // the start padding make up for it, so both come to rest where M3 puts them.
+                    horizontalArrangement = FilterChipDefaults.horizontalArrangement(PartLabelGap),
+                    contentPadding = PaddingValues(horizontal = PartPadding),
                     // Flat on the pill: no lift on hover or press.
                     elevation = null,
                     border = null,

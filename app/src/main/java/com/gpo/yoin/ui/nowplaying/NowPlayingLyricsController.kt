@@ -14,10 +14,12 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.aiProviderNameText
+import com.gpo.yoin.ui.library.LibrarySearchCoordinator
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,6 +111,12 @@ internal class NowPlayingLyricsController(
         _lyricsTranslationSwitchOffers.asSharedFlow()
 
     private var lyricsSearchJob: Job? = null
+
+    /** The search an edit starts once the typing rests. */
+    private var lyricsTypingJob: Job? = null
+
+    /** What [lyricsSearchJob] asked for last; null when the same words are worth asking again (a source failed). */
+    private var searchedLyricsQuery: String? = null
 
     /**
      * The shared memory as the UI reads it. Kept apart from [_upNextSongId] so a prefetched entry
@@ -240,6 +248,7 @@ internal class NowPlayingLyricsController(
             onMessage(UiText.Res(R.string.np_msg_need_title_artist))
             return
         }
+        searchedLyricsQuery = null
         _lyricsSearchState.value = LyricsSearchState(
             isOpen = true,
             query = query,
@@ -249,50 +258,97 @@ internal class NowPlayingLyricsController(
         searchLyrics(query)
     }
 
+    /**
+     * The field's text: searched as it is typed, after Library's pause. The search already running goes on until the
+     * new one starts, which cancels it.
+     */
     fun updateLyricsSearchQuery(query: String) {
-        _lyricsSearchState.value = _lyricsSearchState.value.copy(
+        val state = _lyricsSearchState.value
+        if (query == state.query) return
+        lyricsTypingJob?.cancel()
+        if (query.isBlank()) {
+            searchLyrics(query)
+            return
+        }
+        val alreadyAsked = query.trim() == searchedLyricsQuery
+        val willSearch = state.isOpen && !alreadyAsked
+        _lyricsSearchState.value = state.copy(
             query = query,
+            loading = willSearch || lyricsSearchJob?.isActive == true,
+            providers = if (willSearch) state.providers.ifEmpty(::emptyLyricsSearchProviders) else state.providers,
             errorMessage = null,
+            searchFailed = false,
         )
+        if (!willSearch) return
+        lyricsTypingJob = scope.launch {
+            delay(LibrarySearchCoordinator.SEARCH_DEBOUNCE_MS)
+            if (_lyricsSearchState.value.isOpen) searchLyrics(query)
+        }
     }
 
+    /** Searches [query] now, unless it is what was asked last and every source answered. */
     fun searchLyrics(query: String = _lyricsSearchState.value.query) {
+        lyricsTypingJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             lyricsSearchJob?.cancel()
+            searchedLyricsQuery = null
             _lyricsSearchState.value = _lyricsSearchState.value.copy(
                 query = query,
                 loading = false,
-                providers = emptyLyricsSearchProviders(),
+                providers = emptyList(),
                 errorMessage = null,
+                searchFailed = false,
+            )
+            return
+        }
+        if (trimmed == searchedLyricsQuery) {
+            _lyricsSearchState.value = _lyricsSearchState.value.copy(
+                query = query,
+                loading = lyricsSearchJob?.isActive == true,
             )
             return
         }
         lyricsSearchJob?.cancel()
-        _lyricsSearchState.value = _lyricsSearchState.value.copy(
-            isOpen = true,
-            query = trimmed,
-            loading = true,
-            providers = emptyLyricsSearchProviders(),
-            errorMessage = null,
-        )
+        searchedLyricsQuery = trimmed
+        _lyricsSearchState.value = _lyricsSearchState.value.let { state ->
+            state.copy(
+                isOpen = true,
+                query = query,
+                loading = true,
+                // Those the last query found stay until this one's first answer.
+                providers = state.providers.ifEmpty(::emptyLyricsSearchProviders),
+                errorMessage = null,
+                searchFailed = false,
+            )
+        }
         lyricsSearchJob = scope.launch {
             val song = playbackState.value.currentTrack?.takeIf { it.lyricsQuery() == trimmed }
+            var found = emptyList<LyricsSearchProviderUi>()
+            var failed = false
             repository.searchLyrics(trimmed, song?.toLyricsRequest())
-                .catch {
-                    _lyricsSearchState.value = _lyricsSearchState.value.copy(
-                        providers = emptyLyricsSearchProviders(),
-                        errorMessage = UiText.Res(R.string.np_msg_couldnt_search),
-                    )
-                }
+                .catch { failed = true }
                 .collect { sections ->
+                    found = sections.map { it.toUi() }
                     val state = _lyricsSearchState.value
                     // An edit since doesn't stop this search (a newer one cancels it): what it found shows.
-                    if (state.isOpen) {
-                        _lyricsSearchState.value = state.copy(providers = sections.map { it.toUi() })
-                    }
+                    if (state.isOpen) _lyricsSearchState.value = state.copy(providers = found)
                 }
-            _lyricsSearchState.value = _lyricsSearchState.value.copy(loading = false)
+            val sourcesFailed = found.count { it.errorMessage != null }
+            if (failed || sourcesFailed > 0) searchedLyricsQuery = null
+            // Every source down is one failure, not the same line under each.
+            val nothingAnswered = failed || (found.isNotEmpty() && sourcesFailed == found.size)
+            val state = _lyricsSearchState.value
+            val typing = lyricsTypingJob?.isActive == true
+            _lyricsSearchState.value = when {
+                nothingAnswered && !typing -> state.copy(
+                    loading = false,
+                    providers = emptyList(),
+                    errorMessage = UiText.Res(R.string.np_msg_couldnt_search),
+                    searchFailed = true,
+                )
+                else -> state.copy(loading = typing)
+            }
         }
     }
 
@@ -326,6 +382,7 @@ internal class NowPlayingLyricsController(
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         applyingCandidateKey = null,
                         errorMessage = message,
+                        searchFailed = false,
                     )
                     onMessage(message)
                 }
@@ -368,6 +425,7 @@ internal class NowPlayingLyricsController(
                     _lyricsSearchState.value = _lyricsSearchState.value.copy(
                         applyingCandidateKey = null,
                         errorMessage = message,
+                        searchFailed = false,
                     )
                     onMessage(message)
                 }

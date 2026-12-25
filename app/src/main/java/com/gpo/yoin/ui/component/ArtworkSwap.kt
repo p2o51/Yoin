@@ -50,7 +50,9 @@ internal fun ArtworkSwap(
     // A retry after a failure: the first image reveals over the fallback icon
     // instead of snapping in, and [onRevealed] reports when it covers it.
     revealFirstLoad: Boolean = false,
-    onRevealed: () -> Unit = {}
+    onRevealed: () -> Unit = {},
+    // Crossfade over a cover already on show from the memory cache too, where lists want it there at once.
+    fadeCached: Boolean = false
 ) {
     var settled by remember { mutableStateOf<Painter?>(null) }
     val effectSpec = if (reveal == ArtworkReveal.DotDissolve) {
@@ -76,7 +78,7 @@ internal fun ArtworkSwap(
             val progress = remember { Animatable(0f) }
             LaunchedEffect(loaded) {
                 val success = loaded ?: return@LaunchedEffect
-                val cachedThumbnail = reveal == ArtworkReveal.Crossfade &&
+                val cachedThumbnail = !fadeCached && reveal == ArtworkReveal.Crossfade &&
                     success.fromMemory
                 if (!revealFirstLoad && (settled == null || cachedThumbnail)) {
                     progress.snapTo(1f)
@@ -128,7 +130,7 @@ internal fun ArtworkSwap(
                         success == null -> 0f
                         revealFirstLoad -> progress.value.coerceIn(0f, 1f)
                         settled == null -> 1f
-                        reveal == ArtworkReveal.Crossfade && success.fromMemory -> 1f
+                        !fadeCached && reveal == ArtworkReveal.Crossfade && success.fromMemory -> 1f
                         else -> progress.value.coerceIn(0f, 1f)
                     }
                     when {

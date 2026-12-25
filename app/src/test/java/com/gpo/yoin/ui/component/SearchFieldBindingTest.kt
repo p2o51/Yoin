@@ -1,4 +1,4 @@
-package com.gpo.yoin.ui.nowplaying
+package com.gpo.yoin.ui.component
 
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldState
@@ -18,12 +18,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The lyrics search field is the source of truth while typing: the model's
+ * A search field a model holds the query of is the source of truth while typing: the model's
  * query trails it, and a stale echo must never be written back.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h800dp")
-class LyricsSearchFieldBindingTest {
+class SearchFieldBindingTest {
 
     @get:Rule
     val rule = createComposeRule()
@@ -43,7 +43,7 @@ class LyricsSearchFieldBindingTest {
         assertEquals("Viv", harness.field.text.toString())
         harness.modelEchoes("Viv")
         assertEquals("Viv", harness.field.text.toString())
-        assertEquals(listOf("", "V", "Vi", "Viv"), harness.sent)
+        assertEquals(listOf("V", "Vi", "Viv"), harness.sent)
     }
 
     @Test
@@ -59,6 +59,17 @@ class LyricsSearchFieldBindingTest {
 
         harness.modelEchoes("")
         assertEquals("", harness.field.text.toString())
+    }
+
+    @Test
+    fun should_sendNothing_when_theFieldOnlyShowsTheModelsQuery() {
+        // A search opened on a query is already running: the field handing it back would start it again.
+        val harness = Harness(initialQuery = "Harbour Lights")
+        harness.compose()
+        assertEquals(emptyList<String>(), harness.sent)
+
+        harness.type("")
+        assertEquals(listOf(""), harness.sent)
     }
 
     @Test

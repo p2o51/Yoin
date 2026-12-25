@@ -35,6 +35,9 @@ val SeekWaveHeight = 18.dp
 private val SeekWaveLength = 24.dp
 const val SeekWaveAmplitudeScale = 0.28f
 
+/** The largest step (of the song) the playhead glides over; more than that is a seek or another song, and it snaps. */
+internal const val GlideReach = 0.06f
+
 // M3E's own amplitude easing (WavyProgressIndicatorKt's Increasing/
 // DecreasingAmplitudeAnimationSpec: tween 500ms at 1x), plus a few frames of
 // slack before the recheck re-sends the final target.
@@ -80,7 +83,7 @@ fun rememberPlayhead(settled: Float, animating: Boolean = true): Animatable<Floa
     LaunchedEffect(settled, animating) {
         // Hidden: snap. Shown again: the first tick snaps too, so the head
         // never sweeps over the time it spent hidden.
-        if (!animating || abs(settled - playhead.value) > 0.06f) {
+        if (!animating || abs(settled - playhead.value) > GlideReach) {
             playhead.snapTo(settled)
         } else {
             playhead.animateTo(targetValue = settled, animationSpec = glide)

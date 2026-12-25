@@ -73,6 +73,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.pagePieceFace
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -246,8 +247,13 @@ private fun TopRow(state: InboxImageScreenState, actions: InboxImageActions, onB
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+                // What the menu showed when it was open: 清除 and 重新识别 change the picture at once, and its rows
+                // would go or turn grey while it is still fading.
+                val held = remember { arrayOf(state) }
+                if (menu) held[0] = state
                 YoinDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    val text = state.text
+                    val shown = held[0]
+                    val text = shown.text
                     if (!text.isNullOrBlank()) {
                         YoinDropdownMenuItem(
                             text = stringResource(R.string.inbox_image_copy_text),
@@ -261,13 +267,13 @@ private fun TopRow(state: InboxImageScreenState, actions: InboxImageActions, onB
                     YoinDropdownMenuItem(
                         text = stringResource(R.string.inbox_image_reread),
                         leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
-                        enabled = !state.reading.working,
+                        enabled = !shown.reading.working,
                         onClick = {
                             menu = false
                             actions.reread()
                         },
                     )
-                    if (!state.cleared && !state.reading.working && state.reading != InboxImageReading.Downloading) {
+                    if (!shown.cleared && !shown.reading.working && shown.reading != InboxImageReading.Downloading) {
                         YoinDropdownMenuItem(
                             text = stringResource(R.string.inbox_image_clear),
                             leadingIcon = { Icon(YoinSymbols.DeleteSweep, contentDescription = null) },
@@ -319,7 +325,7 @@ private fun PictureWithLines(state: InboxImageScreenState, maxHeight: Dp?, modif
         val ratio = if (state.width > 0 && state.height > 0) state.height.toFloat() / state.width else 1f
         val full = maxWidth * ratio
         val shown = if (maxHeight != null) min(full, maxHeight) else full
-        Box(Modifier.fillMaxWidth().height(shown).clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh)) {
+        Box(Modifier.fillMaxWidth().height(shown).pagePieceFace().clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh)) {
             AsyncImage(
                 model = File(path),
                 contentDescription = imageName(state.asImageUi()),

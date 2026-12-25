@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.nowplaying.PlayingFormat
@@ -127,6 +128,13 @@ class TrackMenuHost(
      * there the row opens the album ([onGoToAlbum]) with a [ScrapbookFocusRequest].
      */
     val onViewInScrapbook: ((songId: String) -> Unit)? = null,
+    /**
+     * The song is of an account that isn't in use (an Inbox entry's version there): only what needs no account in use
+     * is offered, sharing it and opening it in its own app.
+     */
+    val otherAccount: Boolean = false,
+    /** The song is an Inbox entry already: no row to put it there. */
+    val inInbox: Boolean = false,
 ) {
     /** This host on an album page whose Scrapbook can show [songId] in place. */
     fun withViewInScrapbook(view: (songId: String) -> Unit): TrackMenuHost = TrackMenuHost(
@@ -137,6 +145,8 @@ class TrackMenuHost(
         onGoToAlbum = onGoToAlbum,
         onGoToArtist = onGoToArtist,
         onViewInScrapbook = view,
+        otherAccount = otherAccount,
+        inInbox = inInbox,
     )
 
     /** This host for [track] alone: a card that has the song itself (Home's). */
@@ -148,6 +158,8 @@ class TrackMenuHost(
         onGoToAlbum = onGoToAlbum,
         onGoToArtist = onGoToArtist,
         onViewInScrapbook = onViewInScrapbook,
+        otherAccount = otherAccount,
+        inInbox = inInbox,
     )
 }
 
@@ -230,7 +242,7 @@ internal fun TrackMenuSheet(
     // Its album and artist: the song's own, or asked of its service (Apple Music's playlist, library and
     // search songs come without them) so "Go to album / artist" are there for them too.
     val links by produceState(track?.let { SongLinks(it.albumId, it.artistId) }, track) {
-        if (track != null && (track.albumId == null || track.artistId == null)) value = repository.songLinks(track)
+        if (track != null && !host.otherAccount && (track.albumId == null || track.artistId == null)) value = repository.songLinks(track)
     }
     val albumId = links?.albumId
     val link = rememberDetailWebLink(host.container, WebLinkKind.Track, songId)
@@ -240,11 +252,11 @@ internal fun TrackMenuSheet(
         provider = MediaId.parseOrNull(songId)?.provider,
         tracks = { listOfNotNull(track) },
         onMessage = host.onMessage,
-        onAddToPlaylist = host.onAddToPlaylist,
-        queueAvailable = !nowPlaying && track != null && !track.isUnplayableAppleImport,
+        onAddToPlaylist = host.onAddToPlaylist.takeUnless { host.otherAccount },
+        queueAvailable = !nowPlaying && !host.otherAccount && track != null && !track.isUnplayableAppleImport,
     )
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             if (!sheetState.isVisible) onDismissRequest()
         }
     }
@@ -272,7 +284,7 @@ internal fun TrackMenuSheet(
         tracks = { listOfNotNull(track) },
         onMessage = host.onMessage,
     )?.takeUnless { toggle ->
-        toggle.status == OfflineStatus.None && offlineLibrary.isDownloaded(songId)
+        host.otherAccount || toggle.status == OfflineStatus.None && offlineLibrary.isDownloaded(songId)
     }
 
     // Favorite: the heart as Yoin resolves it (a write in flight, what the
@@ -280,7 +292,7 @@ internal fun TrackMenuSheet(
     // read with), as Now Playing reads it. A tap shows its state at once
     // ([pendingFavorite]) until the resolved state catches up, and drops it if
     // the service refuses. The write outlives the sheet.
-    val canFavorite = track != null && track.id.rawId.isNotBlank() &&
+    val canFavorite = track != null && !host.otherAccount && track.id.rawId.isNotBlank() &&
         Capability.FAVORITES in repository.currentCapabilities()
     val resolvedFavorite by remember(track) {
         track?.let { song -> repository.observeFavoriteState(song).map { it.isStarred } } ?: flowOf(false)
@@ -310,8 +322,8 @@ internal fun TrackMenuSheet(
     // The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live. It
     // starts at nothing so the row is there as the sheet rises; the counts and the fill arrive on their springs.
     val record by remember(track) {
-        track?.takeIf { it.id.rawId.isNotBlank() }?.let { song -> trackMenuRecordCounts(host.container, song) } ?: flowOf(null)
-    }.collectAsState(initial = track?.takeIf { it.id.rawId.isNotBlank() }?.let { TrackMenuRecordCounts() })
+        track?.takeIf { !host.otherAccount && it.id.rawId.isNotBlank() }?.let { song -> trackMenuRecordCounts(host.container, song) } ?: flowOf(null)
+    }.collectAsState(initial = track?.takeIf { !host.otherAccount && it.id.rawId.isNotBlank() }?.let { TrackMenuRecordCounts() })
     // The song's cards on its album's second page: in place on the album page, or the album opened at page 2
     // from anywhere else. Was the "View in Scrapbook" row; now the note button at the record row's end.
     val viewInScrapbook = host.onViewInScrapbook
@@ -409,7 +421,8 @@ internal fun TrackMenuSheet(
     }
     val blendEnabled by host.container.blendLabsStore.enabled.collectAsState()
     val addToBlendRow = track?.takeIf {
-        !it.title.isNullOrBlank() &&
+        !host.otherAccount &&
+            !it.title.isNullOrBlank() &&
             it.id.rawId.isNotBlank() &&
             canAddToBlend(blendEnabled, it.id.provider)
     }?.let { song ->
@@ -427,19 +440,19 @@ internal fun TrackMenuSheet(
         addToBlendRow,
         offline?.let { TrackMenuRow(it.label, it.icon, onClick = it.onClick) },
         // 加入收件箱 (YOI-63): the song as the sheet has it, into the Inbox (a notice says so, with Undo).
-        track?.takeIf { !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->
+        track?.takeIf { !host.inInbox && !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->
             TrackMenuRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) { host.container.inboxQuickAdd.song(song) }
         },
     )
     val goRows = listOfNotNull(
-        host.onGoToAlbum?.let { go ->
+        host.onGoToAlbum?.takeUnless { host.otherAccount }?.let { go ->
             albumId?.let { id ->
                 TrackMenuRow(stringResource(R.string.track_menu_go_to_album), YoinSymbols.Album) { go(id.toString()) }
             }
         },
         *goToArtistRows(
             track?.let { song -> if (song.artistId == null) song.copy(artistId = links?.artistId) else song },
-            host.onGoToArtist,
+            host.onGoToArtist.takeUnless { host.otherAccount },
         ).toTypedArray(),
         menu.onOpenIn?.let { open -> menu.openInLabel?.let { TrackMenuRow(it, YoinSymbols.Launch, onClick = open) } },
     )

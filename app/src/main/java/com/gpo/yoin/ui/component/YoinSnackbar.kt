@@ -1,7 +1,9 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -27,9 +29,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
@@ -78,9 +82,12 @@ suspend fun SnackbarHostState.showYoinSnackbar(
     YoinSnackbarVisuals(message = message, actionLabel = actionLabel, duration = duration, icon = icon),
 )
 
-/** The host every screen uses in place of M3's SnackbarHost: same queue, Yoin's look and motion. */
+/**
+ * The host every screen uses in place of M3's SnackbarHost: same queue, Yoin's look and motion. [notice] goes on the
+ * snackbar itself: room around it that is only there with it opens and closes with it.
+ */
 @Composable
-fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier, notice: Modifier = Modifier) {
     val current = hostState.currentSnackbarData
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(current) {
@@ -104,8 +111,7 @@ fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier
         targetState = current,
         transitionSpec = {
             val rise = YoinMotion.slideInVertically(YoinMotionRole.Expressive) { it } +
-                YoinMotion.scaleIn(YoinMotionRole.Expressive, initialScale = 0.9f, transformOrigin = BottomCenter) +
-                YoinMotion.fadeIn(YoinMotionRole.Expressive)
+                YoinMotion.scaleIn(YoinMotionRole.Expressive, initialScale = 0.9f, transformOrigin = BottomCenter)
             val sink = YoinMotion.slideOutVertically(YoinMotionRole.Standard) { it / 2 } +
                 YoinMotion.scaleOut(YoinMotionRole.Standard, targetScale = 0.9f, transformOrigin = BottomCenter) +
                 YoinMotion.fadeOut(YoinMotionRole.Standard)
@@ -116,7 +122,16 @@ fun YoinSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier
         modifier = modifier,
         label = "yoinSnackbar",
     ) { data ->
-        if (data == null) Box(Modifier) else YoinSnackbar(data)
+        // Solid in its second frame: what it slides over must not read through it.
+        val solid by transition.animateFloat(
+            transitionSpec = { YoinMotion.fastEffectsSpec(YoinMotionRole.Standard) },
+            label = "yoinSnackbarSolid",
+        ) { if (it == EnterExitState.PreEnter) 0f else 1f }
+        if (data == null) {
+            Box(Modifier)
+        } else {
+            YoinSnackbar(data, notice.graphicsLayer { alpha = (solid * SOLID_EARLY).coerceAtMost(1f) })
+        }
     }
 }
 
@@ -202,5 +217,8 @@ fun YoinSnackbar(data: SnackbarData, modifier: Modifier = Modifier) {
 
 private const val SHORT_MS = 4_000L
 private const val LONG_MS = 10_000L
+
+/** The entry's alpha runs ahead of its spring by this much, so the pill is whole while it has only begun to rise. */
+private const val SOLID_EARLY = 1.7f
 private val MaxWidth = 560.dp
 private val BottomCenter = TransformOrigin(0.5f, 1f)

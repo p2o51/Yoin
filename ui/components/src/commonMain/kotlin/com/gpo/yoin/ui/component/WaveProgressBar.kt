@@ -170,6 +170,8 @@ fun WaveProgressBar(
             when {
                 !latestPlaying.value -> latestSettled.value
                 isDragging || previewFraction != null || latestActed.value != null -> latestDisplay.value
+                // The snap above comes a frame or two after the time beside the bar: a new song's bar starts with it.
+                kotlin.math.abs(latestSettled.value - glidedProgress.value) > GlideReach -> latestSettled.value
                 else -> glidedProgress.value
             }
         }

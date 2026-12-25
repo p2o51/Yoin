@@ -2,6 +2,9 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
+import com.gpo.yoin.ui.component.growsWithRoom
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -54,10 +57,14 @@ import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.elasticPress
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.inbox.InboxChip
+import com.gpo.yoin.ui.inbox.LocalInboxStage
+import com.gpo.yoin.ui.inbox.inboxShelf
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -159,16 +166,22 @@ internal fun LibraryFilterRow(
     val haptics = rememberYoinHaptics()
     // The ✕ brings its own page margin; the chips' inset gives way to the gap
     // after it, so the first chip slides over by the ✕'s width and no more.
-    val chipsStart by animateDpAsState(
-        targetValue = if (filtered) ClearChipGap else horizontalPadding,
-        animationSpec = YoinMotion.spatialSpring()
-    )
     // The ✕'s own state and the row's width, for the reveals: from All the ✕
     // unfolds in front of the row while the chip on grows, narrowing the row
     // under it. Only the reveals read them, so a frame of the unfold
     // recomposes nothing.
     val clearChipVisibility = remember { MutableTransitionState(filtered) }
     clearChipVisibility.targetState = filtered
+    // Reduced motion: the ✕ has its room at once and fades in; going, it and its room are gone at once.
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val cleared = if (reduced && clearChipVisibility.currentState) false else !filtered
+    val chipsStartTarget = if (cleared) horizontalPadding else ClearChipGap
+    val chipsStartSprung by animateDpAsState(
+        targetValue = chipsStartTarget,
+        animationSpec = if (reduced) snap() else YoinMotion.spatialSpring(),
+    )
+    val chipsStart = if (reduced) chipsStartTarget else chipsStartSprung
+    val clearRoom = rememberOpeningRoom()
     var rowWidth by remember { mutableIntStateOf(0) }
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -176,10 +189,19 @@ internal fun LibraryFilterRow(
     ) {
         AnimatedVisibility(
             visibleState = clearChipVisibility,
-            enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-            exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
-                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+            modifier = Modifier.measuresRoom(clearRoom),
+            enter = if (reduced) {
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+            } else {
+                YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard)
+            },
+            exit = if (reduced) {
+                ExitTransition.None
+            } else {
+                YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+            },
         ) {
             LibraryClearFilterChip(
                 onClick = {
@@ -188,7 +210,11 @@ internal fun LibraryFilterRow(
                     if (inboxOn) inbox?.onSelectedChange?.invoke(false)
                     onTabSelected(LibraryTab.All)
                 },
-                modifier = Modifier.padding(start = horizontalPadding).demoTarget("libraryClearChip")
+                modifier = Modifier
+                    // As large as its room: the room's edge never cuts the circle.
+                    .growsWithRoom(clearRoom)
+                    .padding(start = horizontalPadding)
+                    .demoTarget("libraryClearChip")
             )
         }
         ExpressiveSegmentRow(
@@ -211,9 +237,11 @@ internal fun LibraryFilterRow(
                 }
                 if (onEntry != null && onEntry in all) listOf(onEntry) + (all - onEntry) else all
             }
+            // A cover added from the Inbox flies into its category's chip, which hops as it takes it.
+            val stage = LocalInboxStage.current
             order.forEach { entry ->
                 key(entry) {
-                    val slide = Modifier.slideOnReorder(onEntry, leading = entry == onEntry)
+                    val slide = Modifier.slideOnReorder(onEntry, leading = entry == onEntry).inboxShelf(stage, entry)
                     when (entry) {
                         // The Inbox first at rest: the one view with something to do (docs/design.md › Inbox).
                         RowEntryInbox -> if (inbox != null) {
@@ -289,6 +317,7 @@ internal fun LibraryFilterRow(
                                 },
                                 parts = tabParts,
                                 partsVisibility = partsVisibility,
+                                glow = { stage?.shelf(entry)?.hop?.value ?: 0f },
                                 modifier = slide.then(reveal).demoTarget("libraryChip-${tab.name}")
                             )
                         }
@@ -333,8 +362,11 @@ private fun Modifier.slideOnReorder(onEntry: String?, leading: Boolean): Modifie
         .zIndex(if (leading) 1f else 0f)
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
+            // The shell looks ahead for its shared covers: there a split pill already stands unfolded, and a jump
+            // taken from that pass threw every chip after it aside by the pill's whole width.
+            val ahead = isLookingAhead
             layout(placeable.width, placeable.height) {
-                val x = coordinates?.positionInParent()?.x
+                val x = if (ahead) null else coordinates?.positionInParent()?.x
                 if (x != null) {
                     val last = holder.x
                     holder.x = x

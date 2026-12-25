@@ -73,7 +73,6 @@
     <string name="cmp_playlist_saved_in">Saved in</string>
     <string name="cmp_playlist_new">New playlist</string>
     <string name="cmp_playlist_find">Find a playlist</string>
-    <string name="cmp_playlist_clear_find">Clear search</string>
     <string name="cmp_playlist_sort_recent">Recently updated</string>
     <string name="cmp_playlist_liked_songs">Liked Songs</string>
     <string name="cmp_playlist_favorites">Favorites</string>

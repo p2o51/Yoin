@@ -23,17 +23,21 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -53,7 +57,6 @@ import androidx.compose.ui.unit.max
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.experience.DeckIndicatorTransitionState
 import com.gpo.yoin.ui.experience.RevealState
 import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.memories.MemoryEntry
@@ -87,6 +90,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -131,6 +135,15 @@ class MemoriesShowcaseFixtures(
  * [titleEditor]: the deck's title editor (the same one the router and the back handler read); its titles
  * can be tapped to edit through [diaryHost]. While one is open the pager doesn't page and the diary's pull
  * past its top doesn't reach p. Null: titles are read-only.
+ *
+ * A deck turn slides two of these past each other. [turn] is how far this one is through it (±1 = out, to the
+ * right or left, 0 at rest): the wash thins with it and the dots change over half-way. [pageShift] is what the
+ * pages really move by, in page widths — the turn, the way made for the other deck's swipe, the edge pull.
+ * They move inside the pager, which stays put with its clip: as in a page swipe only the page's own edge cuts
+ * them, and the bar's per-page slots, slower than their page, stay whole. [leads] false = the leaving deck: no
+ * Home pill, no awards.
+ * [wash]: the host draws this deck's wash, under both decks' cards ([MemoriesDeckWashLayer]); null = it is drawn here.
+ * All read in layout or draw. [dotsShiftPx]: the dots' lean under an edge pull.
  */
 @Composable
 internal fun MemoriesShowcase(
@@ -145,8 +158,9 @@ internal fun MemoriesShowcase(
     onOpenDiary: (MemoryEntry) -> Unit = {},
     onBarPlaced: (LayoutCoordinates) -> Unit = {},
     pagerConnection: NestedScrollConnection? = null,
-    edgeHint: DeckIndicatorTransitionState? = null,
+    dotsShiftPx: () -> Float = { 0f },
     auroraVisible: Boolean = true,
+    wash: MemoriesDeckWash? = null,
     today: LocalDate? = null,
     reducedMotion: Boolean = rememberGrooveReducedMotion(),
     ambientReduced: Boolean = rememberGrooveAmbientReduced(reducedMotion),
@@ -156,6 +170,9 @@ internal fun MemoriesShowcase(
     awardBlocked: () -> Boolean = { false },
     bottomInset: Dp = 0.dp,
     titleEditor: MemoryTitleEditor? = null,
+    turn: () -> Float = { 0f },
+    pageShift: () -> Float = turn,
+    leads: Boolean = true,
 ) {
     if (memories.isEmpty()) return
     val zone = remember { ZoneId.systemDefault() }
@@ -179,6 +196,8 @@ internal fun MemoriesShowcase(
         deck.onThresholdCrossed = diaryHaptics::clockTick
         deck.held = { titleEditor?.isEditing == true }
         spreadDeck.currentPage = { pagerState.currentPage }
+        wash?.palettes = palettes
+        wash?.pager = pagerState
     }
     // Frozen collapse: once the sunk text is invisible (p < .05) the scroll returns to its top, unseen; the
     // frozen timing holds until p reaches 0 or 1, so the emblem's flight never jumps when the scroll resets.
@@ -203,16 +222,14 @@ internal fun MemoriesShowcase(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            // a phone in landscape keeps its cutout band and a side navigation bar clear
-            .windowInsetsPadding(
-                WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
-            )
+            .sideInsetsPadding()
             .onPlaced { router?.onShowcasePlaced(it) },
     ) {
         val layout = remember(maxWidth, maxHeight) { memoriesLayoutFor(maxWidth, maxHeight) }
         val type = remember(layout) { MemoriesTypeScale.of(layout) }
         val spread = layout.isSpread
         val spreadNow by rememberUpdatedState(spread)
+        val leadsNow by rememberUpdatedState(leads)
         val statusTop = WindowInsets.topBars.asPaddingValues().calculateTopPadding()
         val navBottom = max(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), bottomInset)
         val leftPagePx = with(LocalDensity.current) { layout.leftPage.toPx() }
@@ -228,33 +245,40 @@ internal fun MemoriesShowcase(
         // (a spread has no diary state: its exhibit is always the card's).
         val tiltActive by remember(reveal, diary, pagerState) {
             derivedStateOf {
-                reveal.fraction <= RestEpsilon && (spreadNow || pInCardState(diary.fraction)) &&
+                leadsNow && reveal.fraction <= RestEpsilon && (spreadNow || pInCardState(diary.fraction)) &&
                     !pagerState.isScrollInProgress
             }
         }
         val tilt = rememberGrooveTilt(active = tiltActive, reducedMotion = ambientReduced)
 
         val currentMemories by rememberUpdatedState(memories)
-        MemoriesAwardEffects(
-            lifecycle = awards,
-            inputs = {
-                val down = awards.fingerDown
-                // with the finger off the glass the pager is heading to its target (a fling, a dot tap)
-                val card = if (down) pagerState.currentPage else pagerState.targetPage
-                MemoriesAwardInputs(
-                    cardKey = currentMemories.getOrNull(card)?.stableId,
-                    fingerDown = down,
-                    nearCard = pagerNearCard(pagerState.currentPage + pagerState.currentPageOffsetFraction, card),
-                    revealIn = revealInForAward(reveal.fraction),
-                    cardState = spreadNow || (pInCardState(diary.fraction) && !diary.isSettling),
-                    diaryState = !spreadNow && pInDiaryState(diary.fraction, diary.isSettling),
-                    blocked = awardBlocked(),
-                )
-            },
-            settledKey = {
-                if (pagerState.isScrollInProgress) null else currentMemories.getOrNull(pagerState.currentPage)?.stableId
-            },
-        )
+        // a leaving deck has no say: its card must not stop the award of the one that came
+        if (leads) {
+            MemoriesAwardEffects(
+                lifecycle = awards,
+                inputs = {
+                    val down = awards.fingerDown
+                    // with the finger off the glass the pager is heading to its target (a fling, a dot tap)
+                    val card = if (down) pagerState.currentPage else pagerState.targetPage
+                    MemoriesAwardInputs(
+                        cardKey = currentMemories.getOrNull(card)?.stableId,
+                        fingerDown = down,
+                        nearCard = pagerNearCard(pagerState.currentPage + pagerState.currentPageOffsetFraction, card),
+                        revealIn = revealInForAward(reveal.fraction),
+                        cardState = spreadNow || (pInCardState(diary.fraction) && !diary.isSettling),
+                        diaryState = !spreadNow && pInDiaryState(diary.fraction, diary.isSettling),
+                        blocked = awardBlocked(),
+                    )
+                },
+                settledKey = {
+                    if (pagerState.isScrollInProgress) {
+                        null
+                    } else {
+                        currentMemories.getOrNull(pagerState.currentPage)?.stableId
+                    }
+                },
+            )
+        }
 
         CompositionLocalProvider(LocalMemoriesType provides type) {
             val metrics = rememberCardMetrics(memories, layout, maxWidth, maxHeight, statusTop, navBottom)
@@ -263,12 +287,16 @@ internal fun MemoriesShowcase(
             } else {
                 null
             }
-            DeckAurora(palettes = palettes, pagerState = pagerState, visible = auroraVisible)
+            if (wash == null) {
+                DeckAurora({ palettes }, { pagerState.deckPosition }, visible = auroraVisible, turn = turn)
+            }
+            val pageHeight = maxHeight
             HorizontalPager(
                 state = pagerState,
                 key = { page -> memories[page].stableId },
-                // a title being edited holds the deck where it is (the edit is an in-page mode)
-                userScrollEnabled = titleEditor?.isEditing != true,
+                // a title being edited holds the deck where it is (the edit is an in-page mode); a finger still
+                // on a leaving deck has lost it
+                userScrollEnabled = leads && titleEditor?.isEditing != true,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (pagerConnection != null) Modifier.nestedScroll(pagerConnection) else Modifier),
@@ -281,76 +309,82 @@ internal fun MemoriesShowcase(
                         formatMemoryChromeDate(MemoryDates.localDate(heard, zone), day, locale, zone),
                     )
                 }
-                if (spreadFit != null) {
-                    val tones = remember(palettes[page], dark) { palettes[page].tones(dark) }
-                    val isCurrent by remember(pagerState, page) { derivedStateOf { pagerState.settledPage == page } }
-                    MemorySpreadPage(
-                        memory = memory,
-                        page = page,
-                        tones = tones,
-                        layout = layout,
-                        deckFit = spreadFit,
-                        statusTop = statusTop,
-                        navBottom = navBottom,
-                        viewHeight = maxHeight - statusTop - layout.barHeight,
-                        dotCount = memories.size,
-                        pagerState = pagerState,
-                        spreadDeck = spreadDeck,
-                        lastHeard = lastHeard,
-                        today = day,
-                        zone = zone,
-                        host = diaryHost,
-                        haptics = diaryHaptics,
-                        cover = { m -> MemoryCoverArt(memory, fixtures, m) },
-                        emblem = { m ->
-                            CardEmblem(
-                                memory = memory,
-                                palette = palettes[page],
-                                size = spreadFit.fit.seal,
-                                awards = awards,
-                                tilt = tilt,
-                                isCurrent = isCurrent,
-                                reducedMotion = reducedMotion,
-                                captionAlpha = { 1f },
-                                modifier = m,
-                            )
-                        },
-                        onOpenAlbum = { onOpenAlbum(memory) },
-                        titleEditing = titleEditing,
-                    )
-                } else {
-                    ShowcasePage(
-                        memory = memory,
-                        page = page,
-                        palette = palettes[page],
-                        dark = dark,
-                        layout = layout,
-                        metrics = metrics,
-                        statusTop = statusTop,
-                        navBottom = navBottom,
-                        dotCount = memories.size,
-                        pagerState = pagerState,
-                        diary = diary,
-                        deck = deck,
-                        awards = awards,
-                        tilt = tilt,
-                        reducedMotion = reducedMotion,
-                        lastHeard = lastHeard,
-                        today = day,
-                        zone = zone,
-                        host = diaryHost,
-                        haptics = diaryHaptics,
-                        fixtures = fixtures,
-                        onOpenDiary = {
-                            // the award stops (and counts); a card still due it skips its nod: the 48 lands uncut
-                            awards.onDiaryOpening(memory.stableId)
-                            diary.launchAnimateTo(scope, 1f)
-                            onOpenDiary(memory)
-                        },
-                        onOpenAlbum = { onOpenAlbum(memory) },
-                        onCloseDiary = { diary.launchAnimateTo(scope, 0f) },
-                        titleEditing = titleEditing,
-                    )
+                Box(Modifier.fillMaxSize().graphicsLayer { translationX = pageShift() * size.width }) {
+                    if (spreadFit != null) {
+                        val tones = remember(palettes[page], dark) { palettes[page].tones(dark) }
+                        val isCurrent by remember(pagerState, page) {
+                            derivedStateOf { pagerState.settledPage == page }
+                        }
+                        MemorySpreadPage(
+                            memory = memory,
+                            page = page,
+                            tones = tones,
+                            layout = layout,
+                            deckFit = spreadFit,
+                            statusTop = statusTop,
+                            navBottom = navBottom,
+                            viewHeight = pageHeight - statusTop - layout.barHeight,
+                            dotCount = memories.size,
+                            pagerState = pagerState,
+                            spreadDeck = spreadDeck,
+                            lastHeard = lastHeard,
+                            today = day,
+                            zone = zone,
+                            host = diaryHost,
+                            haptics = diaryHaptics,
+                            cover = { m -> MemoryCoverArt(memory, fixtures, m) },
+                            emblem = { m ->
+                                CardEmblem(
+                                    memory = memory,
+                                    palette = palettes[page],
+                                    size = spreadFit.fit.seal,
+                                    awards = awards,
+                                    tilt = tilt,
+                                    isCurrent = isCurrent,
+                                    reducedMotion = reducedMotion,
+                                    captionAlpha = { 1f },
+                                    modifier = m,
+                                )
+                            },
+                            onOpenAlbum = { onOpenAlbum(memory) },
+                            titleEditing = titleEditing,
+                            pageShift = pageShift,
+                        )
+                    } else {
+                        ShowcasePage(
+                            memory = memory,
+                            page = page,
+                            palette = palettes[page],
+                            dark = dark,
+                            layout = layout,
+                            metrics = metrics,
+                            statusTop = statusTop,
+                            navBottom = navBottom,
+                            dotCount = memories.size,
+                            pagerState = pagerState,
+                            diary = diary,
+                            deck = deck,
+                            awards = awards,
+                            tilt = tilt,
+                            reducedMotion = reducedMotion,
+                            lastHeard = lastHeard,
+                            today = day,
+                            zone = zone,
+                            host = diaryHost,
+                            haptics = diaryHaptics,
+                            fixtures = fixtures,
+                            onOpenDiary = {
+                                // the award stops (and counts); a card still due it skips its nod: the 48 lands uncut
+                                awards.onDiaryOpening(memory.stableId)
+                                diary.launchAnimateTo(scope, 1f)
+                                onOpenDiary(memory)
+                            },
+                            onOpenAlbum = { onOpenAlbum(memory) },
+                            onCloseDiary = { diary.launchAnimateTo(scope, 0f) },
+                            titleEditing = titleEditing,
+                            pageShift = pageShift,
+                        )
+                    }
                 }
             }
             MemoriesTopBar(
@@ -364,7 +398,11 @@ internal fun MemoriesShowcase(
                 diaryProgress = { if (spreadNow) 0f else deck.fp },
                 onHome = onHome,
                 onDot = { i -> scope.launch { pagerState.animateScrollToPage(i) } },
-                edgeHint = edgeHint,
+                dotsShiftPx = dotsShiftPx,
+                // out in the first half of a turn, the other deck's in during the second
+                dotsAlpha = { (1f - 2f * abs(turn())).coerceIn(0f, 1f) },
+                // reduced motion fades the whole pane, pill included
+                showHome = leads || reducedMotion,
                 insets = layout.bar,
                 currentDot = pagerState.settledPage,
                 modifier = Modifier
@@ -382,21 +420,48 @@ internal fun MemoriesShowcase(
  * (and a fling, a dot tap or a deck switch with it) instead of flipping at the halfway mark.
  */
 @Composable
-private fun DeckAurora(palettes: List<MemoryPalette>, pagerState: PagerState, visible: Boolean) {
-    val current by rememberUpdatedState(palettes)
+private fun DeckAurora(palettes: () -> List<MemoryPalette>, position: () -> Float, visible: Boolean, turn: () -> Float) {
     Box(
         Modifier
             .fillMaxSize()
             .memoriesAuroraBackground(
-                colors = {
-                    deckAuroraColors(current, pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                },
+                colors = { deckAuroraColors(palettes(), position()) },
                 visible = visible,
                 // The field turns with the swipe, and rests when the deck does.
-                drift = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                drift = position,
+                strength = { (1f - abs(turn())).coerceIn(0f, 1f) },
             ),
     )
 }
+
+/** What a deck's wash is painted from, filled in by its [MemoriesShowcase]. */
+@Stable
+internal class MemoriesDeckWash {
+    var palettes by mutableStateOf<List<MemoryPalette>>(emptyList())
+    var pager by mutableStateOf<PagerState?>(null)
+}
+
+/** [wash] on a layer of its own, for a host that shows two decks at once. */
+@Composable
+internal fun MemoriesDeckWashLayer(
+    wash: MemoriesDeckWash,
+    visible: Boolean,
+    turn: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().sideInsetsPadding()) {
+        DeckAurora({ wash.palettes }, { wash.pager?.deckPosition ?: 0f }, visible, turn)
+    }
+}
+
+/** A phone in landscape keeps its cutout band and a side navigation bar clear. */
+@Composable
+private fun Modifier.sideInsetsPadding(): Modifier = windowInsetsPadding(
+    WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Horizontal),
+)
+
+/** Page and offset in one. */
+private val PagerState.deckPosition: Float get() = currentPage + currentPageOffsetFraction
 
 /** The wash's base and accent at deck [position] (page + offset): the two neighbouring palettes, lerped. */
 internal fun deckAuroraColors(palettes: List<MemoryPalette>, position: Float): Pair<Color, Color> {
@@ -453,6 +518,7 @@ private fun ShowcasePage(
     onOpenAlbum: () -> Unit,
     onCloseDiary: () -> Unit,
     titleEditing: MemoryTitleEditing?,
+    pageShift: () -> Float,
 ) {
     val tones = remember(palette, dark) { palette.tones(dark) }
     val type = LocalMemoriesType.current
@@ -477,7 +543,7 @@ private fun ShowcasePage(
     }
     SideEffect {
         with(density) {
-            morph.relative = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction }
+            morph.relative = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction - pageShift() }
             morph.titleKind = titleKind
             morph.cardTitleFontPx = cardTitleSize(titleKind, type).toPx()
             morph.diaryTitleFontPx = diaryTitleSize(titleKind, type).toPx()
@@ -581,7 +647,7 @@ private fun ShowcasePage(
             year = support.year,
             lastHeard = lastHeard,
             dotCount = dotCount,
-            relative = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction },
+            relative = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction - pageShift() },
             diaryProgress = { diary.fraction },
             onCloseDiary = onCloseDiary,
             cover = cover,

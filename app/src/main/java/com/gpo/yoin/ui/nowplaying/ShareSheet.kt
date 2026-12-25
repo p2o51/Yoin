@@ -9,8 +9,10 @@ import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +27,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -48,10 +49,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,21 +62,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -83,6 +95,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.gpo.yoin.R
@@ -91,18 +104,23 @@ import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.FadeOver
+import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.component.takesTurns
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -346,7 +364,7 @@ internal fun ShareSheet(
     val tone = YoinShareCards.resolveTone(tab, ui.tone)
     var sharing by remember { mutableStateOf(false) }
     var saveStatus by remember { mutableStateOf(SaveStatus.Idle) }
-    // One layer per shown image: during a cross-fade both draw, and neither may overwrite the other's recording.
+    // One layer per shown image: while one gives way to the next both draw, and neither may overwrite the other's recording.
     val layers = remember { mutableMapOf<Pair<ShareLayout, LyricsShareFormat>, GraphicsLayer>() }
     val couldntShare = stringResource(R.string.np_share_failed)
     val canSave = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -479,9 +497,11 @@ internal fun ShareSheetBody(
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
+    val zooms = remember(content) { StoryZooms() }
     val preview: @Composable (maxHeight: Dp, maxScale: Float) -> Unit = { maxHeight, maxScale ->
         SharePreview(
             content = content,
+            zooms = zooms,
             layout = layout,
             format = format,
             tone = tone,
@@ -495,6 +515,7 @@ internal fun ShareSheetBody(
         LayoutLabel()
         ShareLayoutThumbs(
             content = content,
+            zooms = zooms,
             tab = tab,
             selected = layout,
             format = format,
@@ -611,10 +632,11 @@ internal fun ShareSheetFrame(
     }
 }
 
-/** The preview: the image itself, drawn through its export layer, rounded only here (the PNG is a rectangle). */
+/** The preview: the image itself, one card from one layout, tab or format to the next ([SharePreviewSwap]). */
 @Composable
 private fun SharePreview(
     content: ShareContent,
+    zooms: StoryZooms,
     layout: ShareLayout,
     format: LyricsShareFormat,
     tone: ShareTone,
@@ -622,41 +644,25 @@ private fun SharePreview(
     maxHeight: Dp,
     maxScale: Float,
 ) {
-    val sizeSpec = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Expressive)
-    AnimatedContent(
-        targetState = layout to format,
-        transitionSpec = {
-            (
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                ) using SizeTransform(clip = false) { _, _ -> sizeSpec }
-        },
-        contentAlignment = Alignment.Center,
+    val scheme = MaterialTheme.colorScheme
+    SharePreviewSwap(
+        target = layout to format,
+        tone = tone,
+        ground = remember(scheme, layout, format, tone) { shareImageGround(scheme, layout, format, tone) },
+        format = { it.second },
+        layers = layers,
+        maxHeight = maxHeight,
+        maxScale = maxScale,
         label = "sharePreview",
-        // A fixed box for every tab, layout and format (owner device check 2026-11-25: the sheet's height
-        // jumped on each switch): the image scales to fit inside it, the sheet never resizes.
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(maxHeight)
-            .testTag(SharePreviewBoxTag),
-    ) { (shownLayout, shownFormat) ->
-        val key = shownLayout to shownFormat
-        val layer = rememberGraphicsLayer()
-        DisposableEffect(key, layer) {
-            layers[key] = layer
-            onDispose { if (layers[key] === layer) layers.remove(key) }
-        }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    ) { (shownLayout, shownFormat), shownTone, layer, modifier ->
+        CompositionLocalProvider(LocalStoryZoom provides zooms.of(shownLayout)) {
             ShareImage(
                 content = content,
                 layout = shownLayout,
                 format = shownFormat,
-                tone = tone,
+                tone = shownTone,
                 exportLayer = layer,
-                modifier = Modifier
-                    .clip(if (shownFormat == LyricsShareFormat.Story) YoinContainerShapes.Card else YoinContainerShapes.Panel)
-                    .scaleDownToFit(maxHeight = maxHeight, maxScale = maxScale)
-                    .testTag(SharePreviewTag),
+                modifier = modifier,
             )
         }
     }
@@ -751,6 +757,7 @@ private fun LayoutLabel() {
 @Composable
 private fun ShareLayoutThumbs(
     content: ShareContent,
+    zooms: StoryZooms,
     tab: ShareTab,
     selected: ShareLayout,
     format: LyricsShareFormat,
@@ -759,36 +766,62 @@ private fun ShareLayoutThumbs(
     thumbWidth: Dp,
     rows: Int,
 ) {
-    val offered = content.layoutsFor(tab)
-    val perRow = ceil(offered.size / rows.toFloat()).toInt().coerceAtLeast(1)
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.selectableGroup(),
-    ) {
-        offered.chunked(perRow).forEach { row ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = if (rows == 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
-            ) {
-                row.forEach { layout ->
-                    LayoutThumb(
-                        content = content,
-                        layout = layout,
-                        format = format,
-                        tone = tone,
-                        selected = layout == selected,
-                        width = thumbWidth,
-                        onClick = { onSelect(layout) },
-                    )
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    // Another tab's strip comes in as one piece, once the old one is gone.
+    AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+            if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(ShareSwapMillis)
+        },
+        label = "shareThumbs",
+    ) { shownTab ->
+        val current = shownTab == tab
+        // The strip that leaves keeps its own ring and tone, and takes no taps.
+        val held = remember { HeldThumbs(selected, tone) }
+        if (current) {
+            held.selected = selected
+            held.tone = tone
+        }
+        val offered = content.layoutsFor(shownTab)
+        val perRow = ceil(offered.size / rows.toFloat()).toInt().coerceAtLeast(1)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            // The full width: AnimatedContent lines strips of different widths up on the left, also right to left.
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+        ) {
+            offered.chunked(perRow).forEach { row ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = if (rows == 1) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+                ) {
+                    row.forEach { layout ->
+                        key(layout) {
+                            LayoutThumb(
+                                content = content,
+                                zoom = zooms.of(layout),
+                                searchDelayMillis = StorySearchAfterMillis + StorySearchStepMillis * offered.indexOf(layout),
+                                layout = layout,
+                                format = format,
+                                tone = held.tone,
+                                selected = layout == held.selected,
+                                width = thumbWidth,
+                                onClick = { if (current) onSelect(layout) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+private class HeldThumbs(var selected: ShareLayout, var tone: ShareTone)
+
 @Composable
 private fun LayoutThumb(
     content: ShareContent,
+    zoom: StoryZoom,
+    searchDelayMillis: Long,
     layout: ShareLayout,
     format: LyricsShareFormat,
     tone: ShareTone,
@@ -835,13 +868,33 @@ private fun LayoutThumb(
                 .clip(RoundedCornerShape(ThumbCorner))
                 .background(scheme.surfaceContainerHigh),
         ) {
-            ShareImage(
-                content = content,
-                layout = layout,
-                format = format,
-                tone = tone,
-                modifier = Modifier.thumbnail(width, height, story = format == LyricsShareFormat.Story),
-            )
+            CompositionLocalProvider(LocalStoryZoom provides zoom) {
+                ThumbFormatSwap(
+                    format = format,
+                    cardGround = remember(scheme, layout, tone) { shareImageGround(scheme, layout, LyricsShareFormat.Card, tone) },
+                    storyGround = remember(scheme, layout, tone) { shareImageGround(scheme, layout, LyricsShareFormat.Story, tone) },
+                ) { shownFormat, onCardHeight ->
+                    // Another tone fades at the thumbnail's own size. Inside the image the fade's layer would have the
+                    // full card's size, and its small words turn coarse when that is shrunk.
+                    FadeOver(target = tone) { shownTone ->
+                        ShareImage(
+                            content = content,
+                            layout = layout,
+                            format = shownFormat,
+                            tone = shownTone,
+                            modifier = Modifier.thumbnail(
+                                width,
+                                height,
+                                story = shownFormat == LyricsShareFormat.Story,
+                                onCardHeight = onCardHeight,
+                            ),
+                        )
+                    }
+                }
+                if (format != LyricsShareFormat.Story) {
+                    StorySearch(content, layout, tone, zoom, searchDelayMillis)
+                }
+            }
         }
         Text(
             text = name,
@@ -856,12 +909,115 @@ private fun LayoutThumb(
     }
 }
 
-/** The image at its own size, scaled to the thumbnail's width (a card: its top shows) or height (a story: whole). */
-private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean): Modifier = layout { measurable, _ ->
+/**
+ * A thumbnail's image from one format to the other, along with the preview: a ground in the image's own colour goes
+ * from the one shape to the other while the old words leave and the new ones come on it ([SharePreviewSwap], small).
+ */
+@Composable
+private fun ThumbFormatSwap(
+    format: LyricsShareFormat,
+    cardGround: Color,
+    storyGround: Color,
+    image: @Composable (LyricsShareFormat, onCardHeight: (Int) -> Unit) -> Unit,
+) {
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val transition = updateTransition(format, label = "shareThumbFormat")
+    val shape = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    val story = transition.animateFloat({ if (reduced) snap() else shape }, label = "shareThumbShape") {
+        if (it == LyricsShareFormat.Story) 1f else 0f
+    }
+    // The card's height at the thumbnail's width, as it was last laid out; read in draw only.
+    val cardHeight = remember { mutableIntStateOf(0) }
+    // Read in draw only.
+    val ground = { of: Size ->
+        val part = story.value.coerceIn(0f, 1f)
+        val storyWidth = of.height * (LyricsStoryDesignSize.width / LyricsStoryDesignSize.height)
+        val card = cardHeight.intValue.toFloat().takeIf { it > 0f }?.coerceAtMost(of.height) ?: of.height
+        Size(of.width + (storyWidth - of.width) * part, card + (of.height - card) * part)
+    }
+    transition.AnimatedContent(
+        transitionSpec = { TakingTurns },
+        modifier = Modifier.drawWithContent {
+            if (reduced || transition.currentState == transition.targetState) {
+                drawContent()
+                return@drawWithContent
+            }
+            val part = story.value.coerceIn(0f, 1f)
+            val (width, height) = ground(size)
+            val left = (size.width - width) / 2f
+            drawRect(lerp(cardGround, storyGround, part), topLeft = Offset(left, 0f), size = Size(width, height))
+            clipRect(left = left, top = 0f, right = left + width, bottom = height) { this@drawWithContent.drawContent() }
+        },
+    ) { shown ->
+        val ownGround = if (shown == LyricsShareFormat.Story) storyGround else cardGround
+        Box(
+            modifier = takesTurns(ShareSwapMillis, reduced)
+                // Its own colour over the whole ground, or the image's edge would show in it.
+                .drawBehind { if (!reduced && transition.currentState != transition.targetState) drawRect(ownGround) },
+        ) {
+            Box(
+                // The image goes with the ground, whole: cut by it, its words were sliced at the sides.
+                modifier = Modifier.graphicsLayer {
+                    if (reduced || transition.currentState == transition.targetState || size.minDimension <= 0f) return@graphicsLayer
+                    val now = ground(size)
+                    val fit = if (shown == LyricsShareFormat.Story) now.height / size.height else now.width / size.width
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                    scaleX = fit.coerceAtMost(1f)
+                    scaleY = fit.coerceAtMost(1f)
+                },
+            ) { image(shown) { cardHeight.intValue = it } }
+        }
+    }
+}
+
+/**
+ * Finds the layout's Story zoom while the sheet shows Cards: laid out, never seen, and gone once it is found. The
+ * search takes a frame a step, in which the image can't be shown; begun with the tap on Story it would leave the
+ * thumbnail empty.
+ */
+@Composable
+private fun StorySearch(content: ShareContent, layout: ShareLayout, tone: ShareTone, zoom: StoryZoom, delayMillis: Long) {
+    var searching by remember(zoom) { mutableStateOf(false) }
+    LaunchedEffect(zoom) {
+        if (zoom.settled) return@LaunchedEffect
+        // Once the sheet has risen, one layout after the other.
+        delay(delayMillis)
+        searching = true
+        var frames = 0
+        while (!zoom.settled && frames++ < StorySearchMaxFrames) withFrameNanos { }
+        searching = false
+    }
+    if (searching) {
+        ShareImage(
+            content = content,
+            layout = layout,
+            format = LyricsShareFormat.Story,
+            tone = tone,
+            modifier = Modifier
+                .clearAndSetSemantics { }
+                .graphicsLayer { alpha = 0f }
+                .layout { measurable, _ ->
+                    val placeable = measurable.measure(Constraints())
+                    layout(0, 0) { placeable.place(0, 0) }
+                },
+        )
+    }
+}
+
+private const val StorySearchAfterMillis = 600L
+private const val StorySearchStepMillis = 120L
+private const val StorySearchMaxFrames = 30
+
+/**
+ * The image at its own size, scaled to the thumbnail's width (a card: its top shows, [onCardHeight] hears how tall it
+ * is drawn) or height (a story: whole).
+ */
+private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean, onCardHeight: (Int) -> Unit): Modifier = layout { measurable, _ ->
     val placeable = measurable.measure(Constraints())
     val boxW = width.roundToPx()
     val boxH = height.roundToPx()
     val scale = if (story) boxH / placeable.height.toFloat() else boxW / placeable.width.toFloat()
+    if (!story) onCardHeight((placeable.height * scale).roundToInt())
     layout(boxW, boxH) {
         placeable.placeWithLayer(((boxW - placeable.width * scale) / 2f).roundToInt(), 0) {
             scaleX = scale
@@ -871,6 +1027,10 @@ private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean): Modifier 
     }
 }
 
+/**
+ * Save and Share. Both keep their colour while they work (the callers ignore a second tap, TalkBack hears them as
+ * disabled); Save only says it is saving once that takes [SavingShownAfterMillis].
+ */
 @Composable
 internal fun ShareActions(
     canSave: Boolean,
@@ -879,57 +1039,26 @@ internal fun ShareActions(
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val labelSizeSpec = YoinMotion.fastSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (canSave) {
+            val saving = saveStatus == SaveStatus.Saving
             YoinFilledTonalButton(
                 onClick = onSave,
-                enabled = saveStatus != SaveStatus.Saving,
                 modifier = Modifier
                     .weight(1f)
                     .height(56.dp)
-                    .handPointer(enabled = saveStatus != SaveStatus.Saving),
+                    .semantics { if (saving) disabled() }
+                    .handPointer(enabled = !saving),
             ) {
-                AnimatedContent(
-                    targetState = saveStatus,
-                    transitionSpec = {
-                        (
-                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                            ) using SizeTransform(clip = false) { _, _ -> labelSizeSpec }
-                    },
-                    contentAlignment = Alignment.Center,
-                    label = "shareSave",
-                ) { status ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when (status) {
-                                SaveStatus.Saved -> YoinSymbols.DownloadDone
-                                SaveStatus.Failed -> YoinRetrySymbol
-                                else -> YoinSymbols.Download
-                            },
-                            contentDescription = null,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = when (status) {
-                                SaveStatus.Idle -> stringResource(R.string.np_share_save)
-                                SaveStatus.Saving -> stringResource(R.string.np_share_saving)
-                                SaveStatus.Saved -> stringResource(R.string.np_share_saved)
-                                SaveStatus.Failed -> stringResource(R.string.np_share_try_again)
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                }
+                SaveLabel(saveStatus)
             }
         }
         YoinButton(
             onClick = onShare,
-            enabled = !sharing,
             modifier = Modifier
                 .weight(1f)
                 .height(56.dp)
+                .semantics { if (sharing) disabled() }
                 .handPointer(enabled = !sharing),
         ) {
             Icon(imageVector = YoinSymbols.Share, contentDescription = null)
@@ -938,6 +1067,68 @@ internal fun ShareActions(
         }
     }
 }
+
+/**
+ * The Save button's icon and word. Each gives way to the next one by itself, so an icon that stays the same stays
+ * put; it glides as the word's width changes.
+ */
+@Composable
+private fun SaveLabel(saveStatus: SaveStatus) {
+    var slow by remember(saveStatus) { mutableStateOf(false) }
+    LaunchedEffect(saveStatus) {
+        if (saveStatus == SaveStatus.Saving) {
+            delay(SavingShownAfterMillis)
+            slow = true
+        }
+    }
+    val before = remember { HeldStatus(SaveStatus.Idle) }
+    if (saveStatus != SaveStatus.Saving) before.status = saveStatus
+    val shown = if (saveStatus == SaveStatus.Saving && !slow) before.status else saveStatus
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val widthSpec = YoinMotion.fastSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AnimatedContent(
+            targetState = when (shown) {
+                SaveStatus.Saved -> YoinSymbols.DownloadDone
+                SaveStatus.Failed -> YoinRetrySymbol
+                else -> YoinSymbols.Download
+            },
+            transitionSpec = {
+                if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(SaveLabelSwapMillis)
+            },
+            label = "shareSaveIcon",
+        ) { icon -> Icon(imageVector = icon, contentDescription = null) }
+        Spacer(Modifier.width(8.dp))
+        AnimatedContent(
+            targetState = shown,
+            transitionSpec = {
+                if (reduced) {
+                    YoinMotion.fillInPlace(reduced = true)
+                } else {
+                    YoinMotion.outThenIn(SaveLabelSwapMillis) using SizeTransform(clip = false) { _, _ -> widthSpec }
+                }
+            },
+            // Beside the icon; AnimatedContent takes "start" as the left in every direction.
+            contentAlignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.CenterEnd else Alignment.CenterStart,
+            label = "shareSaveLabel",
+        ) { status ->
+            Text(
+                text = when (status) {
+                    SaveStatus.Idle -> stringResource(R.string.np_share_save)
+                    SaveStatus.Saving -> stringResource(R.string.np_share_saving)
+                    SaveStatus.Saved -> stringResource(R.string.np_share_saved)
+                    SaveStatus.Failed -> stringResource(R.string.np_share_try_again)
+                },
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+private class HeldStatus(var status: SaveStatus)
+
+private const val SavingShownAfterMillis = 300L
+private const val SaveLabelSwapMillis = 160
 
 internal const val SharePreviewTag = "sharePreview"
 internal const val SharePreviewBoxTag = "sharePreviewBox"
@@ -968,6 +1159,7 @@ private fun ShareLayoutThumbsPreview() {
         Box(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp)) {
             ShareLayoutThumbs(
                 content = PreviewShareContent,
+                zooms = remember { StoryZooms() },
                 tab = ShareTab.Lyrics,
                 selected = ShareLayout.LyricsPoster,
                 format = LyricsShareFormat.Card,

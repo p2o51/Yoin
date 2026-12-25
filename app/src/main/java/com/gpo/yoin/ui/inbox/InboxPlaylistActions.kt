@@ -3,9 +3,9 @@ package com.gpo.yoin.ui.inbox
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxPlaylist
+import com.gpo.yoin.data.inbox.InboxPlaylistSaved
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.ActivityContext
-import com.gpo.yoin.data.transfer.PlaylistTransfer
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.UiText
 import kotlinx.coroutines.flow.first
@@ -46,7 +46,8 @@ internal object InboxPlaylistActions {
         }
         val source = withTimeoutOrNull(SWITCH_WAIT_MS) {
             profileManager.activeSource.first { it != null && profileManager.activeProfileId.value == profileId }
-        } ?: profileManager.activeSource.value ?: run {
+        } ?: run {
+            // The switch didn't go through: these songs aren't the account's still in use.
             container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_playlist_play_failed)))
             return false
         }
@@ -67,37 +68,28 @@ internal object InboxPlaylistActions {
 
     /**
      * Creates a same-named playlist on [profileId] holding all currently matched/picked tracks of
-     * Inbox playlist [entryId], posting an [AppNotice] with the outcome.
+     * Inbox playlist [entryId], posting an [AppNotice] with the outcome. Not for a page's own scope: left while the
+     * service works, the page would take the outcome with it.
      */
     suspend fun saveAsPlaylist(
         container: AppContainer,
         entryId: String,
         profileId: String,
-    ): Boolean {
-        val repository = container.inboxCoordinator.repository
-        val entry = repository.entry(entryId) ?: return false
-        val playlist = repository.playlist(entryId) ?: return false
-        val match = repository.playlistMatch(entryId, profileId) ?: return false
-        val ids = match.playableTracks.map { it.id }
-        if (ids.isEmpty()) return false
-
-        val profile = container.profileManager.profiles.first().firstOrNull { it.id == profileId }
-        val profileName = profile?.displayName?.ifBlank { profile.provider } ?: match.provider
-        val write = container.profileManager.withSourceFor(profileId) { source ->
-            PlaylistTransfer().writeTracks(entry.title, playlist.description, ids, source)
-        }
-        if (write == null || (write.created == null && write.added == 0)) {
+    ) {
+        val saved = container.inboxCoordinator.savePlaylist(entryId, profileId).getOrElse {
             container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_playlist_save_failed)))
-            return false
+            return
         }
-        container.appNotices.post(
-            AppNotice(
-                UiText.Res(
-                    R.string.inbox_playlist_saved,
-                    listOf(profileName, entry.title, write.added),
-                ),
-            ),
-        )
-        return true
+        val profile = container.profileManager.profiles.first().firstOrNull { it.id == profileId }
+        container.appNotices.post(savedNotice(saved, profile?.let { it.displayName.ifBlank { it.provider } }.orEmpty()))
     }
+
+    /** What was made, where, and with how many songs; none in it is not saved. */
+    fun savedNotice(saved: InboxPlaylistSaved, account: String): AppNotice = AppNotice(
+        if (saved.added == 0) {
+            UiText.Res(R.string.inbox_playlist_save_failed)
+        } else {
+            UiText.Res(R.string.inbox_playlist_saved, listOf(account, saved.title, saved.added))
+        },
+    )
 }
