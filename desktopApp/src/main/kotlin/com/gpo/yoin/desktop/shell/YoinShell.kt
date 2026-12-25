@@ -167,6 +167,7 @@ private fun Page(app: YoinApp, route: Route, m: ShellLayout.Metrics) {
         Route.MemoryLedger -> com.gpo.yoin.desktop.pages.MemoryLedgerPage(app)
         Route.Settings -> SettingsPage(app)
         Route.SignIn -> SignInPage(app)
+        is Route.SignInAgain -> SignInPage(app, route.accountId)
     }
 }
 

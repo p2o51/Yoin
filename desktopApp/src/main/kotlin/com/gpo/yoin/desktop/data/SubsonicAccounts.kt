@@ -10,11 +10,13 @@ import com.gpo.yoin.shared.sync.identity.AccountFingerprints
  * this) the one in use, else the oldest.
  */
 fun StoreData.subsonicAccount(serverUrl: String, username: String): Account? {
-    val user = username.trim()
-    val wanted = AccountFingerprints.subsonic(serverUrl, user) ?: return null
-    val same = accounts.filter { a ->
-        a.kind == AccountKind.SUBSONIC && a.username == user &&
-            a.serverUrl?.let { AccountFingerprints.subsonic(it, user) } == wanted
-    }
+    val same = accounts.filter { it.isSubsonic(serverUrl, username) }
     return same.firstOrNull { it.id == activeAccount?.id } ?: same.minByOrNull { it.createdAt ?: 0L }
+}
+
+/** Whether this is [username]'s account on the server at [serverUrl], by [subsonicAccount]'s rule. */
+fun Account.isSubsonic(serverUrl: String, username: String): Boolean {
+    val user = username.trim()
+    val wanted = AccountFingerprints.subsonic(serverUrl, user) ?: return false
+    return kind == AccountKind.SUBSONIC && this.username == user && this.serverUrl?.let { AccountFingerprints.subsonic(it, user) } == wanted
 }

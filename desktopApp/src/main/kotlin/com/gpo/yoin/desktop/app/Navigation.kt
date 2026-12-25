@@ -29,6 +29,8 @@ sealed interface Route {
     data object MemoryLedger : Route
     data object Settings : Route
     data object SignIn : Route
+    /** The same form for an account already here ([accountId]), its server and user filled in. */
+    data class SignInAgain(val accountId: String) : Route
 }
 
 /**
