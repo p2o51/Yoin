@@ -23,6 +23,7 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.spotify.MadeForYouPlaylist
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.detail.TrackMenuHost
 import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.detail.TrackMenuSheet
@@ -268,7 +269,7 @@ internal fun HomeCardMenuHost(
         }
     }
 
-    sharing?.let { card ->
+    SheetPresence(sharing) { card ->
         val coverUrl by rememberUpdatedState(lyricCoverUrl(card))
         ShareSheet(
             content = remember(card) { card.shareContent(coverUrl) },

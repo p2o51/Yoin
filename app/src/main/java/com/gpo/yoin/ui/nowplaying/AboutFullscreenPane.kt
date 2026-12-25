@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +87,7 @@ import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.AboutHandOff
 import com.gpo.yoin.ui.component.AboutReveal
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -297,6 +299,9 @@ private fun ReadyContent(
     val rows = remember(entries, credits, facts, labels) { aboutReceiptRows(entries, credits, facts, labels) }
     val reviewLabel = stringResource(R.string.np_about_review)
     val paragraphs = remember(entries, reviewLabel) { aboutParagraphs(entries, reviewLabel) }
+    // A new answer opens its own room under the review; whatever else changes is simply there.
+    val arrivals = remember { AboutArrivals() }
+    arrivals.step(entries, paragraphs.map { it.entry.aboutRef() })
     val uriHandler = LocalUriHandler.current
     val openGenius: (() -> Unit)? = geniusUrl?.let { url -> { runCatching { uriHandler.openUri(url) } } }
     Column(
@@ -335,15 +340,26 @@ private fun ReadyContent(
                 }
                 // Gemini's review, its answers and the listener's own entries (written in the scrapbook).
                 paragraphs.forEachIndexed { i, paragraph ->
-                    if (i > 0) DashedRule(modifier = Modifier.padding(horizontal = 4.dp))
-                    AboutParagraphSection(
-                        paragraph = paragraph,
-                        thinking = paragraph.entry.aboutRef() in regenerating,
-                        onLongPress = longPressFor(paragraph.entry, paragraph.label),
-                        // Only Gemini's 关于, not its answers or the listener's own entries.
-                        onOpenGenius = openGenius?.takeIf { paragraph.entry.isReview() },
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                    val ref = paragraph.entry.aboutRef()
+                    // By row, so an older answer moves on with its own text.
+                    key(ref) {
+                        val arrival = arrivals[ref]
+                        if (arrival != null) AboutArrivalEffect(arrival) { arrivals.landed(ref) }
+                        Column(modifier = Modifier.aboutArrival(arrival)) {
+                            if (i > 0) {
+                                // The rule under a first answer comes in with it, not ahead of it.
+                                DashedRule(modifier = Modifier.aboutArrivalRule(arrivals.ruleOf(ref)).padding(horizontal = 4.dp))
+                            }
+                            AboutParagraphSection(
+                                paragraph = paragraph,
+                                thinking = ref in regenerating,
+                                onLongPress = longPressFor(paragraph.entry, paragraph.label),
+                                // Only Gemini's 关于, not its answers or the listener's own entries.
+                                onOpenGenius = openGenius?.takeIf { paragraph.entry.isReview() },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -353,13 +369,15 @@ private fun ReadyContent(
     // pairs one song's row with the next song's album.
     val open = menuFor?.takeIf { (row, _) -> entries.any { it.aboutRef() == row.aboutRef() } }
     LaunchedEffect(open == null) { if (open == null) menuFor = null }
-    if (actions != null && open != null) {
-        AboutEntrySheet(
-            entry = open.first,
-            label = open.second,
-            actions = actions,
-            onDismissRequest = { menuFor = null },
-        )
+    if (actions != null) {
+        SheetPresence(open) { (entry, label) ->
+            AboutEntrySheet(
+                entry = entry,
+                label = label,
+                actions = actions,
+                onDismissRequest = { menuFor = null },
+            )
+        }
     }
 }
 

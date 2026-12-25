@@ -45,4 +45,16 @@ class AlbumStickyTest {
         assertEquals(8, marked.spanStyles.single().start)
         assertEquals(13, marked.spanStyles.single().end)
     }
+
+    @Test
+    fun should_keepTheEmptiedEditor_until_theStickyIsGone() {
+        val sticky = ScrapSticky("an1", "words", 1f)
+        val editing = StickyEditing()
+        editing.startEdit(sticky)
+        editing.saved("an1", "", listOf(sticky))
+        editing.land(listOf(sticky))
+        assertEquals("the old words are not back", "an1", editing.open)
+        editing.land(emptyList())
+        assertNull(editing.open)
+    }
 }

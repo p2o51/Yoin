@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.experience
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -30,6 +32,17 @@ class EdgeAdvanceState internal constructor(
     val progress: Float
         get() = (pullPx / triggerPx).coerceIn(0f, 1f)
 
+    /**
+     * The pull as drawn, in triggers: + is a pull to the right (Backward), − to the left, never past ±1. It
+     * goes with the finger, both ways, and [reset] leaves it where it is for [settleHint] to bring home.
+     */
+    var hint by mutableFloatStateOf(0f)
+        private set
+
+    /** Nothing pulls any more, but the drawn pull is still out. */
+    val isHintLoose: Boolean
+        get() = direction == null && hint != 0f
+
     fun registerPull(
         direction: EdgeAdvanceDirection,
         deltaPx: Float,
@@ -40,9 +53,25 @@ class EdgeAdvanceState internal constructor(
         }
         this.direction = direction
         pullPx = (pullPx + deltaPx * resistance).coerceAtMost(maxPullPx)
+        val sign = if (direction == EdgeAdvanceDirection.Backward) 1f else -1f
+        hint = (hint + sign * deltaPx * resistance / triggerPx).coerceIn(-1f, 1f)
         if (pullPx >= triggerPx) {
             reset()
             onTriggered(direction)
+        }
+    }
+
+    /** The finger went back by [deltaPx] (signed): the drawn pull goes back with it, down to nothing. */
+    fun relaxHint(deltaPx: Float) {
+        val back = deltaPx * resistance / triggerPx
+        if (hint > 0f && back < 0f) hint = (hint + back).coerceAtLeast(0f)
+        if (hint < 0f && back > 0f) hint = (hint + back).coerceAtMost(0f)
+    }
+
+    /** Springs the drawn pull back to nothing from where it was let go. A new pull cancels it (the caller). */
+    suspend fun settleHint(spec: AnimationSpec<Float>) {
+        animate(initialValue = hint, targetValue = 0f, animationSpec = spec) { value, _ ->
+            if (direction == null) hint = value
         }
     }
 
@@ -65,63 +94,9 @@ fun rememberEdgeAdvanceState(
     )
 }
 
-data class DeckIndicatorTransitionState(
-    val translationXPx: Float,
-    val scale: Float,
-    val alpha: Float,
-)
-
+/** How far a whole pull moves the page dots, in px: they lean the way the page is being pulled. */
 @Composable
-fun rememberDeckIndicatorTransitionState(
-    deckTransitionProgress: Float,
-    deckTransitionDirection: EdgeAdvanceDirection,
-    adjacentProgress: Float,
-    adjacentDirection: EdgeAdvanceDirection?,
-): DeckIndicatorTransitionState {
-    val density = LocalDensity.current
-    val motionProfile = LocalMotionProfile.current
-    val deckShiftPx = with(density) {
-        if (motionProfile == MotionProfile.Full) {
-            14.dp.toPx()
-        } else {
-            8.dp.toPx()
-        }
-    }
-    val adjacentShiftPx = with(density) {
-        if (motionProfile == MotionProfile.Full) {
-            10.dp.toPx()
-        } else {
-            5.dp.toPx()
-        }
-    }
-    val scaleFloor = if (motionProfile == MotionProfile.Full) 0.94f else 0.97f
-    val alphaFloor = if (motionProfile == MotionProfile.Full) 0.76f else 0.86f
-    val deckDirectionOffset = when (deckTransitionDirection) {
-        EdgeAdvanceDirection.Backward -> -1f
-        EdgeAdvanceDirection.Forward -> 1f
-    }
-    val adjacentDirectionOffset = when (adjacentDirection) {
-        EdgeAdvanceDirection.Backward -> adjacentProgress
-        EdgeAdvanceDirection.Forward -> -adjacentProgress
-        null -> 0f
-    }
-
-    return remember(
-        motionProfile,
-        deckShiftPx,
-        adjacentShiftPx,
-        scaleFloor,
-        alphaFloor,
-        deckTransitionProgress,
-        deckDirectionOffset,
-        adjacentProgress,
-        adjacentDirectionOffset,
-    ) {
-        DeckIndicatorTransitionState(
-            translationXPx = ((1f - deckTransitionProgress) * deckDirectionOffset * deckShiftPx) +
-                (adjacentDirectionOffset * adjacentShiftPx),
-            scale = scaleFloor + deckTransitionProgress * (1f - scaleFloor),
-            alpha = alphaFloor + deckTransitionProgress * (1f - alphaFloor),
-        )
-    }
+fun rememberEdgeHintShiftPx(): Float {
+    val shift = if (LocalMotionProfile.current == MotionProfile.Full) 10.dp else 5.dp
+    return with(LocalDensity.current) { shift.toPx() }
 }

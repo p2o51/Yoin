@@ -21,9 +21,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -109,8 +109,9 @@ internal fun ThinkingDots(color: Color, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         repeat(3) { i ->
-            val alpha = if (reduced) {
-                0.6f
+            // Read in the layer: the dots blink for as long as Gemini writes.
+            val blink = if (reduced) {
+                null
             } else {
                 transition.animateFloat(
                     initialValue = 1f,
@@ -120,12 +121,12 @@ internal fun ThinkingDots(color: Color, modifier: Modifier = Modifier) {
                         repeatMode = RepeatMode.Reverse,
                     ),
                     label = "geminiThinkingDot$i",
-                ).value
+                )
             }
             Box(
                 modifier = Modifier
                     .size(6.dp)
-                    .alpha(alpha)
+                    .graphicsLayer { alpha = blink?.value ?: 0.6f }
                     .clip(CircleShape)
                     .background(color),
             )

@@ -223,6 +223,7 @@ fun rememberDetailEnterIntro(
                 animationSpec = if (piece != null) {
                     outOfPiece
                 } else {
+                    // motion-allow: AOSP cross-activity timing
                     tween(durationMillis = ENTER_DURATION_MS, easing = BackMotionTokens.EmphasizedEasing)
                 },
             )

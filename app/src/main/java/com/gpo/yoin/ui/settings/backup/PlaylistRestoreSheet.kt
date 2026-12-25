@@ -96,6 +96,7 @@ import com.gpo.yoin.data.transfer.ReviewSummary
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.FloatingActionsBox
 import com.gpo.yoin.ui.component.MorphProgressShape
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.YoinSearchField
@@ -160,11 +161,12 @@ internal fun PlaylistRestoreSheet(
         )
     }
     val target = (state as? RestoreUiState.Review)?.target
-    if (search != null && target != null) {
+    val searching = if (search != null && target != null) search to target else null
+    SheetPresence(searching) { (shownSearch, shownTarget) ->
         RestoreSearchSheet(
-            search = search,
-            target = target,
-            track = backup.content.tracks.getOrNull(search.position),
+            search = shownSearch,
+            target = shownTarget,
+            track = backup.content.tracks.getOrNull(shownSearch.position),
             onQuery = onSearchQuery,
             onPick = onPick,
             onDismiss = onCloseSearch,
@@ -1070,7 +1072,8 @@ private fun RestoreSearchSheet(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Outcome(target: RestoreTarget, record: PlaylistRestoreRecord, onDone: () -> Unit) {
-    val appear = remember { Animatable(0f) }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val appear = remember { Animatable(if (reduced) 1f else 0f) }
     val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     LaunchedEffect(Unit) { appear.animateTo(1f, spring) }
     val colors = MaterialTheme.colorScheme

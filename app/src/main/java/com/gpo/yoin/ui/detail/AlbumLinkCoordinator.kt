@@ -23,8 +23,10 @@ import com.gpo.yoin.shared.release.AlbumCopy
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Album-level score and review inherited from the first linked copy that holds each. */
 internal data class LinkedAlbumMarks(
@@ -264,7 +267,7 @@ internal class AlbumLinkCoordinator(
         val self = linkSelf.value?.id ?: return
         val other = MediaId.parseOrNull(otherId) ?: return
         _linkPicker.value = null
-        scope.launch {
+        saveAnswer {
             runSuspendCatching { store.link(self, other) }
                 .onSuccess { onMessage(UiText.Res(R.string.detail_album_link_done)) }
                 .onFailure { Log.w(TAG, "Couldn't link $self to $other", it) }
@@ -287,7 +290,15 @@ internal class AlbumLinkCoordinator(
         val store = albumLinks ?: return
         val self = linkSelf.value?.id ?: return
         val other = MediaId.parseOrNull(otherId) ?: return
-        scope.launch { runSuspendCatching { store.dismiss(self, other) } }
+        saveAnswer { runSuspendCatching { store.dismiss(self, other) } }
+    }
+
+    /**
+     * The scrapbook hands over the hint's answer as late as when its page closes, just before or after [scope] ends
+     * with it: the write starts at once, even in an ended scope, and runs to its end.
+     */
+    private fun saveAnswer(write: suspend () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { withContext(NonCancellable) { write() } }
     }
 
     private companion object {

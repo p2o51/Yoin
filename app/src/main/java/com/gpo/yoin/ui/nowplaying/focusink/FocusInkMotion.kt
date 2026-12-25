@@ -963,10 +963,11 @@ fun focusEntry(e: Float, reduced: Boolean = false, outward: Boolean = false): Fo
         sink = if (outward) 0f else s(0.0, 0.12) * (1f - s(0.14, 0.45)),
         fray = if (outward) 0f else s(0.02, 0.35),
         melt = s(0.03, 0.55),
-        damp = s(0.03, 0.75),
+        // Out, both fronts draw back with e itself: a second ease on the spring took half the way in one frame.
+        damp = if (outward) (x / 0.85f).coerceAtMost(1f) else s(0.03, 0.75),
         geo = if (outward) focusExitPose(x) else s(0.08, 0.82),
         soak = if (outward) 0f else kotlin.math.sin(Math.PI * s(0.10, 0.60)).toFloat(),
-        ink = s(0.10, 0.92),
+        ink = if (outward) x else s(0.10, 0.92),
         spin = (0.22 * (s(0.15, 0.95) - 1f)).toFloat(),
         stir = kotlin.math.sin(Math.PI * s(0.20, 0.95)).toFloat(),
         outward = outward,
@@ -1115,7 +1116,7 @@ class FocusInkHandoff {
         // Keep the ink and type on the same clock, carrying velocity across a reversal.
         val h = dt.toFloat().coerceIn(0f, 0.05f)
         if (target <= 0f && !reduced) {
-            leave(h)
+            leave(h.coerceAtMost(FocusExitMaxStep))
         } else {
             val sign = if (target > e) 1f else if (target < e) -1f else 0f
             val rate = sign / (if (reduced) FocusReducedSec else FocusEntrySec).toFloat()
@@ -1153,6 +1154,9 @@ class FocusInkHandoff {
     }
 }
 
+/** The most (s) one late frame may move the exit: its first frames can take 100 ms, in which the spring is half-way home. */
+internal const val FocusExitMaxStep = 0.02f
+
 /** Closer to rest than this, the app's own player has taken over (the cover is within a pixel of its place). */
 private const val FocusExitRest = 0.004f
 
@@ -1186,9 +1190,12 @@ internal inline fun focusReturnLines(
 }
 
 // Hand the lines to the list only once they have landed on its rows (lyricReturnProgress is 1 from
-// e .40 down). The two layouts wrap a long line differently, so a long cross-fade showed both at once: about
-// three frames on the exit's spring.
-internal fun focusReturnInkShare(e: Float): Float = sstep(0.15, 0.40, e.toDouble()).toFloat()
+// e .40 down). The two layouts wrap and size a line differently, so they take turns: the ink is all but gone
+// before the list can be read, and neither is more than a trace where they pass.
+internal fun focusReturnInkShare(e: Float): Float = sstep(0.18, 0.40, e.toDouble()).toFloat()
+
+/** How much of the app's list shows on the way out, after [focusReturnInkShare] has let go. */
+internal fun focusReturnListShare(e: Float): Float = 1f - sstep(0.06, 0.26, e.toDouble()).toFloat()
 
 /** Interpolate between player ticks, but never sing a new line on a stalled player. */
 internal fun FocusSongClock.interpolatedTime(reported: Double, estimate: Double): Double {
@@ -1197,8 +1204,14 @@ internal fun FocusSongClock.interpolatedTime(reported: Double, estimate: Double)
     return minOf(estimate, reported + 0.35, limit)
 }
 
-/** Who draws what on one frame: the stage, or the app's own cover and lyric list. */
-data class FocusHandover(val drawing: Boolean, val coverOwned: Float, val lyricsOwned: Float, val poolActive: Boolean)
+/** Who draws what on one frame: the stage, or the app's own cover and lyric list ([listShown] of it). */
+data class FocusHandover(
+    val drawing: Boolean,
+    val coverOwned: Float,
+    val lyricsOwned: Float,
+    val listShown: Float,
+    val poolActive: Boolean,
+)
 
 /**
  * The hand-over for stage progress [e]: from the first frame the stage moves it draws, and owns the
@@ -1222,10 +1235,12 @@ fun focusHandover(
         reduced -> e.coerceIn(0f, 1f)
         else -> focusEntry(e).oldLyrics
     }
+    val owned = if (drawing && hasLyrics && !glyphsFailed) ink else 0f
     return FocusHandover(
         drawing = drawing,
         coverOwned = if (drawing) 1f else 0f,
-        lyricsOwned = if (drawing && hasLyrics && !glyphsFailed) ink else 0f,
+        lyricsOwned = owned,
+        listShown = if (outward && drawing && hasLyrics && !glyphsFailed) focusReturnListShare(e) else 1f - owned,
         poolActive = drawing && poolReady,
     )
 }

@@ -56,7 +56,7 @@ class ShareTilesStillTest {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
-                    CompositionLocalProvider(LocalDemoTargets provides targets, LocalStaggerEnabled provides false) {
+                    CompositionLocalProvider(LocalDemoTargets provides targets) {
                         Box(Modifier.fillMaxSize().onGloballyPositioned { targets.root = it }) {
                             ShareElsewhereContent(state, ShareElsewhereActions())
                         }
@@ -64,9 +64,13 @@ class ShareTilesStillTest {
                 }
             }
         }
-        rule.mainClock.advanceTimeBy(1_000)
+        rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
         val start = tiles.associateWith { box(targets, "shareTile", it) } + rows.associateWith { box(targets, "shareRow", it) }
+
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertStill(start, rows, targets, "opening")
 
         // Two columns of tiles, row by row, in the panel's order.
         tiles.chunked(2).forEach { row ->

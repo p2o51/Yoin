@@ -1099,6 +1099,7 @@ private const val LYRICS_AFTER = 0.6f
 private const val JoinRisePx = 120f
 
 /** The count-up: critically damped and unhurried, so the number lands as the covers do. */
+// motion-allow: a number counting up, not a move; slower than any scheme spring, to land with the covers
 private val CountSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessVeryLow)
 
 @Preview(widthDp = 400, heightDp = 860)

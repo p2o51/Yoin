@@ -11,6 +11,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +45,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -79,6 +86,7 @@ import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.ShowAppNotices
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.SwipePillStates
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -86,11 +94,17 @@ import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.component.moving
+import com.gpo.yoin.ui.component.rememberListStateFor
 import com.gpo.yoin.ui.component.rememberSwipePillStates
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamScrolledPx
+import com.gpo.yoin.ui.component.withoutShortWaits
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsBackButton
 import com.gpo.yoin.ui.settings.SettingsPageBackground
@@ -136,7 +150,8 @@ internal fun InboxPlaylistRoute(
         notices = viewModel.notices,
         modifier = modifier,
     )
-    replaceSearch?.let { search ->
+    // A picked song closes it from the view model: it still slides down, with the results it was picked from.
+    SheetPresence(replaceSearch) { search ->
         InboxPlaylistReplaceSheet(
             search = search,
             onQueryChange = viewModel::updateReplaceQuery,
@@ -416,6 +431,22 @@ private fun LazyListScope.songs(
     }
 }
 
+/** What the replace sheet shows under its field. */
+private sealed interface ReplaceBody {
+    data object Searching : ReplaceBody
+
+    data class Nothing(val failed: Boolean) : ReplaceBody
+
+    data class Found(val tracks: List<Track>, val covers: Map<String, String>) : ReplaceBody
+}
+
+private fun InboxPlaylistReplaceSearch.body(): ReplaceBody = when {
+    loading -> ReplaceBody.Searching
+    results.isEmpty() -> ReplaceBody.Nothing(failed)
+    else -> ReplaceBody.Found(results, covers)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InboxPlaylistReplaceSheet(
     search: InboxPlaylistReplaceSearch,
@@ -423,7 +454,8 @@ internal fun InboxPlaylistReplaceSheet(
     onPick: (Track) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    YoinModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheet = rememberModalBottomSheetState()
+    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -451,74 +483,92 @@ internal fun InboxPlaylistReplaceSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            when {
-                search.loading -> Box(
-                    Modifier.fillMaxWidth().height(160.dp),
-                    contentAlignment = Alignment.Center,
-                ) { YoinLoadingIndicator() }
+            val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+            AnimatedContent(
+                targetState = withoutShortWaits(search.body(), waiting = search.loading),
+                transitionSpec = {
+                    if (sheet.moving) {
+                        // Under the edge of the rising sheet, or just at it: the answer is simply there.
+                        ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                    } else {
+                        YoinMotion.stateSwap(heightAtOnce = reduced)
+                    }
+                },
+                contentKey = { it::class },
+                label = "inboxReplaceBody",
+                modifier = Modifier.fillMaxWidth(),
+            ) { body ->
+                val gone = Modifier.leaving(transition.targetState == EnterExitState.PostExit)
+                when (body) {
+                    ReplaceBody.Searching -> Box(
+                        gone.fillMaxWidth().height(160.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { YoinLoadingIndicator() }
 
-                search.results.isEmpty() -> Box(
-                    Modifier.fillMaxWidth().height(120.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(if (search.failed) R.string.inbox_file_offline else R.string.inbox_playlist_search_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                    is ReplaceBody.Nothing -> Box(
+                        gone.fillMaxWidth().height(120.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(if (body.failed) R.string.inbox_file_offline else R.string.inbox_playlist_search_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(320.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(search.results, key = { it.id.toString() }) { track ->
-                        Surface(
-                            shape = YoinContainerShapes.Card,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPick(track) }
-                                .handPointer(),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ExpressiveMediaArtwork(
-                                    model = search.covers[track.id.toString()],
-                                    contentDescription = null,
-                                    shape = RectangleShape,
-                                    fallbackIcon = YoinSymbols.MusicNote,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier.size(64.dp),
-                                )
-                                Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                    Text(
-                                        text = track.title.orEmpty(),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                    is ReplaceBody.Found -> LazyColumn(
+                        state = rememberListStateFor(body.tracks),
+                        modifier = gone.fillMaxWidth().height(320.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(body.tracks, key = { it.id.toString() }) { track ->
+                            Surface(
+                                shape = YoinContainerShapes.Card,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPick(track) }
+                                    .handPointer(),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ExpressiveMediaArtwork(
+                                        model = body.covers[track.id.toString()],
+                                        contentDescription = null,
+                                        shape = RectangleShape,
+                                        fallbackIcon = YoinSymbols.MusicNote,
+                                        tonalElevation = 0.dp,
+                                        modifier = Modifier.size(64.dp),
                                     )
-                                    val sub = listOfNotNull(
-                                        track.artist?.takeIf(String::isNotBlank),
-                                        track.album?.takeIf(String::isNotBlank),
-                                    ).joinToString(" · ")
-                                    if (sub.isNotBlank()) {
+                                    Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
                                         Text(
-                                            text = sub,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = track.title.orEmpty(),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        val sub = listOfNotNull(
+                                            track.artist?.takeIf(String::isNotBlank),
+                                            track.album?.takeIf(String::isNotBlank),
+                                        ).joinToString(" · ")
+                                        if (sub.isNotBlank()) {
+                                            Text(
+                                                text = sub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
-                                }
-                                track.durationSec?.let { sec ->
-                                    Text(
-                                        text = formatTrackDuration(sec),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(end = 16.dp),
-                                    )
+                                    track.durationSec?.let { sec ->
+                                        Text(
+                                            text = formatTrackDuration(sec),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(end = 16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

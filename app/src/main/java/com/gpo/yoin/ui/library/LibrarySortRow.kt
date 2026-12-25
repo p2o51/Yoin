@@ -2,9 +2,11 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.compose.animation.ContentTransform
+import com.gpo.yoin.ui.component.FoldSwap
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,44 +78,69 @@ internal fun LibraryCollectionHead(
     val haptics = rememberYoinHaptics()
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         val shownSort = sort?.takeIf { options.size > 1 }
-        AnimatedVisibility(
-            visible = shownSort == null && onReshuffle != null,
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-        ) {
-            LibraryHeadTool(
-                label = stringResource(R.string.library_songs_random_mix),
-                icon = YoinSymbols.Shuffle,
-                onClick = {
-                    haptics.performTick()
-                    onReshuffle?.invoke()
-                },
-                onClickLabel = stringResource(R.string.library_cd_reshuffle)
-            )
+        val shown = when {
+            shownSort != null -> LibraryHeadLabel.Order(shownSort, options)
+            onReshuffle != null -> LibraryHeadLabel.RandomMix
+            else -> LibraryHeadLabel.None
         }
-        AnimatedVisibility(
-            visible = shownSort != null,
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-        ) {
-            // The last order shown stays while the label fades out.
-            var lastSort by remember { mutableStateOf(shownSort ?: LibrarySort.Recents) }
-            if (shownSort != null) lastSort = shownSort
-            AnimatedContent(
-                targetState = lastSort to options,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
-                contentKey = { it.first },
-                label = "librarySort"
-            ) { (shown, offered) ->
-                LibrarySortRow(sort = shown, options = offered, onSortSelected = onSortSelected)
+        // One spot for the order's name and "Random mix", one after the other, where two side by side pushed the
+        // one coming in right and dropped it back once the other was gone. Nothing on the row sits against the
+        // label's end, so its width needs no animation.
+        AnimatedContent(
+            targetState = shown,
+            transitionSpec = {
+                // Nothing to wait for where no label was.
+                if (initialState == LibraryHeadLabel.None) {
+                    ContentTransform(
+                        targetContentEnter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                        initialContentExit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                        sizeTransform = null
+                    )
+                } else {
+                    YoinMotion.outThenIn(LabelSwapMs)
+                }
+            },
+            contentAlignment = Alignment.CenterStart,
+            // From order to order only the name changes ([LibrarySortRow]).
+            contentKey = { if (it is LibraryHeadLabel.Order) LibraryHeadLabel.Order::class else it },
+            label = "librarySort"
+        ) { label ->
+            // The one fading out takes no taps: it is another view's by now.
+            val live = transition.targetState == EnterExitState.Visible
+            when (label) {
+                is LibraryHeadLabel.Order -> LibrarySortRow(
+                    sort = label.sort,
+                    options = label.options,
+                    onSortSelected = onSortSelected,
+                    enabled = live
+                )
+                LibraryHeadLabel.RandomMix -> LibraryHeadTool(
+                    label = stringResource(R.string.library_songs_random_mix),
+                    icon = YoinSymbols.Shuffle,
+                    onClick = {
+                        haptics.performTick()
+                        onReshuffle?.invoke()
+                    },
+                    onClickLabel = stringResource(R.string.library_cd_reshuffle),
+                    enabled = live
+                )
+                LibraryHeadLabel.None -> Unit
             }
         }
         Spacer(modifier = Modifier.weight(1f))
         LibraryLayoutToggle(layout = layout, onLayoutChange = onLayoutChange)
     }
+}
+
+private const val LabelSwapMs = 160
+
+/** What the head line shows at its start: the view's order, Songs' "Random mix", or nothing. */
+private sealed interface LibraryHeadLabel {
+    data class Order(val sort: LibrarySort, val options: List<LibrarySort>) : LibraryHeadLabel
+
+    data object RandomMix : LibraryHeadLabel
+
+    data object None : LibraryHeadLabel
 }
 
 /**
@@ -126,7 +154,8 @@ internal fun LibraryHeadTool(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onClickLabel: String? = null,
-    endAligned: Boolean = false
+    endAligned: Boolean = false,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -134,7 +163,7 @@ internal fun LibraryHeadTool(
             .minimumTouchTarget()
             .clip(RoundedCornerShape(12.dp))
             .handPointer()
-            .clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
             .padding(horizontal = SortRowPressBleed, vertical = 10.dp)
             .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
@@ -210,9 +239,13 @@ internal fun LibrarySortRow(
     sort: LibrarySort,
     options: List<LibrarySort>,
     onSortSelected: (LibrarySort) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    // The menu keeps the check it opened with while it closes.
+    var checked by remember { mutableStateOf(sort) }
+    if (expanded) checked = sort
     val haptics = rememberYoinHaptics()
     val label = sort.label()
     Box(modifier = modifier) {
@@ -223,6 +256,7 @@ internal fun LibrarySortRow(
                 .clip(RoundedCornerShape(12.dp))
                 .handPointer()
                 .clickable(
+                    enabled = enabled,
                     onClickLabel = stringResource(R.string.library_sort_action),
                     role = Role.DropdownList
                 ) { expanded = true }
@@ -231,11 +265,14 @@ internal fun LibrarySortRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            // One name after the other; the mark stays and glides with the width, never over a longer name going out.
+            FoldSwap(target = label, modifier = Modifier.clipToBounds(), wide = true) { name ->
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
             Icon(
                 imageVector = YoinSymbols.Sort,
                 contentDescription = null,
@@ -257,7 +294,7 @@ internal fun LibrarySortRow(
                             onSortSelected(option)
                         }
                     },
-                    trailingIcon = if (option == sort) {
+                    trailingIcon = if (option == checked) {
                         { Icon(imageVector = YoinSymbols.Check, contentDescription = null) }
                     } else {
                         null

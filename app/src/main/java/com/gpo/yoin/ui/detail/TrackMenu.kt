@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.nowplaying.PlayingFormat
@@ -255,7 +256,7 @@ internal fun TrackMenuSheet(
         queueAvailable = !nowPlaying && !host.otherAccount && track != null && !track.isUnplayableAppleImport,
     )
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             if (!sheetState.isVisible) onDismissRequest()
         }
     }

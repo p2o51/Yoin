@@ -3,6 +3,7 @@
 
 package com.gpo.yoin.ui.blend
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +71,9 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.component.rememberListStateFor
+import com.gpo.yoin.ui.component.withoutShortWaits
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 
 /**
@@ -97,6 +102,9 @@ internal fun BlendPickerSheet(
         )
     }
     val state by controller.state.collectAsState()
+    // The sheet waits for the accounts (a frame or two), so it never opens on "no accounts" first.
+    val profiles by remember(profileManager) { profileManager.profiles }.collectAsState(initial = null)
+    if (state.accounts.isEmpty() && profiles?.let(::buildPickerAccounts)?.isEmpty() != true) return
     // The accounts Blend can add from, as Search's avatar draws them (their cards: name, picture, shape).
     val container = (LocalContext.current.applicationContext as? YoinApplication)?.container
     val cards by remember(container) { container?.let(::profileCardsFlow) ?: flowOf(emptyList()) }
@@ -253,124 +261,153 @@ internal fun BlendPickerSheetBody(
             }
         }
 
-        if (state.selectedProfileId == null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 32.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.blend_picker_no_accounts),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            return
-        }
-
         // Search's rows: Library's playlist row and song row, an add button at their end.
-        Box(
+        // Those of the tab or search before stay until the next ones are there, or the wait is worth a spinner.
+        val body = withoutShortWaits(state, waiting = state.phase == BlendPickerPhase.Loading)
+        val outdated = body !== state
+        AnimatedContent(
+            targetState = body,
+            // The rows of one phase change in place; only the phases trade places.
+            contentKey = { it.phase },
+            transitionSpec = { blendSwap() },
+            label = "blendPicker",
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
+        ) { shown ->
+            Box(modifier = Modifier.fillMaxSize().leaving(isLeaving || outdated)) {
+                BlendPickerPhaseBody(
+                    state = shown,
+                    onRetry = onRetry,
+                    onAddPlaylist = onAddPlaylist,
+                    onAddTrack = onAddTrack,
+                )
+            }
+        }
+    }
+}
+
+/** What the picker's body shows. */
+internal enum class BlendPickerPhase { NoAccounts, Loading, Error, NoPlaylists, Playlists, NoSongs, Songs }
+
+internal val BlendPickerUiState.phase: BlendPickerPhase
+    get() = when {
+        selectedProfileId == null -> BlendPickerPhase.NoAccounts
+        isLoading -> BlendPickerPhase.Loading
+        loadError -> BlendPickerPhase.Error
+        selectedTab == BlendPickerTab.PLAYLISTS ->
+            if (filteredPlaylists.isEmpty()) BlendPickerPhase.NoPlaylists else BlendPickerPhase.Playlists
+        songs.isEmpty() -> BlendPickerPhase.NoSongs
+        else -> BlendPickerPhase.Songs
+    }
+
+@Composable
+private fun BlendPickerPhaseBody(
+    state: BlendPickerUiState,
+    onRetry: () -> Unit,
+    onAddPlaylist: (Playlist) -> Unit,
+    onAddTrack: (Track) -> Unit,
+) {
+    val haptics = rememberYoinHaptics()
+    when (state.phase) {
+        BlendPickerPhase.NoAccounts -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            when {
-                state.isLoading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        YoinLoadingIndicator()
-                    }
-                }
+            Text(
+                text = stringResource(R.string.blend_picker_no_accounts),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
 
-                state.loadError -> {
-                    // Scrolls, so Retry is in reach when the sheet is short (a phone on its side).
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 32.dp, vertical = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.blend_picker_load_error),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
-                            Text(stringResource(R.string.blend_picker_retry))
-                        }
-                    }
-                }
+        BlendPickerPhase.Loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            YoinLoadingIndicator()
+        }
 
-                state.selectedTab == BlendPickerTab.PLAYLISTS -> {
-                    val items = state.filteredPlaylists
-                    if (items.isEmpty()) {
-                        EmptyState(
-                            message = stringResource(R.string.blend_picker_empty_playlists),
-                            doodle = EmptyDoodle.NoResults,
-                        )
-                    } else {
-                        LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
-                            items(items = items, key = { it.playlist.id.toString() }) { item ->
-                                val key = playlistPickerKey(state.selectedProfileId, item.playlist.id)
-                                val adding = key in state.addingKeys
-                                val add = {
-                                    haptics.performContextClick()
-                                    onAddPlaylist(item.playlist)
-                                }
-                                PlaylistListItem(
-                                    playlist = item.playlist,
-                                    onClick = add,
-                                    coverArtUrl = item.coverUrl,
-                                    enabled = !adding,
-                                    trailingContent = {
-                                        PickerAddButton(adding, isAdded = key in state.addedKeys, onAdd = add)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
+        // Scrolls, so Retry is in reach when the sheet is short (a phone on its side).
+        BlendPickerPhase.Error -> Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 32.dp, vertical = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.blend_picker_load_error),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
+                Text(stringResource(R.string.blend_picker_retry))
+            }
+        }
 
-                else -> {
-                    if (state.songs.isEmpty()) {
-                        EmptyState(
-                            message = stringResource(R.string.blend_picker_empty_songs),
-                            doodle = EmptyDoodle.NoResults,
-                        )
-                    } else {
-                        LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
-                            items(items = state.songs, key = { it.track.id.toString() }) { item ->
-                                val key = trackPickerKey(state.selectedProfileId, item.track.id)
-                                val adding = key in state.addingKeys
-                                val add = {
-                                    if (!adding) {
-                                        haptics.performContextClick()
-                                        onAddTrack(item.track)
-                                    }
-                                }
-                                SongListItem(
-                                    title = item.track.title.orEmpty(),
-                                    artist = item.track.artist.orEmpty()
-                                        .ifBlank { stringResource(R.string.blend_unknown_artist) },
-                                    album = item.track.album.orEmpty(),
-                                    durationSeconds = item.track.durationSec,
-                                    coverArtUrl = item.coverUrl,
-                                    onClick = add,
-                                    extractBackdropColors = false,
-                                    isExplicit = item.track.isExplicit,
-                                    trailingContent = {
-                                        PickerAddButton(adding, isAdded = key in state.addedKeys, onAdd = add)
-                                    },
-                                )
-                            }
-                        }
+        BlendPickerPhase.NoPlaylists -> EmptyState(
+            message = stringResource(R.string.blend_picker_empty_playlists),
+            doodle = EmptyDoodle.NoResults,
+        )
+
+        BlendPickerPhase.NoSongs -> EmptyState(
+            message = stringResource(R.string.blend_picker_empty_songs),
+            doodle = EmptyDoodle.NoResults,
+        )
+
+        BlendPickerPhase.Playlists -> LazyColumn(
+            state = rememberListStateFor(state.selectedProfileId, state.playlists, state.query),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
+            items(items = state.filteredPlaylists, key = { it.playlist.id.toString() }) { item ->
+                val key = playlistPickerKey(state.selectedProfileId.orEmpty(), item.playlist.id)
+                val adding = key in state.addingKeys
+                val add = {
+                    haptics.performContextClick()
+                    onAddPlaylist(item.playlist)
+                }
+                PlaylistListItem(
+                    playlist = item.playlist,
+                    onClick = add,
+                    coverArtUrl = item.coverUrl,
+                    enabled = !adding,
+                    trailingContent = {
+                        PickerAddButton(adding, isAdded = key in state.addedKeys, onAdd = add)
+                    },
+                )
+            }
+        }
+
+        BlendPickerPhase.Songs -> LazyColumn(
+            state = rememberListStateFor(state.selectedProfileId, state.songs),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
+            items(items = state.songs, key = { it.track.id.toString() }) { item ->
+                val key = trackPickerKey(state.selectedProfileId.orEmpty(), item.track.id)
+                val adding = key in state.addingKeys
+                val add = {
+                    if (!adding) {
+                        haptics.performContextClick()
+                        onAddTrack(item.track)
                     }
                 }
+                SongListItem(
+                    title = item.track.title.orEmpty(),
+                    artist = item.track.artist.orEmpty()
+                        .ifBlank { stringResource(R.string.blend_unknown_artist) },
+                    album = item.track.album.orEmpty(),
+                    durationSeconds = item.track.durationSec,
+                    coverArtUrl = item.coverUrl,
+                    onClick = add,
+                    extractBackdropColors = false,
+                    isExplicit = item.track.isExplicit,
+                    trailingContent = {
+                        PickerAddButton(adding, isAdded = key in state.addedKeys, onAdd = add)
+                    },
+                )
             }
         }
     }
@@ -381,23 +418,48 @@ private val BlendPickerFilters = listOf(LibrarySearchFilter.Playlists, LibrarySe
 
 /** A row's add: + until it is in the Blend (✓), a spinner while it goes in. Search's library button's size. */
 @Composable
-private fun PickerAddButton(isAdding: Boolean, isAdded: Boolean, onAdd: () -> Unit) {
+internal fun PickerAddButton(isAdding: Boolean, isAdded: Boolean, onAdd: () -> Unit) {
+    // The plus's own colour: the button dims the moment it is off, while the plus is still fading out.
+    val plusTint = IconButtonDefaults.iconButtonColors().contentColor
     IconButton(
         onClick = onAdd,
         enabled = !isAdding && !isAdded,
         modifier = Modifier.handPointer(enabled = !isAdding && !isAdded),
     ) {
-        when {
-            isAdding -> CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-            isAdded -> Icon(
-                imageVector = YoinSymbols.Check,
-                contentDescription = stringResource(R.string.blend_picker_added_cd),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            else -> Icon(
-                imageVector = YoinSymbols.Add,
-                contentDescription = stringResource(R.string.blend_picker_add_cd),
-            )
+        val face = when {
+            isAdding -> PickerAddFace.Adding
+            isAdded -> PickerAddFace.Added
+            else -> PickerAddFace.Add
+        }
+        AnimatedContent(
+            // Added at once: the plus turns straight into the tick.
+            targetState = withoutShortWaits(face, waiting = isAdding),
+            transitionSpec = {
+                if (initialState == PickerAddFace.Add && targetState == PickerAddFace.Added) blendTick() else blendSwap()
+            },
+            contentAlignment = Alignment.Center,
+            label = "pickerAdd",
+        ) { shown ->
+            when (shown) {
+                PickerAddFace.Adding -> CircularProgressIndicator(
+                    modifier = Modifier.silentWhile(isLeaving).size(22.dp),
+                    strokeWidth = 2.dp,
+                )
+                PickerAddFace.Added -> Icon(
+                    imageVector = YoinSymbols.Check,
+                    contentDescription = stringResource(R.string.blend_picker_added_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.silentWhile(isLeaving),
+                )
+                PickerAddFace.Add -> Icon(
+                    imageVector = YoinSymbols.Add,
+                    contentDescription = stringResource(R.string.blend_picker_add_cd),
+                    tint = plusTint,
+                    modifier = Modifier.silentWhile(isLeaving),
+                )
+            }
         }
     }
 }
+
+private enum class PickerAddFace { Add, Adding, Added }

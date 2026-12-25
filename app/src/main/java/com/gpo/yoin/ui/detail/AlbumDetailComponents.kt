@@ -1,5 +1,11 @@
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.onSecondaryClick
@@ -7,13 +13,10 @@ import com.gpo.yoin.ui.component.sheetScrollEdge
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -97,19 +100,21 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.gpo.yoin.R
 import com.gpo.yoin.data.integration.neodb.NeoDbShortCommentMax
 import com.gpo.yoin.data.integration.neodb.isNeoDbShortComment
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
 import com.gpo.yoin.ui.component.FavoriteGlyph
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.MetaLine
+import com.gpo.yoin.ui.component.NoteMarker
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.component.rememberTogglePop
 import com.gpo.yoin.ui.component.ScoreEmblemAwardMode
 import com.gpo.yoin.ui.component.ScoreEmblemSurface
 import com.gpo.yoin.ui.component.TrackLibraryButton
@@ -164,6 +169,8 @@ internal fun AlbumPageDots(
     // Drawn only (the album bar's white twin): no tabs, no semantics.
     visualOnly: Boolean = false,
 ) {
+    // Pulled up or down, the cover passes under them: they stay behind it, not printed over the art.
+    val flight = LocalAlbumPageFlight.current
     Row(
         modifier = if (visualOnly) modifier else modifier.selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
@@ -180,8 +187,10 @@ internal fun AlbumPageDots(
         }
         repeat(count) { i ->
             val label = labels[i]
+            val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Box(
                 modifier = Modifier
+                    .onPlaced { place[0] = it }
                     // 24 × 20 cells (the dots stay 6dp apart as before); Compose
                     // widens the touch bounds of a target this small on its own.
                     .size(width = 24.dp, height = 20.dp)
@@ -202,10 +211,15 @@ internal fun AlbumPageDots(
                     )
                     .drawBehind {
                         val distance = (i - activeFraction()).absoluteValue.coerceIn(0f, 1f)
-                        drawCircle(
-                            color = lerp(activeColor, inactiveColor, distance),
-                            radius = 4.dp.toPx(),
-                        )
+                        val at = place[0]?.takeIf { it.isAttached }?.positionInRoot()
+                        val cover = if (at == null || flight == null || flight.t() > 0f) null else flight.coverFrom()
+                        val hidden = if (cover == null) Rect.Zero else cover.translate(flight!!.origin - at!!)
+                        clipRect(hidden.left, hidden.top, hidden.right, hidden.bottom, ClipOp.Difference) {
+                            drawCircle(
+                                color = lerp(activeColor, inactiveColor, distance),
+                                radius = 4.dp.toPx(),
+                            )
+                        }
                     },
             )
         }
@@ -481,6 +495,26 @@ internal fun buildAlbumTrackTitles(
     }
 }
 
+private const val TrackMarkSwapMs = 160
+
+/** The row's title, in the accent while [lit]. On its own, so the frames of the change recompose nothing else. */
+@Composable
+private fun TrackRowTitle(title: String, lit: Boolean, accent: Color, modifier: Modifier = Modifier) {
+    val color by animateColorAsState(
+        targetValue = if (lit) accent else MaterialTheme.colorScheme.onSurface,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "trackRowTitle",
+    )
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
 /** Track row: number, title (+ note marker), artist, duration, and favorite toggle. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -508,7 +542,7 @@ internal fun AlbumTrackRow(
 ) {
     val haptics = rememberYoinHaptics()
     var showUnavailableReason by remember { mutableStateOf(false) }
-    val rowBackground by animateColorAsState(
+    val rowBackground = animateColorAsState(
         targetValue = if (isHighlighted) accent.copy(alpha = 0.14f) else Color.Transparent,
         animationSpec = YoinMotion.effectsSpring(),
         label = "trackRowHighlight",
@@ -517,8 +551,8 @@ internal fun AlbumTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(rowBackground, YoinContainerShapes.ListRow)
             .clip(YoinContainerShapes.ListRow)
+            .drawBehind { drawRect(rowBackground.value) }
             .handPointer()
             // A right click opens the song's menu, as a long press does.
             .onSecondaryClick(onLongClick)
@@ -542,56 +576,57 @@ internal fun AlbumTrackRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (isNowPlaying) {
-            // Same slot width as the index number, so swapping in the
-            // indicator never shifts the row's columns.
-            Box(
-                modifier = Modifier.widthIn(min = 18.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(
-                    painter = rememberEqualizerSymbolPainter(playing = isPlaying),
-                    contentDescription = stringResource(R.string.detail_album_cd_now_playing),
-                    tint = accent,
-                    modifier = Modifier.size(16.dp),
+        // The number and the equalizer trade places in one slot (the number's width, so the row's columns
+        // stay put): one after the other, as neither goes anywhere.
+        val slotSize = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+        AnimatedContent(
+            targetState = isNowPlaying,
+            transitionSpec = {
+                YoinMotion.outThenIn(TrackMarkSwapMs) using SizeTransform(clip = false) { _, _ -> slotSize }
+            },
+            contentAlignment = Alignment.CenterEnd,
+            label = "trackRowMark",
+        ) { nowPlaying ->
+            if (nowPlaying) {
+                Box(
+                    modifier = Modifier.widthIn(min = 18.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Icon(
+                        painter = rememberEqualizerSymbolPainter(playing = isPlaying),
+                        contentDescription = stringResource(R.string.detail_album_cd_now_playing),
+                        tint = accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = (song.trackNumber ?: (index + 1)).toString(),
+                    style = MaterialTheme.typography.labelMedium.withTabularFigures(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 18.dp),
                 )
             }
-        } else {
-            Text(
-                text = (song.trackNumber ?: (index + 1)).toString(),
-                style = MaterialTheme.typography.labelMedium.withTabularFigures(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(min = 18.dp),
-            )
         }
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isNowPlaying || isHighlighted) accent else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+            // The badge and the marker carry their own 6dp, so the marker's gap folds away with it.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TrackRowTitle(song.title, lit = isNowPlaying || isHighlighted, accent, Modifier.weight(1f, fill = false))
                 if (song.isExplicit) {
-                    ExplicitBadge(textStyle = MaterialTheme.typography.titleMedium)
-                }
-                if (hasNote) {
-                    Icon(
-                        imageVector = YoinSymbols.Note,
-                        contentDescription = stringResource(R.string.detail_album_cd_has_note),
-                        tint = accent.copy(alpha = 0.8f),
-                        modifier = Modifier.size(12.dp),
+                    ExplicitBadge(
+                        textStyle = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 6.dp),
                     )
                 }
+                NoteMarker(
+                    visible = hasNote,
+                    description = stringResource(R.string.detail_album_cd_has_note),
+                    tint = { accent.copy(alpha = 0.8f) },
+                )
             }
             if (showArtist) {
                 Text(
@@ -668,21 +703,11 @@ private fun AlbumCircleToggle(
         label = "trackToggleInk",
     )
     // Same heart pop as Now Playing's FavoriteButton (the two toggle the same
-    // repository favorite): a short over-peak snap, then a spatial-spring
-    // settle. Peak is higher on the fill moment so it reads as a heart pop.
-    // Settle role pinned to Standard like NP's, not the page's Expressive.
-    var tapPulse by remember { mutableIntStateOf(0) }
-    val bounce = remember { Animatable(1f) }
-    val bounceSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    LaunchedEffect(tapPulse) {
-        if (tapPulse == 0) return@LaunchedEffect
-        val peak = if (active) 1.25f else 1.15f
-        bounce.animateTo(peak, tween(durationMillis = 90))
-        bounce.animateTo(1f, bounceSpec)
-    }
+    // repository favorite).
+    val pop = rememberTogglePop()
     IconButton(
         onClick = {
-            tapPulse++
+            pop.pop(filling = !active)
             if (active) haptics.performTick() else haptics.performConfirm()
             onToggle()
         },
@@ -695,8 +720,8 @@ private fun AlbumCircleToggle(
             modifier = Modifier
                 .size(28.dp)
                 .graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
+                    scaleX = pop.scale
+                    scaleY = pop.scale
                 }
                 .clip(CircleShape)
                 .background(container)
@@ -957,7 +982,6 @@ private fun AlbumReviewField(text: String, onTextChange: (String) -> Unit) {
             .clip(RoundedCornerShape(corner))
             .background(scheme.surfaceContainerHigh)
             .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         NoteMarkupField(
             state = editor,
@@ -969,16 +993,25 @@ private fun AlbumReviewField(text: String, onTextChange: (String) -> Unit) {
                 .bringIntoViewRequester(caret)
                 .onFocusChanged { focused = it.isFocused },
         )
+        // The words last counted, so a cleared field's line folds away as it was rather than as a zero.
+        var counted by remember { mutableStateOf(text) }
+        if (text.isNotEmpty()) counted = text
         AnimatedVisibility(
             visible = text.isNotEmpty(),
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(),
-            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) + shrinkVertically(),
+            enter = YoinMotion.expandVertically(role = YoinMotionRole.Standard) +
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard) +
+                YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             // As NeoDB counts it: the plain words (mentions as names, no Markdown marks).
-            val words = neoDbShortCommentText(text)
+            val words = neoDbShortCommentText(counted)
             val count = words.codePointCount(0, words.length)
             val short = isNeoDbShortComment(words)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            // The gap above folds with the line.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(
                     text = stringResource(
                         if (short) R.string.detail_album_short_comment else R.string.detail_album_review,

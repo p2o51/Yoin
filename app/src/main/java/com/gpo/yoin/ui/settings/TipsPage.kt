@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.settings
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -7,9 +9,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -19,6 +23,8 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.home.shownText
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.tips.InMemoryTipReadStore
 import com.gpo.yoin.ui.tips.LocalTipReadStore
@@ -75,17 +81,27 @@ internal fun TipsPageContent(modifier: Modifier = Modifier) {
         SettingsSegments {
             tips.forEach { tip ->
                 item(key = tip) {
+                    // The tick only fades: its place opens before it shows and closes as soon as it can't be seen, so
+                    // the text rewraps at most once, while the rows are still moving. A tip read on its own page is ticked by the time this one is back.
+                    val moves = LocalSettingsRows.current?.animates == true
+                    val tick by animateFloatAsState(
+                        targetValue = if (tip in read) 1f else 0f,
+                        animationSpec = if (moves) YoinMotion.fastEffectsSpec(role = YoinMotionRole.Standard) else snap(),
+                        label = "tipRead",
+                    )
+                    val ticked by remember { derivedStateOf { tick > 0.05f } }
                     SettingsItem(
                         icon = tip.icon,
                         title = stringResource(tip.title),
                         summary = stringResource(tip.shownText()),
                         onClick = { context.startActivity(TipActivity.intent(context, tip)) },
-                        trailing = if (tip in read) {
+                        trailing = if (tip in read || ticked) {
                             {
                                 Icon(
                                     imageVector = YoinSymbols.Check,
                                     contentDescription = stringResource(R.string.tip_read),
                                     tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.graphicsLayer { alpha = tick },
                                 )
                             }
                         } else {
@@ -95,10 +111,10 @@ internal fun TipsPageContent(modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (read.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(16.dp))
-            SettingsSegments {
-                item {
+        SettingsFold(visible = read.isNotEmpty()) { Spacer(modifier = Modifier.height(16.dp)) }
+        SettingsSegments {
+            if (read.isNotEmpty()) {
+                item(key = "unread") {
                     SettingsItem(
                         icon = YoinSymbols.Refresh,
                         title = stringResource(R.string.settings_tips_mark_all_unread),

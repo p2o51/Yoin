@@ -1,10 +1,7 @@
 package com.gpo.yoin.ui.settings.ai
 
-import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -12,7 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,13 +45,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,7 +67,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -87,18 +82,27 @@ import com.gpo.yoin.data.remote.ai.AiThinking
 import com.gpo.yoin.data.remote.ai.AiTier
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveTextField
-import com.gpo.yoin.ui.component.keepInViewAboveKeyboard
+import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.endsSoftly
+import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.keepInViewAboveKeyboard
+import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
+import com.gpo.yoin.ui.component.toneGap
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SecretTextField
-import com.gpo.yoin.ui.settings.answerLanguageName
 import com.gpo.yoin.ui.settings.SettingsFeature
 import com.gpo.yoin.ui.settings.SettingsFeatureActivity
 import com.gpo.yoin.ui.settings.SettingsItem
 import com.gpo.yoin.ui.settings.SettingsSegments
+import com.gpo.yoin.ui.settings.answerLanguageName
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -156,35 +160,37 @@ internal fun AiSettingsPageBody(
         )
         TradeoffChart(provider = prefs.provider, tier = prefs.activeTier, searchService = prefs.searchService)
 
-        // Tiers ⇄ Custom is the page's one body swap: the two cross-fade and the page takes its new
-        // height on the spatial spring. The other services share a body, so picking among them
-        // swaps nothing; the tier choice folds away for a service with one tier (Qwen).
-        val sizeSpring = YoinMotion.spatialSpring<IntSize>()
+        // Tiers ⇄ Custom is the page's one body swap: one goes, then the other comes (their fields lie over
+        // each other), and the page takes its new height on the spatial spring. The other services share a
+        // body, so picking among them swaps nothing; the tier choice folds away for a service with one tier (Qwen).
+        val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+        val body = rememberOpeningRoom()
         AnimatedContent(
             targetState = prefs.provider,
-            transitionSpec = {
-                val fade = YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                fade.using(SizeTransform { _, _ -> sizeSpring })
-            },
+            transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
             contentKey = { it == AiProvider.Custom },
             label = "aiServiceBody",
-            modifier = Modifier.fillMaxWidth(),
+            // A body taller than its room ends softly there: the edge went straight through a row's letters.
+            modifier = Modifier.fillMaxWidth().measuresRoom(body),
         ) { provider ->
+            val leaves = (prefs.provider == AiProvider.Custom) != (provider == AiProvider.Custom)
             if (provider != AiProvider.Custom) {
                 // Everything here reads [provider], not the choice: on its way out for Custom this
                 // body still shows the service it was for.
-                Column {
+                Column(Modifier.leaving(leaves).endsSoftly(body)) {
+                    val room = rememberOpeningRoom()
                     AnimatedVisibility(
                         visible = provider.tiers.size > 1,
+                        modifier = Modifier.measuresRoom(room),
                         enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
                             YoinMotion.fadeIn(role = YoinMotionRole.Standard),
                         exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
                             YoinMotion.fadeOut(role = YoinMotionRole.Standard),
                     ) {
-                        // The gap to the key field folds away with the choice.
+                        // The gap to the key field folds away with the choice; the cards go out softly at the
+                        // closing edge, not cut straight above the key's label.
                         Column(
-                            modifier = Modifier.padding(bottom = 20.dp),
+                            modifier = Modifier.endsSoftly(room).padding(bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -225,16 +231,28 @@ internal fun AiSettingsPageBody(
                             placeholder = if (provider == AiProvider.Gemini) "AIza…" else "sk-…",
                             modifier = Modifier.fillMaxWidth().keepInViewAboveKeyboard(),
                         )
-                        val (linkText, url) = keyLink(provider)
-                        TextButton(onClick = { onOpenLink(url) }, modifier = Modifier.handPointer().seamFade()) {
-                            Text(linkText)
-                            Spacer(Modifier.width(4.dp))
-                            Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                        // Whole buttons, each its own width: nothing cuts the longer name as it goes.
+                        AnimatedContent(
+                            targetState = provider,
+                            transitionSpec = {
+                                if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
+                            },
+                            label = "aiKeyLink",
+                        ) { of ->
+                            val (linkText, url) = keyLink(of)
+                            TextButton(
+                                onClick = { onOpenLink(url) },
+                                modifier = Modifier.leaving(of != provider).handPointer().seamFade(),
+                            ) {
+                                Text(linkText)
+                                Spacer(Modifier.width(4.dp))
+                                Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
             } else {
-                CustomSection(state = state, actions = actions, onOpenLink = onOpenLink)
+                Box(Modifier.leaving(leaves).endsSoftly(body)) { CustomSection(state = state, actions = actions, onOpenLink = onOpenLink) }
             }
         }
 
@@ -286,6 +304,14 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** The word's colour on a choice filling or emptying: it turns half-way, never the colour of what is under it. */
+@Composable
+private fun onChoice(container: Color): Color {
+    val scheme = MaterialTheme.colorScheme
+    val filled = toneGap(container, scheme.primary) < toneGap(container, scheme.surfaceBright)
+    return if (filled) scheme.onPrimary else scheme.onSurface
+}
+
 /** A choice that rounds into a pill and fills when picked (the services, formats, thinking, models). */
 @Composable
 private fun ChoiceChip(
@@ -302,7 +328,7 @@ private fun ChoiceChip(
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) (height / 2).dp else rest.dp,
-        YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        YoinMotion.fastSpatialSpec(role = YoinMotionRole.Standard),
         label = "choiceCorner",
     )
     val container by animateColorAsState(
@@ -314,7 +340,7 @@ private fun ChoiceChip(
         onClick = onClick,
         shape = RoundedCornerShape(corner),
         color = container,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+        contentColor = onChoice(container),
         modifier = modifier
             .height(height.dp)
             .seamDissolve()
@@ -352,7 +378,7 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) 32.dp else 22.dp,
-        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
         label = "tierCorner",
     )
     val container by animateColorAsState(
@@ -364,7 +390,7 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
         onClick = onClick,
         shape = RoundedCornerShape(corner),
         color = container,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurface,
+        contentColor = onChoice(container),
         modifier = modifier
             .height(84.dp)
             .seamDissolve()
@@ -406,10 +432,8 @@ private class ChartDot(
     val label: String,
     /** Picked: the tier in use (its service's), or Custom's search service. */
     val chosen: Boolean,
-    /** Drawn at full strength; another service's tiers are faded. */
+    /** Drawn at full strength and named (a search dot only once chosen); another service's tiers are faded. */
     val mine: Boolean,
-    /** Its name shows (alpha aside): the chosen service's tiers, or any search dot (faded in when chosen). */
-    val named: Boolean,
     val bold: Boolean,
 )
 
@@ -438,6 +462,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     var turns by rememberSaveable { mutableIntStateOf(0) }
     val (xAxis, yAxis) = AiChartViews[view % AiChartViews.size]
     val set = AiChartSet.forProvider(provider)
+    // The chart's springs are read as it is drawn: a dot on its way redraws the chart, nothing is measured again.
     val searchShown by animateFloatAsState(
         if (set == AiChartSet.Search) 1f else 0f,
         YoinMotion.defaultEffectsSpec(),
@@ -458,7 +483,6 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
             },
             chosen = point == chosen,
             mine = point.provider == provider,
-            named = point.provider == provider,
             bold = point.tier == tier,
         )
     }
@@ -471,31 +495,32 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
             label = if (point.estimated) stringResource(R.string.ai_tier_estimated, name) else name,
             chosen = point == chosen,
             mine = true,
-            named = true,
             bold = true,
         )
     }
     val dots = tierDots + searchDots
-    val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
+    val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     // Fixed order and count: one pair of springs per dot, each on its own set's ranges.
     val positions = dots.map { dot ->
-        val x by animateFloatAsState(xAxis.fraction(dot.point, dot.set), spring, label = "dotX")
-        val y by animateFloatAsState(yAxis.fraction(dot.point, dot.set), spring, label = "dotY")
-        Offset(x, y)
+        val x = animateFloatAsState(xAxis.fraction(dot.point, dot.set), spring, label = "dotX")
+        val y = animateFloatAsState(yAxis.fraction(dot.point, dot.set), spring, label = "dotY")
+        x to y
     }
     // 0 → 1 as a dot becomes the chosen one. Its size moves on the spatial spring; its halo
     // and a search dot's name fade on the effects spring.
     val emphasis = dots.map { dot ->
-        val e by animateFloatAsState(if (dot.chosen) 1f else 0f, spring, label = "dotChosen")
-        e
+        animateFloatAsState(if (dot.chosen) 1f else 0f, spring, label = "dotChosen")
     }
     val chosenAlpha = dots.map { dot ->
-        val a by animateFloatAsState(
+        animateFloatAsState(
             if (dot.chosen) 1f else 0f,
             YoinMotion.defaultEffectsSpec(),
             label = "dotChosenAlpha",
         )
-        a
+    }
+    // A dot of the picked service comes forward; its name with it, in the second half, once the last names are gone.
+    val mineShown = dots.map { dot ->
+        animateFloatAsState(if (dot.mine) 1f else 0f, YoinMotion.defaultEffectsSpec(), label = "dotMine")
     }
     val axisLabel = mapOf(
         AiAxis.Speed to stringResource(R.string.ai_axis_speed),
@@ -510,9 +535,9 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     val small = typography.labelSmall.copy(fontSize = 10.sp, color = scheme.onSurfaceVariant)
     val axisStyle = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
     val dotLabel = typography.labelMedium.copy(color = scheme.onSurface)
-    val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive), label = "flipTurn")
+    val iconTurn by animateFloatAsState(turns * 180f, YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard), label = "flipTurn")
 
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         // The plot is a graphic (its labels are drawn on the canvas): under the bar it breaks up whole.
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(200.dp).seamDissolve()) {
             val density = LocalDensity.current
@@ -559,10 +584,9 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 }
                 targets
             }
-            val labelSpring = YoinMotion.defaultSpatialSpec<Offset>(role = YoinMotionRole.Expressive)
+            val labelSpring = YoinMotion.defaultSpatialSpec<Offset>(role = YoinMotionRole.Standard)
             val labelOffsets = dots.indices.map { i ->
-                val at by animateOffsetAsState(labelTargets[i], labelSpring, label = "labelAt")
-                at
+                animateOffsetAsState(labelTargets[i], labelSpring, label = "labelAt")
             }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val chart = chartPlot(size)
@@ -620,35 +644,32 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                     val dot = dots[i]
                     val shown = setAlpha(dot.set)
                     if (shown <= 0.001f) return@forEach
-                    val e = emphasis[i]
-                    val glow = chosenAlpha[i].coerceIn(0f, 1f)
-                    val alpha = (if (dot.mine) 1f else 0.3f) * shown
-                    val c = at(positions[i])
+                    val e = emphasis[i].value
+                    val glow = chosenAlpha[i].value.coerceIn(0f, 1f)
+                    val mine = mineShown[i].value.coerceIn(0f, 1f)
+                    val alpha = (0.3f + 0.7f * mine) * shown
+                    val c = at(Offset(positions[i].first.value, positions[i].second.value))
                     if (glow > 0f) drawCircle(dot.color.copy(alpha = 0.18f * glow * shown), radius = 13.dp.toPx(), center = c)
                     drawCircle(scheme.surface.copy(alpha = shown), radius = (7.5f + 2f * e).dp.toPx(), center = c)
                     drawCircle(dot.color.copy(alpha = dot.color.alpha * alpha), radius = (5.5f + 2f * e).dp.toPx(), center = c)
                     val name = labelLayouts[i]
-                    if (dot.named && name != null) {
+                    if (name != null) {
                         // A search dot's name shows only on the chosen one, fading in as it is picked.
-                        val nameAlpha = if (dot.set == AiChartSet.Search) glow else 1f
+                        val nameAlpha = if (dot.set == AiChartSet.Search) glow else (2f * mine - 1f).coerceAtLeast(0f)
                         if (nameAlpha * shown > 0.001f) {
-                            drawText(name, topLeft = c + labelOffsets[i], alpha = nameAlpha * shown)
+                            drawText(name, topLeft = c + labelOffsets[i].value, alpha = nameAlpha * shown)
                         }
                     }
                 }
             }
         }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             val showText = maxWidth >= 360.dp
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val sizeSpring = YoinMotion.spatialSpring<IntSize>()
+                val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
                 AnimatedContent(
                     targetState = set,
-                    transitionSpec = {
-                        val fade = YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                        fade.using(SizeTransform { _, _ -> sizeSpring })
-                    },
+                    transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
                     label = "chartLegend",
                     modifier = Modifier.weight(1f).seamFade(),
                 ) { shownSet ->
@@ -672,7 +693,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                         Icon(
                             YoinSymbols.Refresh,
                             contentDescription = if (showText) null else stringResource(R.string.ai_flip),
-                            modifier = Modifier.size(18.dp).rotate(iconTurn),
+                            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = iconTurn },
                         )
                         if (showText) {
                             Spacer(Modifier.width(6.dp))
@@ -682,8 +703,10 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 }
             }
         }
+        val noteRoom = rememberOpeningRoom()
         AnimatedVisibility(
             visible = set == AiChartSet.Search,
+            modifier = Modifier.measuresRoom(noteRoom),
             enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard),
             exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
@@ -693,7 +716,8 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 text = stringResource(R.string.ai_search_chart_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp).seamFade(),
+                // The gap above folds away with the note: a gap of the column's would go in one frame at the end.
+                modifier = Modifier.endsSoftly(noteRoom).padding(start = 4.dp, top = 8.dp).seamFade(),
             )
         }
     }

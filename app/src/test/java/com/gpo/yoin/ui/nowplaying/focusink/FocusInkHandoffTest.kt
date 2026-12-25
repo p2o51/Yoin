@@ -105,6 +105,56 @@ class FocusInkHandoffTest {
         assertFalse(turned.last().ho.drawing)
     }
 
+    /** The exit's first frames can take 100 ms: they start it slowly, they don't throw it half-way home. */
+    @Test
+    fun should_moveNoFurther_when_anExitFrameIsLate() {
+        fun first(seconds: Double): Float {
+            val h = FocusInkHandoff()
+            h.step(0f, dt, false, appCoverAt(0f), 520f)
+            run(h, 0f, 1f, 2.2)
+            return h.step(0f, seconds, false, appCoverAt(1f), 440f)
+        }
+        assertEquals(first(0.02), first(0.1), 0f)
+        assertTrue("moved on at all", first(0.1) < 1f)
+    }
+
+    @Test
+    fun should_neverShowTheLinesTwice_when_leaving() {
+        for (i in 0..200) {
+            val ho = focusHandover(i / 200f, true, true, false, true, outward = true)
+            assertTrue("both at ${i / 200f}", minOf(ho.lyricsOwned, ho.listShown) < 0.15f)
+        }
+        assertEquals("in Focus the list is away", 0f, focusHandover(1f, true, true, false, true, outward = true).listShown, 0f)
+        assertEquals("home, it is whole", 1f, focusHandover(0f, true, true, false, true, outward = true).listShown, 0f)
+        assertEquals("no glyphs: the list stays", 1f, focusHandover(1f, true, true, true, true, outward = true).listShown, 0f)
+        // on the way in the two cross as before
+        val inward = focusHandover(0.3f, true, true, false, true)
+        assertEquals(1f - inward.lyricsOwned, inward.listShown, 0f)
+    }
+
+    @Test
+    fun should_readTheControlsLive_when_theLayoutGivesIts() {
+        val host = FocusInkHost()
+        host.controlsShown = 0.4f
+        assertEquals(0.4f, host.controlsShown, 0f)
+        var now = 0f
+        host.liveControlsShown = { now }
+        assertEquals(0f, host.controlsShown, 0f)
+        now = 0.7f
+        assertEquals(0.7f, host.controlsShown, 0f)
+    }
+
+    /** A side that ends on the screen's edge fades only while it is on its way there. */
+    @Test
+    fun should_leaveTheSettledSidesAlone_when_theCoverHasLanded() {
+        fun sides(cover: FloatArray, to: FloatArray = full, melt: Float = 1f) = focusTravellingSides(cover, restCover, to, 412f, melt)
+        assertTrue("landed", sides(full).all { it == 0f })
+        assertTrue("at rest", sides(restCover, melt = 0f).all { it == 0f })
+        assertTrue("on the way", sides(floatArrayOf(12f, 55f, 356f, 356f)).all { it in 12f..40f })
+        // a side that stays inside the screen keeps its own dissolve
+        assertTrue("inside", sides(restCover, to = floatArrayOf(40f, 0f, 332f, 332f)).all { it == 0f })
+    }
+
     @Test
     fun should_crossFadeQuickly_whenAnimationsAreOff() {
         val h = FocusInkHandoff()
