@@ -83,7 +83,7 @@ jobs:
           java-version: '17'
       - name: Setup Gradle
         if: ${{ steps.access.outputs.available == 'true' }}
-        uses: gradle/actions/setup-gradle@v6.4.0
+        uses: gradle/actions/setup-gradle@v6.5.0
       # The macOS arm64 runner has 7 GB and 3 cores (the Linux jobs' gradle-ci-memory sizes for 16 GB). Kotlin
       # compiles inside the Gradle daemon so only two big heaps exist: Gradle 4.5 GB + the 2 GB test worker.
       - name: Size Gradle for the macOS runner
