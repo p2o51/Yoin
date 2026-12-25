@@ -69,7 +69,7 @@ mlkitBarcodeScanningPlay = "18.3.1"
 camerax = "1.6.2"
 
 # Image
-coil = "3.4.0"
+coil = "3.6.3"
 
 # Local
 room = "2.8.5"
