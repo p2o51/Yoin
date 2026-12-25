@@ -41,7 +41,7 @@ import com.gpo.yoin.desktop.player.FakeDesktopPlayer
 import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
-import com.gpo.yoin.desktop.theme.YoinVioletSeed
+import com.gpo.yoin.ui.theme.YoinSeedArgb
 import java.util.Locale
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -87,7 +87,7 @@ class AccessibilityUiTest {
 
     @Composable
     private fun Bar(app: YoinApp) {
-        YoinDesktopTheme(YoinVioletSeed, ThemeMode.LIGHT) {
+        YoinDesktopTheme(YoinSeedArgb, ThemeMode.LIGHT) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth())

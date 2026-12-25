@@ -232,8 +232,8 @@ class FocusInkRenderDumpTest {
         return if (cjk) {
             Font(if (bold) "PingFang SC Semibold" else "PingFang SC", Font.PLAIN, 1).deriveFont(sizePx)
         } else {
-            val current = System.getenv("FOCUS_INK_FONT_CURRENT") ?: "src/main/res/font/google_sans_flex_600.ttf"
-            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) current else "src/main/res/font/google_sans_flex_400.ttf")).deriveFont(sizePx)
+            val current = System.getenv("FOCUS_INK_FONT_CURRENT") ?: "../ui/core/src/sharedRes/font/google_sans_flex_600.ttf"
+            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) current else "../ui/core/src/sharedRes/font/google_sans_flex_400.ttf")).deriveFont(sizePx)
         }
     }
 

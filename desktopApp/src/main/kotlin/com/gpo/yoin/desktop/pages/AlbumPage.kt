@@ -95,16 +95,15 @@ import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.Sticky
 import com.gpo.yoin.desktop.ported.component.Ticket
 import com.gpo.yoin.desktop.ported.component.dotPaper
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.scrapTilt
 import com.gpo.yoin.desktop.ported.component.scrapbookColors
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -157,6 +156,7 @@ import com.gpo.yoin.desktop.shell.ClickFire
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.itemPlacement
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 
 @Composable
 fun AlbumPage(app: YoinApp, route: Route.Album) {
@@ -393,7 +393,7 @@ private fun Header(
         // and weights read as cramped).
         Column(Modifier.weight(1f).padding(start = 16.dp, end = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.Medium)
+                val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.Medium)
                 Text(
                     // Apple Music's " - EP" / " - Single" isn't said twice: the kind is in the line below (Android `nameWithoutKindSuffix`).
                     if (head.kind == ItemKind.ALBUM) com.gpo.yoin.shared.release.YoinReleaseMarks.nameWithoutKindSuffix(head.title, head.releaseKind) else head.title,
@@ -405,7 +405,7 @@ private fun Header(
                 // The album's E (Android: after the title in the header).
                 if (head.explicit || (head.kind == ItemKind.ALBUM && c.tracks.any { it.explicit })) {
                     Spacer(Modifier.width(10.dp))
-                    com.gpo.yoin.desktop.ported.component.ExplicitBadge(titleStyle)
+                    com.gpo.yoin.ui.component.ExplicitBadge(titleStyle)
                 }
             }
             val line = MaterialTheme.typography.bodyLarge
@@ -422,7 +422,7 @@ private fun Header(
                     dot()
                 }
                 // Android's header kind (`headerKind`: the real one, Album when unknown).
-                val kind = if (head.kind == ItemKind.ALBUM) com.gpo.yoin.desktop.ported.component.releaseKindLabel(com.gpo.yoin.shared.release.YoinReleaseMarks.headerKind(head.releaseKind))
+                val kind = if (head.kind == ItemKind.ALBUM) com.gpo.yoin.ui.component.releaseKindLabel(com.gpo.yoin.shared.release.YoinReleaseMarks.headerKind(head.releaseKind)).orEmpty()
                 else stringResource(Res.string.kind_playlist)
                 Text(kind, style = line.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 head.year?.let {
@@ -591,7 +591,7 @@ private fun TrackList(
                         )
                         if (t.explicit) {
                             Spacer(Modifier.width(6.dp))
-                            com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyLarge)
+                            com.gpo.yoin.ui.component.ExplicitBadge(MaterialTheme.typography.bodyLarge)
                         }
                         if (store.notes[t.key].orEmpty().isNotEmpty()) {
                             Icon(YoinSymbols.Note, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
@@ -603,7 +603,7 @@ private fun TrackList(
                     }
                 }
                 Text(score?.let { ratingLabel(it) } ?: "", style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(40.dp))
-                Text(t.track.durationMs?.let { formatTrackDuration(it) } ?: "", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
+                Text(t.track.durationMs?.let { formatTrackDurationMs(it, hours = true) } ?: "", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
                 TrackHeartKey(heart) { app.toggleLike(t) }
             }
         }
@@ -681,7 +681,7 @@ private fun Scrapbook(
                         }
                     }
                     Column(Modifier.padding(start = 28.dp).weight(1f)) {
-                        Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         // Android's credits line under the title (label · producer · mastering · recorded …), the date first.
                         com.gpo.yoin.desktop.ported.component.AlbumCreditsBlock(about.credits, c.releaseDate, colors, Modifier.padding(top = 6.dp))
                         // Your review beside the cover, or a pen to write it (Android's opening: cover + review).
@@ -773,7 +773,7 @@ private fun Scrapbook(
                     val plays = t.playCount
                     Ticket(
                         number = t.number, title = t.track.title,
-                        meta = listOfNotNull(t.track.durationMs?.let { formatTrackDuration(it) }, plays?.let { stringResource(Res.string.n_plays, it) }).joinToString("  "),
+                        meta = listOfNotNull(t.track.durationMs?.let { formatTrackDurationMs(it, hours = true) }, plays?.let { stringResource(Res.string.n_plays, it) }).joinToString("  "),
                         score = store.ratings[t.key], liked = liked(t), best = t.key == best,
                         playing = t.track.id == playingId,
                         tilt = ScrapbookTilt.tilt(seed, t.track.id, ScrapbookTilt.TICKET), colors = colors,
@@ -786,7 +786,7 @@ private fun Scrapbook(
                     val playingHere = playingId == t.track.id
                     if (shown.isNotEmpty()) {
                         NotesClipping(
-                            shown.map { n -> n.atMs?.let { formatTrackDuration(it) } to n.text },
+                            shown.map { n -> n.atMs?.let { formatTrackDurationMs(it, hours = true) } to n.text },
                             ScrapbookTilt.tilt(seed, t.track.id + "/notes", ScrapbookTilt.CARD), colors,
                             modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
                             onLine = { li ->

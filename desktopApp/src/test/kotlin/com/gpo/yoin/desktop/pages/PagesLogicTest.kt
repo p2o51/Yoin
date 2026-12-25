@@ -10,7 +10,7 @@ import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.ported.component.ratingAt
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

@@ -38,8 +38,8 @@ import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.playlist_rename_confirm

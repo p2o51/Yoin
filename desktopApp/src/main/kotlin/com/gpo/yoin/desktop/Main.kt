@@ -56,7 +56,7 @@ import com.gpo.yoin.desktop.shell.YoinShell
 import com.gpo.yoin.desktop.shell.handleShortcut
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
-import com.gpo.yoin.desktop.theme.YoinVioletSeed
+import com.gpo.yoin.ui.theme.YoinSeedArgb
 import java.awt.Dimension
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -545,7 +545,7 @@ private fun shell(app: YoinApp) = application {
         .collectAsState(app.playback.value.current?.coverUrl)
     val themeModeName by remember(app) { app.store.data.map { it.settings.themeMode }.distinctUntilChanged() }
         .collectAsState(app.store.data.value.settings.themeMode)
-    val seed = rememberCoverSeed(coverUrl) ?: YoinVioletSeed
+    val seed = rememberCoverSeed(coverUrl) ?: YoinSeedArgb
     val mode = remember(themeModeName) { runCatching { ThemeMode.valueOf(themeModeName) }.getOrDefault(ThemeMode.SYSTEM) }
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("shell.root") }
     Window(

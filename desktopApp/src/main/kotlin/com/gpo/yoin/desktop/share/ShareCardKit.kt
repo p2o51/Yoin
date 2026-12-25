@@ -60,15 +60,15 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.gpo.yoin.desktop.ported.theme.DisplayTypeMinSp
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.yoinTypography
+import com.gpo.yoin.ui.theme.DisplayTypeMinSp
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.YoinTypography
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.share_card_brand
 import com.gpo.yoin.desktop.res.share_card_brand_from
-import com.gpo.yoin.desktop.theme.expressiveScheme
+import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
 import com.gpo.yoin.shared.share.ShareFormat
 import com.gpo.yoin.shared.share.ShareInk
 import com.gpo.yoin.shared.share.ShareInkSource
@@ -78,6 +78,7 @@ import com.gpo.yoin.shared.share.ShareZoomSearch
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.shared.tidecode.TideCode
 import com.gpo.yoin.shared.tidecode.TideMark
+import com.gpo.yoin.ui.theme.YoinSeedArgb
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -138,12 +139,12 @@ fun ShareTone.colors(scheme: ColorScheme, role: ShareRole): ShareCardColors {
 /** The theme an image draws in: the cover's scheme ([seedArgb]) in [dark] or light, Yoin's type. */
 @Composable
 fun ShareCardTheme(seedArgb: Int, dark: Boolean, content: @Composable () -> Unit) {
-    val scheme = remember(seedArgb, dark) { expressiveScheme(seedArgb, dark) }
-    MaterialTheme(colorScheme = scheme, typography = yoinTypography(), content = content)
+    val scheme = remember(seedArgb, dark) { ExpressiveColorSchemeFactory.fromSeed(seedArgb, dark) }
+    MaterialTheme(colorScheme = scheme, typography = YoinTypography, content = content)
 }
 
-/** The fallback seed when a cover has no palette (Yoin's violet). */
-const val ShareDefaultSeed: Int = 0xFF6750A4.toInt()
+/** The fallback seed when a cover has no palette: the window's own. */
+const val ShareDefaultSeed: Int = YoinSeedArgb
 
 /** Test tag of an image's frame. */
 const val ShareImageTag = "share.image"
@@ -396,7 +397,7 @@ fun ShareFoot(colors: ShareCardColors, sign: (@Composable () -> Unit)? = null, i
 fun ShareWordmark(ink: Color) {
     Text(
         stringResource(Res.string.share_card_brand),
-        style = MaterialTheme.typography.labelLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+        style = MaterialTheme.typography.labelLarge.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold),
         color = ink,
     )
 }
@@ -406,7 +407,7 @@ fun ShareWordmark(ink: Color) {
 fun ShareFromBrand(ink: Color) {
     val template = stringResource(Res.string.share_card_brand_from)
     val brand = stringResource(Res.string.share_card_brand)
-    val rounded = googleSansFlexRounded()
+    val rounded = GoogleSansFlexRounded
     Text(
         remember(template, brand, rounded) { fromBrandText(template, brand, SpanStyle(fontFamily = rounded, fontWeight = FontWeight.SemiBold)) },
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Normal),
@@ -539,7 +540,7 @@ fun ShareSignText(text: String, color: Color) {
  */
 @Composable
 fun shareHeroStyle(size: Float, lineHeight: Float = 1.3f) = TextStyle(
-    fontFamily = if (size >= DisplayTypeMinSp) googleSansFlexRoundedDisplay() else googleSansFlexRounded(),
+    fontFamily = if (size >= DisplayTypeMinSp) GoogleSansFlexRoundedDisplay else GoogleSansFlexRounded,
     fontWeight = FontWeight.SemiBold,
     fontSize = size.sp,
     lineHeight = lineHeight.em,

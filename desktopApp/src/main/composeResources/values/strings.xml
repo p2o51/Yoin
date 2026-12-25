@@ -756,11 +756,6 @@
     <string name="mb_all_memories">All Memories</string>
 
     <!-- Library extras (Mac 0.8 WP17): Android's strings_library_sort.xml, strings_detail.xml, strings_inbox.xml words. -->
-    <string name="explicit_badge_cd">Explicit</string>
-    <string name="release_kind_album">Album</string>
-    <string name="release_kind_ep">EP</string>
-    <string name="release_kind_single">Single</string>
-    <string name="release_kind_compilation">Compilation</string>
     <string name="library_sort_recents">Recents</string>
     <string name="library_sort_recently_added">Recently added</string>
     <string name="library_sort_alphabetical">Alphabetical</string>

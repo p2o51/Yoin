@@ -1,17 +1,17 @@
 package com.gpo.yoin.ui.theme
 
+import com.gpo.yoin.rel
+import com.gpo.yoin.resolveProjectRoot
+import com.gpo.yoin.sharedUiSourceSets
+import com.gpo.yoin.walkKotlinFiles
 import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.Paths
-import kotlin.io.path.extension
-import kotlin.io.path.invariantSeparatorsPathString
-import kotlin.streams.asSequence
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * UI motion goes through YoinMotion: no spec made in place, and none of the usual animation calls left to Compose's
- * own default spec ([MotionScan] says what counts, and what it does not see).
+ * UI motion goes through YoinMotion, in the app and in the shared `ui/` modules: no spec made in place, and none of
+ * the usual animation calls left to Compose's own default spec ([MotionScan] says what counts, and what it does not
+ * see).
  *
  * A clock that is right where it is (a loop, a light fading, an even sweep) says so on the call's line or in
  * the comment right above it: `// motion-allow: why`. Everything else found here before the rule existed is listed in
@@ -25,21 +25,18 @@ class MotionGuardrailTest {
     @Test
     fun business_ui_should_not_use_raw_motion_apis() {
         val root = resolveProjectRoot()
-        val uiRoot = root.resolve("app/src/main/java/com/gpo/yoin/ui")
-        val hits = Files.walk(uiRoot).use { paths ->
-            paths.asSequence()
-                .filter { Files.isRegularFile(it) && it.extension == "kt" }
-                .map { it to it.relativeTo(root).invariantSeparatorsPathString }
-                .filterNot { (_, path) -> path == MOTION_FILE }
-                .sortedBy { (_, path) -> path }
-                .flatMap { (file, path) ->
-                    MotionScan.scan(Files.readString(file))
-                        // A Tips demo's scripted finger moves on a clock.
-                        .filterNot { it.rule == "tween" && path.startsWith(TIPS_DIR) }
-                        .map { Found("$path | ${it.rule} | ${it.code}", "$path:${it.line} ${it.why}") }
-                }
-                .toList()
-        }
+        val uiSources = listOf(root.resolve("app/src/main/java/com/gpo/yoin/ui")) + sharedUiSourceSets(root)
+        val hits = uiSources.asSequence().flatMap(::walkKotlinFiles)
+            .map { it to it.rel(root) }
+            .filterNot { (_, path) -> path == MOTION_FILE }
+            .sortedBy { (_, path) -> path }
+            .flatMap { (file, path) ->
+                MotionScan.scan(Files.readString(file))
+                    // A Tips demo's scripted finger moves on a clock.
+                    .filterNot { it.rule == "tween" && path.startsWith(TIPS_DIR) }
+                    .map { Found("$path | ${it.rule} | ${it.code}", "$path:${it.line} ${it.why}") }
+            }
+            .toList()
 
         val baselineFile = root.resolve(BASELINE)
         val header = Files.readAllLines(baselineFile).filter { it.startsWith("#") }
@@ -97,17 +94,6 @@ class MotionGuardrailTest {
             !sideways.containsMatchIn(host),
         )
     }
-
-    private fun resolveProjectRoot(): Path {
-        val userDir = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
-        return if (Files.exists(userDir.resolve("app/src/main/java"))) {
-            userDir
-        } else {
-            userDir.parent
-        }
-    }
-
-    private fun Path.relativeTo(root: Path): Path = root.relativize(this.normalize())
 
     private companion object {
         const val MOTION_FILE = "app/src/main/java/com/gpo/yoin/ui/theme/Motion.kt"

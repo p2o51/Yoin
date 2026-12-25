@@ -138,10 +138,10 @@ import com.gpo.yoin.ui.component.formatTrackDurationMs
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.ratingFillFraction
 import com.gpo.yoin.ui.component.ratingLabel
+import com.gpo.yoin.ui.component.repeatOffSlash
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.nowplaying.repeatOffSlash
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens

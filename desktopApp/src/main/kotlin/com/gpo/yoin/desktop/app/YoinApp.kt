@@ -1427,7 +1427,7 @@ class YoinApp(
             val avg = rated.map { it.second }.average()
             val facts = listOfNotNull(
                 album.subtitle,
-                s(Res.string.album_scores_facts, rated.size, tracks.size, com.gpo.yoin.desktop.ported.component.ratingLabel(avg.toFloat()).orEmpty()),
+                s(Res.string.album_scores_facts, rated.size, tracks.size, com.gpo.yoin.ui.component.ratingLabel(avg.toFloat()).orEmpty()),
             ).joinToString(" · ")
             val n = rated.size
             dialog = ConfirmSpec(

@@ -84,10 +84,9 @@ import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.component.edgeFade
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
@@ -115,6 +114,7 @@ import com.gpo.yoin.desktop.res.playlist_updated_yesterday
 import com.gpo.yoin.shared.playlist.PlaylistPickerOrder
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.edgeFade
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.TextStyle
@@ -417,7 +417,7 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
         LaunchedEffect(state.highlight) { if (state.highlight >= 0) runCatching { listState.animateScrollToItem(state.highlight) } }
         Box(Modifier.weight(1f, fill = false)) {
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = maxList).edgeFade(0.dp, 20.dp),
+            Modifier.fillMaxWidth().heightIn(max = maxList).edgeFade(0.dp, 20.dp, maxFraction = 0.5f),
             state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
         ) {

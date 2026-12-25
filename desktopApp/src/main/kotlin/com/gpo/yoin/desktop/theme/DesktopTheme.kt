@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -9,20 +10,21 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.gpo.yoin.desktop.image.DesktopCoverColors
+import com.gpo.yoin.desktop.image.DesktopImages
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.yoinTypography
-import com.gpo.yoin.shared.theme.ExpressiveRoles
-
-/** Yoin's violet: the seed before anything plays (Android DefaultColorScheme's fallback). */
-const val YoinVioletSeed: Int = 0xFF6750A4.toInt()
+import com.gpo.yoin.ui.component.LocalYoinCoverColors
+import com.gpo.yoin.ui.image.LocalYoinImages
+import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
+import com.gpo.yoin.ui.theme.LocalYoinMotionSpecs
+import com.gpo.yoin.ui.theme.YoinMotionSpecs
+import com.gpo.yoin.ui.theme.YoinTypography
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -30,10 +32,10 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 val LocalYoinDark = staticCompositionLocalOf { false }
 
 /**
- * The same seed → ColorScheme path the apps use, through :shared's MCU port (ExpressiveRoles,
- * SchemeExpressive SPEC_2025). The seed is the playing cover's colour, so the whole window is tinted by
- * it ("tinted rooms", V1). On the desktop profile (YOI-61) a new seed snaps — one recomposition, in the frame the new
- * song shows, instead of ~240 ms of whole-window recompositions — and the window runs the desktop's input feel: the
+ * The same seed → ColorScheme path as Android ([ExpressiveColorSchemeFactory], :ui:core). The seed is the playing
+ * cover's colour, so the whole window is tinted by it ("tinted rooms", V1). On the desktop profile (YOI-61) a new seed
+ * snaps — one recomposition, in the frame the new song shows, instead of ~240 ms of whole-window recompositions — and
+ * the window runs the desktop's input feel: the
  * [DesktopStateLayer] instead of Material's ripple, [DesktopMotionScheme], and Yoin's scrollbar. The phone profile
  * (`-Dyoin.dev.motion=phone`) keeps the old cross-fade, the expressive motion scheme and the ripple.
  */
@@ -45,13 +47,18 @@ fun YoinDesktopTheme(seedArgb: Int, mode: ThemeMode = ThemeMode.SYSTEM, content:
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val target = remember(seedArgb, dark) { expressiveScheme(seedArgb, dark) }
+    val target = remember(seedArgb, dark) { ExpressiveColorSchemeFactory.fromSeed(seedArgb, dark) }
     val scheme = if (YoinMotion.desktop) target else animatedScheme(target)
-    CompositionLocalProvider(LocalYoinDark provides dark) {
+    CompositionLocalProvider(
+        LocalYoinDark provides dark,
+        LocalYoinImages provides DesktopImages,
+        LocalYoinCoverColors provides DesktopCoverColors,
+        LocalYoinMotionSpecs provides DesktopMotionSpecs,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             motionScheme = if (YoinMotion.desktop) DesktopMotionScheme else MotionScheme.expressive(),
-            typography = yoinTypography(),
+            typography = YoinTypography,
         ) {
             if (YoinMotion.desktop) {
                 CompositionLocalProvider(
@@ -67,32 +74,13 @@ fun YoinDesktopTheme(seedArgb: Int, mode: ThemeMode = ThemeMode.SYSTEM, content:
     }
 }
 
-/** A scheme for one cover seed (cards tinted by their own cover, Activities, Focus). */
-fun expressiveScheme(seedArgb: Int, dark: Boolean): ColorScheme {
-    val r = ExpressiveRoles.argbRoles(seedArgb, dark)
-    fun c(name: String) = Color(r.getValue(name))
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    return base.copy(
-        primary = c("primary"), onPrimary = c("onPrimary"),
-        primaryContainer = c("primaryContainer"), onPrimaryContainer = c("onPrimaryContainer"),
-        inversePrimary = c("inversePrimary"),
-        secondary = c("secondary"), onSecondary = c("onSecondary"),
-        secondaryContainer = c("secondaryContainer"), onSecondaryContainer = c("onSecondaryContainer"),
-        tertiary = c("tertiary"), onTertiary = c("onTertiary"),
-        tertiaryContainer = c("tertiaryContainer"), onTertiaryContainer = c("onTertiaryContainer"),
-        background = c("background"), onBackground = c("onBackground"),
-        surface = c("surface"), onSurface = c("onSurface"),
-        surfaceVariant = c("surfaceVariant"), onSurfaceVariant = c("onSurfaceVariant"),
-        surfaceTint = c("surfaceTint"),
-        inverseSurface = c("inverseSurface"), inverseOnSurface = c("inverseOnSurface"),
-        error = c("error"), onError = c("onError"),
-        errorContainer = c("errorContainer"), onErrorContainer = c("onErrorContainer"),
-        outline = c("outline"), outlineVariant = c("outlineVariant"), scrim = c("scrim"),
-        surfaceBright = c("surfaceBright"), surfaceDim = c("surfaceDim"),
-        surfaceContainer = c("surfaceContainer"), surfaceContainerHigh = c("surfaceContainerHigh"),
-        surfaceContainerHighest = c("surfaceContainerHighest"),
-        surfaceContainerLow = c("surfaceContainerLow"), surfaceContainerLowest = c("surfaceContainerLowest"),
-    )
+/** What shared components move on: the desktop's [YoinMotion]. */
+private object DesktopMotionSpecs : YoinMotionSpecs {
+    @Composable
+    override fun <T> effects(): FiniteAnimationSpec<T> = YoinMotion.defaultEffectsSpec()
+
+    @Composable
+    override fun <T> shapeMorph(): FiniteAnimationSpec<T> = YoinMotion.morphSpec()
 }
 
 @Composable

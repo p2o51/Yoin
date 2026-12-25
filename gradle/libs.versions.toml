@@ -22,8 +22,8 @@ lifecycleViewmodelNav3 = "2.10.0"
 activityCompose = "1.10.1"
 lifecycleCompose = "2.9.0"
 
-# Compose Multiplatform (desktop/JVM spike: desktopApp/, docs/mac-compose-spike.md).
-# Only the macOS desktop shell uses these; Android keeps the androidx Compose BOM above.
+# Compose Multiplatform: the desktop shell (desktopApp/) and the shared UI (ui/). On Android its artifacts resolve
+# to the androidx Compose of the BOM above, so keep the two in step.
 composeMultiplatform = "1.13.0"
 cmpMaterial3 = "1.13.0"
 
@@ -204,6 +204,10 @@ ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.r
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
 
 # Image loading
+cmp-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
+cmp-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
+cmp-animation = { group = "org.jetbrains.compose.animation", name = "animation", version.ref = "composeMultiplatform" }
+cmp-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }
 cmp-material3 = { group = "org.jetbrains.compose.material3", name = "material3", version.ref = "cmpMaterial3" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }

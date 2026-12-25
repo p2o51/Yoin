@@ -59,7 +59,7 @@ import androidx.glance.text.Text
 import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
-import com.gpo.yoin.symbols.R as SymbolsR
+import com.gpo.yoin.ui.core.R as SymbolsR
 import com.gpo.yoin.ui.component.ScoreEmblemColors
 import com.gpo.yoin.ui.component.ScoreEmblemKind
 import com.gpo.yoin.ui.component.scoreEmblemBitmap

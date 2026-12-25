@@ -108,13 +108,10 @@ import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.app.RepeatChoice
 import com.gpo.yoin.desktop.app.repeatChoice
 import com.gpo.yoin.desktop.ported.component.RatingColumnBar
-import com.gpo.yoin.desktop.ported.component.WaveProgressBar
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.component.ratingLabel
-import com.gpo.yoin.desktop.ported.component.repeatOffSlash
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.a11y_position
 import com.gpo.yoin.desktop.res.a11y_position_value
@@ -170,6 +167,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import com.gpo.yoin.desktop.app.latencyMark
 import com.gpo.yoin.desktop.app.latencyTarget
+import com.gpo.yoin.ui.component.formatTrackDurationMs
+import com.gpo.yoin.ui.component.repeatOffSlash
 
 /** The playback position now, ticking while playing (the player samples it; the UI extrapolates). */
 @Composable
@@ -343,7 +342,7 @@ private fun TransportColumn(app: YoinApp, s: BarPlaybackSlice, dur: Long, waveWi
 }
 
 /**
- * Leaf composable that owns the 4 Hz / 5 Hz position tick so only the elapsed timestamp and [WaveProgressBar]
+ * Leaf composable that owns the 4 Hz / 5 Hz position tick so only the elapsed timestamp and [SeekBar]
  * recompose while a song plays (YOI-61 phase 4).
  */
 @Composable
@@ -351,12 +350,12 @@ private fun TransportProgressRow(app: YoinApp, isPlaying: Boolean, dur: Long, wa
     val pos by rememberPositionState(app.playback)
     val timeStyle = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal).withTabularFigures()
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(formatTrackDuration(pos), style = timeStyle, color = dim, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
+    Text(formatTrackDurationMs(pos, hours = true), style = timeStyle, color = dim, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
     Spacer(Modifier.width(6.dp))
     val positionLabel = stringResource(Res.string.a11y_position)
     val total = dur.coerceAtLeast(0)
-    val positionState = stringResource(Res.string.a11y_position_value, formatTrackDuration(pos), formatTrackDuration(total))
-    WaveProgressBar(
+    val positionState = stringResource(Res.string.a11y_position_value, formatTrackDurationMs(pos, hours = true), formatTrackDurationMs(total, hours = true))
+    SeekBar(
         progress = if (dur > 0) pos.toFloat() / dur else 0f,
         durationMs = dur,
         onSeek = { f -> app.lyricTools.follow(); app.player.seekTo((f * dur).toLong()) },
@@ -372,7 +371,7 @@ private fun TransportProgressRow(app: YoinApp, isPlaying: Boolean, dur: Long, wa
     )
     Spacer(Modifier.width(8.dp))
     Text(
-        formatTrackDuration(dur.coerceAtLeast(0)), style = timeStyle, color = dim, maxLines = 1, softWrap = false,
+        formatTrackDurationMs(dur.coerceAtLeast(0), hours = true), style = timeStyle, color = dim, maxLines = 1, softWrap = false,
         textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 30.dp),
     )
     Spacer(Modifier.width(2.dp))

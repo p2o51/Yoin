@@ -5,7 +5,7 @@ import android.content.Intent
 import coil3.SingletonImageLoader
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.YoinRepository
-import com.gpo.yoin.ui.component.artworkRequest
+import com.gpo.yoin.ui.image.artworkRequest
 import com.gpo.yoin.ui.theme.loadCoverColorScheme
 
 // Tap-time prefetch. Every way into a detail page — a shell card, the detail

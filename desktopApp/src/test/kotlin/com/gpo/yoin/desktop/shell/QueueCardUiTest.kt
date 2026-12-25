@@ -107,7 +107,7 @@ class QueueCardUiTest {
         CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
             YoinDesktopTheme(SEED, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).popSurface(com.gpo.yoin.desktop.ported.theme.YoinShapeTokens.LargeIncreased)) { QueueCard(app) }
+                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).popSurface(com.gpo.yoin.ui.theme.YoinShapeTokens.LargeIncreased)) { QueueCard(app) }
                     MenuHost(app)
                 }
             }

@@ -98,9 +98,9 @@ import com.gpo.yoin.desktop.image.ArtworkUrls
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.image.CoverImages
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_archive
 import com.gpo.yoin.desktop.res.inbox_bigbang_all

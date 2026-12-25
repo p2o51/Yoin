@@ -71,12 +71,11 @@ import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.*
 import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.data.itemKey
@@ -84,13 +83,11 @@ import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
-import com.gpo.yoin.desktop.ported.component.ExplicitBadge
-import com.gpo.yoin.desktop.ported.component.ReleaseLabel
-import com.gpo.yoin.desktop.ported.component.coverKindTag
+import com.gpo.yoin.ui.component.ExplicitBadge
+import com.gpo.yoin.ui.component.RowEndBadges
+import com.gpo.yoin.ui.component.coverKindTag
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.sp
 import org.jetbrains.compose.resources.pluralStringResource
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
@@ -111,6 +108,7 @@ import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.menuLabels
 import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import org.jetbrains.compose.resources.stringResource
 
 enum class LibraryFilter {
@@ -241,7 +239,7 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
     val sort = LibrarySorting.resolve(slice.librarySortName, offered)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
+            Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
             if (filter.listsLibrary) {
                 Row(
@@ -475,7 +473,7 @@ private fun CollectionGrid(
                     TitleWithExplicit(t.track.title, t.explicit, MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                t.track.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                t.track.durationMs?.let { Text(formatTrackDurationMs(it, hours = true), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         if (footer != null) {
@@ -607,13 +605,7 @@ private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifie
 fun RowEndMarks(a: LibraryItem, showKind: Boolean) {
     val kind = if (showKind && a.kind == ItemKind.ALBUM) coverKindTag(a.releaseKind) else null
     if (kind == null && !a.explicit) return
-    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        kind?.let { ReleaseLabel(listOf(it), Modifier.widthIn(max = 112.dp)) }
-        if (a.explicit) {
-            if (kind != null) Spacer(Modifier.width(6.dp))
-            ExplicitBadge(MaterialTheme.typography.labelSmall.copy(fontSize = 17.sp))
-        }
-    }
+    RowEndBadges(version = null, explicit = a.explicit, modifier = Modifier.padding(start = 6.dp), kind = kind)
 }
 
 fun Modifier.aspectRatioSquare() = aspectRatio(1f)

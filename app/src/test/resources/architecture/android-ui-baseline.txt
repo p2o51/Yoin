@@ -7,7 +7,6 @@ blend/BlendQuickAddHost.kt
 blend/BlendSourceBadge.kt
 common/UiText.kt
 component/ArtworkRetry.kt
-component/ArtworkSwap.kt
 component/BackdropPaletteDiskStore.kt
 component/DevicesSheet.kt
 component/DurationFormat.kt
@@ -16,7 +15,6 @@ component/ExpressiveBackdropPalette.kt
 component/NoteContent.kt
 component/NoteMarkupText.kt
 component/PressFeedback.kt
-component/PressShapeMorph.kt
 component/QueueSheet.kt
 component/ScoreEmblem.kt
 component/ScoreEmblemBitmap.kt
@@ -71,7 +69,6 @@ detail/TrackMenu.kt
 echoes/EchoesCopy.kt
 echoes/EchoesViewModel.kt
 experience/CoveredWindowAnimationGate.kt
-experience/Haptics.kt
 experience/MotionRuntime.kt
 experience/WindowAdaptiveRuntime.kt
 home/HomeAccountSwitcher.kt
@@ -251,8 +248,6 @@ settings/sync/SyncCommon.kt
 shareelsewhere/FriendsApps.kt
 shareelsewhere/ShareElsewhereLaunch.kt
 spotoolfy/SpotoolfyRecapScreen.kt
-theme/CjkFallbackFont.kt
-theme/ContinuousRoundedCornerShape.kt
 theme/CoverColorScheme.kt
 theme/CoverSeedExtractor.kt
 theme/DefaultColorScheme.kt

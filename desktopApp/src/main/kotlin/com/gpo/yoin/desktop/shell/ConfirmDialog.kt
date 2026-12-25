@@ -40,9 +40,9 @@ import com.gpo.yoin.desktop.app.ConfirmSpec
 import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch

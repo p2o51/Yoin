@@ -189,6 +189,8 @@ android {
     // One of two ShazamKitRecognizers objects: the real one with the AAR, the stand-in without it.
     val recognizerSources = if (shazamKitAar != null) "src/shazamkit/java" else "src/noShazamkit/java"
     sourceSets.getByName("main").kotlin.srcDir(recognizerSources)
+    // AndroidStringsTest reads the app's strings with the reader that gives the desktop the shared UI's (yoin.ui-text).
+    sourceSets.getByName("test").kotlin.srcDir(rootProject.file("build-logic/src/main/kotlin/strings"))
 
     testOptions {
         unitTests {
@@ -347,6 +349,8 @@ ksp {
 dependencies {
     // Kotlin Multiplatform code shared with the iOS app: MCU, the Palette port, YoinTokens, pure algorithms.
     implementation(project(":shared"))
+    // The UI shared with the desktop app: colours, type, shapes and Yoin Symbols (the app's icon set).
+    implementation(project(":ui:components"))
     implementation(files("libs/musickitauth-release-1.1.2.aar"))
     // libs/ playback AAR with its 64-bit native libraries patched for 16 KB pages (build-logic MusicKitRelroPlugin)
     implementation(files(tasks.named<PatchMusicKitRelro>("patchMusicKitRelro").flatMap { it.patchedAar }))
@@ -366,8 +370,6 @@ dependencies {
 
     // Material3 — stable from BOM + Expressive alpha explicit
     implementation(libs.material3)
-    // Yoin Symbols — the app's icon set (composite build, see settings.gradle.kts)
-    implementation(libs.yoin.symbols)
     implementation(libs.material3.expressive)
     // Window size class + fold posture (currentWindowAdaptiveInfo)
     implementation(libs.material3.adaptive)
@@ -620,3 +622,20 @@ tasks.register("verifyGoldens") {
     description = "Compares the Android render goldens with app/src/test/goldens; fails on any change."
     dependsOn("verifyRoborazziDebug")
 }
+
+/*
+ * The guardrail tests read source files of the whole repository (desktopApp/, ui/, .github/ …), which Gradle doesn't
+ * know: a pull request that touches only those would get the unit tests' old result from the cache. They take seconds,
+ * so `test` runs them once more here, every time.
+ */
+val sourceGuardrails = tasks.register<Test>("sourceGuardrails") {
+    group = "verification"
+    description = "Runs the *GuardrailTest classes against the sources as they are now, never from the cache."
+    val unitTests = project.provider { tasks.named<Test>("testDebugUnitTest").get() }
+    testClassesDirs = files(unitTests.map { it.testClassesDirs })
+    classpath = files(unitTests.map { it.classpath })
+    include("**/*GuardrailTest.class")
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+}
+tasks.matching { it.name == "test" }.configureEach { dependsOn(sourceGuardrails) }
