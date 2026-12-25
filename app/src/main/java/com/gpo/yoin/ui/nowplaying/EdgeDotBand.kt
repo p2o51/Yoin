@@ -63,6 +63,8 @@ internal class EdgeBandState {
     var songPulseAtMs = -1e9f
         private set
 
+    internal val angles = DotAngles()
+
     /** The waves' own clock (s): runs at 0.2× while paused. */
     var phase = 0f
         private set
@@ -90,6 +92,30 @@ internal class EdgeBandState {
         if (last.isNaN() || nowMs <= last) return
         val dt = min(0.25f, (nowMs - last) / 1000f)
         phase += dt * (PausedWaveRate + (1f - PausedWaveRate) * playing)
+    }
+}
+
+/** Each lattice dot's angle about the middle, worked out once per size (the band asks for it on every frame). */
+internal class DotAngles {
+    private var angles = FloatArray(0)
+    private var columns = 0
+    private var key: List<Float>? = null
+
+    fun sized(w: Float, h: Float, pitch: Float, rowStep: Float): DotAngles {
+        val k = listOf(w, h, pitch)
+        if (k != key) {
+            key = k
+            columns = floor(w / pitch).toInt() + 2
+            angles = FloatArray(columns * (floor(h / rowStep).toInt() + 2)) { Float.NaN }
+        }
+        return this
+    }
+
+    fun at(row: Int, column: Int, x: Float, y: Float): Float {
+        val i = row * columns + column
+        val known = angles[i]
+        if (!known.isNaN()) return known
+        return atan2(y, x).also { angles[i] = it }
     }
 }
 
@@ -251,6 +277,13 @@ internal fun DrawScope.drawEdgeBand(
     val cy = cover.center.y
 
     dots.reset()
+    val angles = state.angles.sized(w, h, pitch, rowStep)
+    // No dot's reach goes past this (the wave tops out at 1, the entry's overshoot at 1.045): further in there is
+    // nothing to work out.
+    val reachMax = max(1f, bandWidth * 1.05f * play * (1f + lineAmp + songAmp))
+    val middle = min(limit, max(reachMax, corner))
+    // Settled, every dot has grown in, wherever the cover stands.
+    val grownIn = focus >= 1f && cover.center.x in 0f..w && cover.center.y in 0f..h
     var j = 0
     while (j * rowStep <= h) {
         val y = j * rowStep
@@ -260,18 +293,22 @@ internal fun DrawScope.drawEdgeBand(
         while (i * pitch + off <= w) {
             val x = i * pitch + off
             val ex = min(x, w - x)
-            if (ex > limit && ey > limit) {
+            if (ex > middle && ey > middle) {
                 // Skip the room's middle in one step.
-                i = max(i + 1, floor((w - limit - off) / pitch).toInt())
+                i = max(i + 1, floor((w - middle - off) / pitch).toInt())
                 continue
             }
             var e = min(ex, ey)
             if (ex < corner && ey < corner) e = corner - hypot(corner - ex, corner - ey)
-            val th = atan2(y - h / 2f, x - w / 2f)
+            if (e >= reachMax) {
+                i++
+                continue
+            }
+            val th = angles.at(j, i, x - w / 2f, y - h / 2f)
             val wave = (0.5f + 0.36f * sin(2f * th - tt * 0.35f) + 0.16f * sin(5f * th + tt * 0.25f + 1.1f))
                 .coerceIn(0.08f, 1f)
             // Entry: grows out from the cover's side with a small overshoot.
-            val ek = (focus * 1.8f - hypot(x - cx, y - cy) / diag * 0.8f).coerceIn(0f, 1f)
+            val ek = if (grownIn) 1f else (focus * 1.8f - hypot(x - cx, y - cy) / diag * 0.8f).coerceIn(0f, 1f)
             val q = ek - 1f
             val grow = 1f + 2.1f * q * q * q + 1.1f * q * q
             var swell = 1f

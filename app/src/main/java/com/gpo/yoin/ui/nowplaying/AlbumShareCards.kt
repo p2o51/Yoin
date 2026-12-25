@@ -1,7 +1,5 @@
 package com.gpo.yoin.ui.nowplaying
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +43,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.LocalSoftwareBitmaps
 import com.gpo.yoin.ui.component.NoteMarkupText
 import com.gpo.yoin.ui.component.ScoreEmblem
@@ -53,8 +53,6 @@ import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.component.rememberScoreEmblemColors
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /*
  * The album's About and the listener's album review as share images (YOI-94, owner 2026-12-15), in the song
@@ -149,6 +147,7 @@ private fun AlbumShareFrame(
     CompositionLocalProvider(
         LocalDensity provides Density(density.density, fontScale = 1f),
         LocalSoftwareBitmaps provides true,
+        LocalStoryZoom provides remember(format) { StoryZoom() },
     ) {
         val logicalSize = when (format) {
             LyricsShareFormat.Card -> Modifier.width(LyricsCardDesignWidth)
@@ -160,15 +159,8 @@ private fun AlbumShareFrame(
                 .testTag(ShareImageTag)
                 .then(if (exportLayer != null) Modifier.recordForExport(exportLayer, format) else Modifier),
         ) {
-            // A tone change cross-fades the whole image (colour is an effect), as the song images do.
-            AnimatedContent(
-                targetState = tone,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
-                label = "albumShareTone",
-            ) { shownTone ->
+            // A tone change is a fade of the whole image (colour is an effect), as the song images' is.
+            FadeOver(target = tone) { shownTone ->
                 val colors = shownTone.colors(MaterialTheme.colorScheme, role)
                 when (format) {
                     LyricsShareFormat.Card -> Box(Modifier.fillMaxWidth().background(colors.card).padding(AlbumCardPadding)) {

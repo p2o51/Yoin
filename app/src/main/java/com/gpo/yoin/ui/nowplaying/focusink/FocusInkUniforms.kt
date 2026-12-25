@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.nowplaying.focusink
 
 import com.gpo.yoin.ui.nowplaying.FocusTimedPortraitInsetFraction
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /*
  * Every uniform of the two Focus v15 passes for one frame, as plain float arrays (the prototype's
@@ -191,6 +192,8 @@ class FocusInkFrameInput(
      * already eased in with the melt ([FocusCoverCut.Full]: the rect's own edge, the layout's band).
      */
     val coverCut: FocusCoverCut = FocusCoverCut.Full,
+    /** How deep the cover's left and right sides fade while it travels ([focusTravellingSides]); null: they don't. */
+    val sides: FloatArray? = null,
     /** Where the two covers are sampled, inside their white or black bars ([focusMatteSampling]). */
     val coverMapA: FloatArray = focusMatteSampling(FocusCoverMatte.None, FloatArray(4), 0f),
     val coverMapB: FloatArray = coverMapA,
@@ -427,6 +430,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         comp.f4("uCovClipB", m[4], m[5], m[6], m[7])
     }
     comp.f1("uFB", fadeBottom)
+    comp.f2("uSideT", input.sides?.get(0) ?: 0f, input.sides?.get(1) ?: 0f)
     comp.f1("uFBLyr", FocusInkParams.CoverFadeBottom.toFloat())
     comp.f4("uEdgeV", input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
     comp.f2("uEdgeT", (input.fieldTime * FocusInkParams.Flow).toFloat(), FocusInkParams.EdgeFlow.toFloat())
@@ -779,6 +783,23 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
     val right = minOf(cover[0] + cover[2] + r + pad, maxOf(layout.inkEnd, cover[0] + cover[2] + pad))
     return floatArrayOf(cover[0] - l - pad, cover[1] - t - pad, right - (cover[0] - l - pad), cover[3] + t + b + 2 * pad)
 }
+
+/**
+ * How deep (dp: left, right) the [cover]'s sides fade while it is still on its way. A side that Focus sets on the
+ * screen's edge stands inside the screen until then, and cut straight there it drew a line down the picture beside the
+ * edges that dissolve. By the distance left to go: none once it is there, so a settled Focus is unchanged.
+ */
+internal fun focusTravellingSides(cover: FloatArray, rest: FloatArray, full: FloatArray, widthDp: Float, melt: Float): FloatArray {
+    fun depth(now: Float, from: Float, to: Float) =
+        if (to > 0.5f || from < 1f) 0f else FocusTravelSide * melt * sqrt((now / from).coerceIn(0f, 1f))
+    return floatArrayOf(
+        depth(cover[0], rest[0], full[0]),
+        depth(widthDp - cover[0] - cover[2], widthDp - rest[0] - rest[2], widthDp - full[0] - full[2]),
+    )
+}
+
+/** The deepest (dp) a travelling side fades. */
+private const val FocusTravelSide = 40f
 
 /**
  * YOI-47: a song without lyrics (or none yet) is the centred composition — the cover floats where the

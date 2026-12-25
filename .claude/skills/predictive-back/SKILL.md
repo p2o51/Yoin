@@ -61,6 +61,14 @@ swipe-up page. Never scrub a whole transition 1:1 with the gesture.
 > is outside this doctrine: its back follows the finger 1:1 all the way. Do
 > not make an in-window detail stack the default again without the owner
 > signing off on its back motion against this file.
+>
+> A Blend is a page of the shell's own stack (`YoinRoute.Blend`), switch or
+> no switch. Its slide (`DetailNav3Transitions.stackPush` / `stackPop` /
+> `stackPredictivePop`) used to be skipped, because a scene's `entries` holds
+> only its top page; its depth is `previousEntries` + `entries`.
+> Every page of that stack sits in a `StackPage`: during a slide two pages are
+> in view, and only the top one takes taps. Under reduced motion the pages
+> change places without the slide (unless the switch asks for it).
 
 > **Doc precedence:** `AGENTS.md`'s back sections and the `AndroidManifest.xml`
 > detail-activity comment predate the current architecture (they still say

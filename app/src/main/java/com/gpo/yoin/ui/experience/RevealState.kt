@@ -1,7 +1,12 @@
 package com.gpo.yoin.ui.experience
 
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.getVelocityFromNanos
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -11,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import com.gpo.yoin.ui.theme.YoinMotion
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -50,6 +57,12 @@ class RevealState internal constructor(
     // state so a snapshotFlow can see the reveal come to rest; it changes at
     // release and landing only, never per frame.
     private var _settleTarget by mutableStateOf<Float?>(null)
+
+    /**
+     * The scope of the screen that owns this reveal, for a release whose gesture may leave composition before the
+     * spring lands (another window form lays the page out anew). Null when the screen sets none.
+     */
+    internal var ownerScope: CoroutineScope? = null
 
     val fraction: Float get() = _fraction
 
@@ -177,12 +190,14 @@ class RevealState internal constructor(
     /**
      * Schedule a settle animation on [scope]. Use when the caller needs to
      * fire-and-forget from a non-suspend context (e.g. a side effect bound
-     * to a state change).
+     * to a state change). [initialVelocity] is in fractions per second
+     * (negative = opening), for a release that carries the finger's speed on.
      */
     internal fun launchAnimateTo(
         scope: CoroutineScope,
         target: Float,
         spec: AnimationSpec<Float> = settleSpec,
+        initialVelocity: Float = 0f,
     ) {
         settleJob?.cancel()
         val clamped = target.coerceIn(0f, 1f)
@@ -190,12 +205,7 @@ class RevealState internal constructor(
         settleJob = scope.launch {
             val owner = coroutineContext[Job]
             try {
-                animate(
-                    initialValue = _fraction,
-                    targetValue = clamped,
-                    initialVelocity = 0f,
-                    animationSpec = spec,
-                ) { value, _ -> _fraction = value }
+                springTo(clamped, initialVelocity, spec)
             } catch (_: CancellationException) {
                 // Drag or another settle preempted; leave fraction at last value.
             } finally {
@@ -219,18 +229,36 @@ class RevealState internal constructor(
         val owner = coroutineContext[Job]
         settleJob = owner
         try {
-            animate(
-                initialValue = _fraction,
-                targetValue = target,
-                initialVelocity = initialVelocity,
-                animationSpec = settleSpec,
-            ) { value, _ -> _fraction = value }
+            springTo(target, initialVelocity, settleSpec)
         } finally {
             if (settleJob === owner) {
                 settleJob = null
                 _settleTarget = null
             }
         }
+    }
+
+    /**
+     * The settle itself. A spring's first frame only reads the clock, so a throw stood still for a frame between the
+     * finger and the spring: with a speed to carry on, that frame already takes [FirstStepNanos] of the way, and the
+     * spring goes on from there.
+     */
+    private suspend fun springTo(target: Float, initialVelocity: Float, spec: AnimationSpec<Float>) {
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (initialVelocity == 0f || scale == 0f) {
+            animate(_fraction, target, initialVelocity, spec) { value, _ -> _fraction = value }
+            return
+        }
+        var velocity = initialVelocity
+        val began = withFrameNanos { now ->
+            val step = (FirstStepNanos / scale).toLong()
+            val way = TargetBasedAnimation(spec, Float.VectorConverter, _fraction, target, initialVelocity)
+            _fraction = way.getValueFromNanos(step)
+            velocity = way.getVelocityFromNanos(step)
+            now
+        }
+        AnimationState(_fraction, velocity, lastFrameTimeNanos = began)
+            .animateTo(target, spec, sequentialAnimation = true) { _fraction = value }
     }
 
     private fun chooseTarget(current: Float, velocityFractionPerSec: Float): Float = when {
@@ -242,6 +270,9 @@ class RevealState internal constructor(
 
     private companion object {
         const val VisibilityEpsilon = 0.001f
+
+        /** A frame at 120 Hz: a slower screen shows a shorter first step, a faster one never a leap. */
+        const val FirstStepNanos = 8_333_333L
     }
 }
 

@@ -3,9 +3,11 @@ package com.gpo.yoin.ui.theme
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -245,6 +247,19 @@ object YoinMotion {
     @Composable
     fun <T> spatialSpring(): FiniteAnimationSpec<T> = defaultSpatialSpec()
 
+    /**
+     * The default spatial spring for a value whose unit isn't the pixel Compose assumes (its own threshold is 0.01):
+     * it ends once what is left of the move is under [visibilityThreshold], neither before nor long after.
+     */
+    @Composable
+    fun <T> spatialSpring(
+        visibilityThreshold: T,
+        role: YoinMotionRole = LocalYoinMotionRole.current,
+    ): FiniteAnimationSpec<T> {
+        val spec = defaultSpatialSpec<T>(role)
+        return if (spec is SpringSpec) spring(spec.dampingRatio, spec.stiffness, visibilityThreshold) else spec
+    }
+
     @Composable
     fun <T> effectsSpring(): FiniteAnimationSpec<T> = defaultEffectsSpec()
 
@@ -410,6 +425,12 @@ object YoinMotion {
 
     fun mascotShakeSpring(): FiniteAnimationSpec<Float> = spring(MascotShakeDamping, MascotShakeStiffness)
 
+    /** Home's cold-start mark: each arm springing open, with a little overshoot. Role-free, like the mascot's. */
+    fun homeIntroBloomSpring(): FiniteAnimationSpec<Float> = spring(HomeIntroBloomDamping, HomeIntroBloomStiffness)
+
+    private const val HomeIntroBloomDamping = 0.55f
+    private const val HomeIntroBloomStiffness = 260f
+
     private val MascotLandDamping = YoinTokens.Motion.mascotLand.damping.toFloat()
     private val MascotLandStiffness = YoinTokens.Motion.mascotLand.stiffness.toFloat()
     private val MascotGestureDamping = YoinTokens.Motion.mascotGesture.damping.toFloat()
@@ -441,15 +462,27 @@ object YoinMotion {
         ),
     )
 
-    /** One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once. */
-    fun outThenIn(durationMillis: Int): ContentTransform {
-        val half = durationMillis / 2
-        return ContentTransform(
-            targetContentEnter = composeFadeIn(tween(half, delayMillis = half)),
-            initialContentExit = composeFadeOut(tween(half)),
-            sizeTransform = null,
-        )
-    }
+    /**
+     * One text after the other in the same place, in a crossfade's [durationMillis]: never both to be read at once.
+     *
+     * Both run the whole time, one from 1 to -1 and the other from -1 to 1, and below 0 nothing is drawn. So the
+     * order holds without a delay, which a swap turned back half-way would lose. The curve is steep in the middle:
+     * next to no time with neither.
+     *
+     * Turned back, Compose gives the two different springs, so they may touch for a frame, both faint. Where that
+     * happens a lot: [com.gpo.yoin.ui.component.takesTurns].
+     */
+    fun outThenIn(durationMillis: Int): ContentTransform = ContentTransform(
+        targetContentEnter = composeFadeIn(handOverSpec(durationMillis), initialAlpha = -1f),
+        initialContentExit = composeFadeOut(handOverSpec(durationMillis), targetAlpha = -1f),
+        sizeTransform = null,
+    )
+
+    /** [outThenIn]'s curve on a value of one's own, from 1 (there) to -1 (gone) or back. */
+    fun handOverSpec(durationMillis: Int): FiniteAnimationSpec<Float> = tween(durationMillis, easing = HandOverEasing)
+
+    /** Leaves slowly, arrives slowly and is at the half exactly half-way. */
+    private val HandOverEasing = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)
 
     fun slideInHorizontally(
         role: YoinMotionRole,
@@ -541,12 +574,14 @@ object YoinMotion {
         speed: YoinMotionSpeed = YoinMotionSpeed.Default,
         expressiveScheme: MotionScheme = expressiveMotionScheme,
         expandFrom: Alignment.Horizontal = Alignment.End,
+        clip: Boolean = true,
     ): EnterTransition = composeExpandHorizontally(
         animationSpec = spatialSpecForScheme(
             scheme = resolveScheme(role, expressiveScheme, standardMotionScheme),
             speed = speed,
         ),
         expandFrom = expandFrom,
+        clip = clip,
     )
 
     fun shrinkHorizontally(
@@ -554,27 +589,31 @@ object YoinMotion {
         speed: YoinMotionSpeed = YoinMotionSpeed.Default,
         expressiveScheme: MotionScheme = expressiveMotionScheme,
         shrinkTowards: Alignment.Horizontal = Alignment.End,
+        clip: Boolean = true,
     ): ExitTransition = composeShrinkHorizontally(
         animationSpec = spatialSpecForScheme(
             scheme = resolveScheme(role, expressiveScheme, standardMotionScheme),
             speed = speed,
         ),
         shrinkTowards = shrinkTowards,
+        clip = clip,
     )
 
     // The same clip on the vertical axis: content pinned to [expandFrom] / [shrinkTowards] (the top by
-    // default, so a row opening under a header unfolds downward).
+    // default, so a row opening under a header unfolds downward). [clip] false: only the room opens.
     fun expandVertically(
         role: YoinMotionRole,
         speed: YoinMotionSpeed = YoinMotionSpeed.Default,
         expressiveScheme: MotionScheme = expressiveMotionScheme,
         expandFrom: Alignment.Vertical = Alignment.Top,
+        clip: Boolean = true,
     ): EnterTransition = composeExpandVertically(
         animationSpec = spatialSpecForScheme(
             scheme = resolveScheme(role, expressiveScheme, standardMotionScheme),
             speed = speed,
         ),
         expandFrom = expandFrom,
+        clip = clip,
     )
 
     fun shrinkVertically(
@@ -605,6 +644,34 @@ object YoinMotion {
     /** [fillInPlace]'s timing, for what fades beside it (a tile's colour). */
     fun <T> fillInPlaceSpec(reduced: Boolean = false): FiniteAnimationSpec<T> =
         if (reduced) snap() else tween(durationMillis = FILL_IN_PLACE_MS, easing = StandardEasing)
+
+    /**
+     * One state of a sheet or panel giving way to another in the same place (searching, nothing, results), each of
+     * its own height: the leaving one fades out and then the next one in ([outThenIn]: one's words are not read over
+     * the other's), while the height goes from one to the other
+     * on one spring, with no bounce. An answer that comes half-way turns the same spring.
+     *
+     * The content draws only from the state it is handed, and the one that goes wears [com.gpo.yoin.ui.component.leaving]:
+     * whatever it reads from outside changes under it while it fades.
+     *
+     * [heightAtOnce]: only the fades (motion reduced, or the sheet itself still moving). [clip] false where the taller
+     * one may reach past the height taken at once. [samePlates]: both are the same rows of plates (a skeleton and its
+     * results), so the next one comes in over the other, which goes once it is covered: the plates never dim.
+     */
+    fun stateSwap(heightAtOnce: Boolean, clip: Boolean = true, samePlates: Boolean = false): ContentTransform {
+        val half = STATE_SWAP_MS / 2
+        val fades = outThenIn(STATE_SWAP_MS)
+        return ContentTransform(
+            targetContentEnter = if (samePlates) composeFadeIn(tween(half)) else fades.targetContentEnter,
+            initialContentExit = if (samePlates) composeFadeOut(tween(half, delayMillis = half)) else fades.initialContentExit,
+            sizeTransform = SizeTransform(clip = clip) { _, _ ->
+                if (heightAtOnce) snap() else spatialSpecForScheme(standardMotionScheme, YoinMotionSpeed.Default)
+            },
+        )
+    }
+
+    /** Two halves, one for each: over before the height is there. */
+    private const val STATE_SWAP_MS = 180
 
     /** ~200–250 ms (owner 2026-12-16); iOS ShareTile.fillDuration and HarmonyOS MotionTokens mirror it. */
     const val FILL_IN_PLACE_MS = 220
@@ -640,12 +707,14 @@ object YoinMotion {
         easing = BackMotionTokens.EmphasizedEasing,
     )
 
-    private fun <T> pageSlideSpring() = spring<T>(
+    private fun <T> pageSlideSpring(visibilityThreshold: T? = null) = spring<T>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 420f,
+        visibilityThreshold = visibilityThreshold,
     )
 
-    private val nav3SlideSpring = pageSlideSpring<androidx.compose.ui.unit.IntOffset>()
+    // Over once 2 px are left: its last tenth of a second was a hairline of the page beneath at the edge.
+    private val nav3SlideSpring = pageSlideSpring(androidx.compose.ui.unit.IntOffset(2, 2))
 
     /**
      * A detail window's page leaving by the right edge ([com.gpo.yoin.ui.detail.DetailBackCollapseState]): the

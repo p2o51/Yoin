@@ -20,12 +20,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -434,6 +439,7 @@ internal fun AlbumSpectrumLayer(
                     },
             )
         }
+        val corner = remember { Path() }
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -443,12 +449,15 @@ internal fun AlbumSpectrumLayer(
                     val shift = pageShift()
                     if (abs(shift) >= size.width) return@drawBehind
                     withTransform({ translate(left = -shift) }) {
-                        drawSpectrum(g, source, previous, swap(), coverNow(), p, reduced, rtl)
+                        drawSpectrum(g, source, previous, swap(), coverNow(), p, reduced, rtl, corner)
                     }
                 },
         )
     }
 }
+
+/** The resting cover's corners ([AlbumFlyingCover]), on the album and the playlist alike. */
+private val RestingCoverCorner = 8.dp
 
 private const val SpectrumTickGapMillis = 22L
 
@@ -506,6 +515,8 @@ private fun DrawScope.drawSpectrum(
     progress: Float,
     reduced: Boolean,
     rtl: Boolean,
+    // Kept between frames, for the bands at the cover's corners.
+    corner: Path,
 ) {
     if (progress <= 0.001f) return
     val spectrum = source.spectrum
@@ -529,6 +540,7 @@ private fun DrawScope.drawSpectrum(
         return
     }
     val image = source.image
+    val coverCorner = RestingCoverCorner.toPx()
     for (x in 0 until n) {
         val lag = 0.22f * spectrum.target[x] / n
         val q = smoothStep(0.06f + lag, 0.6f + lag, progress)
@@ -537,20 +549,48 @@ private fun DrawScope.drawSpectrum(
         val top = lerpF(coverNow.top, bar.top, q)
         val h = lerpF(coverNow.height, bar.height, q)
         val flat = smoothStep(0f, 0.55f, q)
-        if (image != null && flat < 0.999f) {
-            val srcLeft = x * image.width / n
-            val srcRight = (x + 1) * image.width / n
-            drawImage(
-                image = image,
-                srcOffset = IntOffset(srcLeft, 0),
-                srcSize = IntSize((srcRight - srcLeft).coerceAtLeast(1), image.height),
-                dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                dstSize = IntSize(ceil(w).toInt(), ceil(h).toInt()),
-                alpha = 1f - flat,
+        // Where the cover rests the bands are the cover: those at its sides have its round corners, and square ones
+        // once they are on their way.
+        val radius = coverCorner * (1f - smoothStep(0f, 0.3f, q))
+        val band = coverNow.width / n
+        if (radius > 0.5f && (x * band < coverCorner || (n - 1 - x) * band < coverCorner)) {
+            val whole = lerpF(coverNow.width / n, slotWidth, q)
+            corner.rewind()
+            corner.addRoundRect(
+                RoundRect(left - x * whole, top, left + (n - x) * whole, top + h, CornerRadius(radius)),
             )
+            clipPath(corner) { drawBand(image, x, n, left, top, w, h, flat, slotColor(x)) }
+        } else {
+            drawBand(image, x, n, left, top, w, h, flat, slotColor(x))
         }
-        if (flat > 0f) drawRect(slotColor(x), Offset(left, top), Size(w, h), alpha = flat)
     }
+}
+
+/** Band [x] of [n]: its slice of the cover, giving way to its one colour as [flat] grows. */
+private fun DrawScope.drawBand(
+    image: ImageBitmap?,
+    x: Int,
+    n: Int,
+    left: Float,
+    top: Float,
+    w: Float,
+    h: Float,
+    flat: Float,
+    color: Color,
+) {
+    if (image != null && flat < 0.999f) {
+        val srcLeft = x * image.width / n
+        val srcRight = (x + 1) * image.width / n
+        drawImage(
+            image = image,
+            srcOffset = IntOffset(srcLeft, 0),
+            srcSize = IntSize((srcRight - srcLeft).coerceAtLeast(1), image.height),
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(ceil(w).toInt(), ceil(h).toInt()),
+            alpha = 1f - flat,
+        )
+    }
+    if (flat > 0f) drawRect(color, Offset(left, top), Size(w, h), alpha = flat)
 }
 
 /**

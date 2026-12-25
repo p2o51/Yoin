@@ -171,6 +171,127 @@ class NowPlayingLyricsControllerTest {
     }
 
     @Test
+    fun should_searchOnceTheTypingRests_when_theQueryIsTyped() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(answered("qq"))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        for (typed in listOf("H", "Ha", "Har", "Harb ")) {
+            controller.updateLyricsSearchQuery(typed)
+            advanceTimeBy(100)
+        }
+        verify(exactly = 1) { repository.searchLyrics(any(), any()) }
+        assertTrue(controller.lyricsSearchState.value.loading)
+        advanceUntilIdle()
+
+        verify(exactly = 2) { repository.searchLyrics(any(), any()) }
+        verify(exactly = 1) { repository.searchLyrics("Harb", null) }
+        // The field's own text, space and all: a trimmed one would be written back over it.
+        assertEquals("Harb ", controller.lyricsSearchState.value.query)
+        assertFalse(controller.lyricsSearchState.value.loading)
+    }
+
+    @Test
+    fun should_cancelTheRunningSearch_when_aTypedOneStarts() = runTest {
+        var cancelled = false
+        every { repository.searchLyrics("Harbour Lights Night Band", any()) } returns flow {
+            try {
+                CompletableDeferred<Unit>().await()
+            } finally {
+                cancelled = true
+            }
+        }
+        every { repository.searchLyrics("Harbour", any()) } returns flowOf(answered("netease"))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("Harbour")
+        advanceUntilIdle()
+
+        assertTrue(cancelled)
+        assertEquals(listOf("netease"), controller.lyricsSearchState.value.providers.map { it.providerName })
+    }
+
+    @Test
+    fun should_notAskAgain_when_theSearchKeyIsPressedOnWhatTypingSearched() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(answered("qq"))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+        controller.updateLyricsSearchQuery("Harbour")
+        advanceUntilIdle()
+
+        controller.searchLyrics("Harbour")
+        advanceUntilIdle()
+
+        verify(exactly = 1) { repository.searchLyrics("Harbour", null) }
+        assertFalse(controller.lyricsSearchState.value.loading)
+    }
+
+    @Test
+    fun should_searchNothing_when_theFieldIsCleared() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(answered("qq"))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("")
+        advanceUntilIdle()
+
+        verify(exactly = 1) { repository.searchLyrics(any(), any()) }
+        assertEquals(emptyList<LyricsSearchProviderUi>(), controller.lyricsSearchState.value.providers)
+        assertFalse(controller.lyricsSearchState.value.loading)
+    }
+
+    @Test
+    fun should_stayClosed_when_theSearchIsLeftRightAfterTyping() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(answered("qq"))
+        val controller = controller()
+        controller.openLyricsSearch()
+        runCurrent()
+
+        controller.updateLyricsSearchQuery("Harbour")
+        controller.dismissLyricsSearch()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { repository.searchLyrics(any(), any()) }
+        assertFalse(controller.lyricsSearchState.value.isOpen)
+        assertFalse(controller.lyricsSearchState.value.loading)
+    }
+
+    @Test
+    fun should_offerOneRetry_when_noSourceAnswered() = runTest {
+        every { repository.searchLyrics(any(), any()) } returns flowOf(
+            listOf("qq", "netease").map { YoinRepository.LyricsSearchProviderSection(it, emptyList(), "raw English") },
+        ) andThen flowOf(answered("qq"))
+        val controller = controller()
+
+        controller.openLyricsSearch()
+        runCurrent()
+        val failed = controller.lyricsSearchState.value
+        assertEquals(UiText.Res(R.string.np_msg_couldnt_search), failed.errorMessage)
+        assertTrue(failed.searchFailed)
+        assertEquals(emptyList<LyricsSearchProviderUi>(), failed.providers)
+
+        controller.searchLyrics(failed.query)
+        runCurrent()
+        val retried = controller.lyricsSearchState.value
+        assertNull(retried.errorMessage)
+        assertFalse(retried.searchFailed)
+        assertEquals(listOf("qq"), retried.providers.map { it.providerName })
+    }
+
+    private fun answered(provider: String) = listOf(
+        YoinRepository.LyricsSearchProviderSection(
+            provider,
+            listOf(YoinRepository.LyricsSearchCandidate(provider, "1", "Harbour Lights", "Night Band")),
+            null,
+        ),
+    )
+
+    @Test
     fun should_showTheFirstRowsWhileOthersAreStillComing_when_searchingLyrics() = runTest {
         val more = CompletableDeferred<Unit>()
         fun section(vararg ids: String) = listOf(

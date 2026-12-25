@@ -31,8 +31,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.activity.BackEventCompat
+import com.gpo.yoin.ui.component.takesNoTaps
 import com.gpo.yoin.ui.experience.CenteredBarBottomMargin
 import com.gpo.yoin.ui.experience.CenteredBarHeight
 import com.gpo.yoin.ui.experience.CenteredBarHorizontalMargin
@@ -508,7 +507,7 @@ internal fun LandingWindow(
                 key(step) {
                     Box(
                         propagateMinConstraints = true,
-                        modifier = if (step != to) Modifier.blockPointers() else Modifier,
+                        modifier = if (step != to) Modifier.takesNoTaps() else Modifier,
                     ) {
                         if (step != LandingStep.Hello) holder.SaveableStateProvider(step.name) { scene(step) }
                     }
@@ -551,15 +550,6 @@ internal fun LandingWindow(
                     }
                 }
             }
-        }
-    }
-}
-
-/** The leaving scene takes no input while it fades. */
-private fun Modifier.blockPointers(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }

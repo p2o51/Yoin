@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +58,8 @@ import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SearchFieldEnd
+import com.gpo.yoin.ui.component.SearchPlaceholder
 import com.gpo.yoin.ui.component.YoinButtonGroup
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.topBarsPadding
@@ -70,7 +71,6 @@ import com.gpo.yoin.ui.library.LibrarySearchChipRow
 import com.gpo.yoin.ui.library.LibrarySearchFilter
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryUiState
-import com.gpo.yoin.ui.library.SearchFieldEnd
 import com.gpo.yoin.ui.library.SearchResultsContent
 import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.settings.ProfileCard
@@ -460,7 +460,7 @@ private fun DemoSearchField(query: TextFieldState, open: Boolean, searching: Boo
         onSearch = {},
         expanded = open,
         onExpandedChange = {},
-        placeholder = { Text(stringResource(R.string.library_search_placeholder_library)) },
+        placeholder = { SearchPlaceholder(stringResource(R.string.library_search_placeholder_library)) },
         leadingIcon = {
             if (open) {
                 IconButton(onClick = onBack, modifier = Modifier.demoTarget("searchBack").handPointer()) {

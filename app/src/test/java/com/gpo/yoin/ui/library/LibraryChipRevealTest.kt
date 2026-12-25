@@ -1,9 +1,11 @@
 package com.gpo.yoin.ui.library
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,6 +13,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -137,7 +140,34 @@ class LibraryChipRevealTest {
         rule.waitForIdle()
     }
 
-    private fun setLibrary(byYou: PlaylistsByYou = PlaylistsByYou(available = true)) {
+    /** The shell measures ahead for its shared covers: what that pass sees is not where a chip stands. */
+    @Test
+    fun should_slideEveryChipFromWhereItStood_when_aFilterIsTurnedOnOrCleared() {
+        setLibrary(ahead = true)
+        rule.mainClock.autoAdvance = false
+        fun change(tab: LibraryTab) {
+            val before = LibraryTab.Chips.associateWith(::left)
+            selectedTab = tab
+            repeat(40) { frame ->
+                rule.waitForIdle() // the clock stands still: this only hands the change over
+                rule.mainClock.advanceTimeByFrame()
+                if (frame == 0) {
+                    before.forEach { (chip, was) ->
+                        val now = left(chip)
+                        if (was != null && now != null) assertEquals("$chip on the first frame to $tab", was, now, 24f)
+                    }
+                }
+            }
+        }
+        change(LibraryTab.Playlists)
+        change(LibraryTab.All)
+        change(LibraryTab.Artists)
+        change(LibraryTab.All)
+    }
+
+    private fun left(tab: LibraryTab): Float? = rule.onAllNodesWithText(tab.name).fetchSemanticsNodes().firstOrNull()?.positionInRoot?.x
+
+    private fun setLibrary(byYou: PlaylistsByYou = PlaylistsByYou(available = true), ahead: Boolean = false) {
         val playlists = listOf(
             Playlist(MediaId.subsonic("mine"), "Mine", "me", null, null, null, ownedByMe = true),
             Playlist(MediaId.subsonic("theirs"), "Theirs", "them", null, null, null, ownedByMe = false)
@@ -145,32 +175,35 @@ class LibraryChipRevealTest {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 411, heightDp = 914) {
-                    LibraryContent(
-                        uiState = LibraryUiState.Content(
-                            selectedTab = selectedTab,
-                            artists = emptyList(),
-                            albums = emptyList(),
-                            songs = emptyList(),
-                            playlists = playlists,
-                            favorites = null,
-                            searchQuery = "",
-                            searchResults = null,
-                            isSearching = false,
-                            availableTabs = LibraryTab.Chips,
-                            allItems = playlists.map(LibraryItem::PlaylistItem),
-                            playlistsByYou = byYou
-                        ),
-                        onTabSelected = { selectedTab = it },
-                        onSearchQueryChanged = {},
-                        onClearSearch = {},
-                        onNavigateToSettings = {},
-                        onArtistClick = {},
-                        onAlbumClick = {},
-                        onPlaylistClick = {},
-                        onSongClick = {},
-                        onRetry = {},
-                        coverArtUrlBuilder = null
-                    )
+                    val library = @Composable {
+                        LibraryContent(
+                            uiState = LibraryUiState.Content(
+                                selectedTab = selectedTab,
+                                artists = emptyList(),
+                                albums = emptyList(),
+                                songs = emptyList(),
+                                playlists = playlists,
+                                favorites = null,
+                                searchQuery = "",
+                                searchResults = null,
+                                isSearching = false,
+                                availableTabs = LibraryTab.Chips,
+                                allItems = playlists.map(LibraryItem::PlaylistItem),
+                                playlistsByYou = byYou
+                            ),
+                            onTabSelected = { selectedTab = it },
+                            onSearchQueryChanged = {},
+                            onClearSearch = {},
+                            onNavigateToSettings = {},
+                            onArtistClick = {},
+                            onAlbumClick = {},
+                            onPlaylistClick = {},
+                            onSongClick = {},
+                            onRetry = {},
+                            coverArtUrlBuilder = null
+                        )
+                    }
+                    if (ahead) LookaheadScope { library() } else library()
                 }
             }
         }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.home.AccountSwitchNoticeSheet
 import com.gpo.yoin.ui.home.OtherProfilesNoticeStore
 
@@ -64,17 +65,18 @@ internal fun rememberMemorySwitchGate(): MemorySwitchGate {
 /** The notice for [gate]'s pending switch; nothing while none is waiting. */
 @Composable
 internal fun MemorySwitchNotice(gate: MemorySwitchGate) {
-    val switch = gate.pending ?: return
-    AccountSwitchNoticeSheet(
-        title = stringResource(R.string.home_other_profiles_switch_title, switch.owner.name),
-        body = stringResource(
-            if (switch.opensAlbum) R.string.mem_switch_body_album else R.string.home_other_profiles_switch_body,
-            switch.subject,
-        ),
-        confirm = stringResource(
-            if (switch.opensAlbum) R.string.mem_switch_confirm_album else R.string.home_other_profiles_switch_confirm,
-        ),
-        onConfirm = gate::confirm,
-        onDismiss = gate::dismiss,
-    )
+    SheetPresence(gate.pending) { switch ->
+        AccountSwitchNoticeSheet(
+            title = stringResource(R.string.home_other_profiles_switch_title, switch.owner.name),
+            body = stringResource(
+                if (switch.opensAlbum) R.string.mem_switch_body_album else R.string.home_other_profiles_switch_body,
+                switch.subject,
+            ),
+            confirm = stringResource(
+                if (switch.opensAlbum) R.string.mem_switch_confirm_album else R.string.home_other_profiles_switch_confirm,
+            ),
+            onConfirm = gate::confirm,
+            onDismiss = gate::dismiss,
+        )
+    }
 }

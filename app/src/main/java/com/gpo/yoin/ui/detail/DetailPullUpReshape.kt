@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.Stable
@@ -27,12 +28,18 @@ import kotlinx.coroutines.CoroutineScope
  * The hero ⇄ track-list pull-up shared by the Album and Playlist pages.
  *
  * One [RevealState] per page: fraction 1 = hero, 0 = track list. A durable
- * `expanded` bool is the source of truth and [DetailPullUpReconcile] is its
- * ONLY settle driver (cf. the Now Playing "one settle owner" rule). Gestures
- * do exactly two things: `dragBy` live, and on release commit the bool AND
- * `launchAnimateTo` the chosen endpoint — `launchAnimateTo` is settleJob-
- * tracked, so a fresh drag cancels it and no concurrent animator can race the
- * reconcile effect. Never call `settle()` / `animateTo()` here.
+ * `expanded` bool is the source of truth, and one spring at a time settles the
+ * fraction to it (cf. the Now Playing "one settle owner" rule). Gestures do
+ * exactly two things: `dragBy` live, and on release commit the bool AND
+ * `launchAnimateTo` the chosen endpoint at the finger's speed, so the page is
+ * thrown the rest of the way. [DetailPullUpReconcile] only starts a spring when
+ * none is heading for the bool's endpoint (a tap, a restore); restarting the
+ * release's would stop it dead for a frame. Both run in the reconcile's scope,
+ * the screen's: a turned or resized window swaps the layout the gesture lives in,
+ * and the page must still land. `launchAnimateTo` is settleJob-
+ * tracked, so a fresh drag cancels either. Never call `settle()` /
+ * `animateTo()` here. A pull-down that reaches the hero under the finger commits
+ * there and then: the list, and the release with it, is gone from the page.
  *
  * Back is not involved: the pulled-up list is in-page state, not a back stop
  * (one system back leaves the page).
@@ -41,8 +48,11 @@ import kotlinx.coroutines.CoroutineScope
 /** The drag travel as a fraction of the page height (≈1:1 finger feel over the upper region). */
 internal const val DetailPullUpTravelFraction = 0.55f
 
+/** The expand (1 - fraction) at which both pages take the track list out of composition. */
+private const val PullUpListGone = 0.001f
+
 // Velocity-or-position settle decision, mirroring RevealState.chooseTarget but
-// WITHOUT animating (the reconcile effect owns the animation). Returns true =
+// WITHOUT animating (the caller launches the settle). Returns true =
 // expanded (track list). rawVelocity is the finger velocity in px/s; up
 // (negative) expands.
 internal fun chooseExpandedTarget(fraction: Float, rawVelocity: Float, travelPx: Float): Boolean {
@@ -56,12 +66,17 @@ internal fun chooseExpandedTarget(fraction: Float, rawVelocity: Float, travelPx:
     return target <= 0f
 }
 
-/** Drives the reveal fraction to match [expanded]; re-asserts after a cancelled gesture or a restore. */
+/** Brings the reveal fraction to [expanded] when it changed without a release's own spring (a tap), or on a restore. */
 @Composable
 internal fun DetailPullUpReconcile(revealState: RevealState, expanded: Boolean) {
     val scope = rememberCoroutineScope()
+    DisposableEffect(revealState, scope) {
+        revealState.ownerScope = scope
+        onDispose { if (revealState.ownerScope === scope) revealState.ownerScope = null }
+    }
     LaunchedEffect(expanded) {
-        revealState.launchAnimateTo(scope, if (expanded) 0f else 1f)
+        val end = if (expanded) 0f else 1f
+        if (revealState.settleTarget != end) revealState.launchAnimateTo(scope, end)
     }
 }
 
@@ -92,12 +107,33 @@ internal class DetailPullUpGestures(
     /**
      * Commit a release: the bool AND a tracked settle to the chosen endpoint,
      * even when the committed mode is unchanged (a partial pull that snaps
-     * back) — the reconcile effect only fires on a CHANGE.
+     * back) — the reconcile effect only fires on a CHANGE. The settle starts at
+     * the finger's speed: up is negative, and so is the fraction's fall.
      */
     fun commit(velocity: Float) {
-        val target = chooseExpandedTarget(revealState.fraction, velocity, travelPx.floatValue)
-        onExpandedCommit.value(target)
-        revealState.launchAnimateTo(scope, if (target) 0f else 1f)
+        val travel = travelPx.floatValue
+        settleTo(
+            expanded = chooseExpandedTarget(revealState.fraction, velocity, travel),
+            initialVelocity = if (travel > 0f) velocity / travel else 0f,
+        )
+    }
+
+    /**
+     * The finger pulled the list all the way down. The pages drop the list at
+     * this point, so no release will come from it: commit the hero now, and let
+     * the settle take back what the finger stretched past the end.
+     */
+    fun commitHeroIfReached() {
+        if (1f - revealState.fraction <= PullUpListGone) settleTo(expanded = false, initialVelocity = 0f)
+    }
+
+    private fun settleTo(expanded: Boolean, initialVelocity: Float) {
+        onExpandedCommit.value(expanded)
+        revealState.launchAnimateTo(
+            scope = revealState.ownerScope ?: scope,
+            target = if (expanded) 0f else 1f,
+            initialVelocity = initialVelocity,
+        )
     }
 }
 
@@ -124,6 +160,7 @@ internal fun rememberDetailPullUpGestures(
                 val pullingUpStillCollapsing = available.y < 0f && revealState.fraction > 0f
                 if (pullingDownAtTop || pullingUpStillCollapsing) {
                     revealState.dragBy(-available.y, travelPx.floatValue)
+                    gestures.commitHeroIfReached()
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
