@@ -50,7 +50,8 @@ internal enum class HomeBubbleTip(
     @StringRes val oneColumnText: Int? = null,
 ) {
     // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
-    Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
+    // 2026-12-25: its demo shows the wall of covers and the new add panel.
+    Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 25), { YoinSymbols.WatchLater }),
     // 2026-12-23: Library's search and long-press (copy: a draft, waiting for its final wording).
     SearchOtherAccount(R.string.home_tip_search_other_account_title, R.string.home_tip_search_other_account, day(2026, 12, 23), { YoinSymbols.Search }),
     LibraryLongPress(R.string.home_tip_library_long_press_title, R.string.home_tip_library_long_press, day(2026, 12, 23), { YoinSymbols.Library }),
