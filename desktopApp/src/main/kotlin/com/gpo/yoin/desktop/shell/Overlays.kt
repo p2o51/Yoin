@@ -319,7 +319,7 @@ internal fun ShortcutsSheet(app: YoinApp, mac: Boolean = com.gpo.yoin.desktop.De
                                 Modifier.widthIn(max = 128.dp).padding(vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) { platformKeys(r.keys, mac).split(" ").forEach { Kbd(it) } }
+                            ) { platformKeys(r.keys, mac).split(" ").forEach { Kbd(it, mac = mac) } }
                         }
                     }
                 }

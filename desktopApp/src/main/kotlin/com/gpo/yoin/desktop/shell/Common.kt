@@ -346,12 +346,12 @@ fun Modifier.sliderSemantics(
 
 /** A keyboard key cap (prototype kbd). */
 @Composable
-fun Kbd(text: String, modifier: Modifier = Modifier) {
+fun Kbd(text: String, modifier: Modifier = Modifier, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac) {
     Box(
         modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
-        Text(platformKeys(text), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(platformKeys(text, mac), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
