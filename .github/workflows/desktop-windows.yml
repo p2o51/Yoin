@@ -93,7 +93,7 @@ jobs:
       # Screenshots of the installed app's real window (title bar included) on Windows, light and dark, against the
       # mock Subsonic server: what a reviewer without a Windows PC looks at (YOI-75). The password is a throwaway for
       # the mock only.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install the MSI and take UI screenshots
