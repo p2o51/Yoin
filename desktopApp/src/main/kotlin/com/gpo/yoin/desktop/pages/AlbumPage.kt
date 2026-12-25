@@ -612,7 +612,7 @@ private fun TrackList(
         if (c.releaseDate != null || c.labels.isNotEmpty()) {
             item {
                 Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    c.releaseDate?.let { Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    releaseDateText(c.releaseDate)?.let { Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     c.labels.firstOrNull()?.let { Text("℗ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)) }
                 }
             }
@@ -660,8 +660,8 @@ private fun Scrapbook(
         val i = clusters.indexOfFirst { it.key == selected }
         if (i >= 0) list.animateScrollToItem(leading + i)
     }
-    var writing by remember { mutableStateOf(false) }
-    val draft = remember { com.gpo.yoin.desktop.notes.NoteFieldState("") }
+    val draft = remember(albumKey) { app.albumNoteDraft(c.head) }
+    var writing by remember(draft) { mutableStateOf(draft.text.isNotEmpty()) }
     val noteLabels = noteMenuLabels()
     val stickyHint = stringResource(Res.string.note_sticky_hint)
     val focus = remember { FocusRequester() }
@@ -699,13 +699,14 @@ private fun Scrapbook(
                     store.albumNotes[albumKey].orEmpty().sortedBy { it.createdAt }.forEach { n ->
                         val ref = NoteRef(albumKey, n.id, album = true)
                         if (app.editingNote == ref && app.editingIn == NotePlace.SCRAPBOOK) {
+                            val edit = remember(ref, n.text) { app.noteEdit(ref, n.text) }
                             NoteEditCard(
-                                initial = n.text, positionMs = null,
+                                draft = edit, positionMs = null,
                                 colors = NoteEditColors(colors.sticky, colors.onSticky, colors.onSticky, colors.onSticky, colors.sticky),
                                 canDelete = true,
                                 onDelete = { app.deleteNote(ref) },
-                                onDone = { t -> if (t.trim() != n.text.trim()) app.editNote(ref, t); app.editingNote = null },
-                                onCancel = { app.editingNote = null },
+                                onDone = { t -> app.finishEditing(ref, edit, t) },
+                                onCancel = { app.stopEditing(ref) },
                                 hint = stickyHint,
                                 onTyping = { app.typing = it },
                                 modifier = Modifier.widthIn(max = 360.dp),
@@ -749,7 +750,8 @@ private fun Scrapbook(
                                 )
                             }
                         }
-                        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                        // Just opened, not back with words left from before.
+                        LaunchedEffect(Unit) { if (draft.text.isEmpty()) runCatching { focus.requestFocus() } }
                     } else {
                         Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }, label = stringResource(Res.string.scrap_album_note)) }
                     }
@@ -804,15 +806,16 @@ private fun Scrapbook(
                     }
                     if (editing != null) {
                         val ref = NoteRef(t.key, editing.id)
+                        val edit = remember(ref, editing.text) { app.noteEdit(ref, editing.text) }
                         NoteEditCard(
-                            initial = editing.text, positionMs = editing.atMs,
+                            draft = edit, positionMs = editing.atMs,
                             colors = NoteEditColors(colors.clipping, colors.onClipping, colors.ink, colors.ink, colors.onInk),
                             canDelete = true,
                             onDelete = { app.deleteNote(ref) },
-                            onDone = { text -> if (text.trim() != editing.text.trim()) app.editNote(ref, text); app.editingNote = null },
-                            onCancel = { app.editingNote = null },
+                            onDone = { text -> app.finishEditing(ref, edit, text) },
+                            onCancel = { app.stopEditing(ref) },
                             nowMs = if (playingHere) app::positionNow else null,
-                            onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { editing.text }, atMs); app.editingNote = null },
+                            onAlignToNow = { text, atMs -> app.finishEditing(ref, edit, text, atMs) },
                             onTyping = { app.typing = it },
                             modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
                         )

@@ -70,6 +70,7 @@ import com.gpo.yoin.desktop.data.MacEchoes
 import com.gpo.yoin.desktop.data.RediscoverItem
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.res.Res
@@ -250,12 +251,12 @@ private fun EchoesCards(app: YoinApp, echoes: HomeEchoes, title: String, width: 
                         PageDots(pager, cards.size)
                         RoundKey(
                             YoinSymbols.ChevronLeft, stringResource(Res.string.bar_previous),
-                            { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
+                            { scope.launch { pager.turnTo((pager.currentPage - 1).coerceAtLeast(0)) } },
                             Modifier.testTag(EchoesTags.PREV), enabled = pager.currentPage > 0, size = 32.dp, iconSize = 18.dp,
                         )
                         RoundKey(
                             YoinSymbols.ChevronRight, stringResource(Res.string.bar_next),
-                            { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(cards.size - 1)) } },
+                            { scope.launch { pager.turnTo((pager.currentPage + 1).coerceAtMost(cards.size - 1)) } },
                             Modifier.testTag(EchoesTags.NEXT), enabled = pager.currentPage < cards.size - 1, size = 32.dp, iconSize = 18.dp,
                         )
                     }
@@ -278,6 +279,10 @@ private fun EchoesCards(app: YoinApp, echoes: HomeEchoes, title: String, width: 
         }
     }
 }
+
+/** ‹ / ›: the desktop's own movement; Reduce motion shows the page at once. */
+private suspend fun PagerState.turnTo(page: Int) =
+    if (YoinMotion.reduced) scrollToPage(page) else animateScrollToPage(page, animationSpec = YoinMotion.spatialSpring())
 
 @Composable
 private fun PageDots(state: PagerState, count: Int) {

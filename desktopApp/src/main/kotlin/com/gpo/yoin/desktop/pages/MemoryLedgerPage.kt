@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,8 +152,9 @@ fun MemoryLedgerPage(app: YoinApp) {
         value = withContext(Dispatchers.IO) { MacMemoryLedger.entries(store, app.echoAlbums()) }
     }
     val view = runCatching { MemoryLedgerView.valueOf(store.settings.memoryLedgerView) }.getOrDefault(MemoryLedgerView.Timeline)
-    var sort by remember { mutableStateOf(MemoryLedgerSort.Recent) }
-    var picked by remember { mutableStateOf<Int?>(null) }
+    var sort by rememberSaveable { mutableStateOf(MemoryLedgerSort.Recent) }
+    // The picked cell by its scale and first day: the page can come back to a wall whose cells moved.
+    var pickedCell by rememberSaveable { mutableStateOf<String?>(null) }
     val today = MemoryDates.localDate(app.clock(), app.zone)
     val all = entries
     Column(Modifier.fillMaxSize().testTag(LedgerTags.PAGE)) {
@@ -164,6 +166,8 @@ fun MemoryLedgerPage(app: YoinApp) {
             return@Column
         }
         val grid = remember(all, today) { buildMemoryGrid(all, today, app.zone, WeekFields.of(Locale.getDefault()).firstDayOfWeek) }
+        fun id(c: MemoryGridCell) = "${grid.scale.name}:${c.start}"
+        val picked = pickedCell?.let { p -> grid.cells.indexOfFirst { id(it) == p } }?.takeIf { it >= 0 }
         val cell = picked?.let { grid.cells.getOrNull(it) }?.takeIf { !it.isEmpty }
         val shown = remember(all, cell) { if (cell == null) all else all.filter { e -> MemoryDates.localDate(e.at, app.zone).let { it >= cell.start && it <= cell.end } } }
         val accountsWithEntries = remember(all) { all.mapTo(HashSet()) { it.profileId }.size }
@@ -187,14 +191,14 @@ fun MemoryLedgerPage(app: YoinApp) {
                 return@LazyColumn
             }
             item(key = "stats") { LedgerStats(all) }
-            item(key = "wall") { MemoryWall(app, grid, picked, Modifier.padding(top = 24.dp, bottom = 20.dp)) { i -> picked = if (picked == i) null else i } }
+            item(key = "wall") { MemoryWall(app, grid, picked, Modifier.padding(top = 24.dp, bottom = 20.dp)) { i -> pickedCell = if (picked == i) null else id(grid.cells[i]) } }
             item(key = "bar") {
                 Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (cell != null) {
                         Row(
                             Modifier.height(32.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.secondaryContainer)
                                 .testTag(LedgerTags.CLEAR).pointerHoverIcon(PointerIcon.Hand)
-                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.memory_ledger_clear_range)) { picked = null }
+                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.memory_ledger_clear_range)) { pickedCell = null }
                                 .padding(start = 14.dp, end = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

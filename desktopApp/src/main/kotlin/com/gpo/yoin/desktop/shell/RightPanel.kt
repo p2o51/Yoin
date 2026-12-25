@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -68,7 +69,6 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.ported.component.NoteInk
 import com.gpo.yoin.desktop.notes.NoteField
-import com.gpo.yoin.desktop.notes.NoteFieldState
 import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.notes.NoteMarkupText
 import com.gpo.yoin.desktop.notes.toggleTodo
@@ -211,6 +211,7 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
         else -> Box(modifier.fillMaxSize()) {
             LyricsList(
                 lines = lines,
+                songKey = item.key,
                 currentIndex = currentLine,
                 onSeek = { tools.follow(); app.player.seekTo(it) },
                 modifier = Modifier.fillMaxSize(),
@@ -334,13 +335,14 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
             items(notes, key = { it.id }) { n ->
                 val ref = NoteRef(item.key, n.id)
                 if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
+                    val draft = remember(ref, n.text) { app.noteEdit(ref, n.text) }
                     NoteEditCard(
-                        initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
+                        draft = draft, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
                         onDelete = { app.deleteNote(ref) },
-                        onDone = { text -> if (text.trim() != n.text.trim()) app.editNote(ref, text); app.editingNote = null },
-                        onCancel = { app.editingNote = null },
+                        onDone = { text -> app.finishEditing(ref, draft, text) },
+                        onCancel = { app.stopEditing(ref) },
                         nowMs = if (playingHere) app::positionNow else null,
-                        onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { n.text }, atMs); app.editingNote = null },
+                        onAlignToNow = { text, atMs -> app.finishEditing(ref, draft, text, atMs) },
                         onTyping = { app.typing = it },
                         modifier = itemPlacement(),
                     )
@@ -366,27 +368,31 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
 private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
     val s by app.playback.collectAsState()
     val pos = rememberPositionMs(s)
-    val field = remember(item.key) { NoteFieldState("") }
-    var pinnedAt by remember(item.key) { mutableStateOf<Long?>(null) }
+    val draft = app.noteDraft
+    val field = draft.field
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(app.noteRequestAtMs) {
         app.noteRequestAtMs?.let {
-            pinnedAt = it
+            draft.request(app.notePin(item, it))
             runCatching { focus.requestFocus() }
             app.noteRequestAtMs = null
         }
     }
-    val at = pinnedAt ?: pos
-    // The second is pinned at the first keystroke (the words belong to that moment, not to when Send is pressed).
+    // The song and second are pinned at the first keystroke (the words belong to that moment, not to when Send is pressed).
     val started = field.text.isNotEmpty()
+    val at = draft.pin?.takeIf { started || it.item.key == item.key }?.atMs ?: pos
     val latestPos by rememberUpdatedState(pos)
-    LaunchedEffect(started) { if (started && pinnedAt == null) pinnedAt = latestPos }
+    LaunchedEffect(started, item.key) {
+        if (started) draft.start(app.notePin(item, latestPos)) else draft.follow(item)
+    }
+    // Put away without words, it keeps no second either.
+    DisposableEffect(draft) { onDispose { if (field.text.isEmpty()) draft.clear() } }
     fun save() {
         if (field.text.isBlank()) return
-        app.addNote(item, at, field.text)
-        field.setText("")
-        pinnedAt = null
+        val pin = draft.pin ?: app.notePin(item, latestPos)
+        app.addNote(pin.item, pin.atMs, field.text, pin.accountId)
+        draft.clear()
     }
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
         if (focused || field.text.isNotEmpty()) {
@@ -420,7 +426,7 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                             if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !cmd && !e.isShiftPressed) {
                                 save(); true
                             } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
-                                field.setText(""); pinnedAt = null; false
+                                draft.clear(); false
                             } else {
                                 false
                             }

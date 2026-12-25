@@ -46,11 +46,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -90,6 +91,7 @@ import com.gpo.yoin.desktop.res.home_other_profiles
 import com.gpo.yoin.desktop.res.home_other_switch_body
 import com.gpo.yoin.desktop.res.home_other_switch_confirm
 import com.gpo.yoin.desktop.res.home_other_switch_title
+import com.gpo.yoin.desktop.data.memories.MacMemories
 import com.gpo.yoin.desktop.data.memories.MacMemory
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.shell.hoverCard
@@ -428,8 +430,11 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
     val half = if (two) (w - 32f) / 2 else w
     val activities = remember(storeKey.plays, d) { HomeFeed.activities(storeKey.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
     val jbi = remember(d, storeKey.albumScores, storeKey.albumRatings, storeKey.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.shownAlbumScores, storeKey.albumNotes) }
-    // Memories (Mac 0.8 WP16): Android's album Memories, read once a run (their albums' songs for the account in use).
-    LaunchedEffect(app.libraryEpoch) { app.memories.open() }
+    // Memories (Mac 0.8 WP16): Android's album Memories, read again as scores, reviews and notes change.
+    LaunchedEffect(app.libraryEpoch) {
+        app.memories.open()
+        app.memories.follow()
+    }
     val recentlyPlayed = remember(d, activities) { HomeFeed.recentlyPlayed(d.recent, activities) }
     val hiddenPlaylists = app.hiddenPlaylists.toSet()
     val playlists = remember(d.playlists, hiddenPlaylists, app.playlistsEpoch) {
@@ -987,7 +992,12 @@ private fun MemoriesSection(app: YoinApp, width: Float) {
     val store = app.store.data.value
     val language = remember { appProseLanguage() }
     val pool = app.memories.pool
-    val cards = remember(pool, storeKey) { pool.orEmpty().take(5).mapNotNull { app.memories.resolve(store, it.ref.key, language) } }
+    val hand = remember { MemoriesHand() }
+    val cards = remember(pool, storeKey) {
+        val front = Snapshot.withoutReadObservation { hand.front } ?: hand.keys.firstOrNull()
+        hand.keys = MacMemories.hand(hand.keys, front, pool.orEmpty().map { it.ref.key })
+        hand.keys.mapNotNull { app.memories.resolve(store, it, language) }
+    }
     @Suppress("UNCHECKED_CAST")
     val keptEntries = remember(storeKey) {
         app.keptMemoryLedger?.takeIf { it.first == storeKey }?.second as? List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>
@@ -1006,12 +1016,12 @@ private fun MemoriesSection(app: YoinApp, width: Float) {
     val wall = @Composable { m: Modifier -> entries?.takeIf { it.isNotEmpty() }?.let { AllMemoriesCard(app, it, m) } }
     if (wide) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Box(Modifier.weight(1f)) { MemoriesDeck(app, cards) }
+            Box(Modifier.weight(1f)) { MemoriesDeck(app, cards, hand) }
             wall(Modifier.width(minOf(360f, width * 0.42f).dp))
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            MemoriesDeck(app, cards)
+            MemoriesDeck(app, cards, hand)
             wall(Modifier.fillMaxWidth())
         }
     }
@@ -1049,9 +1059,17 @@ object HomeMemoriesTags {
     fun card(i: Int) = "home.memories.card.$i"
 }
 
+/** Home's fan of Memories: the cards in their order, and the one in front (null: the first). */
+private class MemoriesHand {
+    var keys: List<String> = emptyList()
+    var front by mutableStateOf<String?>(null)
+
+    fun top(cards: List<MacMemory>): Int = cards.indexOfFirst { it.key == front }.coerceAtLeast(0)
+}
+
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
+private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>, hand: MemoriesHand) {
     if (cards.isEmpty()) {
         Text(
             stringResource(Res.string.mem_empty_title),
@@ -1059,20 +1077,24 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
         )
         return
     }
-    var top by remember(cards.size) { mutableIntStateOf(0) }
+    val top = hand.top(cards)
+    val latest by rememberUpdatedState(cards)
     var lastMove by remember { mutableLongStateOf(0L) }
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    LaunchedEffect(cards.size, hovered) {
+    // Reduce motion: the fan holds still (Android `HomeMemoryDeck`); a click still brings a card to the front.
+    val reduced = YoinMotion.reduced
+    LaunchedEffect(cards.size, hovered, reduced) {
+        if (reduced) return@LaunchedEffect
         while (true) {
             delay(3_600)
-            if (!hovered && System.currentTimeMillis() - lastMove > 2_500) top = (top + 1) % cards.size
+            if (!hovered && System.currentTimeMillis() - lastMove > 2_500) hand.front = latest[(hand.top(latest) + 1) % latest.size].key
         }
     }
     val cardW = 168.dp
     val cardH = 224.dp
     val shown = minOf(cards.size, 5)
-    val current = cards[top % cards.size]
+    val current = cards[top]
     Row(
         Modifier.fillMaxWidth().heightIn(min = cardH + 32.dp).testTag(HomeMemoriesTags.DECK).onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() },
         verticalAlignment = Alignment.CenterVertically,
@@ -1098,7 +1120,7 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
                             .background(tintedCard(cover))
                             // YOI-61: on the press, no double-click (its empty handler only held every click 300 ms).
                             .desktopClickable {
-                                if (depth == 0) app.nav.go(Route.Memories(c.key)) else top = i
+                                if (depth == 0) app.nav.go(Route.Memories(c.key)) else hand.front = c.key
                             },
                     ) {
                         MemoryFace(c, cover)

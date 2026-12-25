@@ -44,6 +44,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -149,6 +149,7 @@ import com.gpo.yoin.desktop.res.inbox_piece_fold
 import com.gpo.yoin.desktop.res.inbox_play
 import com.gpo.yoin.desktop.res.page_more
 import com.gpo.yoin.desktop.res.queue_clear
+import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.MenuAction
 import com.gpo.yoin.desktop.shell.MenuHeader
 import com.gpo.yoin.desktop.shell.MenuSpec
@@ -156,6 +157,7 @@ import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.desktop.shell.popAnchor
+import com.gpo.yoin.desktop.shell.reportsTyping
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.symbols.YoinSymbols
@@ -165,6 +167,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.coroutines.cancellation.CancellationException
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -363,7 +366,7 @@ private fun pieceTilt(lean: ScrapLean, hovered: Boolean): Float {
 /** The hover Archive key on a piece's corner (the phone's pull to the end). */
 @Composable
 private fun PieceArchiveKey(app: YoinApp, e: InboxEntryRecord, shown: Boolean, modifier: Modifier) {
-    AnimatedVisibility(shown, modifier, enter = fadeIn(), exit = fadeOut()) {
+    AnimatedVisibility(shown, modifier, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
         Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
             RoundKey(YoinSymbols.Check, stringResource(Res.string.inbox_archive), { app.inboxArchive(e.id) }, Modifier.testTag(InboxTags.archive(e.id)), size = 32.dp, iconSize = 16.dp)
         }
@@ -832,7 +835,7 @@ private fun PickWords(app: YoinApp, e: InboxEntryRecord, search: PictureSearchSt
                     cursorBrush = SolidColor(c.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { app.searchFromInbox(query) }, onDone = { app.searchFromInbox(query) }),
-                    modifier = Modifier.fillMaxWidth().testTag(InboxTags.tilesField(e.id)).onFocusChanged { app.typing = it.isFocused },
+                    modifier = Modifier.fillMaxWidth().testTag(InboxTags.tilesField(e.id)).reportsTyping(app),
                 )
             }
             RoundKey(YoinSymbols.Search, stringResource(Res.string.inbox_image_search_hint), { app.searchFromInbox(query) }, Modifier.testTag(InboxTags.tilesSearch(e.id)), size = 36.dp, iconSize = 18.dp)
@@ -874,7 +877,7 @@ private fun PictureSearchField(app: YoinApp, e: InboxEntryRecord, state: Picture
                 cursorBrush = SolidColor(c.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { app.searchFromInbox(query) }, onDone = { app.searchFromInbox(query) }),
-                modifier = Modifier.fillMaxWidth().testTag(InboxTags.pictureField(e.id)).onFocusChanged { app.typing = it.isFocused },
+                modifier = Modifier.fillMaxWidth().testTag(InboxTags.pictureField(e.id)).reportsTyping(app),
             )
         }
         if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { state.query = "" }, size = 28.dp, iconSize = 16.dp)
@@ -904,20 +907,28 @@ private fun PictureFixHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageR
         Text(stringResource(Res.string.inbox_image_no_account), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
         return
     }
-    val hits by produceState<List<TrackItem>?>(null, words, app.library.value) {
-        value = null
-        value = app.inboxImageSearch(words) ?: emptyList()
+    var attempt by remember { mutableIntStateOf(0) }
+    val hits by produceState<Load<List<TrackItem>>>(Load.Loading, words, app.library.value, attempt) {
+        value = Load.Loading
+        value = try {
+            Load.Ready(app.inboxImageSearch(words).orEmpty())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Load.Failed(e)
+        }
     }
-    PictureSearchHits(app, e, image, hits, words)
+    PictureSearchHits(app, e, image, hits, words) { attempt++ }
 }
 
 /** What Search for it found in the account in use, each with That's it (a tick once it's on the picture). */
 @Composable
-private fun PictureSearchHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, hits: List<TrackItem>?, words: String) {
+private fun PictureSearchHits(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, hits: Load<List<TrackItem>>, words: String, onRetry: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer).padding(8.dp)) {
-        val list = hits
+        val list = (hits as? Load.Ready)?.value
         when {
+            hits is Load.Failed -> SearchFailedLine(hits.error, onRetry, Modifier.padding(12.dp))
             list == null -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }

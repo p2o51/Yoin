@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
@@ -112,8 +113,10 @@ fun LyricsList(
     onUserScroll: () -> Unit = {},
     /** Picking lines; null: a click only seeks. */
     selection: LyricsListSelection? = null,
+    /** The song the lines are of: another one starts at its first line; the same song's new lines stay where they are. */
+    songKey: Any? = null,
 ) {
-    val state = rememberLazyListState()
+    val state = key(songKey) { rememberLazyListState() }
     val latestSelection by rememberUpdatedState(selection)
     val latestSeek by rememberUpdatedState(onSeek)
     val latestLines by rememberUpdatedState(lines)
@@ -143,7 +146,7 @@ fun LyricsList(
                 menu(line, at + pos)
                 e.changes.forEach { it.consume() }
             }
-            .pointerInput(Unit) {
+            .pointerInput(state) {
                 // One handler for the whole list, so a press can become a drag across lines: a click seeks (or picks, in
                 // select mode / with ⇧ or ⌘), a drag picks the lines it crosses.
                 awaitEachGesture {
@@ -178,12 +181,20 @@ fun LyricsList(
             },
     ) {
         val h = maxHeight
-        val seated = remember(lines) { mutableStateOf(false) }
-        LaunchedEffect(currentIndex, lines, following, recenterTick) {
-            if (currentIndex < 0 || !following) return@LaunchedEffect
+        val seated = remember(lines, songKey) { mutableStateOf(false) }
+        // These lines followed the playhead, so before the first one the list goes back up (a new song's first frame can
+        // still hold the last song's position).
+        val followed = remember(lines, songKey) { booleanArrayOf(false) }
+        LaunchedEffect(currentIndex, lines, following, recenterTick, state) {
+            if (!following) return@LaunchedEffect
+            if (currentIndex < 0) {
+                if (followed[0]) state.scrollToItem(0)
+                return@LaunchedEffect
+            }
             snapshotFlow { state.layoutInfo.viewportSize.height }.first { it > 0 }
             // Scroll on a frame, never inside the layout pass that reported the size.
             androidx.compose.runtime.withFrameNanos { }
+            followed[0] = true
             fun miss(): Float? {
                 val info = state.layoutInfo
                 val it = info.visibleItemsInfo.firstOrNull { it.index == currentIndex } ?: return null

@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -186,6 +189,10 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
     val likedInitial: Boolean? get() = picks.likedInitial
 
     var highlight by mutableIntStateOf(-1)
+
+    /** Counts the times the highlight went where the pointer isn't (keys, a search, a new playlist): the list then shows it. */
+    var reveals by mutableIntStateOf(0)
+        private set
     var naming by mutableStateOf(false)
         private set
     var name by mutableStateOf("")
@@ -218,6 +225,7 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
     fun updateQuery(q: String) {
         query = q
         highlight = if (q.isBlank()) -1 else rows().indexOfFirst { it is PlaylistRow.Item || it is PlaylistRow.Created }.takeIf { it >= 0 } ?: 0
+        reveals++
     }
 
     fun isOn(id: String): Boolean = picks.isOn(id)
@@ -264,6 +272,7 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
         name = ""
         query = ""
         highlight = rows().indexOfFirst { it == PlaylistRow.Created(t) }
+        reveals++
     }
 
     fun activate(row: PlaylistRow) {
@@ -316,6 +325,7 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
                 else -> false
             }
         }
+        if (k.key == PopKey.DOWN || k.key == PopKey.UP || k.key == PopKey.HOME || k.key == PopKey.END) reveals++
         return when (k.key) {
             PopKey.DOWN -> { highlight = if (n == 0) -1 else (highlight + 1).mod(n); true }
             PopKey.UP -> { highlight = if (n == 0) -1 else if (highlight < 0) n - 1 else (highlight - 1).mod(n); true }
@@ -334,6 +344,25 @@ class PlaylistPopoverState(private val app: YoinApp, val target: PlaylistTarget)
             PopKey.TAB, PopKey.SHIFT_TAB -> true
             else -> false
         }
+    }
+}
+
+/** Brings row [index] of [count] into view by as little as it takes; a row wholly in view already moves nothing. */
+internal suspend fun LazyListState.revealRow(index: Int, count: Int) {
+    // The rows just changed: where they are is known once they are laid out.
+    if (layoutInfo.totalItemsCount != count) withFrameNanos {}
+    val end = layoutInfo.run { viewportEndOffset - afterContentPadding }
+    val row = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    when {
+        row == null && index < firstVisibleItemIndex -> scrollToItem(index)
+        row == null -> {
+            scrollToItem(index)
+            // Below the last row in view: it comes in at the bottom.
+            val at = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+            scrollBy((at.offset + at.size - layoutInfo.run { viewportEndOffset - afterContentPadding }).toFloat())
+        }
+        row.offset < 0 -> scrollBy(row.offset.toFloat())
+        row.offset + row.size > end -> scrollBy((row.offset + row.size - end).toFloat())
     }
 }
 
@@ -414,7 +443,7 @@ fun PlaylistPopoverContent(app: YoinApp, state: PlaylistPopoverState, maxList: D
         SearchField(app, state)
         val rows = state.rows()
         val listState = rememberLazyListState()
-        LaunchedEffect(state.highlight) { if (state.highlight >= 0) runCatching { listState.animateScrollToItem(state.highlight) } }
+        LaunchedEffect(state.reveals) { if (state.highlight >= 0) listState.revealRow(state.highlight, rows.size) }
         Box(Modifier.weight(1f, fill = false)) {
         LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = maxList).edgeFade(0.dp, 20.dp, maxFraction = 0.5f),

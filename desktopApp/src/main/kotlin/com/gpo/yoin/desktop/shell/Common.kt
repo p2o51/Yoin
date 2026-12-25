@@ -384,19 +384,9 @@ sealed interface Load<out T> {
 
 /** Runs [block] whenever [keys] change (or retry is pressed) and exposes it as a [Load]. */
 @Composable
-fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> = loadOf(false, keys, block)
-
-/**
- * [rememberLoad], but the last value stays on screen while the next one loads (Search, YOI-61: results aren't blanked
- * to a spinner on every pause in typing) — only the first load shows [Load.Loading].
- */
-@Composable
-fun <T> rememberStaleLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> = loadOf(true, keys, block)
-
-@Composable
-private fun <T> loadOf(keepStale: Boolean, keys: Array<out Any?>, block: suspend () -> T): Pair<Load<T>, () -> Unit> {
+fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> T): Pair<Load<T>, () -> Unit> {
     var attempt by remember { mutableIntStateOf(0) }
-    var state by if (keepStale) remember { mutableStateOf<Load<T>>(Load.Loading) } else remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
+    var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
     LaunchedEffect(*keys, attempt) {
         if (state !is Load.Ready) state = Load.Loading
         state = try {
@@ -443,23 +433,24 @@ fun QuietLoading(modifier: Modifier = Modifier) {
     }
 }
 
+/** What went wrong with a read, in words; [other] where the reason says nothing of use. */
+fun failureText(error: Throwable, other: org.jetbrains.compose.resources.StringResource): org.jetbrains.compose.resources.StringResource =
+    when ((error as? LibraryException)?.reason) {
+        LibraryException.Reason.SIGN_IN_AGAIN -> Res.string.error_sign_in_again
+        LibraryException.Reason.UNREACHABLE -> Res.string.error_unreachable
+        LibraryException.Reason.NOT_AVAILABLE -> osRes(Res.string.error_unavailable, Res.string.error_unavailable_win)
+        else -> other
+    }
+
 @Composable
 fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    val reason = (error as? LibraryException)?.reason
     Column(
         modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            stringResource(
-                when (reason) {
-                    LibraryException.Reason.SIGN_IN_AGAIN -> Res.string.error_sign_in_again
-                    LibraryException.Reason.UNREACHABLE -> Res.string.error_unreachable
-                    LibraryException.Reason.NOT_AVAILABLE -> com.gpo.yoin.desktop.shell.osRes(Res.string.error_unavailable, Res.string.error_unavailable_win)
-                    else -> Res.string.error_load
-                },
-            ),
+            stringResource(failureText(error, other = Res.string.error_load)),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )

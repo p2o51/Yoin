@@ -52,8 +52,8 @@ import com.gpo.yoin.desktop.app.NotePlace
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.notes.NoteEditDraft
 import com.gpo.yoin.desktop.notes.NoteField
-import com.gpo.yoin.desktop.notes.NoteFieldState
 import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.ported.component.NoteInk
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -98,11 +98,11 @@ object NoteEditTags {
  * One note open for editing — Android's `NoteEditCard`, the app's one note menu: the moment, the words in the note
  * field (mentions as "@Title" chips kept whole, list / to-do / heading shortcuts), a rule, then Delete (Cancel for a
  * new note), Align to now with the second it would move to (only where a playhead exists, [nowMs]) and Done.
- * ⌘↩ is Done; Esc puts it away unchanged (Android's card has no Cancel either: a back / swipe dismisses it). An emptied note saved with Done is the host's delete (with Undo).
+ * [draft] is the app's (YoinApp.noteEdit), so unsaved words outlive the card. ⌘↩ is Done; Esc puts it away unchanged (Android's card has no Cancel either: a back / swipe dismisses it). An emptied note saved with Done is the host's delete (with Undo).
  */
 @Composable
 fun NoteEditCard(
-    initial: String,
+    draft: NoteEditDraft,
     positionMs: Long?,
     colors: NoteEditColors,
     canDelete: Boolean,
@@ -115,9 +115,14 @@ fun NoteEditCard(
     onAlignToNow: ((text: String, atMs: Long) -> Unit)? = null,
     onTyping: (Boolean) -> Unit = {},
 ) {
-    val field = remember { NoteFieldState(initial) }
+    val field = draft.field
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(draft) {
+        if (draft.takeFocus) {
+            draft.takeFocus = false
+            runCatching { focus.requestFocus() }
+        }
+    }
     val at = positionMs?.let { formatTrackDurationMs(it, hours = true) }
     Column(
         modifier.fillMaxWidth().testTag(NoteEditTags.CARD).clip(RoundedCornerShape(16.dp)).background(colors.paper)
