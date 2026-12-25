@@ -123,7 +123,7 @@ class ExplicitBadgeTest {
                         text = longTitle,
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onSurface,
-                        stretchScale = 1f,
+                        stretchScale = { 1f },
                         explicit = true,
                     )
                 }
@@ -145,7 +145,7 @@ class ExplicitBadgeTest {
                             text = "HUMBLE.",
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.onSurface,
-                            stretchScale = 1f,
+                            stretchScale = { 1f },
                             explicit = true,
                         )
                     }
@@ -293,7 +293,7 @@ class ExplicitBadgeTest {
                             text = longTitle,
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.onSurface,
-                            stretchScale = 1f,
+                            stretchScale = { 1f },
                             explicit = true,
                         )
                     }

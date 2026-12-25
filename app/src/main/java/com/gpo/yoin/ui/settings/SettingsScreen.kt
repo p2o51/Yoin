@@ -12,6 +12,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -122,12 +123,15 @@ import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.currentSeamTopStyle
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.minimumTouchTarget
 import com.gpo.yoin.ui.component.nameRes
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.detail.DetailBackButton
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberIsActivityEmbedded
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.ai.AiSettingsPageContent
@@ -2405,12 +2409,15 @@ private fun CacheItem(cacheSizeBytes: Long, onClearCache: () -> Unit) {
 // ── Account switch blocking overlay ──────────────────────────────────
 
 @Composable
-private fun ProfileSwitchOverlay(
+internal fun ProfileSwitchOverlay(
     switchingState: ProfileManager.SwitchState,
     activeName: String?,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Drawn as it last was while it leaves: a switch that is done is Idle at once, and its account no longer named.
+    val held = remember { arrayOf(ProfileSwitchShown(switchingState, activeName)) }
+    if (switchingState !is ProfileManager.SwitchState.Idle) held[0] = ProfileSwitchShown(switchingState, activeName)
     val visible = switchingState !is ProfileManager.SwitchState.Idle
     // Paced: it comes in as the switch begins, on frames the outgoing
     // session's teardown keeps busy, where it would otherwise pop in.
@@ -2423,7 +2430,8 @@ private fun ProfileSwitchOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .alpha(alpha),
+            .alpha(alpha)
+            .leaving(!visible),
         contentAlignment = Alignment.Center,
     ) {
         Surface(color = Color.Black.copy(alpha = 0.42f), modifier = Modifier.fillMaxSize()) {}
@@ -2434,51 +2442,63 @@ private fun ProfileSwitchOverlay(
             shadowElevation = 12.dp,
             modifier = Modifier.width(280.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                when (switchingState) {
-                    is ProfileManager.SwitchState.Switching -> {
-                        YoinLoadingIndicator(size = 36.dp)
-                        Text(
-                            text = stringResource(R.string.settings_switch_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stageLabel(switchingState.stage, activeName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+            AnimatedContent(
+                targetState = held[0],
+                contentKey = { it.state::class },
+                transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
+                label = "profileSwitch",
+            ) { shown ->
+                Column(
+                    modifier = Modifier
+                        .leaving(transition.targetState == EnterExitState.PostExit)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    when (val state = shown.state) {
+                        is ProfileManager.SwitchState.Switching -> {
+                            YoinLoadingIndicator(size = 36.dp)
+                            Text(
+                                text = stringResource(R.string.settings_switch_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stageLabel(state.stage, shown.activeName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        is ProfileManager.SwitchState.Error -> {
+                            Icon(
+                                imageVector = YoinSymbols.ErrorFilled,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_switch_failed),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = state.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            YoinButton(onClick = onDismissError, modifier = Modifier.handPointer()) { Text(stringResource(R.string.settings_switch_ok)) }
+                        }
+                        ProfileManager.SwitchState.Idle -> Unit
                     }
-                    is ProfileManager.SwitchState.Error -> {
-                        Icon(
-                            imageVector = YoinSymbols.ErrorFilled,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(36.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_switch_failed),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = switchingState.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        YoinButton(onClick = onDismissError, modifier = Modifier.handPointer()) { Text(stringResource(R.string.settings_switch_ok)) }
-                    }
-                    ProfileManager.SwitchState.Idle -> Unit
                 }
             }
         }
     }
 }
+
+/** What the switch card shows: the switch, and the name of the account it goes to. */
+private data class ProfileSwitchShown(val state: ProfileManager.SwitchState, val activeName: String?)
 
 @Composable
 private fun stageLabel(stage: ProfileManager.SwitchState.Stage, activeName: String?): String {

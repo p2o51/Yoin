@@ -22,7 +22,9 @@ interface YoinMotionSpecs {
     fun <T> shapeMorph(): FiniteAnimationSpec<T> = MaterialTheme.motionScheme.fastSpatialSpec()
 
     /** The playhead between two of the player's reports: it keeps pace with the song, so it is linear, not a spring. */
-    fun playhead(): FiniteAnimationSpec<Float> = tween(durationMillis = 300, easing = LinearEasing)
+    fun playhead(): FiniteAnimationSpec<Float> =
+        // motion-allow: an even sweep at the song's own pace
+        tween(durationMillis = 300, easing = LinearEasing)
 }
 
 private object ThemeMotionSpecs : YoinMotionSpecs

@@ -194,6 +194,16 @@ class SingController(
         refreshAvailability()
     }
 
+    /**
+     * The service of the song Yoin plays now, whatever plays it. Spotify plays in its own app: the local player
+     * is only let go, so [onCurrentItem] never hears of the change and Sing stayed on over the Spotify song (YOI-168).
+     * A service that can't be sung turns Sing off; null (nothing playing, or not known yet) changes nothing.
+     */
+    fun onPlayingProvider(providerId: String?) {
+        if (providerId == null || isSupported(providerId) || !_state.value.enabled) return
+        exit()
+    }
+
     fun refreshAvailability() {
         _availability.value = _state.value.current?.let(::availabilityOf)
             ?: SingAvailability.Unavailable(SingUnavailableReason.NoSource)

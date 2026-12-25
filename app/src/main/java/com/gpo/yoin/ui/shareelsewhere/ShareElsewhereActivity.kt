@@ -43,6 +43,7 @@ import com.gpo.yoin.data.shareelsewhere.shareRegion
 import com.gpo.yoin.data.shareelsewhere.shareRegionStorefront
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.ui.component.moving
 import kotlinx.coroutines.launch
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -119,6 +120,7 @@ class ShareElsewhereActivity : ComponentActivity() {
                                 },
                                 onRetry = { session.retry(repickService) },
                                 bottomPadding = navBottom,
+                                sheetMoving = { repickSheet.moving },
                             )
                         }
                     }

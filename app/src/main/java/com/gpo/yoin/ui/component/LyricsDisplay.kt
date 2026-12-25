@@ -28,24 +28,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
@@ -73,11 +82,15 @@ import com.gpo.yoin.ui.nowplaying.outroProgress
 import com.gpo.yoin.ui.nowplaying.upNextHandedOver
 import com.gpo.yoin.ui.nowplaying.upNextTimingFor
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounding
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.withContext
 
 /**
  * Synced lyrics display — a compact, fixed-height window onto the full lyric list
@@ -426,6 +439,11 @@ private fun LyricsDisplayContent(
 
     // The stage reshape: from its first frame until it is back at rest the list keeps the expanded height.
     var laidExpanded by remember { mutableStateOf(false) }
+    // The stage reshape keeps a line's change of style at once: it lays nothing out along the way.
+    val latestReshape by rememberUpdatedState(reshape)
+    val restyleAtOnce: () -> Boolean = remember { { latestReshape?.active() == true } }
+    val turn = remember(lyrics) { LyricTurn() }
+    if (!isUnsynced) WarmLyricCuts()
     val windowPx = remember { intArrayOf(0) }
     val expandedPx = remember { intArrayOf(0) }
     val anchoredItem by rememberUpdatedState(if (currentIndex >= 0) currentIndex.coerceIn(0, lyrics.lastIndex) else -1)
@@ -516,6 +534,9 @@ private fun LyricsDisplayContent(
                         stretch = if (index == lastLineIndex && active) lastLineStretch else 0f,
                         blockAlpha = { currentBlockAlpha },
                         loosen = if (covered && !active) loosenCovered else NoLoosen,
+                        index = index,
+                        turn = turn,
+                        restyleAtOnce = restyleAtOnce,
                     )
                 }
                 if (shownUpNext != null && upNextLine != null) {
@@ -594,6 +615,11 @@ private fun LyricLineItem(
     // 0..1 toward [LyricDotsLoose], read in draw (the line sits under the
     // shown transport).
     loosen: () -> Float = NoLoosen,
+    // Its place in the list and what the list's last change of line did to the rows' heights.
+    index: Int = 0,
+    turn: LyricTurn? = null,
+    // Whether a change of line now takes its new style in one step.
+    restyleAtOnce: () -> Boolean = { true },
 ) {
     // Distance-based falloff (not just active/inactive): lines dim the further they
     // are from the current one, for the smooth Apple-style gradient.
@@ -617,12 +643,16 @@ private fun LyricLineItem(
         animationSpec = YoinMotion.effectsSpring(),
         label = "lyricAlpha",
     )
-    // The active line springs up to full scale (anchored at its left edge) while
-    // neighbours sit a touch smaller — it "lands" as it becomes current.
-    val scale by animateFloatAsState(
-        targetValue = if (isActive) 1f else 0.94f,
+    // The active line springs up to full size (anchored at its left edge) while neighbours sit a touch
+    // smaller: it "lands" as it becomes current. What springs is the letters' size on screen; the type style
+    // (weight, roundness, width) follows it in a few steps, and the draw scale makes up the difference to the
+    // size laid out.
+    val activeSize = MaterialTheme.typography.bodyLarge.fontSize.value
+    val restingSize = MaterialTheme.typography.bodyMedium.fontSize.value
+    val letterSize by animateFloatAsState(
+        targetValue = if (isActive) activeSize else restingSize * InactiveLyricScale,
         animationSpec = YoinMotion.spatialSpring(),
-        label = "lyricScale",
+        label = "lyricLetterSize",
     )
     // Focus's halftone: the line's own dot radius. The current line develops
     // from dots to solid, a sung line breaks back into dots, the rest stay
@@ -655,28 +685,47 @@ private fun LyricLineItem(
     // Active line: SemiBold (down from the old Bold — the preview sizes don't
     // need that much ink) in the rounded variable cut; color + scale carry
     // the rest of the emphasis.
-    val baseStyle = if (isActive) {
-        MaterialTheme.typography.bodyLarge.copy(
-            fontFamily = GoogleSansFlexRounded,
-            fontWeight = FontWeight.SemiBold,
-        )
-    } else {
-        MaterialTheme.typography.bodyMedium
+    val restingStyle = MaterialTheme.typography.bodyMedium
+    val activeStyle = MaterialTheme.typography.bodyLarge
+    val styles = remember(restingStyle, activeStyle, fontScale) { lyricLineStyles(restingStyle, activeStyle, fontScale) }
+    // 0 the resting line's letters, 1 the current line's.
+    val grown = {
+        ((letterSize - restingSize * InactiveLyricScale) / (activeSize - restingSize * InactiveLyricScale)).coerceIn(0f, 1f)
     }
+    val last = if (isActive) styles.lastIndex else 0
+    val laid = remember { arrayOfNulls<TextLayoutResult>(1) }
+    val rowPx = remember { intArrayOf(0) }
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    // The row takes its new height in one step, so the list moves on as it always did; the words glide the
+    // difference. Null: the style too changes in one step (first shown, the stage reshaping, or the line breaks
+    // elsewhere in the new style, where steps would only move the jump).
+    val change = remember(isActive) {
+        val before = laid[0]
+        if (before == null || Snapshot.withoutReadObservation(restyleAtOnce)) {
+            null
+        } else {
+            val after = measurer.measure(text = text, style = styles[last], constraints = before.layoutInput.constraints)
+            turn?.record(index, comes = isActive, grows = after.size.height - rowPx[0])
+            LyricRestyle(text, styles[last], before, after, leaves = !isActive).takeIf { before.breaksLike(after) }
+        }
+    }
+    val step by remember(change, last, styles) {
+        derivedStateOf { if (change == null) last else (grown() * styles.lastIndex).roundToInt() }
+    }
+    val style = styles[step]
+    val laidOutSize = restingSize + (activeSize - restingSize) * step / styles.lastIndex
     Text(
         text = text,
-        // Scale fontSize AND lineHeight by the same factor — scaling only the font
-        // grows glyphs into a fixed line box and cramps the spacing.
-        style = baseStyle.copy(
-            fontSize = baseStyle.fontSize * fontScale,
-            lineHeight = baseStyle.lineHeight * fontScale,
-        ),
+        style = style,
         color = textColor,
+        onTextLayout = { laid[0] = it },
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 this.alpha = alpha * blockAlpha()
-                translationY = blockOffsetY()
+                val left = if (change == null) 0f else abs(grown() - (if (isActive) 1f else 0f))
+                translationY = blockOffsetY() - (turn?.shiftPx(index, isActive) ?: 0f) * left
+                val scale = letterSize / laidOutSize
                 scaleX = scale * lastLineStretchScale(held.progress.value * focus().coerceIn(0f, 1f))
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0.5f)
@@ -686,8 +735,112 @@ private fun LyricLineItem(
                 val r = lyricDotRadius(dots.value, f)
                 r + (LyricDotsLoose - r) * (loosen().coerceIn(0f, 1f) * f)
             }
-            .padding(vertical = LyricItemPadV),
+            .padding(vertical = LyricItemPadV)
+            .layout { measurable, constraints ->
+                val words = measurable.measure(constraints)
+                val restyle = change?.takeIf { it.isOf(text, styles[last], words.width) && words.height > 0 }
+                val height = restyle?.heightPx ?: words.height
+                rowPx[0] = height
+                // In the middle of the row. Each cut rounds its baseline to a pixel of its own: on the way the words
+                // take the place between the two ends' instead, or they would step up and down.
+                val down = if (restyle == null || step == last) {
+                    0f
+                } else {
+                    height / 2f + restyle.baseline(step / styles.lastIndex.toFloat()) - words[FirstBaseline]
+                }
+                layout(words.width, height) {
+                    if (down == 0f) words.place(0, 0) else words.placeWithLayer(0, 0) { translationY = down }
+                }
+            },
     )
+}
+
+/** A line's change of [text] to [style] that goes in steps, from [before] to [after]: the current line's [leaves]. */
+private class LyricRestyle(
+    private val text: String,
+    private val style: TextStyle,
+    before: TextLayoutResult,
+    after: TextLayoutResult,
+    leaves: Boolean,
+) {
+    private val widthPx = before.size.width
+    private val restingBaseline = (if (leaves) after else before).baselineFromMiddle()
+    private val activeBaseline = (if (leaves) before else after).baselineFromMiddle()
+
+    /** The height its words end at. */
+    val heightPx = after.size.height
+
+    /** The first baseline under the middle of the words, [grown] of the way from the resting style to the current one. */
+    fun baseline(grown: Float): Float = lerp(restingBaseline, activeBaseline, grown)
+
+    private fun TextLayoutResult.baselineFromMiddle(): Float = firstBaseline - size.height / 2f
+
+    /** False once the words, their final style or their room are others: the height no longer holds. */
+    fun isOf(text: String, style: TextStyle, widthPx: Int): Boolean =
+        this.widthPx == widthPx && this.text == text && this.style == style
+}
+
+/** Whether [other] breaks the same words into the same lines. */
+private fun TextLayoutResult.breaksLike(other: TextLayoutResult): Boolean =
+    lineCount == other.lineCount && (0 until lineCount).all { getLineEnd(it) == other.getLineEnd(it) }
+
+/**
+ * What the last change of the current line did to the rows' heights: the line sung gives some up, the new one takes
+ * some, and the rows under either move by as much at once. [shiftPx] is how far that put a line's words off where
+ * they were, which they then glide.
+ */
+private class LyricTurn {
+    private var leftIndex by mutableIntStateOf(-1)
+    private var leftGrows by mutableIntStateOf(0)
+    private var cameIndex by mutableIntStateOf(-1)
+    private var cameGrows by mutableIntStateOf(0)
+
+    fun record(index: Int, comes: Boolean, grows: Int) {
+        if (comes) {
+            cameIndex = index
+            cameGrows = grows
+        } else {
+            leftIndex = index
+            leftGrows = grows
+        }
+    }
+
+    /** Its words sit in the middle of their row: half its own change, and all of the other's when that is above. */
+    fun shiftPx(index: Int, came: Boolean): Float {
+        val own = if (came) cameGrows else leftGrows
+        val otherIndex = if (came) leftIndex else cameIndex
+        val other = if (came) leftGrows else cameGrows
+        return own / 2f + if (otherIndex in 0 until index) other.toFloat() else 0f
+    }
+}
+
+/** From the resting line's style to the current line's, both ends exactly theirs. */
+private fun lyricLineStyles(resting: TextStyle, active: TextStyle, fontScale: Float): List<TextStyle> {
+    val current = active.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold)
+    return List(LyricStyleSteps + 1) { step ->
+        val style = when (step) {
+            0 -> resting
+            LyricStyleSteps -> current
+            else -> lerp(resting, current, step / LyricStyleSteps.toFloat()).copy(
+                fontFamily = GoogleSansFlexRounding,
+                fontWeight = LyricStepWeights[step - 1],
+            )
+        }
+        // Scale fontSize AND lineHeight by the same factor — scaling only the font
+        // grows glyphs into a fixed line box and cramps the spacing.
+        style.copy(fontSize = style.fontSize * fontScale, lineHeight = style.lineHeight * fontScale)
+    }
+}
+
+/** The cuts a line goes through are read from the font once, off the main thread, before the first line needs them. */
+@Composable
+private fun WarmLyricCuts() {
+    val fonts = LocalFontFamilyResolver.current
+    LaunchedEffect(fonts) {
+        withContext(Dispatchers.Default) {
+            LyricStepWeights.forEach { fonts.resolve(GoogleSansFlexRounding, it) }
+        }
+    }
 }
 
 /**
@@ -768,6 +921,13 @@ private fun LyricsDisplayLoadingPreview() {
         )
     }
 }
+
+/** How large a line that is not being sung is drawn, against its own type style. */
+private const val InactiveLyricScale = 0.94f
+
+/** A line's change of style, in steps along the growth of its letters; between the two ends one cut each. */
+private const val LyricStyleSteps = 4
+private val LyricStepWeights = listOf(FontWeight(450), FontWeight(500), FontWeight(550))
 
 /** The next line surfaces to this strength during the outro (full at the hand-over). */
 private const val UpNextRevealAlpha = 0.4f

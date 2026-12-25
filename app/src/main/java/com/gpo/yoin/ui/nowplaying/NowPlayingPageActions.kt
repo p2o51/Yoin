@@ -2,7 +2,10 @@ package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -20,19 +23,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
+import kotlin.math.roundToInt
 
 /*
  * Now Playing's chrome, option B (owner 2026-11-26, prototype np-chrome-options):
@@ -143,7 +152,8 @@ internal fun rememberPageShares(
 /**
  * The bottom row of an expanded page: [lead] (the lyric tools, the Ask pill, the write bar) takes the row,
  * the Share button its end. [showShare] false (Ask open for typing, a note being written, lyrics being
- * picked) gives the whole row to [lead]; Share folds away on the spatial spring.
+ * picked) gives the whole row to [lead]; Share gives up its room on the spatial spring and is always as large
+ * as the room it has: cut to it, or running past the row's end, the circle would show a straight edge.
  */
 @Composable
 internal fun PageActionRow(
@@ -156,12 +166,28 @@ internal fun PageActionRow(
         lead(Modifier.weight(1f).fillMaxHeight())
         AnimatedVisibility(
             visible = showShare,
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
-                YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start),
-            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
-                YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start),
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+            val spring = YoinMotion.spatialSpring(visibilityThreshold = 0.002f, role = YoinMotionRole.Standard)
+            val room by transition.animateFloat({ if (reduced) snap() else spring }, label = "pageShareRoom") {
+                if (it == EnterExitState.Visible) 1f else 0f
+            }
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.layout { measurable, constraints ->
+                    val whole = measurable.measure(constraints)
+                    val share = room.coerceIn(0f, 1f)
+                    layout((whole.width * share).roundToInt(), whole.height) {
+                        whole.placeRelativeWithLayer(0, 0) {
+                            scaleX = share
+                            scaleY = share
+                            transformOrigin = TransformOrigin(if (layoutDirection == LayoutDirection.Rtl) 1f else 0f, 1f)
+                        }
+                    }
+                },
+            ) {
                 Spacer(modifier = Modifier.width(PageShareGap))
                 PageShareButton(share = share)
             }

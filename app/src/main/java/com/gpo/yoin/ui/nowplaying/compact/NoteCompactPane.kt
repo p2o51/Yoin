@@ -1,11 +1,14 @@
 package com.gpo.yoin.ui.nowplaying.compact
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -17,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -29,9 +33,13 @@ import com.gpo.yoin.ui.component.currentAnchoredNoteId
 import com.gpo.yoin.ui.component.edgeFade
 import com.gpo.yoin.ui.component.formatNotePosition
 import com.gpo.yoin.ui.component.sortNotes
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 
 /**
  * Read-only preview of the current song's notes, in the compact lyrics
@@ -73,21 +81,21 @@ fun NoteCompactPane(
     // Same settle driver as the compact lyrics window: anchor the active
     // line ~22% from the top, re-anchoring on every viewport resize (the
     // pane is resized in place as the NP stage reshapes).
+    val rowSpec = YoinMotion.spatialSpring<Float>()
     LaunchedEffect(sorted, currentIndex, listState) {
         if (currentIndex < 0) return@LaunchedEffect
         val target = currentIndex.coerceIn(0, sorted.lastIndex)
         var firstAnchor = true
         snapshotFlow { listState.layoutInfo.viewportSize.height }
             .filter { it > 0 }
-            .collect { viewportPx ->
-                val offsetPx = -(viewportPx * 0.22f).toInt()
+            .collect {
                 when {
-                    !hasCentered -> {
-                        listState.scrollToItem(index = target, scrollOffset = offsetPx)
+                    !hasCentered -> listState.whileRowsSettle(target, rowSpec) {
+                        scrollToItem(index = target, scrollOffset = -anchorPx())
                         hasCentered = true
                     }
-                    firstAnchor -> listState.animateScrollToItem(index = target, scrollOffset = offsetPx)
-                    else -> listState.scrollToItem(index = target, scrollOffset = offsetPx)
+                    firstAnchor -> listState.whileRowsSettle(target, rowSpec) { glideToAnchor(target) }
+                    else -> listState.scrollToItem(index = target, scrollOffset = -listState.anchorPx())
                 }
                 firstAnchor = false
             }
@@ -118,6 +126,56 @@ fun NoteCompactPane(
             }
         }
     }
+}
+
+/** Where the current line's row stands, from the list's top. */
+private fun LazyListState.anchorPx(): Int = (layoutInfo.viewportSize.height * 0.22f).toInt()
+
+/** How far row [index] is from the anchor; reckoned from the rows in view while it isn't one of them. */
+private fun LazyListState.wayToAnchor(index: Int): Float {
+    val rows = layoutInfo.visibleItemsInfo
+    val near = rows.minByOrNull { abs(it.index - index) } ?: return 0f
+    val pitch = rows.sumOf { it.size } / rows.size.toFloat() + layoutInfo.mainAxisItemSpacing
+    return near.offset + (index - near.index) * pitch - anchorPx()
+}
+
+/**
+ * Takes row [index] [share] of the way it still has to the anchor. The list is laid out from that row (or the one in
+ * view nearest to it), so a row above changing its height in this same frame doesn't push it.
+ */
+private fun LazyListState.approachAnchor(index: Int, share: Float) {
+    val near = layoutInfo.visibleItemsInfo.minByOrNull { abs(it.index - index) } ?: return
+    requestScrollToItem(near.index, (wayToAnchor(index) * share).roundToInt() - near.offset)
+}
+
+/**
+ * animateScrollToItem for rows whose heights are moving: that one measures the way once and ends by snapping to the
+ * row, a hop by whatever the line that was current before has given up in the meantime. Here the way is what is left.
+ */
+private suspend fun LazyListState.glideToAnchor(index: Int) {
+    val way = wayToAnchor(index)
+    // Pages away: the line that was current is long out of view when the row comes in.
+    if (abs(way) > 2 * layoutInfo.viewportSize.height) {
+        animateScrollToItem(index, -anchorPx())
+        return
+    }
+    var gone = 0f
+    animate(initialValue = 0f, targetValue = way) { value, _ ->
+        val left = way - gone
+        approachAnchor(index, if (left == 0f) 1f else (value - gone) / left)
+        gone = value
+    }
+}
+
+/** [move]s the list, then keeps row [index] on the anchor for as long as the rows take ([rowSpec]) to change height. */
+private suspend fun LazyListState.whileRowsSettle(
+    index: Int,
+    rowSpec: FiniteAnimationSpec<Float>,
+    move: suspend LazyListState.() -> Unit,
+) = coroutineScope {
+    val rows = launch { animate(initialValue = 0f, targetValue = 1f, animationSpec = rowSpec) { _, _ -> } }
+    move()
+    while (rows.isActive) withFrameNanos { approachAnchor(index, 1f) }
 }
 
 @Preview(name = "Note window", showBackground = true, widthDp = 360, heightDp = 200)

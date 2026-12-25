@@ -67,7 +67,8 @@ internal fun MentionPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    // The note takes the keyboard back as the picker goes.
+    YoinModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, keyboardStays = true) {
         MentionPicker(
             initialQuery = initialQuery,
             source = source,
@@ -141,10 +142,8 @@ internal fun MentionPicker(
     }
     val focus = remember { FocusRequester() }
     if (focusOnOpen) {
-        LaunchedEffect(Unit) {
-            delay(FocusDelayMs)
-            runCatching { focus.requestFocus() }
-        }
+        // At once: the sheet's window comes up with a field in focus, so the note's keyboard can stay for it.
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
     Column(modifier = modifier.testTag(MentionPickerTag)) {
         // Search's own top (YOI-146): its pill, and the avatar of the account searched at its end.
@@ -209,6 +208,3 @@ internal const val MentionPickerTag = "mentionPicker"
 internal const val MentionPickerFieldTag = "mentionPickerField"
 
 private const val SearchDebounceMs = 250L
-
-/** After the sheet has risen: the field takes the keyboard from the note. */
-private const val FocusDelayMs = 120L

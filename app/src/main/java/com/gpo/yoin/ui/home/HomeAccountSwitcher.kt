@@ -1296,6 +1296,9 @@ internal fun HomeAccountSwitcherDialog(
     val cardCorner = with(density) { HomeAccountCardCorner.toPx() }
     val bigAvatarPx = with(density) { HomeAccountBigAvatar.toPx() }
     val flying by remember { derivedStateOf { progress.value < 1f || progress.isRunning } }
+    // Decided with the twin, in one composition: read as it is drawn, the big avatar left a frame before its twin
+    // was there. With reduced motion there is no twin, and it fades with the card.
+    val twinFlies = flying && flightRow == null && active != null && !reduced
 
     // System back previews the card in the AOSP pose (scale toward 0.9, toward the
     // swipe's edge, following the finger) — snapped per event, the morph is not
@@ -1407,7 +1410,7 @@ internal fun HomeAccountSwitcherDialog(
                     // A switch's flight is the picked row's: the big one (the old account) goes with the contents.
                     avatarModifier = Modifier
                         .onGloballyPositioned { bigAvatarBounds = boundsHere(it) }
-                        .graphicsLayer { alpha = if (flying && flightRow == null) 0f else 1f },
+                        .graphicsLayer { alpha = if (twinFlies) 0f else 1f },
                     modifier = Modifier
                         .systemBarsPadding()
                         .width(cardWidth)

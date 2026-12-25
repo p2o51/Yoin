@@ -28,6 +28,20 @@ val GoogleSansFlexRounded = FontFamily(
     roundedFont(YoinTokens.Typography.roundedSemiBold),
 )
 
+/**
+ * The steps from [GoogleSansFlex] Normal to [GoogleSansFlexRounded] SemiBold: weight and roundness grow together,
+ * for a lyric line on its way to being the current one and back. Resting text never uses them.
+ */
+val GoogleSansFlexRounding = FontFamily(
+    listOf(450 to 25f, 500 to 50f, 550 to 75f).map { (weight, round) ->
+        yoinFont(
+            GoogleSansFlexFile.Variable,
+            FontWeight(weight),
+            mapOf("wght" to weight.toFloat(), "ROND" to round),
+        )
+    },
+)
+
 /** One rounded cut: the token's wght as both the font weight and the axis, plus its ROND. */
 private fun roundedFont(axes: YoinTokens.Typography.Axes, opticalSize: Float? = null) = yoinFont(
     GoogleSansFlexFile.Variable,

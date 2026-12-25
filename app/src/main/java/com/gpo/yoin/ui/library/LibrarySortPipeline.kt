@@ -205,6 +205,7 @@ internal class LibrarySortPipeline(
     private fun observeSortedLists() {
         scope.launch {
             var previous: LibrarySortPass? = null
+            var prepared = false
             listInputs.collectLatest { inputs ->
                 val last = previous
                 val pass = withContext(sortDispatcher) { sortLists(inputs, last) }
@@ -213,6 +214,14 @@ internal class LibrarySortPipeline(
                 lastSorted = pass.lists
                 _sortedLists.value = pass.lists
                 onSorted(pass.lists)
+                // Once there is a list to sort: the first A–Z then only sorts.
+                if (!prepared && (inputs.artists != null || inputs.albums != null || inputs.playlists != null)) {
+                    prepared = true
+                    scope.launch(sortDispatcher) {
+                        runSuspendCatching { scrollIndex().prepare() }
+                            .onFailure { Log.w(TAG, "The alphabet couldn't be made ready", it) }
+                    }
+                }
             }
         }
     }
