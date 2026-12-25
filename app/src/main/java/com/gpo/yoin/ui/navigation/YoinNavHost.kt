@@ -541,6 +541,7 @@ private fun YoinShell(
     val selectedSection = experienceSession.selectedSection
     val homeSurface = experienceSession.homeSurface
     val showNowPlaying = experienceSession.nowPlayingExpanded
+    val nowPlayingCovers by rememberUpdatedState(showNowPlaying)
 
     val musicConfigurationRevision by app.container.musicConfigurationRevision.collectAsState()
     val playlistMutationRevision by app.container.playlistMutationRevision.collectAsState()
@@ -634,7 +635,7 @@ private fun YoinShell(
     val miniMenuSongId = miniMenuSongIdState
     // A Library song's menu (its row's long-press): the song as the row had it, null while closed.
     // With what to do before the menu opens a page (Wide search collapses first).
-    var librarySongMenu by remember { mutableStateOf<Pair<Track, () -> Unit>?>(null) }
+    var librarySongMenu by remember { mutableStateOf<LibrarySongMenu?>(null) }
     val homeSongTap = remember(shellScope) {
         HomeSongTap(
             scope = shellScope,
@@ -1850,9 +1851,13 @@ private fun YoinShell(
                             onSearchSongClick = { _, queue, index -> app.container.playSearchResults(queue, index) },
                             onSearchNoteClick = openSearchNote,
                             onSearchLedgerAlbumClick = openSearchLedgerAlbum,
-                            onSongLongClick = { song, leave -> librarySongMenu = song to leave },
+                            onSongLongClick = { song, leave -> librarySongMenu = LibrarySongMenu(song, leave) },
+                            onInboxSongMenu = { song, otherAccount ->
+                                librarySongMenu = LibrarySongMenu(song, leave = {}, otherAccount = otherAccount, inInbox = true)
+                            },
                             accountSwitcher = accountSwitcher,
                             inboxViewModel = viewModel(factory = com.gpo.yoin.ui.inbox.InboxViewModel.Factory(app.container)),
+                            inboxCovered = { nowPlayingCovers && !desktopShell },
                             blendViewModel = viewModel(factory = BlendListViewModel.Factory(app.container)),
                             onBlendClick = navigateToBlendFromShell,
                             onBlendMessage = { message ->
@@ -2139,8 +2144,8 @@ private fun YoinShell(
         // ── A Library song's long-press: the same song sheet as an album row's ──
         // (owner 2026-11-07: Library rows had no long-press where the account can't
         // write playlists; the sheet carries Add to Playlist where it can.)
-        librarySongMenu?.let { (song, leave) ->
-            val librarySongHost = remember(app.container, nowPlayingViewModel, song, leave) {
+        librarySongMenu?.let { (song, leave, otherAccount, inInbox) ->
+            val librarySongHost = remember(app.container, nowPlayingViewModel, song, leave, otherAccount, inInbox) {
                 TrackMenuHost(
                     container = app.container,
                     trackFor = { id -> song.takeIf { it.id.toString() == id } },
@@ -2156,6 +2161,8 @@ private fun YoinShell(
                         leave()
                         navigateToArtistFromShell(artistId, null)
                     },
+                    otherAccount = otherAccount,
+                    inInbox = inInbox,
                 )
             }
             TrackMenuSheet(
@@ -2596,3 +2603,11 @@ private fun YoinNavHostPreview() {
         YoinNavHost()
     }
 }
+
+/** The song a Library row or an Inbox entry's version was held on, for its menu; [leave] runs before it opens a page. */
+private data class LibrarySongMenu(
+    val song: Track,
+    val leave: () -> Unit,
+    val otherAccount: Boolean = false,
+    val inInbox: Boolean = false,
+)

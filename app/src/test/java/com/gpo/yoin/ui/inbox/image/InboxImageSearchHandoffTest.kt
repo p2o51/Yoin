@@ -51,6 +51,7 @@ class InboxImageSearchHandoffTest {
 
     private lateinit var database: YoinDatabase
     private val searched = mutableListOf<String>()
+    private var archivedHere = 0
 
     @Before
     fun setUp() {
@@ -92,7 +93,7 @@ class InboxImageSearchHandoffTest {
         copyExists = { true },
     ).result.entryId
 
-    private suspend fun viewModel(): InboxImageViewModel {
+    private suspend fun viewModel(archiveOnWall: (() -> Unit)? = null): InboxImageViewModel {
         val repository = InboxRepository(database)
         val entryId = keptPicture(repository)
         val accounts = object : InboxAccounts {
@@ -118,7 +119,11 @@ class InboxImageSearchHandoffTest {
             addSong = { _, _ -> Result.success(Unit) },
             playSong = { _, _, _ -> true },
             searchInYoin = { searched += it },
-            archiveEntry = { true },
+            archiveEntry = {
+                archivedHere++
+                true
+            },
+            archiveOnWall = archiveOnWall,
             notices = AppNotices(),
         )
     }
@@ -180,5 +185,31 @@ class InboxImageSearchHandoffTest {
 
         assertEquals(listOf("夜に駆ける"), searched)
         assertNull(vm.state.value.clipboardPrompt)
+    }
+
+    @Test
+    fun should_leaveArchivingToTheWall_when_itLiesUnderThePage() = runTest(UnconfinedTestDispatcher()) {
+        var onWall = 0
+        val vm = viewModel(archiveOnWall = { onWall++ })
+        var left = 0
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.leave.collect { left++ } }
+
+        vm.archive()
+        until { left > 0 }
+
+        assertEquals(1, onWall)
+        assertEquals("the wall does it, with its undo", 0, archivedHere)
+    }
+
+    @Test
+    fun should_archiveItself_when_thereIsNoWallUnderIt() = runTest(UnconfinedTestDispatcher()) {
+        val vm = viewModel()
+        var left = 0
+        backgroundScope.launch(mainDispatcherRule.dispatcher) { vm.leave.collect { left++ } }
+
+        vm.archive()
+        until { left > 0 }
+
+        assertEquals(1, archivedHere)
     }
 }

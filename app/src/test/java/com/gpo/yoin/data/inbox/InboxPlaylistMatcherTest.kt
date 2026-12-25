@@ -11,6 +11,7 @@ import com.gpo.yoin.data.openin.SharedPlaylist
 import com.gpo.yoin.data.openin.SharedPlaylistTrack
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.spotify.SpotifyAuthException
 import com.gpo.yoin.data.transfer.FakeTransferTarget
 import com.gpo.yoin.data.transfer.ReviewStatus
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -308,5 +309,79 @@ class InboxPlaylistMatcherTest {
         assertEquals(listOf("Alpha A", "Beta B"), searchOrder)
         assertEquals(1, repository.playlistMatch(e1, "sp")?.foundCount)
         assertEquals(1, repository.playlistMatch(e2, "sp")?.foundCount)
+    }
+
+    private fun TestScope.matcherOf(source: MusicSource) = InboxPlaylistMatcher(
+        scope = backgroundScope,
+        repository = repository,
+        accounts = object : InboxAccounts {
+            override suspend fun profiles(): List<Profile> = listOf(profile("sp", "Spotify", MediaId.PROVIDER_SPOTIFY, 1L))
+            override fun activeProfileId(): String? = "sp"
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = block(source)
+        },
+    )
+
+    private val threeSongs = listOf("Alpha", "Beta", "Gamma").map { SharedPlaylistTrack(it, listOf("A"), "Album", 210) }
+
+    private val threeFound = listOf("Alpha", "Beta", "Gamma").map { track(MediaId.PROVIDER_SPOTIFY, it.lowercase(), it, "A") }
+
+    @Test
+    fun should_stopWhereTheNetworkWent_andGoOnFromThere_when_aSearchDoesNotGoThrough() = runTest {
+        val entryId = addSharedPlaylist("https://music.163.com/playlist?id=3001", "Cut", threeSongs)
+        var offline = true
+        val searched = mutableListOf<String>()
+        val matcher = matcherOf(
+            fakeSource(MediaId.PROVIDER_SPOTIFY, threeFound) { query ->
+                searched += query
+                if (offline && "Alpha" !in query) throw java.net.UnknownHostException()
+            },
+        )
+
+        matcher.enqueue(entryId)
+        eventually { matcher.pendingEntryIds.value.isEmpty() }
+
+        val cut = repository.playlistMatch(entryId, "sp")!!
+        assertEquals(1, cut.checkedCount)
+        assertEquals(2, cut.remainingUnchecked)
+        assertFalse(cut.completed)
+        assertFalse(cut.autoRunDone)
+        assertTrue("a song not looked for isn't not found", cut.unmatchedPositions.isEmpty())
+        assertEquals(listOf("Alpha A", "Beta A"), searched)
+
+        offline = false
+        searched.clear()
+        matcher.enqueue(entryId)
+        eventually { repository.playlistMatch(entryId, "sp")?.completed == true }
+
+        assertEquals(listOf("Beta A", "Gamma A"), searched)
+        assertEquals(3, repository.playlistMatch(entryId, "sp")?.foundCount)
+    }
+
+    @Test
+    fun should_keepNothing_when_theFirstSearchDoesNotGoThrough() = runTest {
+        val entryId = addSharedPlaylist("https://music.163.com/playlist?id=3002", "Offline", threeSongs)
+        val matcher = matcherOf(fakeSource(MediaId.PROVIDER_SPOTIFY, threeFound) { throw java.io.IOException("offline") })
+
+        matcher.enqueue(entryId)
+        eventually { matcher.pendingEntryIds.value.isEmpty() }
+
+        assertEquals(null, repository.playlistMatch(entryId, "sp"))
+    }
+
+    @Test
+    fun should_leaveOnlyThatSongNotFound_when_theServiceRefusesItsSearch() = runTest {
+        val entryId = addSharedPlaylist("https://music.163.com/playlist?id=3003", "Odd", threeSongs)
+        val matcher = matcherOf(
+            fakeSource(MediaId.PROVIDER_SPOTIFY, threeFound) { query ->
+                if ("Beta" in query) throw SpotifyAuthException(code = 400, message = "bad query", request = "GET /v1/search")
+            },
+        )
+
+        matcher.enqueue(entryId)
+        eventually { repository.playlistMatch(entryId, "sp")?.completed == true }
+
+        val match = repository.playlistMatch(entryId, "sp")!!
+        assertEquals(2, match.foundCount)
+        assertEquals(listOf(1), match.unmatchedPositions.map { it.position })
     }
 }

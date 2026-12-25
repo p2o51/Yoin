@@ -74,8 +74,12 @@ class InboxAudioFiles(
     private val matchMissing: (entryId: String) -> Unit = {},
     private val tags: InboxAudioTagReader = InboxAudioTagReader.Platform,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** How long [watch] waits after an entry leaves before it sweeps (tests shorten it). */
-    private val sweepDelayMs: Long = GRACE_MS + SWEEP_MARGIN_MS,
+    /** How long a copy outlives its entry leaving the list: never less than the Undo on offer, however long that is. */
+    private val graceMs: () -> Long = { GRACE_MS },
+    /** The entries whose add can still be called back, or is under way: theirs stay whatever the clock says. */
+    private val held: InboxHeldStore = InboxHeldStore.None,
+    /** How long after an entry left the watched sweep comes; null: a beat past [graceMs] (tests shorten it). */
+    private val sweepDelayMs: Long? = null,
 ) {
     /** A shared file: its display [name] and [mimeType] as the sharing app gave them, and how to read it. */
     class SharedAudio(
@@ -180,10 +184,12 @@ class InboxAudioFiles(
      * [graceMs] has passed since they left, and anything else in the folder that long that no entry holds. An
      * entry that leaves for good loses its audio with it.
      */
-    suspend fun sweep(graceMs: Long = GRACE_MS) = withContext(Dispatchers.IO) {
+    suspend fun sweep(graceMs: Long = this.graceMs()) = withContext(Dispatchers.IO) {
         val now = clock()
         val keep = HashSet<String>()
         val drop = HashSet<String>()
+        // Before the entries: one is held before it leaves the list, and let go only once it is back or added for good.
+        val held = held.ids()
         repository.originalsWithEntries()
             .filter { (original, _) -> original.type == InboxOriginal.Type.File }
             .forEach { (original, entry) ->
@@ -193,7 +199,7 @@ class InboxAudioFiles(
                     original.filePath?.let { File(it).name },
                     original.coverUrl?.let { Uri.parse(it).lastPathSegment },
                 )
-                if (listed || leftLately) {
+                if (listed || leftLately || original.entryId in held) {
                     keep += names
                 } else {
                     repository.deleteOriginal(original.entryId)
@@ -221,7 +227,7 @@ class InboxAudioFiles(
             val left = listed?.let { (it - now).isNotEmpty() } ?: true
             if (left) {
                 launch {
-                    delay(sweepDelayMs)
+                    delay(sweepDelayMs ?: (graceMs() + SWEEP_MARGIN_MS))
                     sweep()
                 }
             }
@@ -248,7 +254,7 @@ class InboxAudioFiles(
         /** How long a copy outlives its entry leaving the list: the archive's Undo (a long snackbar) has had its time. */
         const val GRACE_MS: Long = 30_000L
 
-        /** A beat past [GRACE_MS] before a watched sweep, so the entry that left is surely past its grace. */
+        /** A beat past the grace before a watched sweep, so the entry that left is surely past its grace. */
         const val SWEEP_MARGIN_MS: Long = 1_000L
 
         /** The largest file kept (a long lossless live set fits). */

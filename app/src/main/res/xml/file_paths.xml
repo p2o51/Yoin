@@ -1,14 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- FileProvider (authority ${applicationId}.fileprovider): files the app hands
      to other apps through the system share sheet, e.g. the lyrics image card
-     written to cacheDir/shared/ by ui/nowplaying/LyricsShareCard.kt; and the
-     one file the camera app writes for the Inbox's 拍照 (cacheDir/inbox-camera/). -->
+     written to cacheDir/shared/ by ui/nowplaying/LyricsShareCard.kt. -->
 <paths>
     <cache-path
         name="shared"
         path="shared/" />
-    <!-- The Inbox's 拍照 (YOI-146): where the camera app writes the photo, read and copied in, then deleted. -->
-    <cache-path
-        name="camera"
-        path="inbox-camera/" />
 </paths>

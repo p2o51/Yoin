@@ -10,7 +10,6 @@ app/src/main/java/com/gpo/yoin/ui/component/NowPlayingPill.kt | tween | push.ani
 app/src/main/java/com/gpo/yoin/ui/component/UnavailableTrackBadge.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
 app/src/main/java/com/gpo/yoin/ui/component/UnavailableTrackBadge.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
 app/src/main/java/com/gpo/yoin/ui/component/WaveProgressBar.kt | tween | animationSpec = tween(durationMillis = 300, easing = LinearEasing),
-app/src/main/java/com/gpo/yoin/ui/detail/DetailEnterIntro.kt | tween | animationSpec = tween(
 app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | expandVertically | enter = expandVertically(
 app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | shrinkVertically | exit = shrinkVertically(
 app/src/main/java/com/gpo/yoin/ui/home/edit/HomeEditTokens.kt | SpringSpec | (this as? SpringSpec<Float>)?.let { SpringSpec(it.dampingRatio, it.stiffness, threshold) } ?: this

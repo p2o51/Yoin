@@ -409,6 +409,13 @@ internal class FeatureGraph(
     /** Album barcodes (the Inbox's "+" sheet) to releases. */
     val barcodeClient: MusicBrainzBarcodeClient by lazy { MusicBrainzBarcodeClient() }
 
+    private val inboxHeld = com.gpo.yoin.data.inbox.InboxHeldPrefs(context)
+
+    /** How long the Inbox's own files outlive their entries: the listener's Undo, however long, has had its time. */
+    private fun inboxFileGraceMs(): Long = com.gpo.yoin.ui.inbox.inboxFileGraceMillis(
+        com.gpo.yoin.ui.inbox.inboxUndoMillis(context, com.gpo.yoin.ui.inbox.InboxViewModel.UNDO_MS),
+    )
+
     val inboxCoordinator: InboxCoordinator by lazy {
         val profiles = profileManager()
         InboxCoordinator(
@@ -426,6 +433,7 @@ internal class FeatureGraph(
                     profiles.withSourceFor(profileId, block)
             },
             matcher = InboxMatcher(),
+            held = inboxHeld,
             writer = InboxLibraryWriter { profileId, kind, id ->
                 val active = profiles.activeSource.value
                 if (profileId != profiles.activeProfileId.value || active == null) {
@@ -446,7 +454,10 @@ internal class FeatureGraph(
                     InboxLibraryRoute.Unsupported -> active.addInboxEntry(kind, id)
                 }
             },
-        )
+        ).also { inbox ->
+            // Made seconds after it was asked for, whatever page is up by then: the lists of playlists read again.
+            scope.launch { inbox.playlistsMade.collect { onPlaylistMutation() } }
+        }
     }
 
     /** Auto-matches shared NetEase / QQ Music playlists in the Inbox across accounts with Live Updates. */
@@ -512,6 +523,8 @@ internal class FeatureGraph(
             dir = java.io.File(context.noBackupFilesDir, "inbox-audio"),
             repository = inboxRepository,
             matchMissing = { inboxCoordinator.matchMissing(it) },
+            graceMs = ::inboxFileGraceMs,
+            held = inboxHeld,
         ).also { it.watch(scope) }
     }
 
@@ -523,6 +536,7 @@ internal class FeatureGraph(
         val profiles = profileManager()
         com.gpo.yoin.data.inbox.image.InboxImages(
             dir = java.io.File(context.noBackupFilesDir, "inbox-images"),
+            photos = java.io.File(context.cacheDir, com.gpo.yoin.data.inbox.image.InboxImages.PHOTO_DIR),
             repository = inboxRepository,
             reader = com.gpo.yoin.data.inbox.image.MlKitInboxTextReader(context),
             finder = com.gpo.yoin.data.inbox.image.ImageSongFinder(
@@ -557,6 +571,7 @@ internal class FeatureGraph(
                     }
                 },
             ),
+            graceMs = ::inboxFileGraceMs,
             onScreen = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
                 .map { it.isAtLeast(Lifecycle.State.STARTED) },
             // A look-up no account answered, tried again: the network back (and Yoin back on screen, as artwork is),

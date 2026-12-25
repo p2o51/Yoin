@@ -10,6 +10,7 @@ import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.util.runSuspendCatching
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -50,7 +51,8 @@ class InboxImages(
     private val finder: ImageSongFinder,
     private val names: ImageNameReader = ImageNameReader(device = { null }, cloud = { null }),
     private val clock: () -> Long = System::currentTimeMillis,
-    private val sweepDelayMs: Long = GRACE_MS + 1_000L,
+    /** How long a copy outlives its entry leaving the list: never less than the Undo on offer, however long that is. */
+    private val graceMs: () -> Long = { GRACE_MS },
     /** Whether Yoin is on screen: a picture left for Gemini Nano while it wasn't is read when it is again. */
     private val onScreen: Flow<Boolean> = flowOf(true),
     /**
@@ -60,6 +62,8 @@ class InboxImages(
     private val lookupsAgain: Flow<Any?> = emptyFlow(),
     /** How long the names of one picture are looked for before the look-up counts as not reached. */
     private val lookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
+    /** Where the camera's photos wait to be saved ([PHOTO_DIR]); null: nowhere. */
+    private val photos: File? = null,
     /** How long after a failed round the worker tries again, one after another ([RETRY_DELAYS]). */
     private val retryDelays: List<Long> = RETRY_DELAYS,
 ) {
@@ -68,6 +72,8 @@ class InboxImages(
         val name: String?,
         val mimeType: String?,
         val sizeBytes: Long?,
+        /** Where it is, to draw it before it is kept; null when only [open] can tell. */
+        val uri: android.net.Uri? = null,
         val open: () -> InputStream?,
     )
 
@@ -84,10 +90,75 @@ class InboxImages(
         data object Failed : Imported
     }
 
+    /**
+     * What a photo not kept yet says ([look]), or words typed or pasted do ([songsInText]): the text read and the songs
+     * it names ([songs]; null when they couldn't be looked for: no text recognizer yet, no account answered). [unread]:
+     * why the text wasn't read, or not all of it. Handed to [import], it isn't worked out twice.
+     */
+    class Look internal constructor(
+        internal val text: OcrText?,
+        internal val names: ImageNameReader.Read?,
+        val songs: List<ImageSong>?,
+        val unread: Unread? = null,
+    ) {
+        /** Nothing found here isn't "none": the text wasn't (all) read, or its names couldn't be looked for. */
+        val unreached: Boolean get() = songs == null || unread != null
+
+        /** The names were picked out by the AI service in Settings: the text went there. */
+        val textSent: Boolean get() = names?.by == NamesBy.Cloud
+    }
+
+    /** Why a photo's text wasn't read: a recognizer still on its way to the device, or it couldn't be. */
+    enum class Unread { Downloading, Failed }
+
     private val work = Channel<Unit>(Channel.CONFLATED)
 
-    /** Copies [image] in and keeps it; [appName] is the app it came from as it names itself. */
-    suspend fun import(image: SharedImage, origin: InboxOrigin, appName: String?): Imported = withContext(Dispatchers.IO) {
+    /**
+     * Reads [image] without keeping it (the "+" panel's photo, its songs shown under it before 保存): its text on the
+     * device, the names in it and those looked for in every account, exactly as a kept picture's are.
+     */
+    suspend fun look(image: SharedImage): Look = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        val stem = "look-" + UUID.randomUUID()
+        val part = File(dir, "$stem.part")
+        var file: File? = null
+        try {
+            val copied = image.open()?.use { input -> copyHashing(input, part, MAX_INPUT_BYTES) } != null
+            file = if (copied) normalize(part, File(dir, stem))?.file else null
+            val read = file?.let { reader.read(it) } ?: return@withContext Look(null, null, null, Unread.Failed)
+            // Some recognizers still on their way: what is here is shown, and the kept picture is read again in full.
+            val text = read.text.takeUnless { read.partial }
+            val unread = Unread.Downloading.takeIf { read.partial }
+            if (read.partial) fetchModels()
+            if (read.text.isEmpty) return@withContext Look(text, null, if (read.partial) null else emptyList(), unread)
+            val names = names.read(read.text.dashesNormalized()) ?: return@withContext Look(text, null, null, unread)
+            if (names.candidates.isEmpty()) return@withContext Look(text, names, emptyList(), unread)
+            Look(text, names, withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text.text) }, unread)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: TextModelsMissing) {
+            fetchModels()
+            Look(null, null, null, Unread.Downloading)
+        } catch (_: OutOfMemoryError) {
+            Look(null, null, null, Unread.Failed)
+        } catch (_: Exception) {
+            Look(null, null, null, Unread.Failed)
+        } finally {
+            part.delete()
+            file?.delete()
+        }
+    }
+
+    /** Asks for the recognizers not here yet, as a kept picture that waits for them does; not waited for. */
+    private fun fetchModels() {
+        workScope?.launch { runSuspendCatching { reader.fetch() } }
+    }
+
+    /**
+     * Copies [image] in and keeps it; [appName] is the app it came from as it names itself. [look]: what was already
+     * read off it ([look]), kept with it.
+     */
+    suspend fun import(image: SharedImage, origin: InboxOrigin, appName: String?, look: Look? = null): Imported = withContext(Dispatchers.IO) {
         val type = image.mimeType?.lowercase(Locale.ROOT)?.substringBefore(';')?.trim()
         if (type != null && !type.startsWith("image/") && type !in GENERIC_TYPES) return@withContext Imported.NotImage
         if ((image.sizeBytes ?: 0L) > MAX_INPUT_BYTES) return@withContext Imported.TooLarge
@@ -142,7 +213,7 @@ class InboxImages(
                     songsState = InboxImageRow.SONGS_PENDING,
                     songsJson = null,
                     checkedAt = null,
-                )
+                ).with(look)
             },
             copyExists = { File(it.filePath).exists() },
         )
@@ -154,6 +225,24 @@ class InboxImages(
             wasListed = result.result.wasListed,
             filePath = row?.filePath ?: kept.file.absolutePath,
             screenshot = row?.screenshot ?: screenshot,
+        )
+    }
+
+    /** A new row with what [look] already read; the worker picks up from there (a row without it, from the start). */
+    private fun InboxImageRow.with(look: Look?): InboxImageRow {
+        val text = look?.text ?: return this
+        val now = clock()
+        if (text.isEmpty) return copy(textState = InboxImageRow.TEXT_NONE, readAt = now)
+        return copy(
+            textState = InboxImageRow.TEXT_READ,
+            text = text.text,
+            linesJson = OcrText.encode(text.lines),
+            readAt = now,
+            namesBy = look.names?.by?.code,
+            namesJson = look.names?.let { ImageName.encode(it.candidates) },
+            songsState = if (look.songs != null) InboxImageRow.SONGS_CHECKED else InboxImageRow.SONGS_PENDING,
+            songsJson = look.songs?.let(ImageSong::encode),
+            checkedAt = look.songs?.let { now },
         )
     }
 
@@ -368,18 +457,19 @@ class InboxImages(
      * The songs typed or pasted [text] names (YOI-146: the "+" sheet's field, words that were no link and no song
      * list): the picture's own path with the text standing in for what was read — the names picked out by [names]
      * (Gemini Nano, else the AI service in Settings, else the rules), then looked for in every account by [finder].
-     * Null when the look-up didn't go through: Gemini Nano will answer only with Yoin on screen, or no account
+     * No songs ([Look.songs] null) when the look-up didn't go through: Gemini Nano will answer only with Yoin on screen, or no account
      * answered in time. No account at all to look in is nothing found (empty), not a look-up to try again.
      */
-    suspend fun songsInText(text: String): List<ImageSong>? {
+    suspend fun songsInText(text: String): Look {
         val lines = text.lines().map(String::trim).filter(String::isNotEmpty)
-        if (lines.isEmpty()) return emptyList()
+        if (lines.isEmpty()) return Look(null, null, emptyList())
         // Laid out as a plain page: one line under the other, all the same size (so no line reads as a title).
         val read = OcrText(lines.mapIndexed { i, line -> OcrLine(line, 0, i * TEXT_LINE_PX, TEXT_PAGE_PX, i * TEXT_LINE_PX + TEXT_GLYPH_PX) })
-        val candidates = names.read(read)?.candidates ?: return null
-        if (candidates.isEmpty()) return emptyList()
-        return withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, read.text) }
+        val names = names.read(read) ?: return Look(read, null, null)
+        if (names.candidates.isEmpty()) return Look(read, names, emptyList())
+        val songs = withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text) }
             ?: if (finder.hasAccounts()) null else emptyList()
+        return Look(read, names, songs)
     }
 
     /**
@@ -400,7 +490,7 @@ class InboxImages(
      * Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else
      * in the folder that old no entry holds.
      */
-    suspend fun sweep(graceMs: Long = GRACE_MS) = withContext(Dispatchers.IO) {
+    suspend fun sweep(graceMs: Long = this.graceMs()) = withContext(Dispatchers.IO) {
         val now = clock()
         val keep = HashSet<String>()
         val drop = HashSet<String>()
@@ -423,13 +513,15 @@ class InboxImages(
 
     /** Sweeps whenever an image entry leaves the list, once its Undo has had its time; and once now. */
     private suspend fun watch(scope: CoroutineScope) {
+        // A photo not saved when the app went: its page is gone, and it was never kept.
+        withContext(Dispatchers.IO) { photos?.listFiles()?.forEach { it.delete() } }
         sweep()
         var listed: Set<String>? = null
         repository.images.map { it.keys }.collect { now ->
             val left = listed?.let { (it - now).isNotEmpty() } ?: false
             if (left) {
                 scope.launch {
-                    delay(sweepDelayMs)
+                    delay(graceMs() + SWEEP_MARGIN_MS)
                     sweep()
                 }
             }
@@ -514,6 +606,12 @@ class InboxImages(
     companion object {
         /** How long a copy outlives its entry leaving the list: the archive's Undo has had its time. */
         const val GRACE_MS: Long = 30_000L
+
+        /** The camera's photos, in the cache, until each is saved or thrown away. */
+        const val PHOTO_DIR = "inbox-camera"
+
+        /** A beat past the grace before a watched sweep, so the entry that left is surely past it. */
+        private const val SWEEP_MARGIN_MS = 1_000L
 
         /** How long one picture's names are looked for before the look-up counts as not reached. */
         const val LOOKUP_TIMEOUT_MS: Long = 90_000L

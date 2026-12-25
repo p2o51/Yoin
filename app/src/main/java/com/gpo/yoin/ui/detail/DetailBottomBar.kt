@@ -29,7 +29,9 @@ import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.ui.component.BarExtraAction
 import com.gpo.yoin.ui.component.BarPlaySplitActions
+import com.gpo.yoin.ui.component.PagePieces
 import com.gpo.yoin.ui.component.YoinChromeGroup
+import com.gpo.yoin.ui.component.stamp
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
 import com.gpo.yoin.ui.experience.EdgeSplitSide
 import com.gpo.yoin.ui.experience.LayoutMode
@@ -323,6 +325,8 @@ private fun stampDetailWindowKeys(context: Context, intent: Intent) {
     }
     intent.putExtra(DETAIL_EXTRA_WINDOW_KEY, UUID.randomUUID().toString())
     intent.putExtra(DETAIL_EXTRA_BENEATH_KEY, beneath)
+    // Started from a piece of the page (an Inbox cover, a print): it grows out of that.
+    PagePieces.stamp(intent)
 }
 
 /** This detail window's key ([stampDetailWindowKeys]); a detail started any other way has none of its own. */
