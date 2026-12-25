@@ -223,7 +223,7 @@ class MotionRendersNowplaying {
                     edit = QueueEdit.Full,
                     shuffling = false,
                     onItemClick = {
-                        current = it
+                        current = it.index
                         open = false
                     },
                     editor = queueEditor(),

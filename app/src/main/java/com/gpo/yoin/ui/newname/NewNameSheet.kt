@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -67,8 +65,6 @@ enum class NewNameKind { Playlist, Blend }
  * The name is the sheet's title, typed in large borderless type (its placeholder, 新建播放列表 / 新建拼配, is
  * the only heading); under it the cover the name makes ([NewNameCover]) and 创建. The keyboard opens with the
  * sheet; Done creates as the button does; Esc, a tap on the scrim, back and a drag down close it.
- * [choices]: two kinds or more put the choice between them on top (YOI-162), [onKindChange] hearing the pick; the
- * placeholder and the cover change with it and what is typed stays. One or none: no choice.
  * [initialName]: what the field starts with (加入播放列表 passes what was typed in its search).
  *
  * Focus: a key typed on a hardware keyboard takes every window out of touch mode, and a window that leaves
@@ -85,8 +81,6 @@ internal fun NewNameSheet(
     onCreate: (name: String) -> Unit,
     initialName: String = "",
     returnFocus: FocusRequester? = null,
-    choices: List<NewNameKind> = emptyList(),
-    onKindChange: (NewNameKind) -> Unit = {},
 ) {
     // Read in the window that opened the sheet (the sheet's own content is a window of its own). Under 加入播放列表
     // there are two: the picker's and, under it, the page's (Library's search).
@@ -149,12 +143,9 @@ internal fun NewNameSheet(
                         true
                     }
                     .windowInsetsPadding(risingWithKeyboard(sheetState, way.leaving, sheetImeInsets()))
-                    // A phone on its side has no room for the choice, the cover and a keyboard at once.
-                    .then(if (choices.size > 1) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 20.dp + navBottom),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                if (choices.size > 1) NewNameKindChoice(kind = kind, choices = choices, onKindChange = onKindChange)
                 NewNameTitleField(
                     value = name,
                     onValueChange = { name = it },

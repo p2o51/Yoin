@@ -75,6 +75,17 @@ class SwipePillStateTest {
     }
 
     @Test
+    fun should_comeBackDone_when_theRowDoesNotFold() = runTest(Frames) {
+        val swipe = swipe()
+        var done = 0
+        swipe.commit(-1, snap(), snap(), folds = false) { done++ }
+        assertEquals(1, done)
+        assertEquals(0, swipe.committed)
+        assertEquals(0f, swipe.offset.value)
+        assertEquals(0f, swipe.collapse.value)
+    }
+
+    @Test
     fun should_commitFromTheLineOn_andNotBefore() = runTest {
         val under = swipe()
         under.dragBy(-379f)

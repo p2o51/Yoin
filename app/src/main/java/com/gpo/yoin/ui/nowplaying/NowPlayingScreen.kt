@@ -231,6 +231,7 @@ import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteWriteBar
 import com.gpo.yoin.ui.component.NoteWriteBarDefaults
 import com.gpo.yoin.ui.component.QueueEditActions
+import com.gpo.yoin.ui.component.QueueRow
 import com.gpo.yoin.ui.component.QueueSheet
 import com.gpo.yoin.ui.component.RatingLabelMinHorizontal
 import com.gpo.yoin.ui.component.SheetAfter
@@ -343,7 +344,7 @@ fun NowPlayingScreen(
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
-    onSkipToQueueItem: (Int) -> Unit,
+    onSkipToQueueItem: (QueueRow) -> Unit,
     queueEditor: QueueEditActions = QueueEditActions.None,
     onSetPlayMode: (PlayMode) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
@@ -1297,7 +1298,7 @@ private fun PlayingContent(
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
-    onSkipToQueueItem: (Int) -> Unit,
+    onSkipToQueueItem: (QueueRow) -> Unit,
     queueEditor: QueueEditActions = QueueEditActions.None,
     onSetPlayMode: (PlayMode) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
@@ -1595,7 +1596,7 @@ private fun CompactPlayingContent(
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
-    onSkipToQueueItem: (Int) -> Unit,
+    onSkipToQueueItem: (QueueRow) -> Unit,
     queueEditor: QueueEditActions = QueueEditActions.None,
     onSetPlayMode: (PlayMode) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
@@ -3047,9 +3048,9 @@ private fun CompactPlayingContent(
                 isPlaying = shown.isPlaying,
                 edit = shown.queueEdit,
                 shuffling = shown.playMode.shuffle,
-                onItemClick = { index ->
+                onItemClick = { row ->
                     queueSheet.setOpen(false)
-                    afterQueue.put { onSkipToQueueItem(index) }
+                    afterQueue.put { onSkipToQueueItem(row) }
                 },
                 editor = queueEditor,
                 onDismiss = { queueSheet.setOpen(false) },
@@ -3144,7 +3145,7 @@ private fun TwoColumnPlayingContent(
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
-    onSkipToQueueItem: (Int) -> Unit,
+    onSkipToQueueItem: (QueueRow) -> Unit,
     queueEditor: QueueEditActions = QueueEditActions.None,
     onSetPlayMode: (PlayMode) -> Unit = {},
     onAlbumClick: (String) -> Unit = {},
@@ -4515,7 +4516,7 @@ private fun TwoColumnSheets(
     onApplyLyrics: (String) -> Unit,
     showQueue: Boolean,
     onDismissQueue: () -> Unit,
-    onSkipToQueueItem: (Int) -> Unit,
+    onSkipToQueueItem: (QueueRow) -> Unit,
     queueEditor: QueueEditActions,
     showDevices: Boolean,
     onDismissDevices: () -> Unit,
@@ -4553,9 +4554,9 @@ private fun TwoColumnSheets(
                 isPlaying = shown.isPlaying,
                 edit = shown.queueEdit,
                 shuffling = shown.playMode.shuffle,
-                onItemClick = { index ->
+                onItemClick = { row ->
                     onDismissQueue()
-                    afterQueue.put { onSkipToQueueItem(index) }
+                    afterQueue.put { onSkipToQueueItem(row) }
                 },
                 editor = queueEditor,
                 onDismiss = onDismissQueue,

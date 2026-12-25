@@ -7,6 +7,7 @@ import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
@@ -19,15 +20,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -62,14 +67,16 @@ class InboxCoordinatorTest {
     @After
     fun tearDown() = database.close()
 
-    private fun TestScope.coordinator() = InboxCoordinator(
+    private fun TestScope.coordinator(held: InboxHeldStore = InboxHeldStore.None) = InboxCoordinator(
         scope = backgroundScope,
         repository = repository,
         accounts = object : InboxAccounts {
             override suspend fun profiles(): List<Profile> = profiles
             override fun activeProfileId(): String = "sp"
-            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
-                block(if (profileId == "sp") spotify else navidrome)
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? {
+                answers?.await()
+                return block(if (profileId == "sp") spotify else navidrome)
+            }
         },
         matcher = InboxMatcher(),
         writer = InboxLibraryWriter { profileId, kind, id ->
@@ -77,7 +84,27 @@ class InboxCoordinatorTest {
             writes += Triple(profileId, kind, id)
             writeResult
         },
+        held = held,
+        disk = StandardTestDispatcher(testScheduler),
     )
+
+    private class HeldInMemory(start: Set<String> = emptySet()) : InboxHeldStore {
+        var kept = start
+
+        override fun ids() = kept
+
+        override fun keep(id: String) {
+            kept = kept + id
+        }
+
+        override fun drop(id: String) {
+            kept = kept - id
+        }
+    }
+
+    private suspend fun InboxCoordinator.addFound() = add(
+        ajala.copy(known = InboxKnownMatch("sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.Found("t1", "Ajala", null)))),
+    ).entryId
 
     private val ajala = InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", album = "Where I'm Meant to Be", origin = InboxOrigin.Searched)
 
@@ -143,6 +170,247 @@ class InboxCoordinatorTest {
         writeGate!!.complete(Unit)
         assertTrue(pending.await().isFailure)
         assertEquals(listOf("Ajala"), repository.items.first().map { it.entry.title })
+    }
+
+    @Test
+    fun should_leaveTheListAtOnce_and_tellTheAccountNothing_when_theAddIsUndone() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+
+        val add = coordinator.addWithUndo(id, undoMs = 5_000)
+        soon { repository.items.first().isEmpty() && held.kept == setOf(id) }
+        assertTrue(writes.isEmpty())
+
+        assertTrue(add.undo())
+        soon { repository.items.first().size == 1 && held.kept.isEmpty() }
+        advanceTimeBy(10_000)
+        advanceUntilIdle()
+        assertTrue(writes.isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
+        assertEquals(null, add.result.await())
+    }
+
+    @Test
+    fun should_tellTheAccountAtOnce_when_theUndoIsGivenUp() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        add.settle()
+        soon { writes.isNotEmpty() && held.kept.isEmpty() }
+
+        assertEquals(listOf(Triple("sp", InboxKind.Song, MediaId.spotify("t1"))), writes)
+        assertTrue(repository.items.first().isEmpty())
+        // Too late to call back.
+        assertFalse(add.undo())
+    }
+
+    /** A list of two songs, both looked for in Spotify; the second one's [status] there. */
+    private suspend fun aPlaylist(status: String = InboxPlaylistTrackMatch.STATUS_MATCHED): String {
+        val id = repository.keepTextPlaylist("Weekend", "", listOf("Harbour", "Saltwater").map { InboxPlaylistTrack(it, listOf("Mira Sol"), null, null) }).entry.id
+        val tracks = listOf("t0" to InboxPlaylistTrackMatch.STATUS_MATCHED, "t1" to status).mapIndexed { i, (track, how) ->
+            InboxPlaylistTrackMatch.fromTrack(i, testTrack(id = MediaId.spotify(track)), how)
+        }
+        repository.savePlaylistMatch(InboxPlaylistMatch(id, "sp", MediaId.PROVIDER_SPOTIFY, 2, 2, tracks, completed = true, updatedAt = 0))
+        return id
+    }
+
+    /** The accounts answer once this is done; null: at once. */
+    private var answers: CompletableDeferred<Unit>? = null
+
+    private fun aService(added: Result<String?> = Result.success(null)) {
+        spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist)
+        spotify.fakeWriteActions.addTracksResult = added
+    }
+
+    private val testPlaylist = Playlist(
+        id = MediaId.spotify("made"), name = "Weekend", owner = null, coverArt = null, songCount = 0, durationSec = null, tracks = emptyList(),
+    )
+
+    @Test
+    fun should_makeThePlaylistOnlyOnceTheUndoIsOver_when_allItsSongsWereFound() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+        assertEquals(null, spotify.fakeWriteActions.lastAddedTracks)
+
+        add.settle()
+        soon { add.result.isCompleted }
+        assertTrue(add.result.await()!!.isSuccess)
+        assertEquals(listOf(MediaId.spotify("t0"), MediaId.spotify("t1")), spotify.fakeWriteActions.lastAddedTracks)
+        assertTrue(repository.items.first().isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
+    }
+
+    @Test
+    fun should_makeNothing_when_thePlaylistsAddIsUndone() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+        assertTrue(add.undo())
+        soon { add.result.isCompleted && repository.items.first().size == 1 }
+
+        assertEquals(null, spotify.fakeWriteActions.lastAddedTracks)
+    }
+
+    @Test
+    fun should_leaveThePlaylistWhereItIs_when_oneOfItsSongsIsNotSure() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist(InboxPlaylistTrackMatch.STATUS_UNCERTAIN)
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 0)
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertEquals(1, repository.items.first().size)
+        assertEquals(null, spotify.fakeWriteActions.lastAddedTracks)
+    }
+
+    @Test
+    fun should_putThePlaylistBack_and_sayWhatWasMade_when_itIsCutShort() = runTest(StandardTestDispatcher()) {
+        aService(added = Result.failure(IllegalStateException("offline")))
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+
+        val add = coordinator.addPlaylistWithUndo(id, undoMs = 5_000_000)
+        add.settle()
+        soon { add.result.isCompleted }
+
+        val cut = add.result.await()!!.exceptionOrNull() as InboxPlaylistCutShort
+        assertEquals(InboxPlaylistSaved("sp", "Weekend", added = 0, requested = 2), cut.saved)
+        assertEquals(1, repository.items.first().size)
+    }
+
+    @Test
+    fun should_putTheRestIntoTheSamePlaylist_when_oneCutShortIsAskedForAgain() = runTest(StandardTestDispatcher()) {
+        aService(added = Result.failure(IllegalStateException("offline")))
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+        val on = InboxPlaylistOn(id, "sp")
+
+        assertFalse(coordinator.savePlaylist(id, "sp").getOrThrow().whole)
+        assertEquals("not made, as far as the page goes", null, coordinator.made.value[on])
+
+        // Back online: another create would answer with another playlist.
+        aService()
+        spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist.copy(id = MediaId.spotify("second")))
+        spotify.fakeLibrary.playlists = listOf(testPlaylist)
+        assertEquals(InboxPlaylistSaved("sp", "Weekend", added = 2, requested = 2), coordinator.savePlaylist(id, "sp").getOrThrow())
+
+        assertEquals(testPlaylist.id, spotify.fakeWriteActions.lastAddPlaylistId)
+        assertEquals(listOf(MediaId.spotify("t0"), MediaId.spotify("t1")), spotify.fakeWriteActions.lastAddedTracks)
+        assertEquals(listOf(MediaId.spotify("t0"), MediaId.spotify("t1")), coordinator.made.value[on])
+    }
+
+    @Test
+    fun should_makeItAnew_when_theOneCutShortWasDeletedMeanwhile() = runTest(StandardTestDispatcher()) {
+        aService(added = Result.failure(IllegalStateException("offline")))
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+        coordinator.savePlaylist(id, "sp")
+
+        aService()
+        spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist.copy(id = MediaId.spotify("second")))
+        spotify.fakeLibrary.playlists = emptyList()
+        assertTrue(coordinator.savePlaylist(id, "sp").getOrThrow().whole)
+
+        assertEquals(MediaId.spotify("second"), spotify.fakeWriteActions.lastAddPlaylistId)
+    }
+
+    @Test
+    fun should_knowThePlaylistWasMade_when_thePageWasLeftMeanwhile() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+        val on = InboxPlaylistOn(id, "sp")
+        val made = mutableListOf<String>()
+        backgroundScope.launch { coordinator.playlistsMade.collect { made += it } }
+        runCurrent()
+
+        // The page's own scope, gone before the account has answered.
+        val answer = CompletableDeferred<Unit>().also { answers = it }
+        val page = launch { coordinator.savePlaylist(id, "sp") }
+        soon { on in coordinator.making.value }
+        page.cancel()
+        answer.complete(Unit)
+
+        soon { coordinator.made.value[on] != null }
+        assertTrue(coordinator.making.value.isEmpty())
+        soon { made == listOf("sp") }
+    }
+
+    @Test
+    fun should_keepTheEntryOnTheList_when_itIsAddedAgainWhileItsAddIsHeld() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+
+        assertEquals(id, coordinator.addFound())
+        soon { repository.items.first().size == 1 }
+        add.settle()
+        soon { writes.isNotEmpty() && held.kept.isEmpty() }
+
+        // Its library has it, and the Inbox still does: that is what was asked for last.
+        assertEquals(listOf(id), repository.items.first().map { it.entry.id })
+    }
+
+    @Test
+    fun should_putTheEntryBack_when_theHeldAddFails() = runTest(StandardTestDispatcher()) {
+        val coordinator = coordinator(HeldInMemory())
+        val id = coordinator.addFound()
+        writeResult = Result.failure(IllegalStateException("offline"))
+
+        val add = coordinator.addWithUndo(id, undoMs = 5_000)
+        add.settle()
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertEquals(1, repository.items.first().size)
+    }
+
+    @Test
+    fun should_putTheEntryBack_when_itsMatchGoesWhileItsAddIsHeld() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+
+        // 识别 gave it another name meanwhile: what the account had for the old one is forgotten.
+        assertTrue(repository.rename(id, "Another Song", "Someone Else"))
+        add.settle()
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertTrue(writes.isEmpty())
+        assertEquals(listOf(id), repository.items.first().map { it.entry.id })
+        assertTrue(held.kept.isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
+    }
+
+    @Test
+    fun should_putWhatAProcessWasHoldingBack_intoTheListAgain_when_theNextOneStarts() = runTest(StandardTestDispatcher()) {
+        val id = coordinator().addFound()
+        repository.markInLibrary(id)
+        assertTrue(repository.items.first().isEmpty())
+
+        val held = HeldInMemory(setOf(id, "forgotten"))
+        coordinator(held)
+
+        soon { held.kept.isEmpty() }
+        assertEquals(1, repository.items.first().size)
+        assertTrue(writes.isEmpty())
     }
 
     @Test
@@ -275,6 +543,17 @@ class InboxCoordinatorTest {
 
         assertTrue(addEveryTrack(listOf(1, 2)) { Result.success(LibraryMembership.Added) }.isSuccess)
         assertTrue(addEveryTrack(emptyList<Int>()) { Result.success(LibraryMembership.Added) }.isFailure)
+    }
+
+    /** Like [waitFor] without letting the clock run (it blocks, or [runTest] would run ahead): an undo's time doesn't pass. */
+    private fun TestScope.soon(ok: suspend () -> Boolean) = runBlocking {
+        withTimeout(5_000) {
+            while (true) {
+                runCurrent()
+                if (ok()) break
+                delay(20)
+            }
+        }
     }
 
     /** Room answers off the test scheduler: run the scheduler and poll on the clock until [ok]. */

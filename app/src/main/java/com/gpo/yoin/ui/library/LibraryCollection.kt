@@ -3,11 +3,9 @@
 package com.gpo.yoin.ui.library
 
 import androidx.annotation.StringRes
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import com.gpo.yoin.ui.blend.BlendCoverResolver
 import com.gpo.yoin.ui.newname.NewNameKind
-import com.gpo.yoin.ui.newname.NewNameSheet
+import com.gpo.yoin.ui.newname.NewNamePanel
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -46,10 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,6 +62,7 @@ import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.data.model.isUnplayableAppleImport
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
+import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.MarqueeText
@@ -78,12 +73,10 @@ import com.gpo.yoin.ui.component.NoteMarker
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.RowEndBadges
 import com.gpo.yoin.ui.component.UnavailableTrackAlpha
-import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.formatTrackDuration
-import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
@@ -119,9 +112,6 @@ private val LibraryListMinWidth = 320.dp
 /** Between list rows; the grid keeps its 16dp between card rows. */
 private val LibraryListRowGap = 12.dp
 private val LibraryGridRowGap = 16.dp
-
-/** Around the button that makes a playlist or a Blend: its page margin, and enough for its shadow. */
-private val FabShadowRoom = 16.dp
 
 /**
  * Library's collection: every view in ONE grid, the chips filtering it
@@ -226,32 +216,16 @@ internal fun LibraryCollection(
     val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
     val bottomPadding = floatingBottomGroupContentPadding()
 
-    // Playlists' and Blend's 新建: its label folds away while the grid scrolls down (M3's extended FAB).
-    var fabExpanded by remember { mutableStateOf(true) }
-    val fabScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                when {
-                    available.y < -1f -> fabExpanded = false
-                    available.y > 1f -> fabExpanded = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
     // What the button makes: Blends too while Labs' Blend is on, and only them on a service that takes no playlists.
     val newKinds = listOfNotNull(
         NewNameKind.Playlist.takeIf { onCreatePlaylist != null },
         NewNameKind.Blend.takeIf { blend != null },
     )
     val newLabel = stringResource(if (blend != null) R.string.library_new_fab else R.string.library_playlist_fab)
-    // The kind the 新建 sheet stands on; null while it is closed.
+    // The kind the 新建 panel stands on; null while it is closed.
     var newKind by remember { mutableStateOf<NewNameKind?>(null) }
 
-    // Where focus goes back to when New playlist's sheet closes (a keyboard's Enter or Esc), not Library search.
-    val newPlaylistFocus = remember { FocusRequester() }
-
-    BoxWithConstraints(modifier = modifier.fillMaxSize().nestedScroll(fabScroll)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val windowInfo = LocalYoinWindowInfo.current
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - bottomPadding else Dp.Unspecified
         // One decode size for a cover in either layout (a grid cell's, about): the switch then finds every
@@ -507,9 +481,6 @@ internal fun LibraryCollection(
         }
         val canCreate = newKinds.isNotEmpty() &&
             ((tab == LibraryTab.Playlists && state.playlists != null) || (tab == LibraryTab.Blends && state.blends != null))
-        // The page margin beside the button and as much on its other sides are inside what fades: the fade's layer
-        // would cut the button's shadow at its own edge.
-        val fabShadowBelow = minOf(FabShadowRoom, bottomPadding)
         AnimatedVisibility(
             visible = canCreate,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
@@ -518,47 +489,35 @@ internal fun LibraryCollection(
                 YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.8f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = bottomPadding - fabShadowBelow),
+                .padding(end = 16.dp, bottom = bottomPadding),
         ) {
-            YoinExtendedFloatingActionButton(
+            // 新建: the button is the whole panel (Inbox v3): the cover the name makes and a field for it; a playlist or
+            // a Blend, chosen in it where both can be made (YOI-162).
+            AddPanelButton(
+                open = newKind != null && newKind in newKinds,
+                label = newLabel,
                 onClick = {
                     haptics.performTick()
-                    // The view's own kind first; the sheet's choice changes it.
+                    // The view's own kind first; the panel's choice changes it.
                     newKind = NewNameKind.Blend.takeIf { tab == LibraryTab.Blends } ?: newKinds.first()
                 },
-                // An empty list has nothing to scroll: a drag over it (a pull to refresh) doesn't fold the label.
-                expanded = fabExpanded || model.itemCount == 0,
-                // The label row is hidden from accessibility (M3 keeps the name steady whether it is
-                // expanded or not): the icon names the button, in both states.
-                icon = { Icon(imageVector = YoinSymbols.Add, contentDescription = newLabel) },
-                text = { Text(newLabel) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .padding(start = FabShadowRoom, top = FabShadowRoom, end = FabShadowRoom, bottom = fabShadowBelow)
-                    .handPointer()
-                    .focusRequester(newPlaylistFocus),
-            )
+            ) { panel ->
+                NewNamePanel(
+                    state = panel,
+                    kind = newKind?.takeIf { it in newKinds },
+                    choices = newKinds,
+                    onKindChange = { newKind = it },
+                    onDismiss = { newKind = null },
+                    onCreate = { kind, name ->
+                        newKind = null
+                        when (kind) {
+                            NewNameKind.Playlist -> onCreatePlaylist?.invoke(name)
+                            NewNameKind.Blend -> blend?.onCreate?.invoke(name)
+                        }
+                    },
+                )
+            }
         }
-    }
-
-    // 新建 (YOI-146, 51 picked A): the name in large type on a sheet, with the cover it makes; a playlist or a
-    // Blend, chosen on the sheet where both can be made (YOI-162).
-    newKind?.takeIf { it in newKinds }?.let { kind ->
-        NewNameSheet(
-            kind = kind,
-            choices = newKinds,
-            onKindChange = { newKind = it },
-            onDismiss = { newKind = null },
-            onCreate = { name ->
-                newKind = null
-                when (kind) {
-                    NewNameKind.Playlist -> onCreatePlaylist?.invoke(name)
-                    NewNameKind.Blend -> blend?.onCreate?.invoke(name)
-                }
-            },
-            returnFocus = newPlaylistFocus,
-        )
     }
 }
 

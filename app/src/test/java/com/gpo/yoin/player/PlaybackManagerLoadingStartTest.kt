@@ -137,6 +137,17 @@ class PlaybackManagerLoadingStartTest {
     }
 
     @Test
+    fun should_keepTheReadQueue_when_theItemPickedHasLeftTheQueue() {
+        val reads = CompletableDeferred<List<Track>>()
+        manager.playWhenLoaded(source = source, activityContext = artist) { reads.await() }
+
+        manager.skipToQueueItem(3, entryId = "gone", songId = "subsonic:gone")
+        reads.complete(listOf(track("fires-1")))
+
+        assertEquals(listOf(track("fires-1")), started)
+    }
+
+    @Test
     fun should_dropTheReadQueue_when_theQueueIsClearedWhileItLoads() {
         val reads = CompletableDeferred<List<Track>>()
         manager.playWhenLoaded(source = source, activityContext = artist) { reads.await() }

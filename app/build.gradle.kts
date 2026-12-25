@@ -408,9 +408,13 @@ dependencies {
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.text.recognition.korean)
     // Google authorization for optional Drive appDataFolder cloud sync
-    // The Inbox's photos (YOI-146): 拍照 hands off to the camera app (no CAMERA permission), and a photo or a
-    // picked picture is read for an album's EAN / UPC first (ML Kit's barcode model from Play services).
+    // The Inbox's photos (YOI-146): a photo, a picked picture or the viewfinder is read for an album's EAN / UPC or a
+    // QR code with a music link first (ML Kit's barcode model from Play services).
     implementation(libs.mlkit.barcode.scanning)
+    // The "+" panel's viewfinder (Inbox v3), with the CAMERA permission asked when it opens.
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.compose)
     implementation(libs.play.services.auth) {
         // Declared by the 22.0.0 POM but referenced by no Play services class; sync has its own Task.await().
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-play-services")
