@@ -4,10 +4,6 @@ import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,15 +27,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,11 +65,14 @@ import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
+import com.gpo.yoin.ui.component.FoldColumn
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
+import com.gpo.yoin.ui.component.StarGlyphIcon
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
+import com.gpo.yoin.ui.component.rememberTogglePop
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -437,14 +433,9 @@ private fun ArtistFollowStar(
         animationSpec = YoinMotion.effectsSpring(),
         label = "artistFollowTint",
     )
-    var tapPulse by remember { mutableIntStateOf(0) }
-    val bounce = remember { Animatable(1f) }
-    val bounceSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    LaunchedEffect(tapPulse) {
-        if (tapPulse == 0) return@LaunchedEffect
-        bounce.animateTo(if (following) 1.25f else 1.15f, tween(durationMillis = 90))
-        bounce.animateTo(1f, bounceSpec)
-    }
+    val pop = rememberTogglePop()
+    // Until a tap, a change is only the page learning whether the artist is followed.
+    var tapped by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (showLabel) {
             AlbumSectionLabel(text = if (following) labels.second else labels.first)
@@ -452,19 +443,21 @@ private fun ArtistFollowStar(
         }
         IconButton(
             onClick = {
-                tapPulse++
+                tapped = true
+                pop.pop(filling = !following)
                 if (following) haptics.performTick() else haptics.performConfirm()
                 onToggle()
             },
             modifier = Modifier.handPointer(),
         ) {
-            Icon(
-                imageVector = if (following) YoinSymbols.StarFilled else YoinSymbols.Star,
+            StarGlyphIcon(
+                filled = following,
+                quiet = !tapped,
                 contentDescription = if (following) labels.second else labels.first,
                 tint = tint,
                 modifier = Modifier.graphicsLayer {
-                    scaleX = bounce.value
-                    scaleY = bounce.value
+                    scaleX = pop.scale
+                    scaleY = pop.scale
                 },
             )
         }
@@ -600,12 +593,12 @@ private fun ArtistBody(
                         visible = mostPlayedVisible,
                         enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
                             YoinMotion.expandHorizontally(
-                                role = YoinMotionRole.Expressive,
+                                role = YoinMotionRole.Standard,
                                 expandFrom = Alignment.Start,
                             ),
                         exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
                             YoinMotion.shrinkHorizontally(
-                                role = YoinMotionRole.Expressive,
+                                role = YoinMotionRole.Standard,
                                 shrinkTowards = Alignment.Start,
                             ),
                     ) {
@@ -634,9 +627,9 @@ private fun ArtistBody(
                     AnimatedVisibility(
                         visible = mostPlayedVisible,
                         enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
-                            expandVertically(animationSpec = YoinMotion.spatialSpring()),
+                            YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Bottom),
                         exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
-                            shrinkVertically(animationSpec = YoinMotion.spatialSpring()),
+                            YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Bottom),
                     ) {
                         ArtistMostPlayed(
                             listening = content.listening,
@@ -698,9 +691,9 @@ private fun ArtistLandscapeHero(
             AnimatedVisibility(
                 visible = content.listening?.mostPlayed?.isNotEmpty() == true,
                 enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
-                    expandVertically(animationSpec = YoinMotion.spatialSpring()),
+                    YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Bottom),
                 exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
-                    shrinkVertically(animationSpec = YoinMotion.spatialSpring()),
+                    YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Bottom),
             ) {
                 ArtistMostPlayed(
                     listening = content.listening,
@@ -1103,36 +1096,29 @@ private fun ArtistDiscography(
             )
             return@Column
         }
-        val head = shown.take(DiscographyCollapsedCount)
-        val tail = shown.drop(DiscographyCollapsedCount)
-        head.forEachIndexed { index, album ->
+        // Every release keeps its own row, in the one order: a filter or "Show all" folds rows out and in where
+        // they stand, and the ones that stay just move with them.
+        FoldColumn(
+            items = shown.take(if (showAll) shown.size else DiscographyCollapsedCount).let { rows ->
+                rows.mapIndexed { index, album ->
+                    DiscographyRow(album, startsYear = index == 0 || rows[index - 1].year != album.year)
+                }
+            },
+            itemKey = { it.album.id },
+            modifier = Modifier.fillMaxWidth(),
+        ) { row, _ ->
             ArtistReleaseRow(
-                album = album,
-                showYear = index == 0 || head[index - 1].year != album.year,
-                isLatest = album.id == newestId,
-                onClick = { onAlbumClick(album.id) },
+                album = row.album,
+                showYear = row.startsYear,
+                isLatest = row.album.id == newestId,
+                onClick = { onAlbumClick(row.album.id) },
             )
         }
-        AnimatedVisibility(
-            visible = showAll && tail.isNotEmpty(),
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Expressive) +
-                expandVertically(animationSpec = YoinMotion.spatialSpring()),
-            exit = YoinMotion.fadeOut(role = YoinMotionRole.Expressive) +
-                shrinkVertically(animationSpec = YoinMotion.spatialSpring()),
-        ) {
-            Column {
-                tail.forEachIndexed { index, album ->
-                    val previous = if (index == 0) head.lastOrNull() else tail[index - 1]
-                    ArtistReleaseRow(
-                        album = album,
-                        showYear = previous?.year != album.year,
-                        isLatest = false,
-                        onClick = { onAlbumClick(album.id) },
-                    )
-                }
-            }
-        }
-        if (tail.isNotEmpty()) {
+        // Folds with the rows; the count it had stays on it as it goes.
+        FoldColumn(
+            items = listOfNotNull(shown.size.takeIf { it > DiscographyCollapsedCount }),
+            itemKey = { "showAll" },
+        ) { count, _ ->
             TextButton(
                 onClick = { showAll = !showAll },
                 modifier = Modifier
@@ -1144,7 +1130,7 @@ private fun ArtistDiscography(
                     text = if (showAll) {
                         stringResource(R.string.detail_artist_show_fewer)
                     } else {
-                        stringResource(R.string.detail_artist_show_all, shown.size)
+                        stringResource(R.string.detail_artist_show_all, count)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = accent,
@@ -1153,6 +1139,9 @@ private fun ArtistDiscography(
         }
     }
 }
+
+/** A release on the timeline; [startsYear]: the first shown of its year, which carries the year. */
+private data class DiscographyRow(val album: ArtistAlbum, val startsYear: Boolean)
 
 // Rows visible before "Show all".
 private const val DiscographyCollapsedCount = 8
@@ -1187,7 +1176,8 @@ private fun ArtistReleaseRow(
                 .padding(start = 8.dp)
                 .seamFade(),
         ) {
-            if (showYear) {
+            // The year passes to another row when a filter changes who comes first: it only fades.
+            FadingYear(visible = showYear) {
                 Text(
                     text = album.year?.toString() ?: "—",
                     style = MaterialTheme.typography.labelLarge.withTabularFigures(),
@@ -1235,6 +1225,15 @@ private fun ArtistReleaseRow(
             ReleaseMetaLine(album = album, isLatest = isLatest)
         }
     }
+}
+
+@Composable
+private fun FadingYear(visible: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+        exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+    ) { content() }
 }
 
 /** Latest, release kind, and song count. Empty when a release has none of them. */

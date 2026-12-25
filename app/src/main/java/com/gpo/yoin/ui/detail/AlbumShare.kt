@@ -39,6 +39,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
@@ -151,7 +152,7 @@ internal fun AlbumPaperSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             if (!sheetState.isVisible) onDismissRequest()
         }
     }

@@ -48,12 +48,14 @@ internal fun OpenInCausticVeil(
     val sweep = remember(pulseKey) { Animatable(0.85f) }
     LaunchedEffect(pulseKey) {
         arrival.snapTo(1f)
+        // motion-allow: the veil's light fading, no move
         arrival.animateTo(0f, tween(durationMillis = 1_800))
     }
     LaunchedEffect(pulseKey, loading) {
         sweep.snapTo(0.85f)
         sweep.animateTo(
             targetValue = if (loading) 3.45f else 2.85f,
+            // motion-allow: a band of light sweeping across at an even pace
             animationSpec = tween(
                 durationMillis = if (loading) 3_000 else 2_400,
                 easing = LinearEasing,
