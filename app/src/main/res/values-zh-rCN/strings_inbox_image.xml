@@ -19,12 +19,6 @@
     <plurals name="inbox_image_found">
         <item quantity="other">找到 %d 首</item>
     </plurals>
-    <plurals name="inbox_image_review_count">
-        <item quantity="other">%d 首待确认</item>
-    </plurals>
-    <string name="inbox_image_no_song">未找到歌曲</string>
-    <string name="inbox_image_no_text">未识别到文字</string>
-    <string name="inbox_image_not_read">尚未识别</string>
     <string name="inbox_image_screenshot">截图</string>
     <string name="inbox_image_photo">照片</string>
     <string name="inbox_image_screenshot_from">%1$s截图</string>

@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 收件箱「+」面板按来源分组（YOI-146）：图像（拍照、图片）、听歌识曲、链接和文本，以及文件。 -->
+<!-- 收件箱的添加面板（Inbox v3）：各个入口、拍照、听歌识曲时吉祥物说的话，以及文件。 -->
 <resources>
     <string name="inbox_add_take_photo">拍照</string>
-    <string name="inbox_add_text_hint">链接或文字</string>
+    <string name="inbox_add_photos">照片</string>
+    <string name="inbox_add_audio">音频</string>
+    <string name="inbox_add_viewfinder">取景框</string>
+    <string name="inbox_add_save">保存</string>
+    <string name="inbox_add_results">识别结果</string>
+    <string name="inbox_add_camera_denied">拍照和扫码需要使用相机。</string>
+    <string name="inbox_add_camera_allow">允许使用相机</string>
+    <string name="inbox_add_camera_unavailable">相机无法使用，可能正被其他 App 占用。</string>
+    <string name="inbox_listen_say_closer">离音源近一点</string>
+    <string name="inbox_listen_say_familiar">有点耳熟</string>
+    <string name="inbox_listen_say_almost">快想起来了</string>
+    <string name="inbox_add_text_hint">链接或文本</string>
     <string name="inbox_add_paste">粘贴</string>
     <string name="inbox_add_clipboard_empty">剪贴板是空的。</string>
-    <string name="inbox_add_pick_audio">选音频文件</string>
-    <string name="inbox_add_back">返回</string>
-    <string name="inbox_add_text_quoted">「%1$s」</string>
     <string name="inbox_add_text_none">未找到歌曲</string>
-    <string name="inbox_add_reading_picture">正在识别图片</string>
-    <string name="inbox_add_barcode_title">专辑条码</string>
-    <string name="inbox_add_take_again">重新拍照</string>
     <string name="inbox_add_file_failed">无法添加这个文件。</string>
     <string name="inbox_source_camera">拍摄的</string>
     <string name="inbox_source_typed">输入的</string>

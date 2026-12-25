@@ -275,15 +275,15 @@ class InboxViewModelRecognitionTest {
     }
 
     @Test
-    fun should_goBackToTheWaysIn_when_theRationaleIsDeclined() = runTest {
+    fun should_close_when_theRationaleIsDeclined() = runTest {
         val recognizer = FakeSongRecognizer()
         val vm = viewModel(backgroundScope, recognition(recognizer))
         openReady(vm)
 
         vm.identify(micGranted = false)
-        vm.cancelRecognition()
+        vm.closeSheet()
 
-        assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
+        assertFalse(vm.sheet.value.open)
         assertEquals(InboxRecognizeState.Idle, vm.sheet.value.recognize)
         assertEquals(0, recognizer.starts)
     }
@@ -336,10 +336,10 @@ class InboxViewModelRecognitionTest {
 
         vm.identify(micGranted = true)
         advance(1_000)
-        vm.cancelRecognition()
+        vm.closeSheet()
         advance(5_000)
 
-        assertEquals(InboxSheetMode.Pick, vm.sheet.value.mode)
+        assertFalse(vm.sheet.value.open)
         assertEquals(InboxRecognizeState.Idle, vm.sheet.value.recognize)
         assertTrue(listed().isEmpty())
     }

@@ -28,6 +28,7 @@ class ArchitectureGuardrailTest {
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.POST_PROMOTED_NOTIFICATIONS",
         "android.permission.RECORD_AUDIO", // Inbox song recognition (ShazamKit / YOI-8)
+        "android.permission.CAMERA", // Inbox "+" panel's viewfinder (Inbox v3), asked when 拍照 is tapped
         "android.permission.VIBRATE",
     )
 

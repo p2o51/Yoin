@@ -114,7 +114,7 @@ class QueueEditActions(
 
 /** One queue entry in the sheet: its index in the player's list and what it shows. */
 @Immutable
-internal data class QueueRow(val index: Int, val item: QueueItem)
+data class QueueRow(val index: Int, val item: QueueItem)
 
 /**
  * The sheet's three parts, Spotify's queue: what plays now, what the user
@@ -295,7 +295,7 @@ fun QueueSheet(
     isPlaying: Boolean,
     edit: QueueEdit,
     shuffling: Boolean,
-    onItemClick: (Int) -> Unit,
+    onItemClick: (QueueRow) -> Unit,
     editor: QueueEditActions,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -338,7 +338,7 @@ internal fun QueueContent(
     isPlaying: Boolean,
     edit: QueueEdit,
     shuffling: Boolean,
-    onItemClick: (Int) -> Unit,
+    onItemClick: (QueueRow) -> Unit,
     editor: QueueEditActions,
     /** While the sheet is on its way, the list's height changes in one step ([moving]). */
     sheetMoving: () -> Boolean = { false },
@@ -690,7 +690,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.queueSection(
     glides: Boolean,
     removal: QueueRowRemoval,
     onSlot: () -> Unit,
-    onItemClick: (Int) -> Unit,
+    onItemClick: (QueueRow) -> Unit,
     editor: QueueEditActions,
 ) {
     val shown = state.shown(rows)
@@ -703,7 +703,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.queueSection(
             glides = glides,
             removal = removal,
             onSlot = onSlot,
-            onClick = { onItemClick(row.index) },
+            onClick = { onItemClick(row) },
             editor = editor,
         )
     }

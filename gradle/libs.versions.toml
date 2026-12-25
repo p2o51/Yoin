@@ -65,6 +65,8 @@ genaiSchemaCompiler = "1.0.0-alpha2"
 mlkitTextRecognitionPlay = "16.0.2"
 # The Inbox's photos (YOI-146): an album barcode read off a still picture (the unbundled model, from Play services).
 mlkitBarcodeScanningPlay = "18.3.1"
+# The Inbox "+" panel's viewfinder (Inbox v3): CameraX's preview as a composable, its frames read for codes, its photo.
+camerax = "1.6.2"
 
 # Image
 coil = "3.4.0"
@@ -178,6 +180,9 @@ genai-schema-compiler = { group = "com.google.mlkit", name = "genai-schema-compi
 # Google authorization (cloud sync)
 play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
 mlkit-barcode-scanning = { group = "com.google.android.gms", name = "play-services-mlkit-barcode-scanning", version.ref = "mlkitBarcodeScanningPlay" }
+camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+camerax-compose = { group = "androidx.camera", name = "camera-compose", version.ref = "camerax" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleId" }

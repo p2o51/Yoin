@@ -63,6 +63,8 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.inbox.InboxChip
+import com.gpo.yoin.ui.inbox.LocalInboxStage
+import com.gpo.yoin.ui.inbox.inboxShelf
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -235,9 +237,11 @@ internal fun LibraryFilterRow(
                 }
                 if (onEntry != null && onEntry in all) listOf(onEntry) + (all - onEntry) else all
             }
+            // A cover added from the Inbox flies into its category's chip, which hops as it takes it.
+            val stage = LocalInboxStage.current
             order.forEach { entry ->
                 key(entry) {
-                    val slide = Modifier.slideOnReorder(onEntry, leading = entry == onEntry)
+                    val slide = Modifier.slideOnReorder(onEntry, leading = entry == onEntry).inboxShelf(stage, entry)
                     when (entry) {
                         // The Inbox first at rest: the one view with something to do (docs/design.md › Inbox).
                         RowEntryInbox -> if (inbox != null) {
@@ -313,6 +317,7 @@ internal fun LibraryFilterRow(
                                 },
                                 parts = tabParts,
                                 partsVisibility = partsVisibility,
+                                glow = { stage?.shelf(entry)?.hop?.value ?: 0f },
                                 modifier = slide.then(reveal).demoTarget("libraryChip-${tab.name}")
                             )
                         }
