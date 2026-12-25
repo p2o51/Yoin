@@ -525,6 +525,7 @@
     <string name="settings_error_log">显示错误日志</string>
     <string name="sc_volume">增大 / 减小音量</string>
     <string name="sc_close_window">关闭窗口（音乐继续播放）</string>
+    <string name="sc_close_window_win">退出 Yoin</string>
     <string name="sc_settings">设置</string>
     <!-- Accessibility and key-cap words (Mac 0.8 WP9) -->
     <string name="a11y_playing">正在播放</string>

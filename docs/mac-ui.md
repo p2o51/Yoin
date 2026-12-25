@@ -733,6 +733,7 @@ longer rows (`AppleMusicMapper.song`).
 - **Closing the window keeps the music playing** (the owner's default, as Music.app): the red button or ⌘W hides the
   main window and flushes the store; Yoin stays in the Dock and plays on; clicking the Dock icon (`AppReopenedListener`),
   Window › Yoin ⌘0 or a second launch brings the window back; ⌘Q quits. While hidden the Spotify state isn't polled.
+  On Windows the close button and Ctrl+W both quit (`closeMainWindow`), and the ? sheet says so.
 - **Window frame per display** (`app/WindowFrames.kt`, `Settings.windowFrames` / `windowScreen`): the size and place are
   kept for the display the window settles on (keyed by the display's bounds, 0.6 s after a move or resize, not while
   zoomed or minimised); at launch the last display's frame if it's connected, else one saved for a connected display,

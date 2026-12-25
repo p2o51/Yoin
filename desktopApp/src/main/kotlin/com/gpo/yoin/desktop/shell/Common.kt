@@ -124,7 +124,8 @@ fun platformKeys(keys: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isM
 fun osRes(
     mac: org.jetbrains.compose.resources.StringResource,
     win: org.jetbrains.compose.resources.StringResource,
-): org.jetbrains.compose.resources.StringResource = if (com.gpo.yoin.desktop.DesktopOs.isMac) mac else win
+    isMac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac,
+): org.jetbrains.compose.resources.StringResource = if (isMac) mac else win
 
 /** A sentence with chords in it ("press ⌘N"), each chord written as this OS does ([platformKeys]). */
 fun platformText(text: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac): String =

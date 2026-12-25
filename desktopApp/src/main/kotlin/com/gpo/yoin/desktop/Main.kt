@@ -37,6 +37,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.gpo.yoin.desktop.app.SingleInstance
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.app.closeMainWindow
 import com.gpo.yoin.desktop.data.KeychainSecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.image.rememberCoverSeed
@@ -401,9 +402,10 @@ private fun shell(app: YoinApp) = application {
             ?: DpSize((devW ?: WindowFrames.DEFAULT_WIDTH).dp, (devH ?: WindowFrames.DEFAULT_HEIGHT).dp),
         position = restored?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition(Alignment.Center),
     )
-    // Closing the main window hides it and the music keeps playing (as Music.app does); the Dock icon, Window › Yoin
-    // (⌘0) or a second launch bring it back; ⌘Q quits.
+    // On the Mac, closing the main window hides it (closeMainWindow); the Dock icon, Window › Yoin (⌘0) or a second
+    // launch bring it back.
     var mainShown by remember { mutableStateOf(true) }
+    val closeMain = { closeMainWindow(app, hide = { mainShown = false }, exit = ::exitApplication) }
     var mainWindow by remember { mutableStateOf<java.awt.Window?>(null) }
     var aboutWindow by remember { mutableStateOf<java.awt.Window?>(null) }
     var licensesWindow by remember { mutableStateOf<java.awt.Window?>(null) }
@@ -427,18 +429,13 @@ private fun shell(app: YoinApp) = application {
                 }
             }
 
-            private fun hideMain() {
-                mainShown = false
-                app.store.flush()
-            }
-
             private fun keyWindow(): java.awt.Window? = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
 
             override fun closeKeyWindow() {
                 when (keyWindow()) {
                     aboutWindow -> app.aboutOpen = false
                     licensesWindow -> app.licensesOpen = false
-                    mainWindow -> hideMain()
+                    mainWindow -> closeMain()
                     else -> Unit
                 }
             }
@@ -551,17 +548,7 @@ private fun shell(app: YoinApp) = application {
     val mode = remember(themeModeName) { runCatching { ThemeMode.valueOf(themeModeName) }.getOrDefault(ThemeMode.SYSTEM) }
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("shell.root") }
     Window(
-        onCloseRequest = {
-            if (DesktopOs.isMac) {
-                // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
-                mainShown = false
-                app.store.flush()
-            } else {
-                // Windows and Linux have no app menu's Quit or Dock icon to come back from: closing the window quits.
-                app.shutdown()
-                exitApplication()
-            }
-        },
+        onCloseRequest = closeMain,
         visible = mainShown,
         state = state,
         title = "Yoin",
