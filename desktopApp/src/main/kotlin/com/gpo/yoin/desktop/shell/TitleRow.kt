@@ -188,7 +188,8 @@ private fun SearchBox(app: YoinApp, m: ShellLayout.Metrics) {
                     .escLeavesSearch(app, focusManager),
             )
         }
-        if (m.search == ShellLayout.Search.FIELD && !focused) {
+        SearchClearKey(app.searchQuery, app.searchFocus) { app.search("") }
+        if (m.search == ShellLayout.Search.FIELD && !focused && app.searchQuery.isEmpty()) {
             Kbd(CMD)
             Spacer(Modifier.width(4.dp))
             Kbd("F")

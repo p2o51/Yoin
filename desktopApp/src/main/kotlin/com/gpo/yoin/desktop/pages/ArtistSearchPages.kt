@@ -100,6 +100,7 @@ import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.SearchClearKey
 import com.gpo.yoin.desktop.shell.SectionTitle
 import com.gpo.yoin.desktop.shell.ShellLayout
 import com.gpo.yoin.desktop.shell.contextMenu
@@ -483,7 +484,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             com.gpo.yoin.desktop.shell.ReleaseSearchField(app) { focused }
             Row(
                 Modifier.padding(start = 32.dp, end = 32.dp, top = 20.dp).fillMaxWidth().height(52.dp).clip(YoinShapeTokens.Full)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 18.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 18.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(YoinSymbols.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -497,6 +498,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                             .escLeavesSearch(app, focusManager),
                     )
                 }
+                SearchClearKey(q, app.searchFocus, size = 36.dp) { app.search("") }
             }
             // Search opens ready to type; back from a result, Space and the arrows stay the player's.
             var opened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }

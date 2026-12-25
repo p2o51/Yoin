@@ -223,7 +223,7 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
             LaunchedEffect(Unit) { runCatching { search.requestFocus() } }
             Row(
                 Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().height(36.dp).clip(YoinShapeTokens.Full)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(YoinSymbols.Search, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -248,6 +248,7 @@ fun LibraryPanel(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Mo
                             },
                     )
                 }
+                SearchClearKey(query, search, size = 28.dp) { query = "" }
             }
         }
         Row(
