@@ -220,7 +220,7 @@ object MacMenus {
                     MenuCommand("view.focus", Res.string.mb_focus, MenuKey(KeyEvent.VK_L), checked = app.focusMode, action = main { app.focusMode = !app.focusMode }),
                     MenuCommand(
                         "view.translate", Res.string.mb_translate_lyrics, MenuKey(KeyEvent.VK_T),
-                        enabled = app.canTranslate || app.lyricsTranslated, checked = app.showTranslation, action = app::translateLyrics,
+                        enabled = app.translatesLyrics && (app.canTranslate || app.lyricsTranslated), checked = app.showTranslation, action = app::translateLyrics,
                     ),
                     // The lyric tools' Find, Select and Edit (no chords: ⌘⇧L / ⌘E are not the lyrics' anywhere else).
                     MenuCommand("view.findLyrics", Res.string.mb_find_lyrics, enabled = current != null, action = main { app.findLyrics() }),

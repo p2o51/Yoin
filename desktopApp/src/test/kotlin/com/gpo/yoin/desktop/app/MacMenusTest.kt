@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.TranslationLanguages
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopSource
@@ -58,7 +59,7 @@ class MacMenusTest {
                 DesktopPlaybackState(volume = volume, playMode = mode)
             },
         )
-        val store = LocalStore(null).apply { settings { it.copy(volume = volume, playMode = mode.name) } }
+        val store = LocalStore(null).apply { settings { it.copy(volume = volume, playMode = mode.name, translationLanguage = TranslationLanguages.SIMPLIFIED_CHINESE) } }
         val app = YoinApp(store, InMemorySecretStore(), NoTokens, player)
         val w = RecordingWindows()
         app.windows = w

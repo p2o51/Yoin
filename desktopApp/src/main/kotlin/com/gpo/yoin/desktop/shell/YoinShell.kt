@@ -235,7 +235,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
             // ⌘T: the lyrics' Translate (fetch, then show / hide).
-            VK.VK_T -> if (current != null) done { app.translateLyrics() } else false
+            VK.VK_T -> if (current != null && app.translatesLyrics) done { app.translateLyrics() } else false
             // ⌘C: the picked lyric lines (Android's Copy in the selection bar); otherwise the focused text keeps it.
             VK.VK_C -> if (!app.typing && app.lyricTools.selecting && app.lyricTools.selected.isNotEmpty()) done { app.lyricTools.copy() } else false
             // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).

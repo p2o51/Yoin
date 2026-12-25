@@ -66,6 +66,8 @@ import com.gpo.yoin.desktop.res.lyrics_tools
 import com.gpo.yoin.desktop.res.lyrics_translate
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberTranslateSymbolPainter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.stringResource
 
 /*
@@ -110,6 +112,7 @@ fun LyricsToolPill(
     tipAbove: Boolean = true,
 ) {
     val tools = app.lyricTools
+    val translates by remember(app) { app.store.data.map { app.translatesLyrics }.distinctUntilChanged() }.collectAsState(app.translatesLyrics)
     val name = stringResource(Res.string.lyrics_tools)
     Box(
         modifier.testTag(LyricsToolTags.PILL).semantics { contentDescription = name }.popAnchor(app, anchorId)
@@ -129,11 +132,13 @@ fun LyricsToolPill(
                         modifier = Modifier.testTag(LyricsToolTags.FIND), selected = (app.popover as? Popover.FindLyrics)?.anchor == anchorId,
                         size = keySize, iconSize = iconSize, tipAbove = tipAbove, fire = ClickFire.Press,
                     )
-                    RoundKey(
-                        rememberTranslateSymbolPainter(app.translating), stringResource(Res.string.lyrics_translate), { app.translateLyrics() },
-                        modifier = Modifier.testTag(LyricsToolTags.TRANSLATE), keys = "$CMD T", selected = app.showTranslation,
-                        enabled = hasLines, size = keySize, iconSize = iconSize, tipAbove = tipAbove,
-                    )
+                    if (translates) {
+                        RoundKey(
+                            rememberTranslateSymbolPainter(app.translating), stringResource(Res.string.lyrics_translate), { app.translateLyrics() },
+                            modifier = Modifier.testTag(LyricsToolTags.TRANSLATE), keys = "$CMD T", selected = app.showTranslation,
+                            enabled = hasLines, size = keySize, iconSize = iconSize, tipAbove = tipAbove,
+                        )
+                    }
                     AnimatedVisibility(
                         hasLines && synced && !tools.following,
                         enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
@@ -276,7 +281,7 @@ fun lyricLineMenu(app: YoinApp, l: LyricLineLabels, lyrics: TrackLyrics, line: I
                     app.openLyricsCard(Anchors.MENU_POINT)
                 },
                 if (tools.selecting) null else MenuAction(YoinSymbols.Check, l.select) { tools.enterSelect(line) },
-                MenuAction(null, l.translate, keys = "$CMD T", checked = app.showTranslation) { app.translateLyrics() },
+                if (app.translatesLyrics) MenuAction(null, l.translate, keys = "$CMD T", checked = app.showTranslation) { app.translateLyrics() } else null,
             ),
             listOf(
                 MenuAction(YoinSymbols.Search, l.find) { app.findLyrics(Anchors.MENU_POINT) },

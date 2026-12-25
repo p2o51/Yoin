@@ -880,8 +880,9 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   translation by the song id the lyrics came with (`:shared LyricsRegistry.fetchTranslation`, aligned by timestamp in
   `LyricTranslations`) → "Lyrics translated"; none → the next automatic provider that has one is offered in a 10 s toast
   ("NetEase translation is available" · Switch: lyrics and translation replaced, "Lyrics translated from NetEase").
-  Server or LRCLIB lyrics, or a non-Chinese language (Android's AI path) → "No <language> translation for these
-  lyrics"; every provider failing → "Couldn't reach the lyrics services". Off at every song change (Android resets it
+  Server or LRCLIB lyrics → "No <language> translation for these lyrics"; with a non-Chinese language (Android's AI
+  path) there is no key, ⌘T does nothing and the menu item is off (`YoinApp.translatesLyrics`); every provider
+  failing → "Couldn't reach the lyrics services". Off at every song change (Android resets it
   too); a translation stays with the song for the session (Android also caches it in Room — the Mac doesn't persist it).
 - **Display** (Android `LyricsFullscreenPane.LyricRow`): a second line under each translated line, 0.68 of its size
   (bodyLarge under headlineSmall), Medium on the current line / Normal elsewhere, the line's colour at 82 % / 70 %,

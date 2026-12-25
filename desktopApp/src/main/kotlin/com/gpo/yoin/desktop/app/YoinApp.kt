@@ -596,6 +596,8 @@ class YoinApp(
                 if (nextCover != null) com.gpo.yoin.desktop.image.CoverImages.prefetch(nextCover, sizePx = 512, withSeed = true)
             }
         }.launchIn(scope)
+        // Another translation language, picked here or synced: with no Translate key to hide it, a translation shown goes.
+        store.data.map { translatesLyrics }.distinctUntilChanged().onEach { if (!it) showTranslation = false }.launchIn(scope)
         // YOI-48: the next two songs' lyrics, fetched ahead once the queue holds still.
         player.state.map { s -> s.queue.drop(s.index + 1).take(2).map(::trackKey) to s.index }.distinctUntilChanged().onEach {
             val s = player.state.value
@@ -1933,6 +1935,9 @@ class YoinApp(
     val translationLanguage: String
         get() = store.data.value.settings.translationLanguage?.let(com.gpo.yoin.desktop.data.TranslationLanguages::normalize)
             ?: com.gpo.yoin.desktop.data.TranslationLanguages.defaultFor(java.util.Locale.getDefault())
+
+    /** Lyrics can be translated here: into Chinese only (the providers' own translations; the desktop has no AI). */
+    val translatesLyrics: Boolean get() = com.gpo.yoin.desktop.data.TranslationLanguages.isChinese(translationLanguage)
 
     fun setTranslationLanguage(language: String) {
         store.settings { it.copy(translationLanguage = com.gpo.yoin.desktop.data.TranslationLanguages.normalize(language)) }
