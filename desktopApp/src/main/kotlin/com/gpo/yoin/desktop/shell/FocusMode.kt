@@ -68,11 +68,12 @@ private const val FocusMetaHeight = 92f
 /**
  * Whole-window Focus (⌘L, prototype dkFocus V1): the aurora and dot matrix in the cover's colours, the
  * cover with artist and title on the left, the lyrics large on the right; the bottom bar and the leave
- * key fade out after [FocusIdleMs] at ease and come back when the pointer moves.
+ * key fade out after [FocusIdleMs] at ease and come back when the pointer moves. [endInset] is the room Windows'
+ * caption buttons take at the top right.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
+fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitleBar.current?.rightInset ?: 0f) {
     // Counted always (an atomic increment): the latency probe and the tests read how often this recomposes.
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("focus") }
     // YOI-61 phase 4: slice playback to (current, isPlaying) and read position directly from the StateFlow inside
@@ -161,8 +162,11 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
             }
         }
         // The leave key, top right, with the lyric tools before it; they fade with the bar (not while lines are picked).
+        // Clear of Windows' caption buttons, and keeping their own presses (YOI-167: the system's close button lay
+        // over the leave key, so leaving Focus quit Yoin).
         androidx.compose.foundation.layout.Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp)
+            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp + endInset.dp)
+                .titleKeys(LocalTitleBar.current)
                 .graphicsLayer { alpha = if (app.lyricTools.selecting) 1f else chrome.value },
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

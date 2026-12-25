@@ -15,6 +15,7 @@ import com.gpo.yoin.desktop.res.mb_expand_rail
 import com.gpo.yoin.desktop.res.mb_pause
 import com.gpo.yoin.desktop.res.mb_play
 import com.gpo.yoin.desktop.shell.handleShortcut
+import com.gpo.yoin.desktop.shell.handleSideWindowShortcut
 import java.awt.event.KeyEvent
 import java.nio.file.Files
 import kotlin.test.Test
@@ -223,6 +224,15 @@ class MacMenusTest {
         // ⌘↑ while typing stays with the text field (caret to the start).
         app.typing = true
         assertFalse(handleShortcut(app, keyEvent(MenuKey(KeyEvent.VK_UP))))
+    }
+
+    @Test
+    fun should_closeTheSideWindowOnEsc_when_onWindowsOnly() {
+        val (app, w) = app()
+        val esc = keyEvent(MenuKey(KeyEvent.VK_ESCAPE, cmd = false))
+        assertFalse(handleSideWindowShortcut(app, esc, escCloses = false), "a Mac About window stays open on Esc")
+        assertTrue(handleSideWindowShortcut(app, esc, escCloses = true))
+        assertEquals(listOf("close"), w.calls)
     }
 
     /** ⌘W / Ctrl+W and the close button alike ([closeMainWindow]): the Mac hides and plays on, Windows quits, both saved. */

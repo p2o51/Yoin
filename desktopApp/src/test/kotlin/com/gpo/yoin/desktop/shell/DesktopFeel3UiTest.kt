@@ -8,7 +8,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -18,11 +20,15 @@ import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.focus_leave
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * YOI-61 phase 3 in the real composables: the wave seeks on the press and drags from the first pixel; moving the
@@ -122,6 +128,29 @@ class DesktopFeel3UiTest {
             }
             val moved = LatencyProbe.countOf("focus") - before
             assertTrue(moved <= 1, "60 pointer moves recomposed Focus $moved times")
+        }
+    }
+
+    /** YOI-167: at the top right Windows draws its own close button; a click there quit Yoin instead of leaving Focus. */
+    @Test
+    fun focusLeavesTheCaptionButtonsTheirRoomAndItsLeaveKeyLeaves() {
+        val app = app()
+        app.focusMode = true
+        val caption = 138f
+        runDesktopComposeUiTest(960, 640) {
+            mainClock.autoAdvance = false
+            var leave = ""
+            setContent {
+                leave = stringResource(Res.string.focus_leave)
+                YoinDesktopTheme(SEED, ThemeMode.DARK) { FocusMode(app, ShellLayout.compute(960f, false, false), endInset = caption) }
+            }
+            frames(500)
+            val key = onNodeWithContentDescription(leave)
+            val right = key.fetchSemanticsNode().boundsInRoot.right
+            assertTrue(right <= 960f - caption, "the leave key ends at $right, under the caption buttons")
+            key.performClick()
+            frames(100)
+            assertFalse(app.focusMode)
         }
     }
 
