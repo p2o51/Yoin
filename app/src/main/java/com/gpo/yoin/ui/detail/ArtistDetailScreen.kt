@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.pagePieceFace
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -747,7 +748,7 @@ private fun ArtistPortrait(heroUrl: String?, artistName: String, modifier: Modif
     ExpressiveMediaArtwork(
         model = heroUrl,
         contentDescription = artistName,
-        modifier = modifier.seamDissolve(),
+        modifier = modifier.pagePieceFace().seamDissolve(),
         shape = CircleShape,
         fallbackIcon = YoinSymbols.Artist,
         border = null,

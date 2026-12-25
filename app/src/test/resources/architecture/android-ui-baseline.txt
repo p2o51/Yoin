@@ -98,7 +98,6 @@ home/edit/HomeEditMotion.kt
 home/edit/HomeEditWiggle.kt
 home/edit/HomeRowsHandle.kt
 home/edit/HomeRowsResize.kt
-inbox/InboxAddSheet.kt
 inbox/InboxAddSources.kt
 inbox/InboxCapacityPage.kt
 inbox/InboxElsewhere.kt

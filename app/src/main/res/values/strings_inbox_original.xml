@@ -11,7 +11,6 @@
     <!-- The row's controls. -->
     <string name="inbox_play">Play</string>
     <string name="inbox_pause">Pause</string>
-    <string name="inbox_open_tracks">Songs</string>
     <!-- The opened row: the original first, then the libraries it can go to. -->
     <string name="inbox_original_share_from">From a friend\'s Navidrome</string>
     <string name="inbox_original_share_direct">Straight from the share</string>

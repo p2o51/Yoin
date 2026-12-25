@@ -10,17 +10,16 @@ import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.inbox.image.ImageNameReader
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
 import com.gpo.yoin.data.inbox.image.InboxPictureCodeReader
+import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
-import com.gpo.yoin.data.openin.MusicLinkMetadata
-import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
@@ -58,7 +57,6 @@ class InboxViewModelPasteTest {
 
     private lateinit var database: YoinDatabase
     private val shared = mutableListOf<String>()
-    private val opened = mutableListOf<YoinMusicLink>()
 
     /** What the fake pipeline answers for the next share. */
     private var answer: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) }
@@ -77,6 +75,7 @@ class InboxViewModelPasteTest {
 
     /** The songs the fake reader finds in typed words (null: the reader isn't there). */
     private var songsInText: (suspend (String) -> List<ImageSong>?)? = null
+    private var namesBy: NamesBy? = null
     private val searchedInYoin = mutableListOf<String>()
     private var pictureCode: InboxPictureCode? = null
     private val kept = mutableListOf<Pair<Int, InboxOrigin>>()
@@ -111,15 +110,11 @@ class InboxViewModelPasteTest {
                 shared += text
                 answer(text)
             },
-            openSharedLink = { link: YoinMusicLink, _: MusicLinkMetadata? ->
-                opened += link
-                OpenInWay.Routed
-            },
             keepImages = { images, origin ->
                 kept += images.size to origin
-                emptyList()
+                images.map { InboxImages.Imported.Kept(entryId = "p", wasListed = false, filePath = "/kept/${it.name}", screenshot = false) }
             },
-            songsInText = songsInText,
+            songsInText = songsInText?.let { find -> { text -> InboxImages.Look(null, namesBy?.let { ImageNameReader.Read(emptyList(), it) }, find(text)) } },
             pictureCodes = InboxPictureCodeReader { pictureCode },
             searchInYoin = { searchedInYoin += it },
         )
@@ -251,6 +246,23 @@ class InboxViewModelPasteTest {
     }
 
     @Test
+    fun should_sayTheWordsWentToTheAiService_onlyWhenItReadThem() = runTest {
+        songsInText = { emptyList() }
+        namesBy = NamesBy.Cloud
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+        vm.pasteLink("that Ajala song", fromField = true)
+        advanceUntilIdle()
+        assertTrue(vm.sheet.value.textSent)
+
+        namesBy = NamesBy.Rules
+        vm.pasteLink("another song", fromField = true)
+        advanceUntilIdle()
+        assertFalse(vm.sheet.value.textSent)
+    }
+
+    @Test
     fun should_stillOfferYoinSearch_after_aLookUpThatDidntGoThrough() = runTest {
         songsInText = { null }
         val vm = viewModel(backgroundScope)
@@ -372,13 +384,58 @@ class InboxViewModelPasteTest {
         assertEquals("City Pop Essentials", receipt.title)
         assertEquals(InboxKind.Playlist, receipt.kind)
 
-        vm.openShared()
+        // Seen long enough: it goes to the wall.
+        vm.leaveWithLink()
         advanceUntilIdle()
-        assertEquals(listOf(playlist), opened)
-        assertFalse(vm.sheet.value.open)
+        assertTrue(!vm.sheet.value.open || vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_keepThePicture_when_theLinkInItsCodeIsRefused() = runTest {
+        pictureCode = InboxPictureCode.Link("https://music.home.example/share/abc")
+        answer = { MutableStateFlow(ShareToInboxState.Refused(it, ShareToInboxState.Refused.Reason.OwnServer)) }
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("pick.jpg")), InboxOrigin.Picked)
+        advanceUntilIdle()
+        assertEquals(listOf(1 to InboxOrigin.Picked), kept)
+        assertTrue(vm.sheet.value.leaving)
     }
 
     // ── text split into a song list (#yoin:#120) ──────────────────────────────────────────────────────────
+
+    @Test
+    fun should_keepANewLinksPlaceFree_untilItFliesThere() = runTest {
+        val pipeline = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
+        answer = { pipeline }
+        val vm = viewModel(backgroundScope)
+        vm.openSheet()
+        vm.pasteLink("https://open.spotify.com/playlist/x")
+        pipeline.value = kept(resolving = true)
+        advanceUntilIdle()
+        assertEquals("e1", vm.landing.value?.entryId)
+        assertFalse("nothing flies yet", vm.landing.value!!.landed || vm.sheet.value.leaving)
+
+        pipeline.value = kept(resolving = false)
+        advanceUntilIdle()
+        assertEquals("City Pop Essentials", vm.landing.value?.hit?.title)
+        vm.leaveWithLink()
+        assertTrue(vm.sheet.value.leaving)
+        assertFalse(vm.landing.value!!.landed)
+    }
+
+    @Test
+    fun should_leaveNoPlaceWaiting_when_somethingElseIsAskedAfterALink() = runTest {
+        answer = { MutableStateFlow(kept(resolving = false)) }
+        val vm = viewModel(backgroundScope)
+        vm.openSheet()
+        vm.pasteLink("https://open.spotify.com/playlist/x")
+        advanceUntilIdle()
+        vm.backToPick()
+        assertTrue(vm.landing.value!!.landed)
+    }
 
     @Test
     fun should_showTheConfirmPage_when_thePastedTextIsASongList() = runTest {

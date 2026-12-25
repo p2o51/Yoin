@@ -1,11 +1,10 @@
 package com.gpo.yoin.ui.library
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -14,13 +13,13 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.ui.addpanel.AddPanelHost
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -49,7 +48,7 @@ class LibraryNewSheetTest {
         settle()
 
         assertEquals(0, choicesOffered())
-        rule.onNode(hasSetTextAction() and inSheet).performTextInput("Night")
+        rule.onNode(hasSetTextAction() and inPanel).performTextInput("Night")
         create()
 
         assertEquals(listOf("Night"), madePlaylists)
@@ -62,14 +61,14 @@ class LibraryNewSheetTest {
         button("New").performClick()
         settle()
         choice("Playlist").assertIsOn()
-        rule.onNode(hasSetTextAction() and inSheet).performTextInput("Night")
+        rule.onNode(hasSetTextAction() and inPanel).performTextInput("Night")
 
         choice("Blend").performClick()
         settle()
 
         choice("Blend").assertIsOn()
         choice("Playlist").assertIsOff()
-        rule.onNode(hasSetTextAction() and inSheet).assertTextContains("Night")
+        rule.onNode(hasSetTextAction() and inPanel).assertTextContains("Night")
         create()
         assertEquals(listOf("Night"), madeBlends)
         assertEquals(emptyList<String>(), madePlaylists)
@@ -92,21 +91,21 @@ class LibraryNewSheetTest {
         settle()
 
         assertEquals(0, choicesOffered())
-        rule.onNode(hasSetTextAction() and inSheet).performTextInput("Mix")
+        rule.onNode(hasSetTextAction() and inPanel).performTextInput("Mix")
         create()
         assertEquals(listOf("Mix"), madeBlends)
     }
 
-    private val inSheet = hasAnyAncestor(isDialog())
+    private val inPanel = hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle))
 
-    private fun choicesOffered(): Int = rule.onAllNodes(isToggleable() and inSheet).fetchSemanticsNodes().size
+    private fun choicesOffered(): Int = rule.onAllNodes(isToggleable() and inPanel).fetchSemanticsNodes().size
 
     private fun button(name: String) = rule.onNode(hasContentDescription(name) and hasClickAction())
 
-    private fun choice(label: String) = rule.onNode(hasText(label) and isToggleable() and inSheet)
+    private fun choice(label: String) = rule.onNode(hasText(label) and isToggleable() and inPanel)
 
     private fun create() {
-        rule.onNode(hasText("Create") and hasClickAction() and inSheet).performClick()
+        rule.onNode(hasContentDescription("Create") and hasClickAction() and inPanel).performClick()
         settle()
     }
 
@@ -119,7 +118,7 @@ class LibraryNewSheetTest {
         val playlists = listOf(Playlist(MediaId.subsonic("p"), "One", "me", null, null, null))
         rule.setContent {
             YoinTheme {
-                Box(Modifier.fillMaxSize()) {
+                AddPanelHost {
                     LibraryContent(
                         uiState = LibraryUiState.Content(
                             selectedTab = tab,

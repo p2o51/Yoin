@@ -76,9 +76,11 @@ class InboxImageViewModel internal constructor(
     onPlaylistMutated: () -> Unit = {},
     /** Where the entry came from (YOI-146: a photo or a pick can lead with its one song); null when unknown. */
     private val entryOrigin: suspend (entryId: String) -> com.gpo.yoin.data.inbox.InboxOrigin? = { id -> repository.entry(id)?.origin },
+    /** 归档 left to the wall this page grew out of; null where there is none under it. */
+    private val archiveOnWall: (() -> Unit)? = null,
 ) : ViewModel(), InboxImageActions {
 
-    internal constructor(container: AppContainer, entryId: String) : this(
+    internal constructor(container: AppContainer, entryId: String, overWall: Boolean = false) : this(
         entryId = entryId,
         repository = container.inboxCoordinator.repository,
         images = container.inboxImages,
@@ -95,6 +97,7 @@ class InboxImageViewModel internal constructor(
         pickerBackend = RepositoryPlaylistPickerBackend(container.repository),
         playlistWriteScope = container.backgroundScope,
         onPlaylistMutated = container::notifyPlaylistMutation,
+        archiveOnWall = if (overWall) ({ container.inboxCoordinator.archivedOnPage.value = entryId }) else null,
     )
 
     private data class Local(
@@ -514,6 +517,11 @@ class InboxImageViewModel internal constructor(
     }
 
     override fun archive() {
+        if (archiveOnWall != null) {
+            archiveOnWall()
+            _leave.tryEmit(Unit)
+            return
+        }
         viewModelScope.launch {
             if (archiveEntry()) {
                 notices.post(AppNotice(UiText.Res(R.string.inbox_archived)))
@@ -522,9 +530,9 @@ class InboxImageViewModel internal constructor(
         }
     }
 
-    class Factory(private val container: AppContainer, private val entryId: String) : ViewModelProvider.Factory {
+    class Factory(private val container: AppContainer, private val entryId: String, private val overWall: Boolean = false) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = InboxImageViewModel(container, entryId) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = InboxImageViewModel(container, entryId, overWall) as T
     }
 
     internal companion object {

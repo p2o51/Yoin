@@ -17,6 +17,8 @@ import kotlinx.coroutines.CancellationException
  */
 class PlaylistTransfer(
     private val matcher: TrackMatcher = TrackMatcher,
+    /** A failed look-up that ends the whole [resolve] rather than leaving its one track unmatched. */
+    private val stopsOn: (Exception) -> Boolean = { false },
 ) {
     /**
      * Each of [tracks] (the source playlist's, in order) resolved on
@@ -39,7 +41,8 @@ class PlaylistTransfer(
                 library.tracksByIsrc(isrcs)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                if (stopsOn(error)) throw error
                 emptyMap()
             }
         }
@@ -137,7 +140,8 @@ class PlaylistTransfer(
         target.library().search(query).tracks
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        if (stopsOn(error)) throw error
         emptyList()
     }
 }

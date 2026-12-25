@@ -21,13 +21,6 @@
         <item quantity="one">%d song found</item>
         <item quantity="other">%d songs found</item>
     </plurals>
-    <plurals name="inbox_image_review_count">
-        <item quantity="one">%d to check</item>
-        <item quantity="other">%d to check</item>
-    </plurals>
-    <string name="inbox_image_no_song">No song found</string>
-    <string name="inbox_image_no_text">No words in it</string>
-    <string name="inbox_image_not_read">Not read yet</string>
     <string name="inbox_image_screenshot">Screenshot</string>
     <string name="inbox_image_photo">Photo</string>
     <string name="inbox_image_screenshot_from">%1$s screenshot</string>

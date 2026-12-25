@@ -250,6 +250,33 @@ fun LandingMascot(
     }
 }
 
+/**
+ * The mascot with its fins where [pink], [violet] and [navy] turn them (degrees, read while drawing): what follows a
+ * live value rather than a gesture (the Inbox's mascot listening along).
+ */
+@Composable
+internal fun MascotFigure(pink: () -> Float, violet: () -> Float, navy: () -> Float, modifier: Modifier = Modifier) {
+    val fins = remember {
+        listOf(
+            MascotFin(R.drawable.landing_mascot_pink, pivotX = 660f, pivotY = 520f) to pink,
+            MascotFin(R.drawable.landing_mascot_violet, pivotX = 652f, pivotY = 480f) to violet,
+            MascotFin(R.drawable.landing_mascot_navy, pivotX = 660f, pivotY = 500f) to navy,
+        )
+    }
+    val shapes = fins.map { (fin, _) -> rememberFinShapes(fin.drawable) }
+    Canvas(modifier.aspectRatio(MascotAspect).clearAndSetSemantics {}) {
+        val unit = size.width / MascotViewportWidth
+        fins.forEachIndexed { index, (fin, turn) ->
+            withTransform({
+                rotate(turn(), Offset(fin.pivotX * unit, fin.pivotY * unit))
+                scale(unit, unit, Offset.Zero)
+            }) {
+                shapes[index].forEach { part -> part.draw(this, 1f) }
+            }
+        }
+    }
+}
+
 /** One path of a fin, in the drawable's viewport units. */
 private class FinPart(val path: Path, val fill: Brush?, val stroke: Brush?, val strokeWidth: Float) {
     fun draw(scope: DrawScope, alpha: Float) {
