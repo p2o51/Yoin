@@ -305,10 +305,10 @@
     <string name="home_tip_ai_services">Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings &gt; Smart assist &gt; Online AI, switch between Good and Best, or tap Try a song to test it out</string>
     <!-- 2026-12-04: the Inbox (copy: Rebecca). -->
     <string name="home_tip_inbox_title">Inbox</string>
-    <string name="home_tip_inbox">Tap Inbox at the top of Library to save songs and albums for later — open an item to match it across your accounts, swipe left to add to Library, or swipe right to archive</string>
+    <string name="home_tip_inbox">Tap Inbox at the top of Library to save songs and albums for later — tap one to play or see which accounts have it, swipe left to add to Library, or swipe right to archive</string>
     <string name="tip_inbox_step_1">Tap Inbox at the top of Library</string>
     <string name="tip_inbox_step_2">Paste a link, share from a music app, or scan an album barcode</string>
-    <string name="tip_inbox_step_3">Tap an item to find it across your accounts</string>
+    <string name="tip_inbox_step_3">Tap a song and flip the card to see which accounts have it</string>
     <string name="tip_inbox_step_4">Swipe left to add straight to Library</string>
     <string name="tip_inbox_step_5">Swipe right to archive</string>
 </resources>

@@ -209,9 +209,9 @@ internal fun AiTryPageBody(
                                 AnimatedVisibility(
                                     visible = running == recent.song,
                                     enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
-                                        YoinMotion.scaleIn(YoinMotionRole.Expressive, initialScale = 0.6f),
+                                        YoinMotion.scaleIn(YoinMotionRole.Standard, initialScale = 0.6f),
                                     exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
-                                        YoinMotion.scaleOut(YoinMotionRole.Expressive, targetScale = 0.6f),
+                                        YoinMotion.scaleOut(YoinMotionRole.Standard, targetScale = 0.6f),
                                 ) {
                                     Box(Modifier.size(32.dp)) { YoinLoadingIndicator() }
                                 }

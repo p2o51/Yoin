@@ -263,6 +263,7 @@ fun NoteMarkupText(
     onMentionClick: ((NoteMention) -> Unit)? = null,
     onToggleChecklist: ((lineIndex: Int) -> Unit)? = null,
     interactive: Boolean = true,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     // As Material's Text: the given colour, else the style's, else the content colour.
     val textColor = color.takeOrElse { style.color.takeOrElse { LocalContentColor.current } }
@@ -278,6 +279,7 @@ fun NoteMarkupText(
         onMentionClick = onMentionClick,
         onToggleChecklist = onToggleChecklist,
         interactive = interactive,
+        onTextLayout = onTextLayout,
     )
 }
 

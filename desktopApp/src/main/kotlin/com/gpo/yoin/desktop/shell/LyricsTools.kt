@@ -45,7 +45,7 @@ import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.data.TrackLyrics
 import com.gpo.yoin.desktop.ported.component.LyricsListSelection
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.lyrics_card
 import com.gpo.yoin.desktop.res.lyrics_copy_line

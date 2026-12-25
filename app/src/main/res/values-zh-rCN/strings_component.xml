@@ -58,7 +58,6 @@
     <string name="cmp_playlist_saved_in">已收进</string>
     <string name="cmp_playlist_new">新建播放列表</string>
     <string name="cmp_playlist_find">查找播放列表</string>
-    <string name="cmp_playlist_clear_find">清除搜索</string>
     <string name="cmp_playlist_sort_recent">最近更新</string>
     <string name="cmp_playlist_liked_songs">喜欢的歌曲</string>
     <string name="cmp_playlist_favorites">收藏</string>
@@ -127,10 +126,7 @@
     <string name="cmp_edge_cd_done">完成</string>
 
     <string name="cmp_song_cd_has_note">有笔记</string>
-    <!-- 歌名、专辑名后「E」标的读屏文字（ExplicitBadge）。owner 2026-11-26 认可。 -->
-    <string name="cmp_explicit_badge_cd">含不雅内容</string>
     <string name="cmp_lyrics_empty">暂无歌词</string>
-    <string name="cmp_wave_note">笔记</string>
     <string name="cmp_unavailable_cd">无法播放的原因</string>
     <string name="cmp_unavailable_apple_not_streamed">Apple Music 暂未在你所在的地区提供这首歌的播放。</string>
     <string name="cmp_unavailable_apple_import">这首歌是你自己导入的，不在 Apple Music 目录里，请到 Apple Music 应用播放。</string>

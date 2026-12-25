@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.navigation
 
 import com.gpo.yoin.data.memory.mediaId
+import com.gpo.yoin.ui.component.TakingTurns
+import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.library.seekWhenCurrent
 import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
@@ -85,6 +87,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.lifecycle.withResumed
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -169,6 +172,8 @@ import com.gpo.yoin.ui.home.reportMemoryBubbleShellPresses
 import com.gpo.yoin.ui.inbox.openInboxPlaylist
 import com.gpo.yoin.ui.inbox.openLinkOutside
 import com.gpo.yoin.ui.blend.BlendListViewModel
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.library.LibraryScreen
 import com.gpo.yoin.ui.library.LibrarySearchScope
 import com.gpo.yoin.ui.library.LibraryViewModel
@@ -290,6 +295,8 @@ internal fun YoinNavHost(
                 }
             }
         }
+        // A Blend being deleted may answer after Back: it doesn't pop the page beneath.
+        val popFrom: (NavKey) -> Unit = { route -> if (backStack.endsWith(route)) popPage() }
         val pushNav3Album: (String) -> Unit = remember(backStack) {
             { albumId ->
                 val id = nextRouteInstance++
@@ -321,20 +328,28 @@ internal fun YoinNavHost(
                 backStack.removeLastOrNull()
             }
         }
-        val topRoute = backStack.lastOrNull()
-        val isShellTop = topRoute == YoinRoute.Shell
 
         // Home's Memories bubble hears every press in the window — the bar,
         // the Now Playing pill, the snackbars all sit outside Home — and keeps
         // its once-per-foreground reminder above the shell's section switch.
         val memoryBubbleShell = rememberMemoryBubbleShell()
 
+        // What the page beneath dims against. It stays until the last page has slid out: taken away with the pop, the
+        // half dimmed shell would change its shade in one frame.
+        val pagePushed = backStack.size > 1
+        var backed by remember { mutableStateOf(pagePushed) }
+        LaunchedEffect(pagePushed) {
+            if (!pagePushed) delay(DetailNav3Transitions.PageGoneMs)
+            backed = pagePushed
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backStack.size > 1) Modifier.background(Color.Black) else Modifier)
+                .then(if (pagePushed || backed) Modifier.background(Color.Black) else Modifier)
                 .reportMemoryBubbleShellPresses(memoryBubbleShell),
         ) {
+            val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
             NavDisplay(
                 backStack = backStack,
                 modifier = Modifier.fillMaxSize(),
@@ -351,146 +366,143 @@ internal fun YoinNavHost(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
-                transitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.pushTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
-                    }
-                },
-                popTransitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.popTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
-                    }
-                },
+                transitionSpec = { DetailNav3Transitions.stackPush(initialState, targetState, reduced) },
+                popTransitionSpec = { DetailNav3Transitions.stackPop(initialState, targetState, reduced) },
                 predictivePopTransitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
-                    }
+                    DetailNav3Transitions.stackPredictivePop(initialState, targetState, reduced)
                 },
                 entryProvider = entryProvider {
                     entry<YoinRoute.Shell> {
-                        val shellAnimatedVisibilityScope = LocalNavAnimatedContentScope.current
-                        val homeViewModel: HomeViewModel = viewModel(
-                            factory = HomeViewModel.Factory(app.container),
-                        )
-                        val libraryViewModel: LibraryViewModel = viewModel(
-                            factory = LibraryViewModel.Factory(app.container),
-                        )
-                        val memoriesViewModel: MemoriesViewModel = viewModel(
-                            factory = MemoriesViewModel.Factory(app.container),
-                        )
-
-                        // Home's Memories bubble: every press in the window and the
-                        // once-per-foreground reminder (LocalMemoryBubbleShell).
-                        CompositionLocalProvider(LocalMemoryBubbleShell provides memoryBubbleShell) {
-                            YoinShell(
-                                app = app,
-                                homeViewModel = homeViewModel,
-                                libraryViewModel = libraryViewModel,
-                                memoriesViewModel = memoriesViewModel,
-                                nowPlayingViewModel = nowPlayingViewModel,
-                                widgetDetailRequest = widgetDetailRequest,
-                                onWidgetDetailConsumed = onWidgetDetailConsumed,
-                                nav3DetailEnabled = nav3DetailEnabled,
-                                isShellTop = isShellTop,
-                                onNavigateToSettings = { focusSection ->
-                                    context.startActivity(SettingsActivity.intent(context, focusSection))
-                                },
-                                onNavigateToAlbum = { albumId, _ ->
-                                    if (nav3DetailEnabled) {
-                                        pushNav3Album(albumId)
-                                    } else {
-                                        launchDetailFromShell(
-                                            context,
-                                            AlbumDetailActivity.intent(context, albumId),
-                                            mode = detailLaunchMode(),
-                                        )
-                                    }
-                                },
-                                onNavigateToArtist = { artistId, _ ->
-                                    if (nav3DetailEnabled) {
-                                        pushNav3Artist(artistId)
-                                    } else {
-                                        launchDetailFromShell(
-                                            context,
-                                            ArtistDetailActivity.intent(context, artistId),
-                                            mode = detailLaunchMode(),
-                                        )
-                                    }
-                                },
-                                onNavigateToPlaylist = { playlistId, _ ->
-                                    if (nav3DetailEnabled) {
-                                        pushNav3Playlist(playlistId)
-                                    } else {
-                                        launchDetailFromShell(
-                                            context,
-                                            PlaylistDetailActivity.intent(context, playlistId),
-                                            mode = detailLaunchMode(),
-                                        )
-                                    }
-                                },
-                                onNavigateToBlend = { blendId -> pushNav3Blend(blendId) },
-                                sharedTransitionScope = sharedTransitionScope,
-                                shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
+                        StackPage(backStack, YoinRoute.Shell) { isShellTop ->
+                            val shellAnimatedVisibilityScope = LocalNavAnimatedContentScope.current
+                            val homeViewModel: HomeViewModel = viewModel(
+                                factory = HomeViewModel.Factory(app.container),
                             )
+                            val libraryViewModel: LibraryViewModel = viewModel(
+                                factory = LibraryViewModel.Factory(app.container),
+                            )
+                            val memoriesViewModel: MemoriesViewModel = viewModel(
+                                factory = MemoriesViewModel.Factory(app.container),
+                            )
+
+                            // Home's Memories bubble: every press in the window and the
+                            // once-per-foreground reminder (LocalMemoryBubbleShell).
+                            CompositionLocalProvider(LocalMemoryBubbleShell provides memoryBubbleShell) {
+                                YoinShell(
+                                    app = app,
+                                    homeViewModel = homeViewModel,
+                                    libraryViewModel = libraryViewModel,
+                                    memoriesViewModel = memoriesViewModel,
+                                    nowPlayingViewModel = nowPlayingViewModel,
+                                    widgetDetailRequest = widgetDetailRequest,
+                                    onWidgetDetailConsumed = onWidgetDetailConsumed,
+                                    nav3DetailEnabled = nav3DetailEnabled,
+                                    isShellTop = isShellTop,
+                                    onNavigateToSettings = { focusSection ->
+                                        context.startActivity(SettingsActivity.intent(context, focusSection))
+                                    },
+                                    onNavigateToAlbum = { albumId, _ ->
+                                        if (nav3DetailEnabled) {
+                                            pushNav3Album(albumId)
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                AlbumDetailActivity.intent(context, albumId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
+                                    },
+                                    onNavigateToArtist = { artistId, _ ->
+                                        if (nav3DetailEnabled) {
+                                            pushNav3Artist(artistId)
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                ArtistDetailActivity.intent(context, artistId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
+                                    },
+                                    onNavigateToPlaylist = { playlistId, _ ->
+                                        if (nav3DetailEnabled) {
+                                            pushNav3Playlist(playlistId)
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                PlaylistDetailActivity.intent(context, playlistId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
+                                    },
+                                    onNavigateToBlend = { blendId ->
+                                        val id = nextRouteInstance++
+                                        backStack.pushOverShell(YoinRoute.Blend(blendId = blendId, instanceId = id))
+                                    },
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
+                                )
+                            }
                         }
                     }
                     entry<YoinRoute.Album> { route ->
-                        Nav3AlbumDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                            onPushBlend = pushNav3Blend,
-                        )
+                        StackPage(backStack, route) { isTop ->
+                            Nav3AlbumDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = isTop,
+                                onBack = { popFrom(route) },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                                onPushBlend = pushNav3Blend,
+                            )
+                        }
                     }
                     entry<YoinRoute.Artist> { route ->
-                        Nav3ArtistDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                            onPushBlend = pushNav3Blend,
-                        )
+                        StackPage(backStack, route) { isTop ->
+                            Nav3ArtistDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = isTop,
+                                onBack = { popFrom(route) },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                                onPushBlend = pushNav3Blend,
+                            )
+                        }
                     }
                     entry<YoinRoute.Playlist> { route ->
-                        Nav3PlaylistDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                            onPushBlend = pushNav3Blend,
-                        )
+                        StackPage(backStack, route) { isTop ->
+                            Nav3PlaylistDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = isTop,
+                                onBack = { popFrom(route) },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                                onPushBlend = pushNav3Blend,
+                            )
+                        }
                     }
                     entry<YoinRoute.Blend> { route ->
-                        Nav3BlendDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                            onPushBlend = pushNav3Blend,
-                        )
+                        StackPage(backStack, route) { isTop ->
+                            Nav3BlendDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = isTop,
+                                onBack = { popFrom(route) },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                                onPushBlend = pushNav3Blend,
+                            )
+                        }
                     }
                 },
             )
@@ -529,6 +541,7 @@ private fun YoinShell(
     val selectedSection = experienceSession.selectedSection
     val homeSurface = experienceSession.homeSurface
     val showNowPlaying = experienceSession.nowPlayingExpanded
+    val nowPlayingCovers by rememberUpdatedState(showNowPlaying)
 
     val musicConfigurationRevision by app.container.musicConfigurationRevision.collectAsState()
     val playlistMutationRevision by app.container.playlistMutationRevision.collectAsState()
@@ -1844,6 +1857,7 @@ private fun YoinShell(
                             },
                             accountSwitcher = accountSwitcher,
                             inboxViewModel = viewModel(factory = com.gpo.yoin.ui.inbox.InboxViewModel.Factory(app.container)),
+                            inboxCovered = { nowPlayingCovers && !desktopShell },
                             blendViewModel = viewModel(factory = BlendListViewModel.Factory(app.container)),
                             onBlendClick = navigateToBlendFromShell,
                             onBlendMessage = { message ->
@@ -1993,10 +2007,9 @@ private fun YoinShell(
         ) {
             AnimatedContent<YoinSection>(
                 targetState = selectedSection,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
+                // One page, then the other: both are words and covers all over. Between them is the wash they share.
+                // Often turned back half-way (a double tap), so they take turns on one spring.
+                transitionSpec = { TakingTurns },
                 // AOSP "entering target": while a detail page's predictive back
                 // collapses its card above this (now-visible) window, the shell
                 // CONTENT sits 96dp left, scales in sync and follows the finger,
@@ -2012,7 +2025,7 @@ private fun YoinShell(
                     ),
                 label = "shellSection",
             ) { section: YoinSection ->
-                shellSectionPage(section)
+                Box(takesTurns(ShellSectionSwapMs, reduced = false).fillMaxSize()) { shellSectionPage(section) }
             }
         }
             },
@@ -2175,8 +2188,10 @@ private fun YoinShell(
         // on return (including the predictive-back preview).
         // Cold-launch entrance: start hidden for one frame so the same
         // slide+fade that plays after a Now Playing dismiss also greets the
-        // app open — the group rises in instead of just being there.
-        var barEntered by remember { mutableStateOf(false) }
+        // app open — the group rises in instead of just being there. Saved: the
+        // shell leaves composition under a Blend page, and coming back to it
+        // is no launch.
+        var barEntered by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(Unit) { barEntered = true }
         // The column's top page publishes its Play actions; while the column
         // swaps pages the old entry retires before the new one publishes, so
@@ -2505,6 +2520,9 @@ internal suspend fun AppContainer.openOpenInTrack(
         }
     }
 }
+
+/** Home ⇄ Library, both halves: about what the cross-fade before it took. */
+internal const val ShellSectionSwapMs = 140
 
 private const val OPEN_IN_SOURCE_WAIT_MS = 10_000L
 

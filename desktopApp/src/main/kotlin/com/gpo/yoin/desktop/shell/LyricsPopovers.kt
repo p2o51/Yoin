@@ -57,8 +57,7 @@ import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.app.providerName
 import com.gpo.yoin.desktop.data.TrackItem
-import com.gpo.yoin.desktop.ported.component.edgeFade
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.dialog_cancel
@@ -75,6 +74,7 @@ import com.gpo.yoin.desktop.res.lyrics_searching
 import com.gpo.yoin.shared.data.lyrics.LyricsCandidate
 import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.edgeFade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -230,7 +230,7 @@ private fun FindLyricsContent(app: YoinApp, state: FindLyricsState, close: () ->
         val inUse = app.lyricTools.inUse(state.item)
         Box(Modifier.weight(1f, fill = false)) {
             LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = 380.dp).edgeFade(0.dp, 20.dp),
+                Modifier.fillMaxWidth().heightIn(max = 380.dp).edgeFade(0.dp, 20.dp, maxFraction = 0.5f),
                 state = listState,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
             ) {

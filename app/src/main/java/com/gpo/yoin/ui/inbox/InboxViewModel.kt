@@ -123,7 +123,7 @@ class InboxViewModel internal constructor(
      * throw) when the look-up didn't go through: Gemini Nano waits for Yoin on screen, or no account answered in
      * time. Null: words are only searched for.
      */
-    private val songsInText: (suspend (String) -> List<ImageSong>?)? = null,
+    private val songsInText: (suspend (String) -> InboxImages.Look)? = null,
     /** A photo's or a picked picture's code, read before it is kept (YOI-146: tide code, then album barcode). */
     private val pictureCodes: InboxPictureCodeReader = InboxPictureCodeReader.None,
     /** Library's search for words no song was found for (as the picture page's Yoin 搜索). */
@@ -237,7 +237,7 @@ class InboxViewModel internal constructor(
             items.forEach { item ->
                 if (item.entry.keepsSongs) {
                     val known = overlay.matches[item.entry.id].orEmpty()
-                    val needsMatch = accounts.any { it.id !in known }
+                    val needsMatch = accounts.any { known[it.id]?.autoRunDone != true }
                     if (needsMatch && item.entry.id !in overlay.pending && playlistAutoMatched.add(item.entry.id)) {
                         enqueuePlaylistMatch(item.entry.id)
                     }
@@ -396,7 +396,10 @@ class InboxViewModel internal constructor(
         viewModelScope.launch { last.back() }
     }
 
-    override fun onCleared() = settleUndo()
+    override fun onCleared() {
+        settleUndo()
+        _sheet.value.shot?.takeUnless { it.image === saving }?.discard()
+    }
 
     /**
      * 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. In the
@@ -436,9 +439,6 @@ class InboxViewModel internal constructor(
 
     private suspend fun accountName(profileId: String): String =
         profiles.first().firstOrNull { it.id == profileId }?.let { it.displayName.ifBlank { it.provider } }.orEmpty()
-
-    /** The accounts a playlist was just made on ([InboxCoordinator.playlistsMade]). */
-    val playlistsMade: SharedFlow<String> get() = coordinator.playlistsMade
 
     /**
      * Opens a shared entry from its link ([com.gpo.yoin.data.openin.OpenInRouting.way]): a song or album on
@@ -570,7 +570,7 @@ class InboxViewModel internal constructor(
         viewModelScope.launch {
             val result = coordinator.archive(id) ?: return@launch
             // A shared file's copy goes once Undo has had its time (owner's decision: archived means gone).
-            sweepFiles(InboxAudioFiles.GRACE_MS + SWEEP_AFTER_UNDO_MS)
+            sweepFiles(inboxFileGraceMillis(undoMs()) + SWEEP_AFTER_UNDO_MS)
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
             offerUndo(row, added = false, Undoing(back = { coordinator.undoArchive(result) }))
         }
@@ -693,8 +693,19 @@ class InboxViewModel internal constructor(
                             if (!shared.alreadyListed && _sheet.value.open) land(shared.entryId, shared.asHit())
                             _sheet.update { it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null) }
                         }
-                        is ShareToInboxState.Refused -> _sheet.update {
-                            it.copy(pasteField = true, pasteProblem = pasteProblemOf(shared.reason))
+                        // Its code named nothing that can be kept: the picture itself still can.
+                        is ShareToInboxState.Refused -> if (_sheet.value.mode == InboxSheetMode.Picture) {
+                            saveShot()
+                        } else {
+                            // The reason is said over the ways in, wherever the link came from (the viewfinder too).
+                            _sheet.update {
+                                it.copy(
+                                    mode = InboxSheetMode.Pick,
+                                    sight = InboxSight.None,
+                                    pasteField = true,
+                                    pasteProblem = pasteProblemOf(shared.reason),
+                                )
+                            }
                         }
                     }
                 }
@@ -752,35 +763,33 @@ class InboxViewModel internal constructor(
      */
     private fun readText(text: String) {
         textJob?.cancel()
-        _sheet.update { it.copy(mode = InboxSheetMode.Text, text = InboxTextState.Reading(text), pasteField = false, pasteProblem = null) }
+        _sheet.update { it.copy(mode = InboxSheetMode.Text, text = InboxTextState.Reading(text), textSent = false, pasteField = false, pasteProblem = null) }
         val read = songsInText
         textJob = viewModelScope.launch {
-            val songs = if (read == null) {
-                emptyList()
-            } else {
-                try {
-                    read(text)
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Exception) {
-                    null
-                }
+            val look = try {
+                read?.invoke(text)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                InboxImages.Look(null, null, null)
             }
             val active = activeProfileId.value
             val source = activeSource.value
-            val hits = songs.orEmpty()
-                .filter { it.found || it.state == ImageSong.REVIEW }
-                .sortedByDescending { it.found }
-                .take(MAX_TEXT_HITS)
-                .map { typedHit(it, active, source) }
+            val hits = look?.songs.toShow().map { typedHit(it, active, source) }
             val next = when {
-                songs == null -> InboxTextState.Failed(text)
+                look?.unreached == true -> InboxTextState.Failed(text)
                 hits.isEmpty() -> InboxTextState.None(text)
                 else -> InboxTextState.Found(text, hits)
             }
-            _sheet.update { if (it.mode != InboxSheetMode.Text) it else it.copy(text = next) }
+            _sheet.update { if (it.mode != InboxSheetMode.Text) it else it.copy(text = next, textSent = look?.textSent == true) }
         }
     }
+
+    /** The songs worth showing: those found, then those that may be the ones meant. */
+    private fun List<ImageSong>?.toShow(): List<ImageSong> = orEmpty()
+        .filter { it.found || it.state == ImageSong.REVIEW }
+        .sortedByDescending { it.found }
+        .take(MAX_TEXT_HITS)
 
     /** 重试 after a look-up that didn't go through: the same words asked again. */
     fun retryTyped() {
@@ -1101,8 +1110,8 @@ class InboxViewModel internal constructor(
             val look = lookAtPicture?.let { read -> tried { read(shot.image) } }
             val active = activeProfileId.value
             val source = activeSource.value
-            val songs = look?.songs.orEmpty().filter { it.found }.take(MAX_TEXT_HITS).map { typedHit(it, active, source, shot.origin) }
-            show { it.copy(hits = listOfNotNull(coded) + songs, looking = false, failed = coded == null && look?.unreached == true, look = look) }
+            val hits = listOfNotNull(coded) + look?.songs.toShow().map { typedHit(it, active, source, shot.origin) }
+            show { it.copy(hits = hits, looking = false, failed = hits.isEmpty() && look?.unreached == true, look = look) }
         }
     }
 
@@ -1464,7 +1473,7 @@ class InboxViewModel internal constructor(
         entry.artworkUrl ?: entry.coverKey
             ?.takeIf { entry.coverProfileId == active }
             ?.let(CoverRef::fromStorageKey)
-            ?.let { source?.resolveCoverUrl(it, COVER_PX) }
+            ?.let { source?.resolveCoverUrl(it, ENTRY_COVER_PX) }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -1473,6 +1482,9 @@ class InboxViewModel internal constructor(
 
     internal companion object {
         const val COVER_PX = 256
+
+        /** An entry's cover: the wall draws it up to two squares wide, the opened card right across. One address for both. */
+        const val ENTRY_COVER_PX = 1024
 
         /** At most this many of the songs typed words name are listed. */
         const val MAX_TEXT_HITS = 5

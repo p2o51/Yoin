@@ -307,7 +307,7 @@ private fun ImageProxy.upright(): Bitmap {
 
 /** A fresh file for the camera to write, the last photo's (already copied in) cleared away. */
 private fun newPhotoFile(context: Context): File {
-    val dir = File(context.cacheDir, "inbox-camera").apply { mkdirs() }
+    val dir = File(context.cacheDir, InboxImages.PHOTO_DIR).apply { mkdirs() }
     dir.listFiles()?.forEach { it.delete() }
     return File(dir, "${UUID.randomUUID()}.jpg")
 }

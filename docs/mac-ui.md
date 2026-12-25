@@ -134,9 +134,9 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 |---|---|---|
 | Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; the Library panel is the rail (76) or open 264 … 45 % of the window; as the window narrows the open Library narrows, then folds to the rail, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
 | Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred (one Home key; the Library is the panel, YOI-93), greeting + shortcuts + settings + avatar (account menu with Edit Home) |
-| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp on the rail, 48 dp in the open panel's rows; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail or the panel (the rail's tooltip has it); the handle at its foot (or ⌘B) opens the panel: "Library panel" below |
+| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp on the rail, 48 dp in the open panel's rows; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `:ui:components` `PressShapeMorph.kt` with `hoverMorphs`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail or the panel (the rail's tooltip has it); the handle at its foot (or ⌘B) opens the panel: "Library panel" below |
 | Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, then the shuffle key and the repeat key at the row's end (YOI-153, as the owner's YOI-18 sketch and the prototype draw them: two bare 32 dp glyphs, `onSurfaceVariant` when off, primary with a dot under the glyph when on; shuffle toggles, repeat steps off → all → one → off, the glyph turning to repeat one's, and struck through while off by the phone's line (`repeatOffSlash`: 1.5 on the 24 artboard, the glyph's own line weight, with a gap cut in the glyph; it draws in and out on the default effects spring; numbers in `:shared` `YoinTokens.RepeatOffSlash`); shuffle always loops, so while shuffled repeat steps all ↔ one, as the menu's Repeat › Off is greyed; the tooltip and VoiceOver name are Shuffle and the repeat state), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like, on the press (YOI-61); **Add to playlist** is its right-click menu (Add to playlist ›, the picker cascading as in the track menus; it was a 0.45 s hold, Android's `onLongClick`, owner 2026-12-07) and ⇧⌘D; where the account can't add to playlists (Apple Music's library key, as Android) there's no menu. Mode and volume persist in settings |
-| Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`ported/component/EdgeFade.kt`) |
+| Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`:ui:components` `edgeFade`) |
 | Add to playlist | `shell/PlaylistPopover.kt` | a popover ("Popup system" below) from ⇧⌘D and the menus' Add to playlist › submenu (the heart's right-click menu too): search, New playlist (inline, or `New playlist "query"`), Saved in (Liked Songs) / Recently updated, multi-toggle, Cancel / Done, Undo toast. Playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time, most recently changed first |
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
@@ -162,10 +162,13 @@ Subsonic `updatePlaylist` / `createPlaylist` (created empty, then the song added
 to the system (drag, double-click zoom). The packaged app must be built with a JBR SDK for this; on
 another JDK the system title bar stays and the row moves the window itself.
 
-**Ported components** (`ported/`, each file names its Android source): type and shapes, backdrop
-artwork (entity shapes + cover tones), wave progress, rating column bar, score cookie, lyrics list,
-About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop. To be deduplicated
-into a shared UI module. Icons are Yoin Symbols compiled from the sibling `../yoin-symbols` checkout.
+**Shared UI**: colours, type, shapes and Yoin Symbols come from `:ui:core`, the same code Android draws with
+(`docs/platforms.md`, "The shared Compose UI").
+
+**Ported components** (`ported/`, each file names its Android source): backdrop
+artwork (entity shapes + cover tones), rating column bar, score cookie, lyrics list,
+About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop, motion. The folder takes
+no new files; its components move into `ui/` one by one.
 
 ## Popup system (2026-12-05)
 
@@ -279,6 +282,9 @@ Notes are the listener's own writing and sync with the phone, so the Mac can fix
 - **The note card** (Android `NoteEditCard`, `shell/NoteEditing.kt`): the second, the words, a rule, then Delete,
   Align to now (the playhead's second, live; only for the playing song) and Done. ⌘↩ = Done, Esc puts it away
   unchanged (Android's card has no Cancel either). Blank words + Done delete the note, with Undo.
+- **Unsaved words** (`notes/NoteDrafts.kt`, held by `YoinApp`): the panel's new note keeps its words, song, account and
+  second over a song change, a tab change, the panel closing and playback stopping, and is filed on the song it was
+  started on; an open note card and the scrapbook's new sticky keep theirs too. Not kept over a quit.
 - **Android's rules** (`NotesAndMemoriesRepository`): an edit trims the words and sets `updatedAt` to the clock (the
   record's version time in cloud sync, so the edit reaches the phone and wins over older copies); Align to now changes
   only `positionMs`; a delete removes the row and cloud sync publishes a **tombstone** (`del: true`, no payload) for
@@ -731,7 +737,8 @@ longer rows (`AppleMusicMapper.song`).
   kept for the display the window settles on (keyed by the display's bounds, 0.6 s after a move or resize, not while
   zoomed or minimised); at launch the last display's frame if it's connected, else one saved for a connected display,
   else 1440 × 900 centred; always clamped into the display's usable area (below the menu bar, above the Dock) and the
-  960 × 620 minimum. A dev size (`yoin.windowWidth/Height`) wins and isn't kept.
+  960 × 620 minimum. Left maximised (`Settings.windowMaximized`), it reopens maximised on that display and un-maximises
+  to the kept frame; full screen isn't kept. A dev size (`yoin.windowWidth/Height`) wins and isn't kept.
 - **About window** (`about/AboutWindows.kt`, a window of its own: it opens with the main one closed): the app's mark,
   Yoin, **Version 0.8.0 (build)** and the commit, what Yoin is, Open-source licenses, Website / Source code (open only on a
   click), the copyright and Apache 2.0, the Java runtime it runs on. Settings shows the version with About Yoin / Open-
@@ -1211,7 +1218,7 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
 Android's Library (`ui/library/`: `LibrarySortRow`, `LibrarySort`, `LibraryLayoutStore`, `LibraryMorphCell`), release marks
 (`ui/component/ExplicitBadge.kt`, `ReleaseKind.kt`, :shared `YoinReleaseMarks`), artist page (`ArtistDetailScreen`) and
 Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pages/LibrarySort.kt`, `pages/InboxPane.kt`,
-`app/InboxActions.kt`, `data/Inbox.kt`, `ported/component/ReleaseMarks.kt`, `pages/ArtistSearchPages.kt`.
+`app/InboxActions.kt`, `data/Inbox.kt`, `:ui:components` `ExplicitBadge` / `RowEndBadges`, `pages/ArtistSearchPages.kt`.
 
 - **Grid / list**: the key at the end of the filter row (ViewList while the grid shows, ViewCards while the list shows;
   "Show as list" / "Show as grid"), one choice for every view and account (`settings.libraryLayout`, Android's
@@ -1409,7 +1416,7 @@ closes it; menu rows keep the arrow cursor, keys and cards the hand.
 | Surfaces | `shell/Popups.kt` (`AnchoredSurface`), `Overlays.kt`, `ConfirmDialog.kt`, `Common.kt` (`TipBubble`) | fully drawn in their first frame; close with a ≈ 74 ms fade; a click outside a popover closes it and does nothing else |
 | Theme | `theme/DesktopTheme.kt` | a new cover's colours snap (one recomposition) instead of 27 colours animating for ≈ 240 ms |
 | Scrolling | `Main.kt`, `shell/Common.kt` (`PageScrollbar`) | `compose.scrolling.smooth.enabled=false` (a wheel notch moves at once); always-visible 8 dp scrollbars on Home, Library, album / playlist songs, Search and the Queue |
-| Search | `pages/ArtistSearchPages.kt` | 120 ms debounce (was 250); the last results stay up while the next load (`rememberStaleLoad`) |
+| Search | `pages/ArtistSearchPages.kt` | 120 ms debounce (was 250); the service's last rows stay up while the next answer loads (`pages/SearchService.kt`); a type's chip reads on as it scrolls where the service pages (Spotify, 10 a time); the chip is kept across Back |
 
 **Latency probe** (`app/LatencyProbe.kt`): `-Pyoin.dev.latency=1` stamps each mouse / key press as it reaches the
 event thread and logs, per change, the first frame that draws it, the frame its opacity reaches 0.5 and the frame
@@ -1466,7 +1473,7 @@ key reaching the event thread; "before" = main with only the probe; the Mac was 
 | Piece | Where | Rule |
 |---|---|---|
 | Focus | `shell/FocusMode.kt` | the pointer moving only nudges a conflated channel (no state write): the idle timer restarts in a `collectLatest`, and `idle` changes only when the controls fade out or come back; the controls' fade is read in layers (and through a `derivedStateOf` for showing the bar); the 5 Hz position reaches the lyrics through `derivedStateOf` on the current line (`rememberPositionState`). Moving the mouse over Focus recomposes nothing |
-| Seek | `ported/component/WaveProgressBar.kt` | Spotify's bar: the **press** seeks (the playhead and the sound go there at once), the pointer drags the playhead from the first pixel (one gesture, no slop), the release commits where it ended (a press and release in place seeks once); after a seek the bar shows the new spot until the player reports it (no flash back to the old one). Only the time bubble reads the pointer, so hovering the bar recomposes the bubble alone |
+| Seek | `shell/SeekBar.kt` (the wave, its glide and the time bubble are `:ui:components` `SeekWave`) | Spotify's bar: the **press** seeks (the playhead and the sound go there at once), the pointer drags the playhead from the first pixel (one gesture, no slop), the release commits where it ended (a press and release in place seeks once); after a seek the bar shows the new spot until the player reports it (no flash back to the old one). Only the time bubble reads the pointer, so hovering the bar recomposes the bubble alone |
 | Menu rows | `shell/ContextMenu.kt` | the highlight moves in the row's pointer handler (it came from a `LaunchedEffect` on the hover state, a recomposition and an effect later); a move over a row takes the highlight back after the keys moved it away |
 | List placement | `shell/Common.kt` (`itemPlacement`) | Library's grid and list, the rail and the Inbox lay out a sort, filter or view change at once on the desktop profile; the phone profile keeps `animateItem` |
 | Toasts | `shell/Toasts.kt` | the time left is an `Animatable` run down linearly (held while hovered) and read only in the hairline's draw: the countdown recomposes nothing (it was a `withFrameMillis` loop recomposing the toast every frame) |

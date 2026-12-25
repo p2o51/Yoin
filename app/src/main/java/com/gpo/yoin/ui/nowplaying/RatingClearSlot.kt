@@ -131,12 +131,8 @@ internal fun RatingClearSlot(
         Box(
             modifier = Modifier.graphicsLayer {
                 val a = armed.value.coerceIn(0f, 1f)
-                alpha = (1f - a * if (reduced) 1f else 2.2f).coerceIn(0f, 1f)
-                if (!reduced) {
-                    val s = 1f - 0.4f * a
-                    scaleX = s
-                    scaleY = s
-                }
+                // Gone early, and never smaller than the body behind it: its own disc would show inside that one.
+                alpha = (1f - a * if (reduced) 1f else 3f).coerceIn(0f, 1f)
             },
         ) { content() }
         // In front: the trash can grows in; over the button it turns onError.
@@ -151,7 +147,7 @@ internal fun RatingClearSlot(
                     .graphicsLayer {
                         val a = armed.value.coerceIn(0f, 1f)
                         val o = if (reduced) 0f else over.value
-                        alpha = if (reduced) a else ((a - 0.4f) / 0.6f).coerceIn(0f, 1f)
+                        alpha = if (reduced) a else ((a - 0.34f) / 0.66f).coerceIn(0f, 1f)
                         val s = if (reduced) 1f else (0.5f + 0.5f * a) * (1f + RatingClearOverSwell * o)
                         scaleX = s
                         scaleY = s
@@ -187,10 +183,11 @@ private data class RatingClearFaces(val heart: Color, val armed: Color, val over
 
 /**
  * Circle (the heart) → rounded square (armed) → 9-sided cookie (finger over it), read from the two
- * springs when the outline resolves. [morphs] false (reduced motion): the rounded square throughout.
+ * springs when the outline resolves. The two are added into one path: on release the cookie's spring is home
+ * before the circle's, and taking them in turn would jump. [morphs] false (reduced motion): the rounded square throughout.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private class RatingClearShape(
+internal class RatingClearShape(
     private val armed: State<Float>,
     private val over: State<Float>,
     private val morphs: Boolean,
@@ -199,12 +196,8 @@ private class RatingClearShape(
     private val toCookie = Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided)
 
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val o = if (morphs) over.value.coerceIn(0f, 1f) else 0f
-        val path = if (o > 0.001f) {
-            toCookie.toPath(o)
-        } else {
-            toSquare.toPath(if (morphs) armed.value.coerceIn(0f, 1f) else 1f)
-        }.asComposePath()
+        val along = if (morphs) armed.value.coerceIn(0f, 1f) + over.value.coerceIn(0f, 1f) else 1f
+        val path = (if (along <= 1f) toSquare.toPath(along) else toCookie.toPath(along - 1f)).asComposePath()
         path.transform(Matrix().apply { scale(size.width, size.height, 1f) })
         return Outline.Generic(path)
     }

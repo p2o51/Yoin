@@ -540,11 +540,9 @@ suspend fun YoinApp.inboxDrop(t: java.awt.datatransfer.Transferable): InboxPaste
     return InboxPasteResult.Done
 }
 
-/** A picture's song search: the account in use's songs for [query] (null when there is no account or it failed). */
-suspend fun YoinApp.inboxImageSearch(query: String): List<TrackItem>? {
-    val lib = library.value ?: return null
-    return runCatching { lib.search(query.trim()).songs.take(IMAGE_SEARCH_SHOWN) }.getOrNull()
-}
+/** A picture's song search: the account in use's songs for [query] (null when there is no account). Throws when it failed. */
+suspend fun YoinApp.inboxImageSearch(query: String): List<TrackItem>? =
+    library.value?.search(query.trim())?.songs?.take(IMAGE_SEARCH_SHOWN)
 
 private const val IMAGE_SEARCH_SHOWN = 6
 

@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.component
 
-import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -25,12 +24,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
-import coil3.decode.DataSource
-import coil3.request.ImageRequest
-import coil3.request.crossfade
+import com.gpo.yoin.ui.image.LoadedPicture
+import com.gpo.yoin.ui.image.LocalYoinImages
 import com.gpo.yoin.ui.theme.YoinMotion
 
 internal enum class ArtworkReveal { Crossfade, DotDissolve }
@@ -40,15 +35,6 @@ internal enum class ArtworkReveal { Crossfade, DotDissolve }
  * can be 0 (or less) — Coil only takes a positive one, so that reads as no fixed size.
  */
 internal fun artworkRequestSize(requestSizePx: Int?): Int? = requestSizePx?.takeIf { it > 0 }
-
-/** [ArtworkSwap]'s request: one built the same way ahead of time leaves the decoded cover in its memory cache. */
-internal fun artworkRequest(context: Context, model: String, requestSize: Int?): ImageRequest =
-    ImageRequest.Builder(context).data(model).crossfade(false).apply {
-        if (requestSize != null) {
-            size(requestSize, requestSize)
-            memoryCacheKey("$model#$requestSize")
-        }
-    }.build()
 
 /** Keep the decoded painter alive; a remembered URL cannot survive cache eviction. */
 @Composable
@@ -64,9 +50,10 @@ internal fun ArtworkSwap(
     // A retry after a failure: the first image reveals over the fallback icon
     // instead of snapping in, and [onRevealed] reports when it covers it.
     revealFirstLoad: Boolean = false,
-    onRevealed: () -> Unit = {}
+    onRevealed: () -> Unit = {},
+    // Crossfade over a cover already on show from the memory cache too, where lists want it there at once.
+    fadeCached: Boolean = false
 ) {
-    val context = LocalContext.current
     var settled by remember { mutableStateOf<Painter?>(null) }
     val effectSpec = if (reveal == ArtworkReveal.DotDissolve) {
         YoinMotion.artworkDissolveSpring()
@@ -87,15 +74,12 @@ internal fun ArtworkSwap(
             val currentPrimary by rememberUpdatedState(primary)
             val currentTertiary by rememberUpdatedState(tertiary)
             val currentOnRevealed by rememberUpdatedState(onRevealed)
-            var loaded by remember { mutableStateOf<AsyncImagePainter.State.Success?>(null) }
+            var loaded by remember { mutableStateOf<LoadedPicture?>(null) }
             val progress = remember { Animatable(0f) }
-            val request = remember(context) {
-                artworkRequest(context, model, requestSize)
-            }
             LaunchedEffect(loaded) {
                 val success = loaded ?: return@LaunchedEffect
-                val cachedThumbnail = reveal == ArtworkReveal.Crossfade &&
-                    success.result.dataSource == DataSource.MEMORY_CACHE
+                val cachedThumbnail = !fadeCached && reveal == ArtworkReveal.Crossfade &&
+                    success.fromMemory
                 if (!revealFirstLoad && (settled == null || cachedThumbnail)) {
                     progress.snapTo(1f)
                 } else {
@@ -132,20 +116,21 @@ internal fun ArtworkSwap(
                     }
                 )
             }
-            AsyncImage(
-                model = request,
+            LocalYoinImages.current.Picture(
+                url = model,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 filterQuality = filterQuality,
-                onSuccess = { loaded = it },
-                onError = { onError(it.result.throwable) },
+                sizePx = requestSize,
+                onLoaded = { loaded = it },
+                onError = onError,
                 modifier = Modifier.fillMaxSize().drawWithContent {
                     val success = loaded
                     val amount = when {
                         success == null -> 0f
                         revealFirstLoad -> progress.value.coerceIn(0f, 1f)
                         settled == null -> 1f
-                        reveal == ArtworkReveal.Crossfade && success.result.dataSource == DataSource.MEMORY_CACHE -> 1f
+                        !fadeCached && reveal == ArtworkReveal.Crossfade && success.fromMemory -> 1f
                         else -> progress.value.coerceIn(0f, 1f)
                     }
                     when {

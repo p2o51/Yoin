@@ -14,7 +14,7 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
-import com.gpo.yoin.desktop.theme.YoinVioletSeed
+import com.gpo.yoin.ui.theme.YoinSeedArgb
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -46,7 +46,7 @@ class AboutWindowsUiTest {
                 var opened = 0
                 setContent {
                     CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                        YoinDesktopTheme(YoinVioletSeed, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                        YoinDesktopTheme(YoinSeedArgb, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                             AboutContent(openLicenses = { opened++ }, openUrl = {})
                         }
                     }
@@ -66,7 +66,7 @@ class AboutWindowsUiTest {
             runDesktopComposeUiTest(1800, 1280) {
                 setContent {
                     CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                        YoinDesktopTheme(YoinVioletSeed, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                        YoinDesktopTheme(YoinSeedArgb, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                             LicensesContent(components, openUrl = {}, initial = "compose")
                         }
                     }

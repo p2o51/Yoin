@@ -10,11 +10,13 @@ import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxPlaylistOn
 import com.gpo.yoin.data.inbox.InboxPlaylistTrackMatch
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.common.AppNotice
+import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
@@ -128,14 +130,20 @@ internal class InboxPlaylistViewModel(
     private val _selectedProfileId = MutableStateFlow<String?>(container.profileManager.activeProfileId.value)
     private val _saving = MutableStateFlow(false)
 
-    /** What was done here: the playlist as it was made on each account, and the songs put in a library. */
-    private data class Done(val saved: Map<String, List<String>> = emptyMap(), val added: Set<String> = emptySet())
+    /** The songs put in a library here, by account and song. */
+    private val addedSongs = MutableStateFlow<Set<String>>(emptySet())
 
-    private val done = MutableStateFlow(Done())
+    /** The playlist as it was, or is being, made on each account: from here, or from a page left since. */
+    private data class Saves(val tapped: Boolean, val making: Set<InboxPlaylistOn>, val made: Map<InboxPlaylistOn, List<MediaId>>)
+
+    private val saves = combine(_saving, container.inboxCoordinator.making, container.inboxCoordinator.made, ::Saves)
 
     /** Covers only their own account can draw, by account and cover id; "" where it can't. */
     private val covers = MutableStateFlow<Map<String, String>>(emptyMap())
     private val coversAsked = HashSet<String>()
+
+    /** What the page's writes and plays came to, said on it while it is in front. */
+    val notices: AppNotices get() = container.appNotices
 
     private val _replaceSearch = MutableStateFlow<InboxPlaylistReplaceSearch?>(null)
     val replaceSearch: StateFlow<InboxPlaylistReplaceSearch?> = _replaceSearch.asStateFlow()
@@ -164,18 +172,18 @@ internal class InboxPlaylistViewModel(
         val matches: Map<String, InboxPlaylistMatch>,
         val active: InboxPlaylistMatchProgress?,
         val selectedId: String?,
-        val saving: Boolean,
-        val done: Done,
+        val saves: Saves,
+        val added: Set<String>,
     )
 
     private val matchSlice = combine(
         repository.observePlaylistMatches(entryId),
         matcher.active,
         _selectedProfileId,
-        _saving,
-        done,
-    ) { matches, active, selected, saving, done ->
-        MatchSlice(matches, active, selected, saving, done)
+        saves,
+        addedSongs,
+    ) { matches, active, selected, saves, added ->
+        MatchSlice(matches, active, selected, saves, added)
     }
 
     private data class Look(val faces: Map<String, InboxAccountFace>, val covers: Map<String, String>)
@@ -225,7 +233,7 @@ internal class InboxPlaylistViewModel(
                             durationSec = m.durationSec ?: sourceTrack.durationSec,
                             picked = m.status == InboxPlaylistTrackMatch.STATUS_PICKED,
                             coverUrl = m.coverKey?.let(seen::get),
-                            added = "$selectedId|$mediaId" in slice.done.added,
+                            added = "$selectedId|$mediaId" in slice.added,
                         )
                     }
                 }
@@ -245,6 +253,7 @@ internal class InboxPlaylistViewModel(
         val activeForSelected = slice.active?.takeIf { it.entryId == entryId && it.profileId == selectedId }
         val checkedCount = activeForSelected?.done ?: (match?.checkedCount ?: 0)
         val total = playlist.tracks.size
+        val here = selectedId?.let { InboxPlaylistOn(entryId, it) }
         InboxPlaylistPageState.Content(
             entry = entry,
             playlist = playlist,
@@ -256,8 +265,8 @@ internal class InboxPlaylistViewModel(
             totalTracks = total,
             remainingUnchecked = (total - checkedCount).coerceAtLeast(0),
             activeProgress = activeForSelected,
-            saving = slice.saving,
-            saved = matched.isNotEmpty() && slice.done.saved[selectedId] == matched.map { it.trackId.toString() },
+            saving = slice.saves.tapped || here in slice.saves.making,
+            saved = matched.isNotEmpty() && slice.saves.made[here] == matched.map { it.trackId },
             original = original?.let(::originalUi),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxPlaylistPageState.Loading)
@@ -315,12 +324,10 @@ internal class InboxPlaylistViewModel(
         val profileId = currentProfileId() ?: return
         if (_saving.value) return
         _saving.value = true
-        viewModelScope.launch {
+        // The page may be left meanwhile: how it went is said wherever the listener is by then.
+        container.backgroundScope.launch {
             try {
-                val songs = (uiState.value as? InboxPlaylistPageState.Content)?.matched.orEmpty().map { it.trackId.toString() }
-                if (InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId)) {
-                    done.update { it.copy(saved = it.saved + (profileId to songs)) }
-                }
+                InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId)
             } finally {
                 _saving.value = false
             }
@@ -331,12 +338,12 @@ internal class InboxPlaylistViewModel(
     fun addSong(row: InboxPlaylistMatchedRow) {
         val key = "${currentProfileId() ?: return}|${row.trackId}"
         val profileId = key.substringBefore('|')
-        if (key in done.value.added) return
+        if (key in addedSongs.value) return
         // Said at once, taken back if it didn't go through.
-        done.update { it.copy(added = it.added + key) }
+        addedSongs.update { it + key }
         viewModelScope.launch {
             container.inboxCoordinator.addSong(profileId, row.trackId).onFailure {
-                done.update { it.copy(added = it.added - key) }
+                addedSongs.update { it - key }
                 container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
             }
         }
@@ -405,7 +412,7 @@ internal class InboxPlaylistViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _replaceSearch.value = _replaceSearch.value?.copy(loading = false, failed = true)
+                _replaceSearch.value = _replaceSearch.value?.copy(results = emptyList(), loading = false, failed = true)
             }
         }
     }

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -157,7 +158,8 @@ fun RatingSlider(
     // Read in draw: the finger and the fill's spring redraw the bar without recomposing it.
     val ratedFraction = ratingFillFraction(shownRating)
     val fill = remember { RatingFill(ratedFraction) }
-    val fillSpec = YoinMotion.spatialSpring<Float>()
+    // The fill is a share of the bar: at the default threshold the last 1 % (several pixels) would drop at once.
+    val fillSpec = YoinMotion.spatialSpring(visibilityThreshold = 0.001f)
     // While a finger holds the fill, the rating it sets doesn't move it.
     val handHeld = fill.held
     SideEffect { if (!handHeld) fill.rest(ratedFraction) }
@@ -181,6 +183,8 @@ fun RatingSlider(
             trackDimensionPx <= 1 || with(density) { ratingLabelFits(trackDimensionPx.toDp(), isVertical) }
         }
     }
+    // Read here, not in draw: whether this composition knew the bar's length.
+    val measured = remember { derivedStateOf { trackDimensionPx > 1 } }.value
 
     fun snap(fraction: Float): Float = (fraction * 100).roundToInt().coerceIn(0, 100) / 10f
 
@@ -351,11 +355,14 @@ fun RatingSlider(
         // in) on the effects spring instead of popping.
         val lastLabel = remember { mutableStateOf("") }
         SideEffect { if (label != null) lastLabel.value = label }
-        val labelAlpha by animateFloatAsState(
-            targetValue = if (label != null && (labelRoom || held)) 1f else 0f,
-            animationSpec = YoinMotion.defaultEffectsSpec(),
-            label = "ratingLabelAlpha",
-        )
+        val labelAlpha by key(measured) {
+            // Anew once the bar has its length: a short bar comes up without its number, it doesn't fade out.
+            animateFloatAsState(
+                targetValue = if (label != null && (labelRoom || held)) 1f else 0f,
+                animationSpec = YoinMotion.defaultEffectsSpec(),
+                label = "ratingLabelAlpha",
+            )
+        }
         // Horizontal and unrated: a hint at the start, so the empty track reads as something to set.
         if (unratedHint != null && !isVertical) {
             Text(
@@ -407,7 +414,10 @@ fun RatingSlider(
                 maxLines = 1,
                 softWrap = false,
                 textAlign = if (labelEndPadding != null) TextAlign.End else TextAlign.Unspecified,
-                modifier = Modifier.widthIn(min = 36.dp),
+                modifier = Modifier
+                    .widthIn(min = 36.dp)
+                    // The first frame is composed before the bar has its length and drawn after: ask again.
+                    .drawWithContent { if (measured || labelRoom) drawContent() },
             )
         }
     }

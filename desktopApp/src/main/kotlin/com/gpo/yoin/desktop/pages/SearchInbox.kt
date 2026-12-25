@@ -24,7 +24,7 @@ import com.gpo.yoin.desktop.app.revealInInbox
 import com.gpo.yoin.desktop.data.InboxEntries
 import com.gpo.yoin.desktop.data.InboxEntryRecord
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.shell.desktopClickable
 import com.gpo.yoin.shared.search.SearchFragment
 import com.gpo.yoin.symbols.YoinSymbols

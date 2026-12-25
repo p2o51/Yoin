@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,8 +31,12 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
+import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.ui.component.toComposePath
 import kotlin.math.PI
@@ -43,12 +48,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** Whether something fills the window over the Inbox (Now Playing): what moves here without end rests meanwhile. */
+internal val LocalInboxCovered = compositionLocalOf<() -> Boolean> { { false } }
+
 /** The empty Inbox's drawing ([InboxEmptyArt]). */
 internal const val InboxEmptyTag = "inboxEmpty"
 
 /**
  * An empty Inbox: one cover with nobody's name on it, a sun over slow water, on a shape that keeps turning into the
- * next kind's. No words. It grows out of where the last piece was, and turns into the first that comes. [onSeen]: whether
+ * next kind's. No words but for a screen reader. It grows out of where the last piece was, and turns into the first that comes. [onSeen]: whether
  * any of it is still there to see; what belongs under the wall waits for that.
  */
 @Composable
@@ -79,10 +87,11 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
     var time by remember { mutableFloatStateOf(StillTime) }
     var turn by remember { mutableIntStateOf(0) }
     val turning = remember { Animatable(0f) }
-    if (!still) {
+    if (!still && !LocalInboxCovered.current()) {
         LaunchedEffect(Unit) {
+            val from = time
             val start = withInfiniteAnimationFrameNanos { it }
-            while (true) withInfiniteAnimationFrameNanos { time = StillTime + (it - start) / 1e9f }
+            while (true) withInfiniteAnimationFrameNanos { time = from + (it - start) / 1e9f }
         }
         LaunchedEffect(Unit) {
             while (true) {
@@ -114,7 +123,8 @@ internal fun InboxEmptyArt(shown: Boolean, stage: InboxStage, springs: InboxSpri
             )
         }
     }
-    Canvas(modifier.testTag(InboxEmptyTag)) {
+    val words = stringResource(R.string.inbox_empty)
+    Canvas(modifier.testTag(InboxEmptyTag).semantics { if (shown) contentDescription = words }) {
         val p = there.value
         if (p < Unseen) return@Canvas
         val full = min(if (size.width >= 600.dp.toPx()) 320.dp.toPx() else 248.dp.toPx(), min(size.width, size.height) * 0.72f)

@@ -56,7 +56,7 @@ import com.gpo.yoin.desktop.shell.YoinShell
 import com.gpo.yoin.desktop.shell.handleShortcut
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
-import com.gpo.yoin.desktop.theme.YoinVioletSeed
+import com.gpo.yoin.ui.theme.YoinSeedArgb
 import java.awt.Dimension
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -387,16 +387,18 @@ private fun shell(app: YoinApp) = application {
     val devH = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowHeight")?.toIntOrNull()
     val fixedSize = devW != null || devH != null
     // Where the window was left, on the display it was on (Settings.windowFrames); a dev size wins and isn't kept.
-    val restored = remember {
+    val opening = remember {
         if (fixedSize) {
             null
         } else {
-            val settings = app.store.data.value.settings
-            WindowFrames.restore(settings.windowFrames, settings.windowScreen, WindowFrames.screens(), ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
+            WindowFrames.opening(app.store.data.value.settings, WindowFrames.screens(), ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
         }
     }
+    val restored = opening?.frame
     val state = rememberWindowState(
-        size = restored?.let { DpSize(it.width.dp, it.height.dp) } ?: DpSize((devW ?: 1440).dp, (devH ?: 900).dp),
+        placement = if (opening?.maximized == true) WindowPlacement.Maximized else WindowPlacement.Floating,
+        size = restored?.let { DpSize(it.width.dp, it.height.dp) }
+            ?: DpSize((devW ?: WindowFrames.DEFAULT_WIDTH).dp, (devH ?: WindowFrames.DEFAULT_HEIGHT).dp),
         position = restored?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition(Alignment.Center),
     )
     // Closing the main window hides it and the music keeps playing (as Music.app does); the Dock icon, Window › Yoin
@@ -545,7 +547,7 @@ private fun shell(app: YoinApp) = application {
         .collectAsState(app.playback.value.current?.coverUrl)
     val themeModeName by remember(app) { app.store.data.map { it.settings.themeMode }.distinctUntilChanged() }
         .collectAsState(app.store.data.value.settings.themeMode)
-    val seed = rememberCoverSeed(coverUrl) ?: YoinVioletSeed
+    val seed = rememberCoverSeed(coverUrl) ?: YoinSeedArgb
     val mode = remember(themeModeName) { runCatching { ThemeMode.valueOf(themeModeName) }.getOrDefault(ThemeMode.SYSTEM) }
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("shell.root") }
     Window(
@@ -612,13 +614,12 @@ private fun shell(app: YoinApp) = application {
                 snapshotFlow { Triple(state.position, state.size, state.placement) }
                     .debounce(600)
                     .collect { (p, size, placement) ->
-                        if (placement != WindowPlacement.Floating || state.isMinimized || p !is WindowPosition.Absolute) return@collect
+                        if (state.isMinimized || p !is WindowPosition.Absolute) return@collect
                         val frame = WindowFrame(p.x.value.roundToInt(), p.y.value.roundToInt(), size.width.value.roundToInt(), size.height.value.roundToInt())
                         val settings = app.store.data.value.settings
-                        WindowFrames.remember(settings.windowFrames, frame, WindowFrames.screens())?.let { (frames, screen) ->
-                            if (frames != settings.windowFrames || screen != settings.windowScreen) {
-                                app.store.settings { it.copy(windowFrames = frames, windowScreen = screen) }
-                            }
+                        val screens = WindowFrames.screens()
+                        if (WindowFrames.settled(settings, frame, placement, screens) != settings) {
+                            app.store.settings { WindowFrames.settled(it, frame, placement, screens) }
                         }
                     }
             }

@@ -38,3 +38,6 @@ sealed interface YoinRoute : NavKey {
 
 /** The two main content sections selectable via the Button Group. */
 enum class YoinSection { HOME, LIBRARY }
+
+/** Whether [route] is the page on show. */
+internal fun List<NavKey>.endsWith(route: NavKey): Boolean = lastOrNull() == route

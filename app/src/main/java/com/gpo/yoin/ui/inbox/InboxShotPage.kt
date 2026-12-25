@@ -185,56 +185,76 @@ internal fun BoxScope.InboxShotPage(
         },
         contentAlignment = Alignment.TopCenter,
     ) {
-        val cover = places()?.cover ?: TileMost
-        Row(Modifier.horizontalScroll(scroll).padding(horizontal = 16.dp)) {
-            repeat(tiles) { i ->
-                key(i) {
-                    if (i > 0) Box(Modifier.width(TileGap.dp))
-                    Tile(state, shot.hits.getOrNull(i)?.let { song(it) }, i, cover)
-                }
-            }
-        }
-        val nothing = tiles == 0
-        val said = remember { Animatable(0f) }
-        LaunchedEffect(nothing) { if (state.reduced) said.snapTo(if (nothing) 1f else 0f) else said.animateTo(if (nothing) 1f else 0f, AddSprings.move()) }
-        if (nothing || said.value > .01f) {
-            val haptics = rememberYoinHaptics()
-            Row(
-                Modifier
-                    .graphicsLayer {
-                        alpha = ramp(.1f, .9f, said.value)
-                        translationY = (1f - said.value) * 16.dp.toPx()
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.TopCenter) {
+                val cover = places()?.cover ?: TileMost
+                Row(Modifier.horizontalScroll(scroll).padding(horizontal = 16.dp)) {
+                    repeat(tiles) { i ->
+                        key(i) {
+                            if (i > 0) Box(Modifier.width(TileGap.dp))
+                            Tile(state, shot.hits.getOrNull(i)?.let { song(it) }, i, cover)
+                        }
                     }
-                    .clip(CircleShape)
-                    .then(
-                        if (shot.failed) {
-                            Modifier.handPointer().clickable(role = Role.Button) {
-                                haptics.performClick()
-                                onRetry()
+                }
+                val nothing = tiles == 0
+                val said = remember { Animatable(0f) }
+                LaunchedEffect(nothing) { if (state.reduced) said.snapTo(if (nothing) 1f else 0f) else said.animateTo(if (nothing) 1f else 0f, AddSprings.move()) }
+                if (nothing || said.value > .01f) {
+                    val haptics = rememberYoinHaptics()
+                    Row(
+                        Modifier
+                            .graphicsLayer {
+                                alpha = ramp(.1f, .9f, said.value)
+                                translationY = (1f - said.value) * 16.dp.toPx()
                             }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(if (shot.failed) R.string.inbox_file_offline else R.string.inbox_add_text_none),
-                    style = type.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (shot.failed) {
-                    androidx.compose.material3.Icon(
-                        YoinSymbols.Refresh,
-                        contentDescription = stringResource(R.string.inbox_identify_retry),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 12.dp).size(24.dp),
-                    )
+                            .clip(CircleShape)
+                            .then(
+                                if (shot.failed) {
+                                    Modifier.handPointer().clickable(role = Role.Button) {
+                                        haptics.performClick()
+                                        onRetry()
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(if (shot.failed) shot.failedWords() else R.string.inbox_add_text_none),
+                            style = type.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (shot.failed) {
+                            androidx.compose.material3.Icon(
+                                YoinSymbols.Refresh,
+                                contentDescription = stringResource(R.string.inbox_identify_retry),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 12.dp).size(24.dp),
+                            )
+                        }
+                    }
                 }
             }
+            if (shot.textSent && !shot.looking) TextSent()
         }
+    }
+}
+
+/** The words read off the photo went to the AI service in Settings, said as a kept picture's page says it. */
+@Composable
+private fun TextSent() {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(YoinSymbols.Send, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
+        Text(
+            stringResource(R.string.inbox_image_privacy_cloud),
+            style = MaterialTheme.typography.labelMedium,
+            color = ink,
+            modifier = Modifier.padding(start = 6.dp),
+        )
     }
 }
 

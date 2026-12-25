@@ -19,5 +19,9 @@ gradlePlugin {
             id = "yoin.musickit-relro"
             implementationClass = "MusicKitRelroPlugin"
         }
+        register("uiText") {
+            id = "yoin.ui-text"
+            implementationClass = "UiTextPlugin"
+        }
     }
 }

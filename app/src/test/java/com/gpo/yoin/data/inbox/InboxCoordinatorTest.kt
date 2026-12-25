@@ -73,8 +73,10 @@ class InboxCoordinatorTest {
         accounts = object : InboxAccounts {
             override suspend fun profiles(): List<Profile> = profiles
             override fun activeProfileId(): String = "sp"
-            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
-                block(if (profileId == "sp") spotify else navidrome)
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? {
+                answers?.await()
+                return block(if (profileId == "sp") spotify else navidrome)
+            }
         },
         matcher = InboxMatcher(),
         writer = InboxLibraryWriter { profileId, kind, id ->
@@ -215,6 +217,9 @@ class InboxCoordinatorTest {
         return id
     }
 
+    /** The accounts answer once this is done; null: at once. */
+    private var answers: CompletableDeferred<Unit>? = null
+
     private fun aService(added: Result<String?> = Result.success(null)) {
         spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist)
         spotify.fakeWriteActions.addTracksResult = added
@@ -286,6 +291,64 @@ class InboxCoordinatorTest {
     }
 
     @Test
+    fun should_putTheRestIntoTheSamePlaylist_when_oneCutShortIsAskedForAgain() = runTest(StandardTestDispatcher()) {
+        aService(added = Result.failure(IllegalStateException("offline")))
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+        val on = InboxPlaylistOn(id, "sp")
+
+        assertFalse(coordinator.savePlaylist(id, "sp").getOrThrow().whole)
+        assertEquals("not made, as far as the page goes", null, coordinator.made.value[on])
+
+        // Back online: another create would answer with another playlist.
+        aService()
+        spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist.copy(id = MediaId.spotify("second")))
+        spotify.fakeLibrary.playlists = listOf(testPlaylist)
+        assertEquals(InboxPlaylistSaved("sp", "Weekend", added = 2, requested = 2), coordinator.savePlaylist(id, "sp").getOrThrow())
+
+        assertEquals(testPlaylist.id, spotify.fakeWriteActions.lastAddPlaylistId)
+        assertEquals(listOf(MediaId.spotify("t0"), MediaId.spotify("t1")), spotify.fakeWriteActions.lastAddedTracks)
+        assertEquals(listOf(MediaId.spotify("t0"), MediaId.spotify("t1")), coordinator.made.value[on])
+    }
+
+    @Test
+    fun should_makeItAnew_when_theOneCutShortWasDeletedMeanwhile() = runTest(StandardTestDispatcher()) {
+        aService(added = Result.failure(IllegalStateException("offline")))
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+        coordinator.savePlaylist(id, "sp")
+
+        aService()
+        spotify.fakeWriteActions.createPlaylistResult = Result.success(testPlaylist.copy(id = MediaId.spotify("second")))
+        spotify.fakeLibrary.playlists = emptyList()
+        assertTrue(coordinator.savePlaylist(id, "sp").getOrThrow().whole)
+
+        assertEquals(MediaId.spotify("second"), spotify.fakeWriteActions.lastAddPlaylistId)
+    }
+
+    @Test
+    fun should_knowThePlaylistWasMade_when_thePageWasLeftMeanwhile() = runTest(StandardTestDispatcher()) {
+        aService()
+        val coordinator = coordinator(HeldInMemory())
+        val id = aPlaylist()
+        val on = InboxPlaylistOn(id, "sp")
+        val made = mutableListOf<String>()
+        backgroundScope.launch { coordinator.playlistsMade.collect { made += it } }
+        runCurrent()
+
+        // The page's own scope, gone before the account has answered.
+        val answer = CompletableDeferred<Unit>().also { answers = it }
+        val page = launch { coordinator.savePlaylist(id, "sp") }
+        soon { on in coordinator.making.value }
+        page.cancel()
+        answer.complete(Unit)
+
+        soon { coordinator.made.value[on] != null }
+        assertTrue(coordinator.making.value.isEmpty())
+        soon { made == listOf("sp") }
+    }
+
+    @Test
     fun should_keepTheEntryOnTheList_when_itIsAddedAgainWhileItsAddIsHeld() = runTest(StandardTestDispatcher()) {
         val held = HeldInMemory()
         val coordinator = coordinator(held)
@@ -314,6 +377,26 @@ class InboxCoordinatorTest {
 
         assertTrue(add.result.await()!!.isFailure)
         assertEquals(1, repository.items.first().size)
+    }
+
+    @Test
+    fun should_putTheEntryBack_when_itsMatchGoesWhileItsAddIsHeld() = runTest(StandardTestDispatcher()) {
+        val held = HeldInMemory()
+        val coordinator = coordinator(held)
+        val id = coordinator.addFound()
+        val add = coordinator.addWithUndo(id, undoMs = 5_000_000)
+        soon { repository.items.first().isEmpty() }
+
+        // 识别 gave it another name meanwhile: what the account had for the old one is forgotten.
+        assertTrue(repository.rename(id, "Another Song", "Someone Else"))
+        add.settle()
+        soon { add.result.isCompleted }
+
+        assertTrue(add.result.await()!!.isFailure)
+        assertTrue(writes.isEmpty())
+        assertEquals(listOf(id), repository.items.first().map { it.entry.id })
+        assertTrue(held.kept.isEmpty())
+        assertTrue(coordinator.adding.value.isEmpty())
     }
 
     @Test

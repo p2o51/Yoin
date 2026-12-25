@@ -51,6 +51,7 @@ internal class InboxSprings(
      * usual end, a hundredth of its way, would let the piece jump the last few pixels home.
      */
     val share: FiniteAnimationSpec<Float> = (place as? SpringSpec<Float>)
+        // motion-allow: the same spring with a finer stop, for a value that runs 0 to 1 across the wall
         ?.let { SpringSpec(it.dampingRatio, it.stiffness, visibilityThreshold = 0.0008f) } ?: place
 }
 

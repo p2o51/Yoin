@@ -12,12 +12,17 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,9 +71,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.lifecycle.ViewModelProvider
@@ -78,12 +85,16 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.remote.applemusic.YoinTokenService
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyOAuthContract
+import com.gpo.yoin.symbols.LocalSymbolMotion
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.symbols.rememberExpandSymbolPainter
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressiveTextField
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.landing.guide.AppleMusicSignInWithGuide
 import com.gpo.yoin.ui.landing.guide.ConnectGuide
@@ -175,7 +186,7 @@ private fun ServiceHeader(service: SetupService) {
 /** The step's main button in the service's colour; spins while busy, settles into "Connected". */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ServiceCta(
+internal fun ServiceCta(
     service: SetupService,
     @StringRes label: Int,
     busyLabel: String?,
@@ -202,31 +213,84 @@ private fun ServiceCta(
             .height(56.dp)
             .handPointer(),
     ) {
-        when {
-            done -> {
-                Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.landing_connected), style = MaterialTheme.typography.titleSmall)
+        ServiceCtaContent(label = label, busyLabel = busyLabel, done = done)
+    }
+}
+
+/** What the button says, on its centre line: label, spinner and "Connected" one after the other, with its colour. */
+@Composable
+private fun ServiceCtaContent(@StringRes label: Int, busyLabel: String?, done: Boolean) {
+    val textStyle = MaterialTheme.typography.titleSmall
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val textRoom = YoinMotion.spatialSpring(IntSize.VisibilityThreshold, role = YoinMotionRole.Standard)
+    AnimatedContent(
+        targetState = when {
+            done -> CtaFace.Done
+            busyLabel != null -> CtaFace.Busy(busyLabel)
+            else -> CtaFace.Idle(label)
+        },
+        // The spinner turns on through "Reaching…" and "Connecting…": only its words change.
+        contentKey = { it::class },
+        transitionSpec = {
+            YoinMotion.outThenIn(CtaWordsMs)
+        },
+        contentAlignment = Alignment.Center,
+        label = "ctaFace",
+    ) { face ->
+        Row(modifier = silentLeaving(), verticalAlignment = Alignment.CenterVertically) {
+            when (face) {
+                CtaFace.Done -> {
+                    Icon(YoinSymbols.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.landing_connected), style = textStyle)
+                }
+                is CtaFace.Busy -> {
+                    YoinLoadingIndicator(size = 24.dp)
+                    Spacer(Modifier.width(10.dp))
+                    AnimatedContent(
+                        targetState = face.label,
+                        transitionSpec = {
+                            YoinMotion.outThenIn(CtaWordsMs) using
+                                if (reduced) null else SizeTransform(clip = false) { _, _ -> textRoom }
+                        },
+                        contentAlignment = Alignment.CenterStart,
+                        label = "ctaBusyLabel",
+                    ) { words -> Text(words, style = textStyle, modifier = silentLeaving()) }
+                }
+                is CtaFace.Idle -> Text(stringResource(face.label), style = textStyle)
             }
-            busyLabel != null -> {
-                YoinLoadingIndicator(size = 24.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(busyLabel, style = MaterialTheme.typography.titleSmall)
-            }
-            else -> Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
 
+/** Words on their way out: a screen reader hears only the ones coming in. */
+private fun AnimatedContentScope.silentLeaving(): Modifier =
+    if (transition.targetState == EnterExitState.PostExit) Modifier.clearAndSetSemantics { } else Modifier
+
+private const val CtaWordsMs = 160
+
+private sealed interface CtaFace {
+    data class Idle(@param:StringRes val label: Int) : CtaFace
+
+    data class Busy(val label: String) : CtaFace
+
+    data object Done : CtaFace
+}
+
 @Composable
 internal fun ErrorLine(text: String?) {
+    // The words stay while the line folds away.
+    var last by remember { mutableStateOf(text) }
+    if (text != null) last = text
+    // The room's edge would cut the words: they come once it has opened, and are gone before it closes over them.
+    val words = remember { YoinMotion.outThenIn(CtaWordsMs) }
     AnimatedVisibility(
         visible = text != null,
-        enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
-        exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + shrinkVertically(YoinMotion.defaultSpatialSpec()),
+        enter = words.targetContentEnter + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
+        exit = words.initialContentExit + YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
     ) {
         Text(
-            text = text.orEmpty(),
+            text = last.orEmpty(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
@@ -307,11 +371,7 @@ internal fun SubsonicConnectScene(
         ServiceCta(
             service = SetupService.Subsonic,
             label = R.string.settings_setup_connect,
-            busyLabel = when (status) {
-                SubsonicStatus.Testing -> stringResource(R.string.settings_setup_reaching)
-                SubsonicStatus.Saving -> stringResource(R.string.settings_setup_connecting)
-                else -> null
-            },
+            busyLabel = subsonicBusyLabel(status, connecting)?.let { stringResource(it) },
             done = connected,
             onClick = {
                 connecting = true
@@ -319,6 +379,16 @@ internal fun SubsonicConnectScene(
             },
         )
     }
+}
+
+/** What the button says while it works; null when it waits for a tap. */
+@StringRes
+internal fun subsonicBusyLabel(status: SubsonicStatus, connecting: Boolean): Int? = when (status) {
+    SubsonicStatus.Testing -> R.string.settings_setup_reaching
+    // Reached, and about to be saved: still the same work, so the spinner doesn't leave for a frame.
+    is SubsonicStatus.Reachable -> R.string.settings_setup_reaching.takeIf { connecting }
+    SubsonicStatus.Saving -> R.string.settings_setup_connecting
+    SubsonicStatus.Idle, is SubsonicStatus.Failed -> null
 }
 
 // ── Spotify ─────────────────────────────────────────────────────────────
@@ -423,9 +493,9 @@ internal fun SpotifyConnectScene(
             }
             AnimatedVisibility(
                 visible = pasted,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
                 exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) +
-                    shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                    YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -468,9 +538,9 @@ internal fun SpotifyConnectScene(
         )
         AnimatedVisibility(
             visible = connected && imported != null,
-            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
             exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) +
-                shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
         ) {
             imported?.let { SpotoolfyWrittenLine(it) }
         }
@@ -549,7 +619,7 @@ private fun GuideStep(number: Int, @StringRes title: Int, content: @Composable (
 
 /** Dashboard values, folded away: the guide also copies these one at a time. */
 @Composable
-private fun RedirectUris(open: Boolean, onToggle: () -> Unit) {
+internal fun RedirectUris(open: Boolean, onToggle: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceBright,
@@ -572,16 +642,21 @@ private fun RedirectUris(open: Boolean, onToggle: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
-                    imageVector = YoinSymbols.ChevronDown,
+                    // Folds over on the panel's own spring.
+                    painter = rememberExpandSymbolPainter(
+                        expanded = open,
+                        motion = LocalSymbolMotion.current.copy(
+                            spatial = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+                        ),
+                    ),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f },
                 )
             }
             AnimatedVisibility(
                 visible = open,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
-                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + shrinkVertically(YoinMotion.defaultSpatialSpec()),
+                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
             ) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -717,53 +792,33 @@ internal fun AppleConnectScene(
     LandingSceneColumn {
         ServiceHeader(SetupService.AppleMusic)
         LandingLabel(R.string.landing_apple_token)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            TokenOption(
-                title = R.string.landing_apple_yoin_title,
-                body = R.string.landing_apple_yoin_body,
-                selected = !ownService,
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
-                onClick = { ownService = false },
-            )
-            TokenOption(
-                title = R.string.landing_apple_own_title,
-                body = R.string.landing_apple_own_body,
-                selected = ownService,
-                shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = if (ownService) 4.dp else 20.dp, bottomEnd = if (ownService) 4.dp else 20.dp),
-                onClick = { ownService = true },
-            )
-            AnimatedVisibility(
-                visible = ownService,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + expandVertically(YoinMotion.defaultSpatialSpec()),
-                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + shrinkVertically(YoinMotion.defaultSpatialSpec()),
+        AppleTokenOptions(ownService = ownService, onOwnService = { ownService = it }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 20.dp, bottomEnd = 20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceBright)
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+                    .graphicsLayer { translationX = shake.value },
             ) {
-                Column(
+                ExpressiveTextField(
+                    value = ownUrl,
+                    onValueChange = { ownUrl = it },
+                    label = stringResource(R.string.settings_apple_endpoint_label),
+                    placeholder = stringResource(R.string.settings_apple_endpoint_placeholder),
+                )
+                Text(
+                    text = "developer.apple.com/programs ↗",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 20.dp, bottomEnd = 20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceBright)
-                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
-                        .graphicsLayer { translationX = shake.value },
-                ) {
-                    ExpressiveTextField(
-                        value = ownUrl,
-                        onValueChange = { ownUrl = it },
-                        label = stringResource(R.string.settings_apple_endpoint_label),
-                        placeholder = stringResource(R.string.settings_apple_endpoint_placeholder),
-                    )
-                    Text(
-                        text = "developer.apple.com/programs ↗",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(start = 6.dp, top = 8.dp)
-                            // A link: no square ripple behind the words (a pointer's wash keeps rounded corners).
-                            .pointerPressPreview(linkInteraction, shape = YoinShapeTokens.Small)
-                            .clickable(interactionSource = linkInteraction, indication = null, role = Role.Button) {
-                                uriHandler.openUri(AppleDeveloperProgramUrl)
-                            },
-                    )
-                }
+                        .padding(start = 6.dp, top = 8.dp)
+                        // A link: no square ripple behind the words (a pointer's wash keeps rounded corners).
+                        .pointerPressPreview(linkInteraction, shape = YoinShapeTokens.Small)
+                        .clickable(interactionSource = linkInteraction, indication = null, role = Role.Button) {
+                            uriHandler.openUri(AppleDeveloperProgramUrl)
+                        },
+                )
             }
         }
         Row(
@@ -795,6 +850,49 @@ internal fun AppleConnectScene(
                 vm.connect(endpoint)
             },
         )
+    }
+}
+
+/** Whose token service: Yoin's, or the user's own, whose fields ([ownPanel]) open under it. */
+@Composable
+internal fun AppleTokenOptions(
+    ownService: Boolean,
+    onOwnService: (Boolean) -> Unit,
+    ownPanel: @Composable () -> Unit,
+) {
+    // The lower option's foot squares off as the panel opens under it, on the panel's spring.
+    val foot by animateDpAsState(
+        targetValue = if (ownService) 4.dp else 20.dp,
+        animationSpec = if (LocalMotionProfile.current == MotionProfile.AdaptiveReduced) {
+            snap()
+        } else {
+            YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard)
+        },
+        label = "tokenFoot",
+    )
+    val footCorner = foot.coerceAtLeast(0.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        TokenOption(
+            title = R.string.landing_apple_yoin_title,
+            body = R.string.landing_apple_yoin_body,
+            selected = !ownService,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
+            onClick = { onOwnService(false) },
+        )
+        TokenOption(
+            title = R.string.landing_apple_own_title,
+            body = R.string.landing_apple_own_body,
+            selected = ownService,
+            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = footCorner, bottomEnd = footCorner),
+            onClick = { onOwnService(true) },
+        )
+        AnimatedVisibility(
+            visible = ownService,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.expandVertically(role = YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast) + YoinMotion.shrinkVertically(role = YoinMotionRole.Standard),
+        ) {
+            ownPanel()
+        }
     }
 }
 

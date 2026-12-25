@@ -21,6 +21,9 @@ interface LibraryScrollIndex {
     /** Sections over a list in Recents' order, one last-seen time per item ([LibraryIndex.recents]). */
     fun recents(lastSeenMs: List<Long?>, nowMs: Long): List<FastScrollSection>
 
+    /** Gets the alphabet ready ahead of the first [alphabetical]; slow, so off the main thread. */
+    fun prepare() = Unit
+
     companion object {
         /** The platform's ICU in the app's language: the process locale, as [libraryNameOrder] reads it. */
         fun icu(locale: Locale = Locale.getDefault()): LibraryScrollIndex = IcuLibraryScrollIndex(locale)
@@ -38,6 +41,8 @@ private class IcuLibraryScrollIndex(private val locale: Locale) : LibraryScrollI
         ignoredArticles = ignoredArticles,
         locale = locale
     )
+
+    override fun prepare() = LibraryIndex.prepare(locale)
 
     override fun timeline(datesMs: List<Long?>): List<FastScrollSection> = LibraryIndex.timeline(datesMs, locale)
 

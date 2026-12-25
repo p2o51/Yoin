@@ -3,7 +3,6 @@ package com.gpo.yoin.ui.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -143,7 +142,6 @@ private const val ArmStaggerMs = 70L
 private const val ExitAtMs = 950L
 private const val TitleAfterExitMs = 100L
 private const val GreetingAfterTitleMs = 80L
-private val BloomSpring = spring<Float>(dampingRatio = 0.55f, stiffness = 260f)
 
 // After the splash's mark lands here, the open mark holds this long before it spins away (the bloom
 // already happened on the splash; the bloom path holds about as long after its arms settle).
@@ -215,7 +213,7 @@ private suspend fun playHomeIntro(
             intro.arms.forEachIndexed { i, arm ->
                 launch {
                     delay(i * ArmStaggerMs)
-                    arm.animateTo(1f, BloomSpring)
+                    arm.animateTo(1f, YoinMotion.homeIntroBloomSpring())
                 }
             }
             delay(ExitAtMs)

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -75,6 +76,8 @@ class InboxPaneEmptyStateTest {
         state = InboxUiState(rows = emptyList(), loaded = true)
         rule.waitForIdle()
         rule.onNodeWithTag(InboxEmptyTag).assertExists()
+        // The drawing has no words on it: a screen reader is told.
+        rule.onNodeWithTag(InboxEmptyTag).assertContentDescriptionEquals(context.getString(R.string.inbox_empty))
     }
 
     @Test

@@ -41,8 +41,8 @@ sealed interface InboxSight {
 
 /**
  * The picture the panel holds: a photo just taken, or the one picked. Nothing of it is kept until 保存 ([saving]);
- * [hits] are the songs and albums found on it so far, [looking] while there may be more, [failed] when the names on it
- * couldn't be looked for (offline).
+ * [hits] are the songs and albums found on it so far, [looking] while there may be more, [failed] when its words
+ * couldn't be read or the names in them looked for ([unread]: which).
  */
 @Immutable
 class InboxShot(
@@ -59,6 +59,12 @@ class InboxShot(
     /** Deletes the photo's file; nothing for a picked picture. */
     internal val discard: () -> Unit = {},
 ) {
+    /** Its words went to the AI service in Settings, which picked the songs' names out of them. */
+    val textSent: Boolean get() = look?.textSent == true
+
+    /** Why its words weren't read; null when they were, and the names in them couldn't be looked for. */
+    val unread: InboxImages.Unread? get() = look?.unread
+
     internal fun copy(
         hits: List<InboxHitUi> = this.hits,
         looking: Boolean = this.looking,

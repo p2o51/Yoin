@@ -30,6 +30,7 @@ import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuRowItem
@@ -80,7 +81,7 @@ internal fun AboutEntrySheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             if (!sheetState.isVisible) onDismissRequest()
         }
     }

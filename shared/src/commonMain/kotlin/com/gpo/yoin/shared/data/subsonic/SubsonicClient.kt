@@ -197,6 +197,17 @@ class SubsonicClient private constructor(
         return body.searchResult3?.toSearchResult() ?: SearchResult(emptyList(), emptyList(), emptyList())
     }
 
+    /** `search3` for songs only: [songCount] of them from [songOffset] on. */
+    @Throws(SubsonicException::class, CancellationException::class)
+    suspend fun searchSongs(query: String, songCount: Int, songOffset: Int): List<SongInfo> = call(
+        "search3",
+        "query" to query,
+        "artistCount" to "0",
+        "albumCount" to "0",
+        "songCount" to songCount.toString(),
+        "songOffset" to songOffset.toString(),
+    ).searchResult3?.toSearchResult()?.songs.orEmpty()
+
     @Throws(SubsonicException::class, CancellationException::class)
     suspend fun getStarred2(): Starred =
         call("getStarred2").starred2?.toStarred() ?: Starred(emptyList(), emptyList(), emptyList())

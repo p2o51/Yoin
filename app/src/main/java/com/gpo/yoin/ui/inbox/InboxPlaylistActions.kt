@@ -46,7 +46,8 @@ internal object InboxPlaylistActions {
         }
         val source = withTimeoutOrNull(SWITCH_WAIT_MS) {
             profileManager.activeSource.first { it != null && profileManager.activeProfileId.value == profileId }
-        } ?: profileManager.activeSource.value ?: run {
+        } ?: run {
+            // The switch didn't go through: these songs aren't the account's still in use.
             container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_playlist_play_failed)))
             return false
         }
@@ -67,23 +68,28 @@ internal object InboxPlaylistActions {
 
     /**
      * Creates a same-named playlist on [profileId] holding all currently matched/picked tracks of
-     * Inbox playlist [entryId], posting an [AppNotice] with the outcome. Whether all of them are in it.
+     * Inbox playlist [entryId], posting an [AppNotice] with the outcome. Not for a page's own scope: left while the
+     * service works, the page would take the outcome with it.
      */
     suspend fun saveAsPlaylist(
         container: AppContainer,
         entryId: String,
         profileId: String,
-    ): Boolean {
+    ) {
         val saved = container.inboxCoordinator.savePlaylist(entryId, profileId).getOrElse {
             container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_playlist_save_failed)))
-            return false
+            return
         }
         val profile = container.profileManager.profiles.first().firstOrNull { it.id == profileId }
         container.appNotices.post(savedNotice(saved, profile?.let { it.displayName.ifBlank { it.provider } }.orEmpty()))
-        return saved.whole
     }
 
-    /** What was made, where, and with how many songs. */
-    fun savedNotice(saved: InboxPlaylistSaved, account: String): AppNotice =
-        AppNotice(UiText.Res(R.string.inbox_playlist_saved, listOf(account, saved.title, saved.added)))
+    /** What was made, where, and with how many songs; none in it is not saved. */
+    fun savedNotice(saved: InboxPlaylistSaved, account: String): AppNotice = AppNotice(
+        if (saved.added == 0) {
+            UiText.Res(R.string.inbox_playlist_save_failed)
+        } else {
+            UiText.Res(R.string.inbox_playlist_saved, listOf(account, saved.title, saved.added))
+        },
+    )
 }

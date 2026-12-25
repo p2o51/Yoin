@@ -58,6 +58,15 @@ interface MusicLibrary {
      */
     fun songPager(): SongPager = SongPager.once { songs(Int.MAX_VALUE) }
 
+    /**
+     * The service can look its library's songs up by name ([songSearch]). Where it can't, the Songs view's filter reads
+     * the rest of [songPager].
+     */
+    val findsSongs: Boolean get() = false
+
+    /** The library's songs [query] names, as the service finds them; only where [findsSongs]. */
+    fun songSearch(query: String): SongPager = throw UnsupportedOperationException("No song search on $source")
+
     /** A playable song again from what the library cache kept (Subsonic: its stream URL with this account's auth). */
     fun restoreTrack(track: com.gpo.yoin.desktop.player.DesktopTrack): com.gpo.yoin.desktop.player.DesktopTrack = track
 
@@ -75,7 +84,10 @@ interface MusicLibrary {
     suspend fun artist(id: String): ArtistPage
     suspend fun search(query: String): SearchHits
 
-    /** The service's own lyrics for [track]; null when it has none (the app then asks :shared's providers). */
+    /** Page [page] of [query]'s [kind] rows alone (0 = the ones [search] gave), where [SearchHits.more] says there are more. */
+    suspend fun searchMore(query: String, kind: ItemKind, page: Int): SearchHits = SearchHits()
+
+    /** The service's own lyrics for [track]; null when it has none (the app then asks :shared's providers). Throws when it can't be reached. */
     suspend fun lyrics(track: TrackItem): Lyrics?
 
     // ---- scores and hearts (Android `MusicWriteActions`; a service without one throws UnsupportedOperationException)
@@ -192,6 +204,28 @@ interface SongPager {
                 return read().also { reachedEnd = true }
             }
         }
+    }
+}
+
+/** A search's songs, [pageSize] at a time by offset ([load]); a song comes once. */
+class SongSearchPager(
+    private val pageSize: Int = 200,
+    private val load: suspend (offset: Int, count: Int) -> List<TrackItem>,
+) : SongPager {
+    private var offset = 0
+    private val seen = HashSet<String>()
+
+    override var reachedEnd = false
+        private set
+
+    override suspend fun next(): List<TrackItem> {
+        if (reachedEnd) return emptyList()
+        val page = load(offset, pageSize)
+        offset += page.size
+        val fresh = page.filter { seen.add(it.key) }
+        // A short page is the last one; a full one with nothing new is from a server that ignores the offset.
+        reachedEnd = page.size < pageSize || fresh.isEmpty()
+        return fresh
     }
 }
 

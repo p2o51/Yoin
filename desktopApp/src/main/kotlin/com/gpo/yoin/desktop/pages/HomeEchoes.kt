@@ -70,8 +70,9 @@ import com.gpo.yoin.desktop.data.MacEchoes
 import com.gpo.yoin.desktop.data.RediscoverItem
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.echoes_also_today
 import com.gpo.yoin.desktop.res.echoes_name
@@ -250,12 +251,12 @@ private fun EchoesCards(app: YoinApp, echoes: HomeEchoes, title: String, width: 
                         PageDots(pager, cards.size)
                         RoundKey(
                             YoinSymbols.ChevronLeft, stringResource(Res.string.bar_previous),
-                            { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
+                            { scope.launch { pager.turnTo((pager.currentPage - 1).coerceAtLeast(0)) } },
                             Modifier.testTag(EchoesTags.PREV), enabled = pager.currentPage > 0, size = 32.dp, iconSize = 18.dp,
                         )
                         RoundKey(
                             YoinSymbols.ChevronRight, stringResource(Res.string.bar_next),
-                            { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(cards.size - 1)) } },
+                            { scope.launch { pager.turnTo((pager.currentPage + 1).coerceAtMost(cards.size - 1)) } },
                             Modifier.testTag(EchoesTags.NEXT), enabled = pager.currentPage < cards.size - 1, size = 32.dp, iconSize = 18.dp,
                         )
                     }
@@ -278,6 +279,10 @@ private fun EchoesCards(app: YoinApp, echoes: HomeEchoes, title: String, width: 
         }
     }
 }
+
+/** ‹ / ›: the desktop's own movement; Reduce motion shows the page at once. */
+private suspend fun PagerState.turnTo(page: Int) =
+    if (YoinMotion.reduced) scrollToPage(page) else animateScrollToPage(page, animationSpec = YoinMotion.spatialSpring())
 
 @Composable
 private fun PageDots(state: PagerState, count: Int) {
@@ -365,10 +370,10 @@ private fun EchoBigCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val backdrop = rememberBackdropColors(coverUrl)
-    val container = lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, backdrop.base, 0.32f)
+    val container = lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, backdrop.baseColor, 0.32f)
     val content = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val ink = backdrop.base.readableOn(container, content)
+    val ink = backdrop.baseColor.readableOn(container, content)
     val scope = rememberCoroutineScope()
     val labels = menuLabels()
     val album = albumItem(app, card.album, card.title, card.byline, coverUrl, activeAccountId)
@@ -407,7 +412,7 @@ private fun EchoBigCard(
                         EchoQuote(words!!, quoteLines, content)
                     }
                     Spacer(Modifier.height(16.dp))
-                    EchoCardFooter(card, backdrop.base, muted, openable) { openEcho(app, card, activeAccountId) }
+                    EchoCardFooter(card, backdrop.baseColor, muted, openable) { openEcho(app, card, activeAccountId) }
                 }
             }
         } else {
@@ -422,7 +427,7 @@ private fun EchoBigCard(
                     EchoQuote(words!!, quoteLines, content)
                 }
                 Spacer(Modifier.height(16.dp))
-                EchoCardFooter(card, backdrop.base, muted, openable) { openEcho(app, card, activeAccountId) }
+                EchoCardFooter(card, backdrop.baseColor, muted, openable) { openEcho(app, card, activeAccountId) }
             }
         }
     }
@@ -514,7 +519,7 @@ private fun EchoTile(tile: EchoTileModel, size: Dp, interaction: MutableInteract
     Column(modifier.width(size)) {
         Box(Modifier.size(size)) {
             BackdropArtwork(tile.coverUrl, if (tile.song) ItemKind.SONG else ItemKind.ALBUM, Modifier.fillMaxSize(), size = size, interactionSource = interaction)
-            EchoBandLabel(tile.band, backdrop.base, if (tile.score != null) emblem else 0.dp, Modifier.fillMaxSize())
+            EchoBandLabel(tile.band, backdrop.baseColor, if (tile.score != null) emblem else 0.dp, Modifier.fillMaxSize())
             tile.score?.let { ScoreCookie(it, Modifier.align(Alignment.TopEnd).offset(x = 4.dp), size = emblem) }
         }
         Spacer(Modifier.height(6.dp))

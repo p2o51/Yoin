@@ -39,16 +39,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.SwapWords
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.formatNotePosition
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.swapFade
 import com.gpo.yoin.ui.detail.KeepAboveKeyboard
 import com.gpo.yoin.ui.detail.journalRail
 import com.gpo.yoin.ui.detail.userTextStyle
@@ -83,7 +86,7 @@ internal fun noteEditCardColors(): NoteEditCardColors {
  * One note open for editing — the note menu. Its moment, the words in the note editor (@ mentions as chips,
  * list / to-do / heading shortcuts), the formatting row, and its actions under them: Delete (Cancel for a new
  * note), Align to now with the moment it would move to (only where a playhead exists, [nowMs]), and Done.
- * [onShare] puts Share as image in the corner beside the moment.
+ * [onShare] puts Share as image in the corner beside the moment. Without [paper] the host draws the paper under it.
  *
  * The one note menu of the app: the album scrapbook's track sheet opens it in place of a note (and for a new
  * one), and a long press on a note in Now Playing opens it in a sheet (`NoteMenuSheet`). An emptied note
@@ -102,6 +105,7 @@ internal fun NoteEditCard(
     nowMs: (() -> Long)? = null,
     onAlignToNow: ((text: String, atMs: Long) -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    paper: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
     val actions = remember { BringIntoViewRequester() }
@@ -113,14 +117,12 @@ internal fun NoteEditCard(
             .fillMaxWidth()
             // The whole card (moment, formatting row, buttons) is the field, for @ mode.
             .noteEditorContainer(editor)
-            .clip(NoteEditCardShape)
-            .background(colors.paper)
-            .journalRail(colors.mark)
+            .then(if (paper) Modifier.notePaper(colors.paper, colors.mark) else Modifier)
             .padding(start = 24.dp, end = 14.dp, top = 10.dp, bottom = 12.dp),
     ) {
         if (at != null || onShare != null) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (at != null) NoteEditStamp(at, colors.mark)
+                if (at != null) SwapWords(NoteStampWords) { laidOut -> NoteEditStamp(at, colors.mark, laidOut) }
                 Spacer(Modifier.weight(1f))
                 if (onShare != null) {
                     IconButton(
@@ -137,24 +139,27 @@ internal fun NoteEditCard(
                 }
             }
         }
-        NoteMarkupField(
-            state = editor,
-            textStyle = userTextStyle(),
-            // Mentions as the note draws them once saved: in the paper's mark.
-            colors = noteEditorColors(
-                text = colors.onPaper,
-                chip = colors.mark.copy(alpha = 0.14f),
-                chipText = colors.mark,
-            ),
-            placeholder = at?.let { stringResource(R.string.detail_scrap_note_hint, it) }
-                ?: stringResource(R.string.detail_scrap_note_hint_plain),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp)
-                .focusRequester(focus),
-        )
+        SwapWords(NoteWords, Modifier.padding(top = 2.dp)) { laidOut ->
+            NoteMarkupField(
+                state = editor,
+                textStyle = userTextStyle(),
+                // Mentions as the note draws them once saved: in the paper's mark.
+                colors = noteEditorColors(
+                    text = colors.onPaper,
+                    chip = colors.mark.copy(alpha = 0.14f),
+                    chipText = colors.mark,
+                ),
+                placeholder = at?.let { stringResource(R.string.detail_scrap_note_hint, it) }
+                    ?: stringResource(R.string.detail_scrap_note_hint_plain),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus),
+                onTextLayout = laidOut,
+            )
+        }
         Box(
             modifier = Modifier
+                .swapFade()
                 .padding(top = 4.dp)
                 .fillMaxWidth()
                 .height(2.dp)
@@ -164,11 +169,13 @@ internal fun NoteEditCard(
         NoteFormatToolbar(
             state = editor,
             modifier = Modifier
+                .swapFade()
                 .padding(top = 6.dp)
                 .horizontalScroll(rememberScrollState()),
         )
         Row(
             modifier = Modifier
+                .swapFade()
                 .fillMaxWidth()
                 .padding(top = 4.dp)
                 .bringIntoViewRequester(actions),
@@ -237,7 +244,7 @@ private fun AlignToNowButton(nowMs: () -> Long, colors: NoteEditCardColors, onCl
 }
 
 @Composable
-internal fun NoteEditStamp(at: String, color: Color) {
+internal fun NoteEditStamp(at: String, color: Color, onTextLayout: (TextLayoutResult) -> Unit = {}) {
     Text(
         text = at,
         style = MaterialTheme.typography.labelMedium.copy(
@@ -247,6 +254,7 @@ internal fun NoteEditStamp(at: String, color: Color) {
             letterSpacing = 0.3.sp,
         ),
         color = color,
+        onTextLayout = onTextLayout,
     )
 }
 
@@ -264,7 +272,15 @@ private fun NoteEditButton(label: String, icon: ImageVector, container: Color, c
     }
 }
 
-private val NoteEditCardShape = RoundedCornerShape(16.dp)
+/** The paper a note is read or written on, with its rail. */
+internal fun Modifier.notePaper(paper: Color, rail: Color): Modifier =
+    clip(NoteEditCardShape).background(paper).journalRail(rail)
+
+/** What a note and its editor both have ([SwapWords]). */
+internal const val NoteStampWords = "stamp"
+internal const val NoteWords = "words"
+
+internal val NoteEditCardShape = RoundedCornerShape(16.dp)
 private val NoteEditButtonPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
 
 internal const val NoteEditShareTag = "noteEditShare"

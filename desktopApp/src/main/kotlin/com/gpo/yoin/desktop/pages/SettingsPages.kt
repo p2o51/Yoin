@@ -5,6 +5,7 @@ import com.gpo.yoin.desktop.shell.YoinButton
 import com.gpo.yoin.desktop.shell.YoinTonalButton
 import com.gpo.yoin.desktop.shell.YoinOutlinedButton
 import com.gpo.yoin.desktop.shell.handCursor
+import com.gpo.yoin.desktop.shell.reportsTyping
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,8 +48,8 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.musickit.AppleMusicAuthorization
 import com.gpo.yoin.desktop.musickit.AppleMusicTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.signin_err_keychain_win
 import com.gpo.yoin.desktop.res.settings_error_log
@@ -130,7 +130,7 @@ fun SettingsPage(app: YoinApp) {
     Column(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
-            Text(stringResource(Res.string.settings), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 12.dp))
+            Text(stringResource(Res.string.settings), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 12.dp))
         }
         // Android's grouped list (SettingsGroup): a label per group, its rows as segments; 24 dp between groups.
         Column(Modifier.padding(start = 56.dp, top = 24.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -422,8 +422,8 @@ fun SignInPage(app: YoinApp) {
             RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         }
         Column(Modifier.align(Alignment.Center).width(400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(Res.string.signin_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
-            val fieldMod = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) app.typing = true }
+            Text(stringResource(Res.string.signin_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold))
+            val fieldMod = Modifier.fillMaxWidth().reportsTyping(app)
             OutlinedTextField(server, { server = it }, label = { Text(stringResource(Res.string.signin_server)) }, placeholder = { Text("https://music.example.com") }, singleLine = true, modifier = fieldMod)
             OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.signin_user)) }, singleLine = true, modifier = fieldMod)
             OutlinedTextField(

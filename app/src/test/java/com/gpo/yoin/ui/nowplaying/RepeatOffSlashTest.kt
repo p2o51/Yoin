@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbolStrokeWidth
+import com.gpo.yoin.ui.component.repeatOffSlash
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import kotlin.math.sqrt

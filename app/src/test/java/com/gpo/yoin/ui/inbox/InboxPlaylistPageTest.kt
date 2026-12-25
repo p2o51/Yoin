@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -19,13 +20,18 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.common.AppNotice
+import com.gpo.yoin.ui.common.AppNotices
+import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -149,6 +155,51 @@ class InboxPlaylistPageTest {
         assertEquals(listOf(2), taken)
         rule.onNodeWithText("Afterglow").performClick()
         assertEquals(listOf(3), searched)
+    }
+
+    @Test
+    fun should_sayWhatBecameOfIt_onThePageItself_when_aNoticeIsPosted() {
+        val notices = AppNotices()
+        rule.setContent {
+            YoinTheme {
+                InboxPlaylistScreen(
+                    state = state,
+                    onBackClick = {},
+                    onSelectAccount = {},
+                    onPlayAll = {},
+                    onPlayTrack = {},
+                    onSavePlaylist = {},
+                    onContinueMatching = {},
+                    onReplaceMissing = {},
+                    onRemoveMissing = {},
+                    notices = notices,
+                )
+            }
+        }
+        notices.post(AppNotice(UiText.Res(R.string.inbox_playlist_save_failed)))
+        rule.waitForIdle()
+        rule.onNodeWithText("Couldn't create playlist").assertIsDisplayed()
+    }
+
+    @Test
+    fun should_sayItCouldNotConnect_when_theSearchForAnotherSongDoesNotGoThrough() {
+        var search by mutableStateOf(InboxPlaylistReplaceSearch(3, "Afterglow", "Mira Sol", query = "Afterglow", failed = true))
+        rule.setContent { YoinTheme { InboxPlaylistReplaceSheet(search, onQueryChange = {}, onPick = {}, onDismiss = {}) } }
+        rule.onNodeWithText("Couldn't connect. Try again.").assertExists()
+        rule.onNodeWithText("No matching songs").assertDoesNotExist()
+
+        search = search.copy(failed = false)
+        rule.onNodeWithText("No matching songs").assertExists()
+    }
+
+    @Test
+    fun should_makeOnlyTheSongsInView_when_aLongShareIsOpened() {
+        val songs = List(300) { InboxPlaylistTrack("Song $it", listOf("Mira Sol"), null, 214) }
+        val share = InboxOriginalUi(InboxOriginal.Type.NavidromeShare, "music.example.com", "FLAC", songs.size, downloadable = true, expired = false, playable = true)
+        state = content().run { copy(playlist = playlist.copy(tracks = songs), original = share, matched = emptyList(), unmatched = emptyList()) }
+        show()
+        rule.onNodeWithText("Song 0").assertExists()
+        rule.onNodeWithText("Song 299").assertDoesNotExist()
     }
 
     @Test

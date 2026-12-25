@@ -145,6 +145,10 @@ data class InboxPlaylistMatch(
     val remainingUnchecked: Int
         get() = (totalTracks - checkedCount).coerceAtLeast(0)
 
+    /** The run that starts by itself went as far as it goes; else it was cut short (offline), and the next goes on. */
+    val autoRunDone: Boolean
+        get() = checkedCount >= minOf(totalTracks, InboxPlaylistMatcher.AUTO_MATCH_CAP)
+
     /** Every song was looked for and found for sure (or taken out by hand): the playlist can be made as it is. */
     val addsWhole: Boolean
         get() = remainingUnchecked == 0 && tracks.none { it.isUnmatched } && tracks.any { it.isPlayable }
@@ -154,6 +158,9 @@ data class InboxPlaylistMatch(
 data class InboxPlaylistSaved(val profileId: String, val title: String, val added: Int, val requested: Int) {
     val whole: Boolean get() = added >= requested
 }
+
+/** The playlist of entry [entryId] on the account [profileId]. */
+data class InboxPlaylistOn(val entryId: String, val profileId: String)
 
 /** The service made the playlist and stopped before all its songs were in it. */
 class InboxPlaylistCutShort(val saved: InboxPlaylistSaved) : Exception("Playlist made with ${saved.added} of ${saved.requested}")

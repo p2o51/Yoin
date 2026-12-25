@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
@@ -492,7 +493,7 @@ class AppContainer(private val context: Context) {
                 lyraSingCapabilities.refresh(subsonic.rawCredentials)
             }
         }
-        com.gpo.yoin.player.sing.SingController(
+        val controller = com.gpo.yoin.player.sing.SingController(
             scope = applicationScope,
             selector = com.gpo.yoin.player.sing.SingProviderSelector(
                 onDevice = singEngine,
@@ -505,6 +506,14 @@ class AppContainer(private val context: Context) {
             ),
             waitForHandover = true,
         )
+        // On the main thread, where Sing is turned on and off.
+        applicationScope.launch(Dispatchers.Main) {
+            playbackManager.playbackState
+                .map { it.currentTrack?.id?.provider }
+                .distinctUntilChanged()
+                .collect(controller::onPlayingProvider)
+        }
+        controller
     }
 
     companion object {

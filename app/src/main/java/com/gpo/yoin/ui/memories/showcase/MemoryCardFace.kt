@@ -72,6 +72,7 @@ import com.gpo.yoin.ui.memories.copy.MemoryExcerptSize
 import com.gpo.yoin.ui.memories.copy.MemoryTitleKind
 import com.gpo.yoin.ui.memories.supportParts
 import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexFile
 import com.gpo.yoin.ui.theme.LocalYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -790,7 +791,7 @@ internal object ShowcaseType {
         cache.getOrPut(weight to rond) {
             FontFamily(
                 yoinFont(
-                    R.font.google_sans_flex_variable,
+                    GoogleSansFlexFile.Variable,
                     FontWeight(weight),
                     mapOf("wght" to weight.toFloat(), "ROND" to rond),
                 ),
