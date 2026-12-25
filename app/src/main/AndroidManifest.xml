@@ -17,14 +17,19 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Inbox song recognition (ShazamKit / YOI-8, requested at runtime only on user tap). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The Inbox "+" panel's viewfinder (requested at runtime only when 拍照 is tapped). -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi, RECORD_AUDIO implies
-         android.hardware.microphone, and Apple MusicKit's bundled auth activities declare
-         screenOrientation="portrait"; keep all three optional so tablets, desktop,
+         android.hardware.microphone, CAMERA implies android.hardware.camera and its autofocus, and Apple MusicKit's bundled auth activities declare
+         screenOrientation="portrait"; keep them all optional so tablets, desktop,
          Chromebook and Android XR devices remain eligible on Google Play. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <queries>
@@ -337,6 +342,19 @@
             android:name=".ui.inbox.image.InboxImageActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <!-- The same page and an Inbox playlist's songs, opened from the Inbox's wall: over it, translucent as the
+             detail pages are, so each grows out of its piece and goes back into it. -->
+        <activity
+            android:name=".ui.inbox.image.InboxImageActivity$FromWall"
+            android:theme="@style/Theme.Yoin.DetailTranslucent"
+            android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.settings.backup.PlaylistBackupActivity$FromWall"
+            android:theme="@style/Theme.Yoin.DetailTranslucent"
+            android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density" />
         <!-- The Spotoolfy recap (docs/spotoolfy-migration.md §6). Plain Activity: native cross-Activity
              predictive back to the landing or to Settings. -->
         <activity

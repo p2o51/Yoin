@@ -28,6 +28,7 @@ import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
+import com.gpo.yoin.ui.component.QueueRow
 import com.gpo.yoin.ui.navigation.keyboard.KeyboardSeek
 import java.time.LocalDate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -522,9 +523,9 @@ class NowPlayingViewModel(
     /** The sheet was dismissed: writes its staged changes (nothing staged: it just closes). */
     fun commitPlaylistPicker() = playlistController.commit()
 
-    fun skipToQueueItem(index: Int) {
-        playbackManager.skipToQueueItem(index)
-    }
+    /** Plays [row]'s song, wherever the queue has it by now. */
+    fun skipToQueueItem(row: QueueRow) =
+        playbackManager.skipToQueueItem(row.index, entryId = row.item.entryId, songId = row.item.songId)
 
     fun moveQueueItem(from: Int, to: Int) = playbackManager.moveQueueItem(from, to)
 

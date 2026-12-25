@@ -4,6 +4,9 @@ import com.gpo.yoin.data.backup.BackupTrack
 import com.gpo.yoin.data.backup.PlaylistSnapshots
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
+import com.gpo.yoin.data.source.spotify.SpotifyAuthException
+import com.gpo.yoin.data.source.spotify.SpotifyResponseDecodeException
 import com.gpo.yoin.data.transfer.PlaylistTransfer
 import com.gpo.yoin.data.transfer.RestoreReview
 import com.gpo.yoin.data.transfer.ReviewStatus
@@ -76,6 +79,8 @@ interface InboxPlaylistProgressSink {
  *   are respected.
  * - Auto-matches up to [AUTO_MATCH_CAP] (300) tracks per profile when a playlist is added or
  *   when a new profile is missing matches; longer playlists can resume via [continueMatching].
+ * - A search that didn't go through ([endsMatching]) ends the run where it stands: that song isn't "not found". What
+ *   was matched is kept, and the next run goes on from there.
  * - Emits live progress to [active] (for M3E wavy progress ring & playlist page) and [progressSink]
  *   (Android 16 Live Updates).
  */
@@ -83,7 +88,7 @@ class InboxPlaylistMatcher(
     private val scope: CoroutineScope,
     private val repository: InboxRepository,
     private val accounts: InboxAccounts,
-    private val transfer: PlaylistTransfer = PlaylistTransfer(),
+    private val transfer: PlaylistTransfer = PlaylistTransfer(stopsOn = ::endsMatching),
     private val progressSink: InboxPlaylistProgressSink = InboxPlaylistProgressSink.None,
     private val clock: () -> Long = System::currentTimeMillis,
     private val autoCap: Int = AUTO_MATCH_CAP,
@@ -218,7 +223,12 @@ class InboxPlaylistMatcher(
             outcomes = outcomes.toList(),
         )
 
-        var lastPersisted = startIndex
+        // Any song replaced or taken out by hand during the run stays so.
+        suspend fun mergeEdits() = repository.playlistMatch(entry.id, profile.id)?.byPosition.orEmpty().forEach { (pos, row) ->
+            if (row.isRemoved || row.status == InboxPlaylistTrackMatch.STATUS_PICKED) accumulated[pos] = row
+        }
+
+        var done = startIndex
         var completedSlice = false
         try {
             val matched = accounts.withSource(profile.id) { source ->
@@ -235,20 +245,20 @@ class InboxPlaylistMatcher(
                         outcomes += RestoreReview.statusOf(resolution)
                     },
                     onProgress = { doneInSlice, _ ->
-                        val doneTotal = startIndex + doneInSlice
+                        done = startIndex + doneInSlice
                         _active.value = InboxPlaylistMatchProgress(
                             entryId = entry.id,
                             profileId = profile.id,
                             profileName = profileName,
                             playlistName = playlistName,
-                            done = doneTotal,
+                            done = done,
                             total = upTo,
                         )
                         progressSink.matching(
                             entryId = entry.id,
                             playlistName = playlistName,
                             profileName = profileName,
-                            done = doneTotal,
+                            done = done,
                             total = upTo,
                             outcomes = outcomes.toList(),
                         )
@@ -259,13 +269,7 @@ class InboxPlaylistMatcher(
 
             if (matched) {
                 completedSlice = true
-                // Merge with any user edits (replace/remove) written to Room during the run.
-                val latest = repository.playlistMatch(entry.id, profile.id)?.byPosition.orEmpty()
-                latest.forEach { (pos, row) ->
-                    if (row.isRemoved || row.status == InboxPlaylistTrackMatch.STATUS_PICKED) {
-                        accumulated[pos] = row
-                    }
-                }
+                mergeEdits()
                 val finalMatch = InboxPlaylistMatch(
                     entryId = entry.id,
                     profileId = profile.id,
@@ -292,14 +296,14 @@ class InboxPlaylistMatcher(
             throw cancelled
         } catch (_: Exception) {
             // Save partial progress if we matched at least one track before failing.
-            val doneNow = _active.value?.done ?: lastPersisted
-            if (!completedSlice && doneNow > lastPersisted) {
+            if (!completedSlice && done > startIndex) {
+                mergeEdits()
                 repository.savePlaylistMatch(
                     InboxPlaylistMatch(
                         entryId = entry.id,
                         profileId = profile.id,
                         provider = profile.provider,
-                        checkedCount = doneNow,
+                        checkedCount = done,
                         totalTracks = total,
                         tracks = accumulated.values.sortedBy { it.position },
                         completed = false,
@@ -317,3 +321,18 @@ class InboxPlaylistMatcher(
         const val AUTO_MATCH_CAP = 300
     }
 }
+
+/**
+ * Whether [error] means a search didn't go through (no network, the server down, the account to reconnect, too many
+ * requests), so nothing can be said of the songs after it either. False for an answer to that one search alone (a query
+ * the service refuses, a reply that doesn't fit): the same song would stop every later run too.
+ */
+private fun endsMatching(error: Exception): Boolean = when (error) {
+    // No request of its own: the sign-in itself was refused, whatever the code.
+    is SpotifyAuthException -> error.request == null || error.code !in QUERY_REFUSED
+    is AppleMusicApiException -> error.status !in QUERY_REFUSED
+    is SpotifyResponseDecodeException -> false
+    else -> true
+}
+
+private val QUERY_REFUSED = setOf(400, 404, 413, 414, 422)

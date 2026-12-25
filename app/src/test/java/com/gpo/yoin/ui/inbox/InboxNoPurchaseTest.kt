@@ -61,7 +61,7 @@ class InboxNoPurchaseTest {
                     onAddClick = {},
                     onCapacityClick = {},
                     now = 0L,
-                    gridState = androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState(initialFirstVisibleItemIndex = 12),
+                    scrollState = androidx.compose.foundation.ScrollState(100_000),
                 )
             }
         }

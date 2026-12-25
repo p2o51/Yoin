@@ -17,10 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.ui.component.PagePiece
+import com.gpo.yoin.ui.component.PagePieces
+import com.gpo.yoin.ui.component.rememberWindowPiece
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
 import com.gpo.yoin.ui.experience.DetailBackPhase
 import com.gpo.yoin.ui.experience.voteHighFrameRate
@@ -61,6 +65,9 @@ import kotlinx.coroutines.launch
  * both the slide and the bar's spatial spring have settled, preserving the
  * final hand-off pose.
  *
+ * A page that grew out of a piece of the page under it ([PagePiece]) goes back into it after the commit instead of
+ * sliding out, as long as the piece is still there.
+ *
  * The whole gesture is CONSUMED, so the system's window-level animation —
  * which would scale the bar too — never engages. Activities stay Activities.
  *
@@ -70,7 +77,10 @@ import kotlinx.coroutines.launch
  * handler is disabled and the state stays idle.
  */
 @Stable
-class DetailBackCollapseState internal constructor() {
+class DetailBackCollapseState internal constructor(
+    /** The piece of the page under it this one grew out of: it goes back there. */
+    internal val piece: PagePiece? = null,
+) {
     /**
      * Gesture progress (0..1), tracked 1:1 with the finger DURING the
      * gesture (platform behaviour — no smoothing between finger and pixels);
@@ -91,16 +101,21 @@ class DetailBackCollapseState internal constructor() {
     internal val exit = Animatable(0f)
 
     /**
-     * How far the page is collapsed: the gesture's progress, then the progress it was let go at. After the
-     * commit [chased] runs on to 1 for the bar alone.
+     * How far the page is collapsed: the gesture's progress, then the progress it was let go at; on its way back
+     * into its [piece] it comes out of that pose. After the commit [chased] runs on to 1 for the bar alone.
      */
     internal val pageProgress: Float
-        get() = if (committed) progressAtCommit else chased.value
+        get() = when {
+            !committed -> chased.value
+            goesHome -> progressAtCommit * (1f - exit.value).coerceAtLeast(0f)
+            else -> progressAtCommit
+        }
 
     private var progressAtCommit = 0f
 
-    internal fun commit() {
+    internal fun commit(home: Boolean = false) {
         progressAtCommit = chased.value
+        goesHome = home
         committed = true
         gestureActive = false
     }
@@ -114,6 +129,10 @@ class DetailBackCollapseState internal constructor() {
 
     /** Terminal for this Activity instance: once a back commits it never resets. */
     internal var committed by mutableStateOf(false)
+        private set
+
+    /** Committed, on the way back into [piece]. */
+    internal var goesHome by mutableStateOf(false)
         private set
 
     internal var buttonBack: () -> Unit = {}
@@ -196,22 +215,23 @@ fun rememberDetailBackCollapse(
     onBack: () -> Unit,
     bridgeToShell: Boolean = false,
 ): DetailBackCollapseState {
-    val state = remember { DetailBackCollapseState() }
+    val context = LocalContext.current
+    // The shell's detail column (Pane) and Nav3 full-screen stack (Nav3) own their
+    // own predictive back through NavDisplay; pages composed there must not register
+    // a competing consuming handler.
+    val windowHosted = LocalDetailHostMode.current == DetailHostMode.Window
+    val piece = if (windowHosted) rememberWindowPiece() else null
+    val state = remember { DetailBackCollapseState(piece) }
     val operationGuard = remember { DetailBackOperationGuard() }
     val scope = rememberCoroutineScope()
     val currentOnBack by rememberUpdatedState(onBack)
     val settleSpec = YoinMotion.predictiveBackSettleSpring<Float>()
     val commitSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val exitSpec = YoinMotion.pageSlideOutSpring()
-    val context = LocalContext.current
     val store = remember(context) {
         (context.applicationContext as YoinApplication).container.experienceSessionStore
     }
 
-    // The shell's detail column (Pane) and Nav3 full-screen stack (Nav3) own their
-    // own predictive back through NavDisplay; pages composed there must not register
-    // a competing consuming handler.
-    val windowHosted = LocalDetailHostMode.current == DetailHostMode.Window
     // The window this page's back reveals (stamped at launch), whose frozen
     // animations must restart before any of it is seen.
     val beneathWindow = remember(context) {
@@ -231,7 +251,7 @@ fun rememberDetailBackCollapse(
     // detail stays translucent, so its actual source window is already live.
     suspend fun commit() {
         operationGuard.markCommitted()
-        state.commit()
+        state.commit(home = piece?.there == true)
         store.windowBeneathRevealed.value = beneathWindow
         if (bridgeToShell) {
             store.detailBackPhase.value = DetailBackPhase.Committed
@@ -248,7 +268,12 @@ fun rememberDetailBackCollapse(
                     // Page gone: only the bar is left, over its identical
                     // (shadowless) twin beneath, so the system dissolve
                     // after finish() has nothing visible to animate.
-                    launch { state.exit.animateTo(1f, exitSpec) }
+                    launch { state.exit.animateTo(1f, if (state.goesHome) commitSpec else exitSpec) }
+                }
+                if (piece != null) {
+                    // Over its place, pixel for pixel: the piece itself is back before the page goes.
+                    piece.lifted = false
+                    if (state.goesHome) repeat(PieceBackFrames) { withFrameNanos { } }
                 }
             },
             onFinish = { currentOnBack() },
@@ -264,6 +289,12 @@ fun rememberDetailBackCollapse(
                     commit()
                 }
             }
+        }
+    }
+
+    if (piece != null) {
+        DisposableEffect(piece) {
+            onDispose { if (context.findActivityOrNull()?.isChangingConfigurations != true) PagePieces.done(piece) }
         }
     }
 
@@ -379,7 +410,7 @@ fun Modifier.detailBackCollapseTransform(state: DetailBackCollapseState): Modifi
     graphicsLayer {
         val p = state.pageProgress
         val exit = state.exit.value
-        if (p <= 0f && exit <= 0f) {
+        if (p <= 0f && (exit <= 0f || state.goesHome)) {
             return@graphicsLayer
         }
 
@@ -399,7 +430,7 @@ fun Modifier.detailBackCollapseTransform(state: DetailBackCollapseState): Modifi
         // Scaled about its centre, the page is clear of the window once its
         // left edge, not its centre, has passed the right one.
         val gone = size.width * (1f + scale) / 2f
-        translationX = released + (gone - released) * exit
+        translationX = if (state.goesHome) released else released + (gone - released) * exit
 
         // Vertical follow (AOSP getYOffset): decelerated ratio of the raw
         // finger travel, capped at half a screen, scaled to the slack the
@@ -421,3 +452,6 @@ fun Modifier.detailBackCollapseTransform(state: DetailBackCollapseState): Modifi
 
 /** AOSP `displayBoundsMargin` (8dp) — content never passes this margin. */
 private const val DisplayBoundsMarginDp = 8f
+
+/** The piece under it is drawn again within these. */
+private const val PieceBackFrames = 2

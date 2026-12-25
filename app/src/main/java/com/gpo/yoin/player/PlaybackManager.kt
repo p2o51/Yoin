@@ -487,14 +487,31 @@ class PlaybackManager(
         }
     }
 
-    fun skipToQueueItem(index: Int) {
+    /**
+     * Plays queue entry [index]. With [entryId] and [songId], that entry wherever it is by now: the queue may have
+     * moved on since it was picked (a song removed above it), and never another song that took its place.
+     */
+    fun skipToQueueItem(index: Int, entryId: String? = null, songId: String? = null) {
+        val backend = activeBackend
+        if (backend != PlaybackBackend.SPOTIFY_REMOTE && backend != PlaybackBackend.BLEND) {
+            if (entryId == null) onQueueSkip()
+            // The local player looks in its own list, newer than the published state.
+            media3Controller.skipToQueueItem(index, entryId, songId) { if (entryId != null) onQueueSkip() }
+            return
+        }
+        val at = if (entryId == null) index else _playbackState.value.placeOf(index, entryId, songId)
+        if (at < 0) return
+        onQueueSkip()
+        if (backend == PlaybackBackend.BLEND) {
+            blendCoordinator?.skipToQueueItem(at)
+        } else {
+            spotifyBridge.skipToQueueItem(at, _playbackState.value.playMode)
+        }
+    }
+
+    private fun onQueueSkip() {
         cancelLoadingStart()
         scrobbleTracker.resetRecordedTrack()
-        when (activeBackend) {
-            PlaybackBackend.SPOTIFY_REMOTE -> spotifyBridge.skipToQueueItem(index, _playbackState.value.playMode)
-            PlaybackBackend.BLEND -> blendCoordinator?.skipToQueueItem(index)
-            else -> media3Controller.skipToQueueItem(index)
-        }
     }
 
     /** Submits a Subsonic play recorded on a companion device (e.g. Wear OS). */
