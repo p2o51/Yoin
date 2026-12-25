@@ -235,7 +235,7 @@ internal fun rememberSpreadDeckFit(
 
 /**
  * One memory as a spread. [viewHeight]: the right page's viewport (under the bar). [isCurrent]: the settled
- * page (only it takes input and speaks to TalkBack).
+ * page (only it takes input and speaks to TalkBack). [pageShift]: see [MemoriesShowcase].
  */
 @Composable
 internal fun MemorySpreadPage(
@@ -259,6 +259,7 @@ internal fun MemorySpreadPage(
     emblem: @Composable (Modifier) -> Unit,
     onOpenAlbum: () -> Unit,
     titleEditing: MemoryTitleEditing? = null,
+    pageShift: () -> Float = { 0f },
 ) {
     val isCurrent by remember(pagerState, page) { derivedStateOf { pagerState.settledPage == page } }
     val atRest by remember(pagerState, page) {
@@ -334,7 +335,7 @@ internal fun MemorySpreadPage(
             year = support.year,
             lastHeard = lastHeard,
             dotCount = dotCount,
-            relative = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction },
+            relative = { pagerState.currentPage - page + pagerState.currentPageOffsetFraction - pageShift() },
             // no diary state in a spread: the bar keeps slot A, the pill keeps its label
             diaryProgress = { 0f },
             onCloseDiary = {},

@@ -15,8 +15,12 @@ import com.gpo.yoin.util.runSuspendCatching
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -43,7 +47,33 @@ class BlendRepository(
         profiles = ProfileManagerBlendProfiles(profileManager, accountKeyOf),
     )
 
-    fun observeBlends(): Flow<List<BlendSummary>> = combine(
+    private val listStill = MutableStateFlow(false)
+
+    /**
+     * While [block] runs, whoever watches [observeBlends] keeps the list they have: a new Blend's page slides over
+     * Library, which would re-sort under it.
+     */
+    suspend fun <T> keepingListStill(block: suspend () -> T): T {
+        listStill.value = true
+        return try {
+            block()
+        } finally {
+            listStill.value = false
+        }
+    }
+
+    fun observeBlends(): Flow<List<BlendSummary>> = flow {
+        var known = false
+        combine(storedBlends(), listStill) { list, still -> list.takeUnless { still && known } }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collect {
+                known = true
+                emit(it)
+            }
+    }
+
+    private fun storedBlends(): Flow<List<BlendSummary>> = combine(
         dao.observeAllBlends(),
         dao.observeAllBlocks(),
         dao.observeAllBlockTracks(),

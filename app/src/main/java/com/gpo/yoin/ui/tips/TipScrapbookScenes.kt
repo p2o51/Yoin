@@ -110,8 +110,8 @@ internal fun AlbumStickiesDemo(playing: Boolean) {
             delay(55)
         }
         delay(900)
+        editing.saved(StickyEditing.NEW, editor.text, emptyList())
         notes += AlbumScrapbookAlbumNote("tip-an-1", editor.text.trim(), 2L)
-        editing.close()
         delay(2_400)
     }) {
         AlbumScrapbookPage(

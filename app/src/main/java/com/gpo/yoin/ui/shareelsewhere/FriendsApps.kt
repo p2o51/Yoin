@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.shareelsewhere
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -72,6 +74,7 @@ import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /*
  * "What do your friends listen on?" (owner 2026-12-02, 0.6.4): the landing's step, the one-time new-feature page
@@ -106,11 +109,22 @@ private fun FriendsAppChip(service: YoinMusicLinkService, selected: Boolean, onC
         YoinMotion.defaultEffectsSpec(),
         label = "friendsChip",
     )
+    val content by animateColorAsState(
+        if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+        YoinMotion.defaultEffectsSpec(),
+        label = "friendsChipText",
+    )
+    val outline by animateColorAsState(
+        scheme.outlineVariant.copy(alpha = if (selected) 0f else scheme.outlineVariant.alpha),
+        YoinMotion.defaultEffectsSpec(),
+        label = "friendsChipOutline",
+    )
+    val reduced = rememberShareReducedMotion()
     Row(
         modifier = Modifier
             .clip(CircleShape)
             .background(container)
-            .then(if (selected) Modifier else Modifier.border(1.dp, scheme.outlineVariant, CircleShape))
+            .border(1.dp, outline, CircleShape)
             .semantics {
                 role = Role.Checkbox
                 this.selected = selected
@@ -122,17 +136,29 @@ private fun FriendsAppChip(service: YoinMusicLinkService, selected: Boolean, onC
             }
             .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ServiceBadge(service, size = 30.dp)
+        Spacer(Modifier.width(8.dp))
         Text(
             text = serviceName(service),
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+            color = content,
             maxLines = 1,
         )
-        AnimatedVisibility(visible = selected) {
-            Icon(YoinSymbols.Check, contentDescription = null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(16.dp))
+        // Its gap comes and goes with it: as the row's own spacing it would jump in and out at either end.
+        AnimatedVisibility(
+            visible = selected,
+            enter = YoinMotion.fadeIn(YoinMotionRole.Standard) +
+                if (reduced) EnterTransition.None else YoinMotion.expandHorizontally(YoinMotionRole.Standard, expandFrom = Alignment.Start),
+            exit = YoinMotion.fadeOut(YoinMotionRole.Standard) +
+                if (reduced) ExitTransition.None else YoinMotion.shrinkHorizontally(YoinMotionRole.Standard, shrinkTowards = Alignment.Start),
+        ) {
+            Icon(
+                YoinSymbols.Check,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.padding(start = 8.dp).size(16.dp),
+            )
         }
     }
 }
@@ -151,9 +177,10 @@ internal fun HoldShareIllustration(
     val scheme = MaterialTheme.colorScheme
     val ring = if (animate) {
         val transition = rememberInfiniteTransition(label = "holdRing")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "holdRingProgress").value
+        // motion-allow: a looping press ring runs on a clock, a spring can't loop
+        transition.animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "holdRingProgress")
     } else {
-        0.6f
+        null
     }
     val shown = (apps.ifEmpty { listOf(YoinMusicLinkService.QQMusic, YoinMusicLinkService.AppleMusic) }).take(3)
     Surface(color = container, shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth()) {
@@ -168,9 +195,11 @@ internal fun HoldShareIllustration(
                     Modifier
                         .size(64.dp)
                         .graphicsLayer {
-                            scaleX = 0.7f + 0.3f * ring
-                            scaleY = 0.7f + 0.3f * ring
-                            alpha = 1f - ring
+                            // Read here only: it never stops, and the rest of the picture is still.
+                            val at = ring?.value ?: 0.6f
+                            scaleX = 0.7f + 0.3f * at
+                            scaleY = 0.7f + 0.3f * at
+                            alpha = 1f - at
                         }
                         .background(scheme.primary.copy(alpha = 0.35f), CircleShape),
                 )

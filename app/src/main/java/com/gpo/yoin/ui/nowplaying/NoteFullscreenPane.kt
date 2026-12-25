@@ -1,8 +1,20 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.runtime.withFrameNanos
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.pointerPressPreview
+import com.gpo.yoin.ui.component.endsSoftly
+import com.gpo.yoin.ui.component.measuresRoom
+import com.gpo.yoin.ui.component.rememberOpeningRoom
 import com.gpo.yoin.ui.component.handPointer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -26,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,13 +82,17 @@ import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteSortToggle
 import com.gpo.yoin.ui.component.NoteStampColumnWidth
 import com.gpo.yoin.ui.component.NoteTarget
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.currentAnchoredNoteId
 import com.gpo.yoin.ui.component.formatNoteDate
 import com.gpo.yoin.ui.component.formatNotePosition
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
+import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.LocalWindowCovered
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
 
@@ -174,34 +192,59 @@ fun NoteFullscreenPane(
             .graphicsLayer { alpha = regionAlpha.value }
             // Faded out = out of reach too: a tap there must not land on an
             // unseen line's seek or menu.
-            .then(if (regionFits) Modifier else Modifier.swallowTouches()),
+            .leaving(!regionFits),
     ) {
-        if (empty) {
-            NoteEmptyState(songId = current.songId, modifier = Modifier.weight(1f))
-        } else {
-            NoteRowsList(
-                notes = notes,
-                rows = rows,
-                sortMode = sortMode,
-                onSortModeChange = onSortModeChange,
-                deleted = deleted,
-                notesListState = notesListState,
-                currentNoteId = currentNoteId,
-                currentIndex = currentIndex,
-                draftIndex = draftIndex,
-                writing = writing,
-                onSeekToMs = onSeekToMs,
-                onUndoDelete = onUndoDelete,
-                onListHeldChange = onListHeldChange,
-                onOpenMenu = { note -> menuNoteId = note.id },
-                menuNoteId = menuNoteId,
-            )
+        val latest = NoteListShown(
+            current.songId, notes, rows, sortMode, deleted, currentNoteId, currentIndex, draftIndex, writing,
+        )
+        // Doodle and lines hand over in one spot; the side that goes keeps what it showed and is out of reach.
+        AnimatedContent(
+            targetState = empty,
+            transitionSpec = {
+                YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
+                    YoinMotion.fadeOut(YoinMotionRole.Standard) using null
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            label = "noteEmptyOrList",
+        ) { doodle ->
+            val leaving = doodle != empty
+            val shown = heldWhile(leaving, latest)
+            Column(modifier = Modifier.fillMaxSize().leaving(leaving)) {
+                if (doodle) {
+                    NoteEmptyState(songId = shown.songId, modifier = Modifier.weight(1f))
+                } else {
+                    NoteRowsList(
+                        songId = shown.songId,
+                        notes = shown.notes,
+                        rows = shown.rows,
+                        sortMode = shown.sortMode,
+                        onSortModeChange = onSortModeChange,
+                        deleted = shown.deleted,
+                        notesListState = notesListState,
+                        currentNoteId = shown.currentNoteId,
+                        currentIndex = shown.currentIndex,
+                        draftIndex = shown.draftIndex,
+                        writing = shown.writing,
+                        onSeekToMs = onSeekToMs,
+                        onUndoDelete = onUndoDelete,
+                        onListHeldChange = onListHeldChange,
+                        onOpenMenu = { note -> menuNoteId = note.id },
+                        menuNoteId = menuNoteId,
+                        seen = regionFits,
+                    )
+                }
+            }
         }
     }
-    notes.firstOrNull { it.id == menuNoteId }?.let { note ->
+    val menuNote = notes.firstOrNull { it.id == menuNoteId }
+    // Deleted from its own sheet: forgotten here too, or Undo would bring the sheet back with the note.
+    LaunchedEffect(menuNote == null) { if (menuNote == null) menuNoteId = null }
+    // The song the menu was opened on: the sheet may still save as the next one starts.
+    val menuTarget = remember(menuNoteId) { current }
+    SheetPresence(menuNote?.let { it to menuTarget }) { (note, target) ->
         NoteMenuSheet(
             note = note,
-            target = current,
+            target = target,
             positionMs = positionMs,
             onSave = onSave,
             onDelete = onDelete,
@@ -211,8 +254,31 @@ fun NoteFullscreenPane(
     }
 }
 
+/** What the page shows, as one value: the side on its way out keeps the last it had. */
+private data class NoteListShown(
+    val songId: String,
+    val notes: List<SongNote>,
+    val rows: List<NoteRow>,
+    val sortMode: NoteSortMode,
+    val deleted: SongNote?,
+    val currentNoteId: String?,
+    val currentIndex: Int,
+    val draftIndex: Int,
+    val writing: Boolean,
+)
+
+/** [value], or the last one it had before [leaving]. */
+@Composable
+private fun <T> heldWhile(leaving: Boolean, value: T): T {
+    val last = remember { arrayOf<Any?>(value) }
+    if (!leaving) last[0] = value
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T
+}
+
 @Composable
 private fun ColumnScope.NoteRowsList(
+    songId: String,
     notes: List<SongNote>,
     rows: List<NoteRow>,
     sortMode: NoteSortMode,
@@ -228,21 +294,44 @@ private fun ColumnScope.NoteRowsList(
     onListHeldChange: (Boolean) -> Unit,
     onOpenMenu: (SongNote) -> Unit,
     menuNoteId: String?,
+    // False while the page is faded out over the keyboard.
+    seen: Boolean,
 ) {
-    if (notes.isNotEmpty() || deleted != null) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    val counted = notes.isNotEmpty() || deleted != null
+    val count = heldWhile(!counted, notes.size)
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    // The first note saved opens the row above it; another song's notes come with theirs.
+    key(songId) {
+        val room = rememberOpeningRoom()
+        AnimatedVisibility(
+            visible = counted,
+            modifier = Modifier.measuresRoom(room),
+            enter = if (reduced) {
+                YoinMotion.fadeIn(YoinMotionRole.Standard)
+            } else {
+                YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard)
+            },
+            exit = if (reduced) {
+                ExitTransition.None
+            } else {
+                YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard)
+            },
         ) {
-            Text(
-                text = pluralStringResource(R.plurals.np_note_count, notes.size, notes.size),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            NoteSortToggle(mode = sortMode, onModeChange = onSortModeChange)
+            Row(
+                modifier = Modifier
+                    .endsSoftly(room)
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = pluralStringResource(R.plurals.np_note_count, count, count),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = roomInk().quiet,
+                )
+                NoteSortToggle(mode = sortMode, onModeChange = onSortModeChange)
+            }
         }
     }
 
@@ -250,7 +339,8 @@ private fun ColumnScope.NoteRowsList(
     // but a user drag takes the wheel until the note list changes, and
     // writing holds the list still.
     var userScrolled by remember(notes, sortMode) { mutableStateOf(false) }
-    LaunchedEffect(notesListState) {
+    // (with the keys above: it writes the state of this list, not the one before it)
+    LaunchedEffect(notesListState, notes, sortMode) {
         notesListState.interactionSource.interactions.collect { interaction ->
             if (interaction is DragInteraction.Start) userScrolled = true
         }
@@ -265,14 +355,14 @@ private fun ColumnScope.NoteRowsList(
             if (windowCovered.value) {
                 notesListState.scrollToItem(currentIndex, followOffset())
             } else {
-                notesListState.animateScrollToItem(currentIndex, followOffset())
+                notesListState.glideToRow(currentIndex, followOffset())
             }
         }
     }
     // Writing: keep the draft's spot in view — it is where the words land.
     LaunchedEffect(writing, draftIndex) {
         if (writing && draftIndex >= 0) {
-            notesListState.animateScrollToItem(draftIndex, followOffset())
+            notesListState.glideToRow(draftIndex, followOffset())
         }
     }
     // One placement spring for the rows, and the guard's window read off it:
@@ -306,9 +396,17 @@ private fun ColumnScope.NoteRowsList(
     ) {
         itemsIndexed(items = rows, key = { _, row -> row.key }, contentType = { _, row -> row::class }) { index, row ->
             val rowModifier = Modifier.animateItem(
-                fadeInSpec = YoinMotion.effectsSpring(),
-                placementSpec = placementSpec,
-                fadeOutSpec = YoinMotion.effectsSpring(),
+                fadeInSpec = if (row is NoteRow.Deleted) {
+                    // motion-allow: alpha alone; it has its note's own place, clear once the note is all but gone.
+                    tween(RowInMs, delayMillis = UndoInDelayMs, easing = LinearOutSlowInEasing)
+                } else {
+                    // motion-allow: alpha alone, at a fixed time, once the rows below have cleared the place.
+                    tween(RowInMs, delayMillis = RowInDelayMs)
+                },
+                // Faded out over the keyboard, the rows take their places unseen.
+                placementSpec = placementSpec.takeUnless { reduced || !seen },
+                // motion-allow: alpha alone, and over before the next row reaches the place.
+                fadeOutSpec = tween(RowOutMs, easing = LinearOutSlowInEasing),
             )
             when (row) {
                 is NoteRow.Line -> NotePageLine(
@@ -327,6 +425,28 @@ private fun ColumnScope.NoteRowsList(
             }
         }
     }
+}
+
+/** A row's fades, as a Blend list's: words never cross other words. */
+private const val RowOutMs = 60
+private const val UndoInDelayMs = 30
+private const val RowInDelayMs = 90
+private const val RowInMs = 120
+
+/**
+ * animateScrollToItem for rows that come and go: that one ends by snapping to its row, which drops the fades and
+ * glides of all the others, even when there was nothing to scroll. A row in view is scrolled to by its distance.
+ */
+private suspend fun LazyListState.glideToRow(index: Int, scrollOffset: Int) {
+    // The rows as they are now, laid out.
+    withFrameNanos { }
+    val row = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (row == null) {
+        animateScrollToItem(index, scrollOffset)
+        return
+    }
+    val distance = row.offset + scrollOffset
+    if (if (distance > 0) canScrollForward else distance < 0 && canScrollBackward) animateScrollBy(distance.toFloat())
 }
 
 /** A draft without a song yet, or one started on this song, lands in this list. */
@@ -401,7 +521,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.np_note_deleted),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = roomInk().quiet,
             modifier = Modifier.weight(1f),
         )
         TextButton(
@@ -410,6 +530,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
                 onUndo()
             },
             modifier = Modifier.handPointer(),
+            colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
         ) {
             Text(text = stringResource(R.string.np_note_undo), fontWeight = FontWeight.SemiBold)
         }
@@ -419,7 +540,7 @@ private fun NoteDeletedLine(onUndo: () -> Unit, modifier: Modifier = Modifier) {
 /** Where the note being written will land: its moment, "正在写…" on a dotted line. */
 @Composable
 private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = roomInk().accent
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -430,7 +551,7 @@ private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
             text = anchorMs?.let(::formatNotePosition).orEmpty(),
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.SemiBold,
-            color = primary.copy(alpha = 0.8f),
+            color = primary.copy(alpha = roomInk().labelAlpha(0.8f)),
             maxLines = 1,
             modifier = Modifier
                 .width(NoteStampColumnWidth)
@@ -439,7 +560,7 @@ private fun NoteDraftLine(anchorMs: Long?, modifier: Modifier = Modifier) {
         Text(
             text = stringResource(R.string.np_note_writing),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = roomInk().quiet,
             modifier = Modifier
                 .alignByBaseline()
                 .padding(bottom = 3.dp)
@@ -483,7 +604,7 @@ private fun NoteEmptyState(songId: String, modifier: Modifier = Modifier) {
             Text(
                 text = stringResource(R.string.np_note_empty),
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = roomInk().quiet,
             )
         }
     }
@@ -510,15 +631,6 @@ private fun Modifier.noteListTouch(onDown: () -> Unit, onHeldChange: (Boolean) -
             }
         }
     }
-
-/** Consumes every pointer change on the way in (Initial pass), so nothing inside reacts. */
-private fun Modifier.swallowTouches(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-        }
-    }
-}
 
 /** The undo row's height — also how far the rows below glide when it collapses. */
 private val NoteDeletedRowHeight = 48.dp

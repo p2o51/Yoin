@@ -1,0 +1,79 @@
+# Motion that MotionGuardrailTest found before it looked this closely: file | what | the call's line.
+# Only shrinks. A new call goes through YoinMotion, or says why it can't above it (// motion-allow: why); a line whose
+# call is gone comes out (YOIN_MOTION_BASELINE=shrink on that test takes them all out).
+app/src/main/java/com/gpo/yoin/ui/component/AboutGenerating.kt | tween | animation = tween(
+app/src/main/java/com/gpo/yoin/ui/component/GeminiPrompts.kt | tween | animation = tween(durationMillis = 500, delayMillis = i * 150),
+app/src/main/java/com/gpo/yoin/ui/component/LyricsDisplay.kt | tween | dots.animateTo(LyricDotsSolid, tween(LyricDotsDevelopMs, easing = EaseOutCubic))
+app/src/main/java/com/gpo/yoin/ui/component/LyricsDisplay.kt | tween | dots.animateTo(restDots, tween(LyricDotsBreakMs, easing = EaseOutCubic))
+app/src/main/java/com/gpo/yoin/ui/component/NowPlayingPill.kt | tween | push.animateTo(1f, tween(durationMillis = 90, easing = LinearEasing))
+app/src/main/java/com/gpo/yoin/ui/component/NowPlayingPill.kt | tween | push.animateTo(1f, tween(durationMillis = 90, easing = LinearEasing))
+app/src/main/java/com/gpo/yoin/ui/component/UnavailableTrackBadge.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+app/src/main/java/com/gpo/yoin/ui/component/UnavailableTrackBadge.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+app/src/main/java/com/gpo/yoin/ui/component/WaveProgressBar.kt | tween | animationSpec = tween(durationMillis = 300, easing = LinearEasing),
+app/src/main/java/com/gpo/yoin/ui/detail/DetailEnterIntro.kt | tween | animationSpec = tween(
+app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | expandVertically | enter = expandVertically(
+app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | shrinkVertically | exit = shrinkVertically(
+app/src/main/java/com/gpo/yoin/ui/home/edit/HomeEditTokens.kt | SpringSpec | (this as? SpringSpec<Float>)?.let { SpringSpec(it.dampingRatio, it.stiffness, threshold) } ?: this
+app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val container by animateColorAsState(if (on) scheme.primary else scheme.surfaceContainerHigh, label = "inboxBigBangToggle")
+app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val container by animateColorAsState(if (picked) scheme.primary else scheme.surfaceContainerHigh, label = "inboxTile")
+app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val content by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant, label = "inboxBigBangToggleText")
+app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val content by animateColorAsState(if (picked) scheme.onPrimary else scheme.onSurface, label = "inboxTileText")
+app/src/main/java/com/gpo/yoin/ui/landing/LandingMascot.kt | tween | animationSpec = infiniteRepeatable(tween(BreathPeriodMs, easing = LinearEasing), RepeatMode.Restart),
+app/src/main/java/com/gpo/yoin/ui/landing/LandingScreen.kt | tween | val value by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(BackdropPeriodMs, easing = LinearEasing), RepeatMode.Reverse), label = "backdropPhase")
+app/src/main/java/com/gpo/yoin/ui/landing/LandingSpotoolfyStep.kt | expandVertically | expandVertically(YoinMotion.defaultSpatialSpec()),
+app/src/main/java/com/gpo/yoin/ui/landing/LandingSpotoolfyStep.kt | shrinkVertically | shrinkVertically(YoinMotion.defaultSpatialSpec()),
+app/src/main/java/com/gpo/yoin/ui/library/LibraryScreen.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring()) +
+app/src/main/java/com/gpo/yoin/ui/library/LibraryScreen.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring()) +
+app/src/main/java/com/gpo/yoin/ui/library/LibrarySearchRows.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+app/src/main/java/com/gpo/yoin/ui/library/LibrarySearchRows.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring()) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+app/src/main/java/com/gpo/yoin/ui/memories/decks/MemoryDecksPage.kt | tween | animate(0f, 1f, animationSpec = tween(OpenMillis, easing = LinearEasing)) { v, _ -> t = v }
+app/src/main/java/com/gpo/yoin/ui/memories/decks/MemoryDecksPage.kt | tween | val clock = tween<Float>((FoldMillis * from).roundToInt(), easing = LinearEasing)
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoriesSpread.kt | expandVertically | enter = expandVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoriesSpread.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryCardFace.kt | expandVertically | enter = expandVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryCardFace.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryDiaryWriter.kt | expandVertically | enter = expandVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryDiaryWriter.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryTitleEditor.kt | expandVertically | enter = expandVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/memories/showcase/MemoryTitleEditor.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) +
+app/src/main/java/com/gpo/yoin/ui/navigation/back/DetailBackEntering.kt | tween | animationSpec = tween(
+app/src/main/java/com/gpo/yoin/ui/navigation/back/DetailBackEntering.kt | tween | animationSpec = tween(
+app/src/main/java/com/gpo/yoin/ui/navigation/back/DetailBackEntering.kt | tween | animationSpec = tween(
+app/src/main/java/com/gpo/yoin/ui/nowplaying/LyricsFullscreenPane.kt | tween | dots.animateTo(LyricDotsSolid, tween(LyricDotsDevelopMs, easing = EaseOutCubic))
+app/src/main/java/com/gpo/yoin/ui/nowplaying/LyricsFullscreenPane.kt | tween | dots.animateTo(restDots, tween(LyricDotsBreakMs, easing = EaseOutCubic))
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingAuroraBackground.kt | tween | animationSpec = tween(
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingAuroraBackground.kt | tween | animationSpec = tween(durationMillis = FocusFieldInMs, easing = FastOutSlowInEasing),
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingAuroraBackground.kt | tween | band.animateTo(1f, tween(durationMillis = LINE_BAND_MS, easing = LinearEasing))
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingAuroraBackground.kt | tween | progress.animateTo(1f, tween(durationMillis = WASH_FLOW_MS, easing = EaseOutCubic))
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingAuroraBackground.kt | tween | tapDotsProgress.animateTo(1f, tween(durationMillis = TapDotsMs, easing = LinearEasing))
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingAuroraBackground.kt | tween | val fieldFadeSpec = tween<Float>(durationMillis = FIELD_CROSS_MS, easing = FastOutSlowInEasing)
+app/src/main/java/com/gpo/yoin/ui/nowplaying/NowPlayingSpine.kt | tween | offset.animateTo(-overflowPx, tween(ms.toInt(), easing = LinearEasing))
+app/src/main/java/com/gpo/yoin/ui/settings/SettingsComponents.kt | expandVertically | enter = expandVertically(
+app/src/main/java/com/gpo/yoin/ui/settings/SettingsComponents.kt | shrinkVertically | exit = shrinkVertically(
+app/src/main/java/com/gpo/yoin/ui/settings/SettingsScreen.kt | expandVertically | enter = expandVertically(
+app/src/main/java/com/gpo/yoin/ui/settings/SettingsScreen.kt | shrinkVertically | exit = shrinkVertically(
+app/src/main/java/com/gpo/yoin/ui/settings/TensorEasterEggPage.kt | tween | animationSpec = tween(durationMillis = 1380, easing = LinearEasing),
+app/src/main/java/com/gpo/yoin/ui/settings/TensorEasterEggPage.kt | tween | reducedPulse.animateTo(0f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+app/src/main/java/com/gpo/yoin/ui/settings/TensorEasterEggPage.kt | tween | reducedPulse.animateTo(1f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+app/src/main/java/com/gpo/yoin/ui/settings/TensorEasterEggPage.kt | tween | waveGain.animateTo(0f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
+app/src/main/java/com/gpo/yoin/ui/settings/TensorEasterEggPage.kt | tween | waveProgress.animateTo(1f, tween(durationMillis = 1350, easing = LinearEasing))
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/ai/AiSettingsPage.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/backup/PlaylistRestoreSheet.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/backup/PlaylistRestoreSheet.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/service/ServiceSetupScreen.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/service/ServiceSetupScreen.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/sync/CloudDataScreens.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/sync/CloudDataScreens.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/sync/CloudSyncScreen.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/sync/CloudSyncScreen.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+app/src/main/java/com/gpo/yoin/ui/settings/sync/TransferScreens.kt | expandVertically | enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+app/src/main/java/com/gpo/yoin/ui/settings/sync/TransferScreens.kt | shrinkVertically | exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+app/src/main/java/com/gpo/yoin/ui/tips/TipHomeScenes.kt | spring | private val Settle = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+app/src/main/java/com/gpo/yoin/ui/tips/TipNoteMentionsScene.kt | AnimatedVisibility | AnimatedVisibility(

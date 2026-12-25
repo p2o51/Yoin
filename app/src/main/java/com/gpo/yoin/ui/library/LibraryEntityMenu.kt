@@ -56,6 +56,7 @@ import com.gpo.yoin.ui.blend.canAddToBlend
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuRowItem
@@ -127,7 +128,7 @@ internal fun LibraryEntityMenuSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close: (after: () -> Unit) -> Unit = { after ->
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             after()
             if (!sheetState.isVisible) onDismissRequest()
         }

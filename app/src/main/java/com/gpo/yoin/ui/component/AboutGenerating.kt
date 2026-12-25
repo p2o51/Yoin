@@ -1,9 +1,9 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.RepeatMode
@@ -32,13 +32,14 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -51,9 +52,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -62,6 +65,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -71,7 +77,7 @@ import com.gpo.yoin.ui.nowplaying.loadingIndicatorShapeFraction
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -152,11 +158,87 @@ internal fun rememberAboutReducedMotion(): Boolean {
 }
 
 /**
+ * Two sides of one block in one place, as tall as the one coming in ([secondLeads]: the second), so the height goes
+ * straight to where it ends and doesn't step again when the other side leaves. While [settling] the height follows
+ * on the spatial spring; at rest it is exactly the content's own, so a child growing on its own spring is not
+ * chased by a second one. [clip] false lets a side that fades as a whole do so uncut.
+ */
+@Composable
+private fun AboutSides(
+    height: AboutSidesHeight,
+    settling: Boolean,
+    secondLeads: Boolean,
+    clip: Boolean,
+    modifier: Modifier,
+    alignment: Alignment,
+    first: (@Composable () -> Unit)?,
+    second: (@Composable () -> Unit)?,
+) {
+    Layout(
+        contents = listOf({ first?.invoke() }, { second?.invoke() }),
+        modifier = modifier.then(if (settling && clip) Modifier.clipToBounds() else Modifier),
+    ) { (firstM, secondM), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val a = firstM.firstOrNull()?.measure(loose)
+        val b = secondM.firstOrNull()?.measure(loose)
+        // The leading side joins a frame after the switch: until then the other still sets the height.
+        val lead = (if (secondLeads) b ?: a else a ?: b)?.height ?: 0
+        val width = constraints.constrainWidth(maxOf(a?.width ?: 0, b?.width ?: 0))
+        val tall = constraints.constrainHeight(if (isLookingAhead) lead else height.at(lead, settling))
+        if (!isLookingAhead) height.shown = tall
+        layout(width, tall) {
+            listOf(a, b).forEach { side ->
+                if (side == null) return@forEach
+                val at = alignment.align(IntSize(side.width, 0), IntSize(width, 0), layoutDirection)
+                side.place(at.x, 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberAboutSidesHeight(): AboutSidesHeight {
+    val scope = rememberCoroutineScope()
+    val height = remember(scope) { AboutSidesHeight(scope) }
+    height.spec = YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)
+    return height
+}
+
+/** [AboutSides]' height: the content's own at rest, on its way from there to the leading side's while settling. */
+private class AboutSidesHeight(private val scope: CoroutineScope) {
+    lateinit var spec: FiniteAnimationSpec<Int>
+
+    /** The height laid out last, for the draw phase: where a taller side is cut ([aboutRevealMask]). */
+    var shown by mutableIntStateOf(Int.MAX_VALUE)
+    private var rested = -1
+    private var target = -1
+    private var moving: Animatable<Int, *>? = null
+
+    /** The height to lay out this time, asked for while measuring. */
+    fun at(lead: Int, settling: Boolean): Int {
+        val running = moving
+        if (rested < 0 || (!settling && running?.isRunning != true)) {
+            rested = lead
+            target = lead
+            moving = null
+            return lead
+        }
+        val now = running ?: Animatable(rested, Int.VectorConverter).also { moving = it }
+        if (target != lead) {
+            target = lead
+            scope.launch { now.animateTo(lead, spec) }
+        }
+        return now.value.coerceAtLeast(0)
+    }
+}
+
+/**
  * The shared generating → revealed switch. While [generating], [placeholder] holds the place (usually
  * [AboutPlaceholderLines] sized like the text to come); when it turns false [content] takes over from the
  * top down: one front runs down the block, the text drawing in above it (rising [AboutMotion.Rise]) and
  * the shimmering lines giving way below it, so there is never a blank beat between them. Going back to
- * writing (regenerate) runs the same front back up. The block's height follows on the spatial spring.
+ * writing (regenerate) runs the same front back up. The block's height follows on the spatial spring, to that of
+ * the side coming in; a side taller than that ends in the same soft edge, never in a cut through its text.
  * Content that is already there the first time this composes (a cached About) just shows.
  * Reduced motion: a plain crossfade, the height snapping.
  */
@@ -197,22 +279,47 @@ fun AboutReveal(
             placeholderShown = false
         }
     }
-    Box(
-        modifier = modifier.animateContentSize(YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)),
-        contentAlignment = contentAlignment,
-    ) {
-        if (contentShown) Box(modifier = Modifier.aboutRevealMask(front, content = true)) { content() }
-        if (placeholderShown) Box(modifier = Modifier.aboutRevealMask(front, content = false)) { placeholder() }
+    val height = rememberAboutSidesHeight()
+    // Nothing laid out yet: the side's own height.
+    val shown: (Float) -> Float = remember(height) {
+        { own -> if (height.shown == Int.MAX_VALUE) own else height.shown.toFloat() }
     }
+    AboutSides(
+        height = height,
+        settling = generating || placeholderShown,
+        secondLeads = generating,
+        clip = true,
+        modifier = modifier,
+        alignment = contentAlignment,
+        first = if (contentShown) {
+            { Box(modifier = Modifier.aboutRevealMask(front, content = true, shown = shown)) { content() } }
+        } else {
+            null
+        },
+        second = if (placeholderShown) {
+            { Box(modifier = Modifier.aboutRevealMask(front, content = false, shown = shown)) { placeholder() } }
+        } else {
+            null
+        },
+    )
 }
 
 /**
  * The front itself (read in the layer and draw phases only): above it [content] shows and the placeholder
  * doesn't, under a soft edge ([AboutMotion.RevealEdge]); the content rises [AboutMotion.Rise] as it comes.
  * The mask gets a layer of its own only while the front is moving.
+ *
+ * [shown]: the height the block shows right now, given this side's own (null: this side's own). The front runs down
+ * that height, so for two sides of one block it is the same line: one goes out where the other comes in, however
+ * much taller either is. What reaches past the block goes out in a soft edge there, which opens as soon as the block gets
+ * shorter than this side.
  */
 @Composable
-private fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Boolean): Modifier {
+internal fun Modifier.aboutRevealMask(
+    front: Animatable<Float, *>,
+    content: Boolean,
+    shown: ((Float) -> Float)? = null,
+): Modifier {
     val density = LocalDensity.current
     val edge = with(density) { AboutMotion.RevealEdge.toPx() }
     val rise = with(density) { AboutMotion.Rise.toPx() }
@@ -220,15 +327,21 @@ private fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Boole
         .graphicsLayer { if (content) translationY = (1f - front.value.coerceIn(0f, 1f)) * rise }
         .drawWithContent {
             val p = front.value
-            if (p >= 1f || p <= 0f) {
-                // At rest one side is all there and the other is about to leave composition.
-                if ((p >= 1f) == content) drawContent()
+            val landed = p >= 1f || p <= 0f
+            val block = shown?.invoke(size.height) ?: size.height
+            val below = (size.height - block).coerceAtLeast(0f)
+            // At rest one side is all there and the other is about to leave composition.
+            if (landed && (p >= 1f) != content) return@drawWithContent
+            if (landed && below == 0f) {
+                drawContent()
                 return@drawWithContent
             }
+            // The rising text is drawn that much lower than it stands.
+            val lowered = if (content) (1f - p.coerceIn(0f, 1f)) * rise else 0f
             // Its own layer, so the mask touches nothing but this block (a parent's edge fade, the other side).
             drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
             drawContent()
-            val y = p * (size.height + edge)
+            val y = p * (block + edge) - lowered
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = if (content) {
@@ -241,9 +354,27 @@ private fun Modifier.aboutRevealMask(front: Animatable<Float, *>, content: Boole
                 ),
                 blendMode = BlendMode.DstIn,
             )
+            if (below > 0f) {
+                drawCutEdge(end = (block - lowered).coerceAtLeast(0f), below = below, edge = edge)
+            }
             drawContext.canvas.restore()
         }
 }
+
+/** Fades what is in the current layer out towards [end], where the room for it stops; [below] is what doesn't fit. */
+internal fun DrawScope.drawCutEdge(end: Float, below: Float, edge: Float) {
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = end - minOf(edge, below * CutEdgeGrowth),
+            endY = end,
+        ),
+        blendMode = BlendMode.DstIn,
+    )
+}
+
+/** The soft edge at the cut opens this much faster than the block closes, so it is there before the cut meets a line. */
+private const val CutEdgeGrowth = 3f
 
 /**
  * The generate button's hand-off (51, YOI-146: button → indicator → text as one sequence). While [written] is false
@@ -289,70 +420,32 @@ fun AboutHandOff(
     }
     val density = LocalDensity.current
     val rise = with(density) { AboutMotion.HandOffRise.toPx() }
-    Box(
-        modifier = modifier.then(
-            if (reduced) Modifier else Modifier.animateContentSize(YoinMotion.defaultSpatialSpec(YoinMotionRole.Standard)),
-        ),
-    ) {
-        if (offerShown) {
-            Box(modifier = Modifier.graphicsLayer { alpha = 1f - out.value.coerceIn(0f, 1f) }) { offer() }
-        }
-        if (contentShown) {
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    alpha = fade.value.coerceIn(0f, 1f)
-                    translationY = (1f - arrive.value) * rise
-                },
-            ) { content() }
-        }
-    }
-}
-
-/**
- * A piece arriving on or leaving a page (the scrapbook's About card when the AI starts on it, or when the
- * first try failed): its height grows from or folds to nothing on the spatial spring and it fades on the
- * effects spring, so whatever sits below moves instead of jumping. [visible] false folds it away and then
- * calls [onGone]. With [animateEnter] false a visible piece is simply there. Reduced motion: fades only.
- */
-@Composable
-internal fun Modifier.aboutPresence(
-    visible: Boolean,
-    animateEnter: Boolean,
-    onGone: () -> Unit = {},
-): Modifier {
-    val reduced = rememberAboutReducedMotion()
-    val fraction = remember { Animatable(if (animateEnter && visible) 0f else if (visible) 1f else 0f) }
-    val alpha = remember { Animatable(fraction.value) }
-    val spatial = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
-    val effects = YoinMotion.defaultEffectsSpec<Float>(YoinMotionRole.Standard)
-    val target = if (visible) 1f else 0f
-    val gone by rememberUpdatedState(onGone)
-    LaunchedEffect(target, reduced) {
-        if (reduced) {
-            alpha.animateTo(target, effects)
-            fraction.snapTo(target)
+    AboutSides(
+        height = rememberAboutSidesHeight(),
+        settling = !reduced && (!written || offerShown),
+        secondLeads = written,
+        // The offer is as tall as the page with its mark in the middle: it fades where it stands, uncut.
+        clip = false,
+        modifier = modifier,
+        alignment = Alignment.TopStart,
+        first = if (offerShown) {
+            { Box(modifier = Modifier.graphicsLayer { alpha = 1f - out.value.coerceIn(0f, 1f) }) { offer() } }
         } else {
-            coroutineScope {
-                launch { alpha.animateTo(target, effects) }
-                fraction.animateTo(target, spatial)
+            null
+        },
+        second = if (contentShown) {
+            {
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        alpha = fade.value.coerceIn(0f, 1f)
+                        translationY = (1f - arrive.value) * rise
+                    },
+                ) { content() }
             }
-        }
-        if (!visible) gone()
-    }
-    return this
-        // The layer sits outside the layout below, so its bounds (and clip) are the growing height.
-        .graphicsLayer {
-            this.alpha = alpha.value.coerceIn(0f, 1f)
-            // Cut to the growing height while it grows (what is under it must not show through); at rest
-            // nothing is clipped, so the piece's tilt keeps its corners.
-            clip = fraction.value < 1f
-        }
-        .layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            val f = fraction.value.coerceIn(0f, 1f)
-            val height = (placeable.height * f).roundToInt()
-            layout(placeable.width, height) { placeable.placeRelative(0, 0) }
-        }
+        } else {
+            null
+        },
+    )
 }
 
 /**

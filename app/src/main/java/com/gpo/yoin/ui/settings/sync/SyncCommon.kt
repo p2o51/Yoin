@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.settings.sync
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -85,9 +87,12 @@ import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.floatingActionsField
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.ServiceIdentity
 import com.gpo.yoin.ui.settings.SettingsBackButton
@@ -135,6 +140,13 @@ internal fun SyncPage(
         headlineTop.floatValue = it.positionInWindow().y
         headlineHeight.floatValue = it.size.height.toFloat().coerceAtLeast(1f)
     }
+    // The footer comes and goes on a fade; on its way out it shows what it last did, and the page keeps its room and
+    // its field until it has gone.
+    val heldFooter = remember { arrayOf(footer) }
+    if (footer != null) heldFooter[0] = footer
+    val footerShown = remember { MutableTransitionState(footer != null) }
+    footerShown.targetState = footer != null
+    val footerStands = footerShown.currentState || footerShown.targetState
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         ProvideSeamBarField {
             SettingsPageBackground(modifier = modifier) {
@@ -173,18 +185,25 @@ internal fun SyncPage(
                     },
                     snackbarHost = { YoinSnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        if (footer != null) {
+                        AnimatedVisibility(
+                            visibleState = footerShown,
+                            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                        ) {
                             FloatingActionsBar(
                                 actions = { buttonHeight ->
-                                    CompositionLocalProvider(LocalFlowButtonHeight provides buttonHeight) { footer() }
+                                    CompositionLocalProvider(LocalFlowButtonHeight provides buttonHeight) {
+                                        heldFooter[0]?.invoke(this)
+                                    }
                                 },
+                                modifier = Modifier.leaving(footer == null),
                             )
                         }
                     },
                 ) { innerPadding ->
                     // With a footer the scaffold's bottom padding is the pill's footprint: the column
                     // runs on under the pill and only its content ends clear of it.
-                    val bottom = if (footer == null) {
+                    val bottom = if (!footerStands) {
                         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     } else {
                         innerPadding.calculateBottomPadding()
@@ -196,7 +215,7 @@ internal fun SyncPage(
                             .padding(top = innerPadding.calculateTopPadding())
                             .onGloballyPositioned { viewportTop.floatValue = it.positionInWindow().y }
                             .then(
-                                if (footer != null) {
+                                if (footerStands) {
                                     Modifier.floatingActionsField(scroll, page)
                                 } else {
                                     Modifier.seamDissolveViewport(top = SeamTop.Chrome) { scroll.value.toFloat() }
@@ -519,7 +538,8 @@ internal fun OutcomeHero(
     failed: Boolean = false,
     extra: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val appear = remember { Animatable(0f) }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val appear = remember { Animatable(if (reduced) 1f else 0f) }
     val spring = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     LaunchedEffect(Unit) { appear.animateTo(1f, spring) }
     val colors = MaterialTheme.colorScheme

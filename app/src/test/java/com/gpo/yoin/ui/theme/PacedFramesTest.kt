@@ -49,6 +49,16 @@ class PacedFramesTest {
     }
 
     @Test
+    fun should_takeTheCallersStep_when_itAsksForASmallerOne() = runTest {
+        val clock = FramesAt(listOf(ms(0), ms(16), ms(616), ms(632)))
+
+        val times = withContext(clock) { withPacedFrames(PACED_FRAME_SINGLE_STEP_NANOS) { List(4) { frame() } } }
+
+        val step = PACED_FRAME_SINGLE_STEP_NANOS
+        assertEquals(listOf(ms(0), ms(16), ms(16) + step, ms(32) + step), times)
+    }
+
+    @Test
     fun should_keepFramesAsTheyAre_when_theyComeOnTime() = runTest {
         val onTime = List(8) { ms(16L * it) }
         val clock = PacedFrameClock(FramesAt(onTime))

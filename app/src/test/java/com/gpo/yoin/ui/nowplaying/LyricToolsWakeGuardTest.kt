@@ -266,6 +266,20 @@ class LyricToolsWakeGuardTest {
         assertEquals("the visible tab beside the tools is not guarded", 1, tabClicks)
     }
 
+    /** The two columns' keys fold whole: gone before they reach the lyrics, and cut (so untouchable) once gone. */
+    @Test
+    fun should_fadeTheKeysWithTheirSlot_when_itFolds() {
+        for ((open, key) in listOf(68.dp to 52.dp, 56.dp to 48.dp)) {
+            assertEquals(1f, lyricKeysShown(open, open, key), 0f)
+            assertEquals(1f, lyricKeysShown(open + 4.dp, open, key), 0f)
+            assertTrue(lyricKeysShown(open - 6.dp, open, key) in 0.5f..0.95f)
+            assertEquals(0f, lyricKeysShown(key - 12.dp, open, key), 0f)
+            assertTrue(lyricKeysClipped(open, open, key))
+            assertFalse(lyricKeysClipped(open - 6.dp, open, key))
+            assertTrue(lyricKeysClipped(0.dp, open, key))
+        }
+    }
+
     @Test
     fun should_swallowOnlyIdleDownsInsideTheBottomBand_when_routing() {
         assertTrue(lyricToolsWakeTapSwallowed(toolsHidden = true, downY = 590f, nodeHeight = 600f, bandPx = 136f))

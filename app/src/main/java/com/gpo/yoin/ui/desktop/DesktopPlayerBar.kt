@@ -3,10 +3,11 @@
 package com.gpo.yoin.ui.desktop
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,23 +62,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.areAnyPressed
@@ -107,6 +116,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,6 +146,8 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.withTabularFigures
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1414,15 +1426,7 @@ private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () 
             )
             return@Column
         }
-        AnimatedContent(
-            targetState = playing.title,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            contentAlignment = Alignment.CenterEnd,
-            label = "desktopBarTitle",
-        ) { title ->
+        BarTitleLine(text = playing.title, label = "desktopBarTitle") { title ->
             Text(
                 text = title,
                 color = scheme.onSurface,
@@ -1436,16 +1440,105 @@ private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () 
                 ),
             )
         }
-        Text(
-            text = playing.artist,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-        )
+        BarTitleLine(text = playing.artist, label = "desktopBarArtist") { artist ->
+            Text(
+                text = artist,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+            )
+        }
     }
 }
+
+/**
+ * One line of [BarTitle] through a song change: the old words go, then the new ones come, and the line's width
+ * glides, so the keys before it do too. Where the line is still narrower than its words, their first letters come
+ * out of a soft edge ([BarTitleCut]). Both lines change alike; one that stays the same (the next song of an album)
+ * doesn't move.
+ */
+@Composable
+private fun BarTitleLine(text: String, label: String, content: @Composable (String) -> Unit) {
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    // Reduced motion: the width changes at once, but only when the old words are gone: sooner would cut them.
+    val width = if (reduced) snap(delayMillis = BarTitleSwapMs / 2) else YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Standard)
+    val cut = remember { BarTitleCut() }
+    AnimatedContent(
+        targetState = text,
+        modifier = Modifier.drawWithContent { with(cut) { drawSoftened() } },
+        transitionSpec = {
+            YoinMotion.outThenIn(BarTitleSwapMs).using(
+                SizeTransform { before, after ->
+                    cut.between(before.width, after.width)
+                    width
+                },
+            )
+        },
+        contentAlignment = Alignment.CenterEnd,
+        label = label,
+    ) { shown -> content(shown) }
+}
+
+/** As long as the effects spring's cross-fade was. */
+private const val BarTitleSwapMs = 160
+
+/** The most of the line's leading edge that fades while it cuts its words. */
+private val BarTitleCutFade = 16.dp
+
+/** How much wider than the cut the fade is: only a little wider, it reads as a slice through the letter. */
+private const val BarTitleCutSoftness = 5f
+
+/** Clear to full along one pixel, eased at both ends; drawn stretched to the edge's width. */
+private val BarTitleCutBrush = Brush.horizontalGradient(
+    colors = listOf(0f, 0.104f, 0.352f, 0.648f, 0.896f, 1f).map { Color.Black.copy(alpha = it) },
+    startX = 0f,
+    endX = 1f,
+)
+
+/** The soft leading edge of a [BarTitleLine] on its way from one text's width to the other's; none at rest. */
+private class BarTitleCut {
+    private var narrow = 0
+    private var wide = 0
+    private val layer = Paint()
+
+    /** Told when the line is measured, so the same frame's drawing knows it. */
+    fun between(before: Int, after: Int) {
+        narrow = min(before, after)
+        wide = max(before, after)
+    }
+
+    fun ContentDrawScope.drawSoftened() {
+        val fade = barTitleCutFade(size.width, narrow, wide, BarTitleCutFade.toPx())
+        if (fade <= 0f) {
+            drawContent()
+            return
+        }
+        drawContext.canvas.withSaveLayer(size.toRect(), layer) {
+            drawContent()
+            val rtl = layoutDirection == LayoutDirection.Rtl
+            withTransform({
+                translate(left = if (rtl) size.width else 0f)
+                scale(scaleX = if (rtl) -fade else fade, scaleY = 1f, pivot = Offset.Zero)
+            }) {
+                drawRect(BarTitleCutBrush, size = Size(1f, size.height), blendMode = BlendMode.DstIn)
+            }
+        }
+    }
+}
+
+/**
+ * How much of a line [width] wide fades at its leading edge, between texts [narrow] and [wide]:
+ * [BarTitleCutSoftness] times what is cut off the wide one, so the last letter still comes up softly and the edge is
+ * gone once it is out, but never into the narrow one, which is whole.
+ */
+internal fun barTitleCutFade(width: Float, narrow: Int, wide: Int, most: Float): Float = when {
+    wide == narrow -> 0f
+    // Narrower than both (the change was interrupted): both are cut.
+    width < narrow -> BarTitleCutSoftness * (narrow - width)
+    else -> min(width - narrow, BarTitleCutSoftness * (wide - width))
+}.coerceIn(0f, most)
 
 /**
  * The cover and the arrow at the bar's far right (prototype .b3-cvb): a click opens or closes the Now
@@ -1506,6 +1599,8 @@ private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean,
                 fallbackIcon = YoinSymbols.MusicNote,
                 tonalElevation = 0.dp,
                 requestSizePx = 168,
+                // The same change of song looks the same back and forth, whether the cover is still in memory or not.
+                fadeCached = true,
             )
             Box(
                 modifier = Modifier.size(22.dp, DesktopShellMetrics.BarCoverSize),

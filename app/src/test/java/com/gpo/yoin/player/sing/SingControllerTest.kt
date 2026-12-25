@@ -282,4 +282,30 @@ class SingControllerTest {
         assertEquals(30_000L, asked.positionMs)
         assertFalse(asked.playing)
     }
+
+    /** YOI-168: Spotify plays in its own app, so the local player never reports a new item. */
+    @Test
+    fun should_turnOff_when_spotifyStartsPlaying() = runTest(UnconfinedTestDispatcher()) {
+        val provider = FakeProvider()
+        val c = controller(provider)
+        c.onCurrentItem(song1)
+        c.enter()
+        c.onPlayingProvider(MediaId.PROVIDER_SPOTIFY)
+        assertEquals(SingMode.Off, c.mode.value)
+        assertEquals(listOf(song1.key), provider.cancelled)
+        // Back on the local song: Sing is there to turn on again, and off until then.
+        c.onPlayingProvider(MediaId.PROVIDER_SUBSONIC)
+        assertEquals(SingMode.Off, c.mode.value)
+        assertEquals(SingAvailability.Available, c.availability.value)
+    }
+
+    @Test
+    fun should_stayOn_when_theServiceCanBeSungOrIsntKnownYet() = runTest(UnconfinedTestDispatcher()) {
+        val c = controller(FakeProvider())
+        c.onCurrentItem(song1)
+        c.enter()
+        c.onPlayingProvider(null)
+        c.onPlayingProvider(MediaId.PROVIDER_SUBSONIC)
+        assertEquals(SingMode.Preparing(null), c.mode.value)
+    }
 }

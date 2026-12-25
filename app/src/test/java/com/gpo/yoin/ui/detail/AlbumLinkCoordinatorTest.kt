@@ -235,6 +235,40 @@ class AlbumLinkCoordinatorTest {
         assertTrue(messages.isEmpty())
     }
 
+    @Test
+    fun should_saveTheHintsAnswer_when_thePageClosesDuringTheWrite() = answeredAsThePageCloses { answer ->
+        answer()
+        testScope.cancel()
+    }
+
+    @Test
+    fun should_saveTheHintsAnswer_when_thePageClosedJustBefore() = answeredAsThePageCloses { answer ->
+        testScope.cancel()
+        answer()
+    }
+
+    private fun answeredAsThePageCloses(close: (answer: () -> Unit) -> Unit) = runTest {
+        val gate = CompletableDeferred<Unit>()
+        dao.writeGate = gate
+        val coordinator = coordinator()
+        coordinator.onAlbumLoaded(album(SELF, "Lover"))
+        advanceUntilIdle()
+
+        close {
+            coordinator.linkTo(OTHER.toString())
+            coordinator.dismissLinkHint(THIRD.toString())
+        }
+        advanceUntilIdle()
+        assertTrue(dao.rows.value.isEmpty())
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(
+            mapOf("al-2" to "linked", "al-3" to "dismissed"),
+            dao.rows.value.associate { it.albumIdB to it.state },
+        )
+    }
+
     private fun coordinator() = AlbumLinkCoordinator(
         scope = testScope,
         repository = repository,
@@ -280,6 +314,7 @@ class AlbumLinkCoordinatorTest {
         val notedSongs = mutableListOf<AlbumLinkSongRow>()
         val ratedSongs = mutableListOf<AlbumLinkSongRow>()
         var optionsGate: CompletableDeferred<Unit>? = null
+        var writeGate: CompletableDeferred<Unit>? = null
 
         override fun observe(profileId: String, provider: String): Flow<List<AlbumLink>> =
             rows.map { list -> list.filter { it.profileId == profileId && it.provider == provider } }
@@ -290,6 +325,7 @@ class AlbumLinkCoordinatorTest {
         override suspend fun allLinked() = rows.value.filter { it.state == "linked" }
 
         override suspend fun upsert(rows: List<AlbumLink>) {
+            writeGate?.await()
             val keyed = this.rows.value.associateBy { listOf(it.profileId, it.provider, it.albumIdA, it.albumIdB) }
                 .toMutableMap()
             rows.forEach { keyed[listOf(it.profileId, it.provider, it.albumIdA, it.albumIdB)] = it }
@@ -309,5 +345,6 @@ class AlbumLinkCoordinatorTest {
     private companion object {
         val SELF = MediaId("subsonic", "al-1")
         val OTHER = MediaId("subsonic", "al-2")
+        val THIRD = MediaId("subsonic", "al-3")
     }
 }

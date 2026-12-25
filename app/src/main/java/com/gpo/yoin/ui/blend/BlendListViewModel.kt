@@ -9,6 +9,7 @@ import com.gpo.yoin.data.blend.BlendRepository
 import com.gpo.yoin.data.blend.BlendSummary
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,7 +31,7 @@ class BlendListViewModel(
 ) : ViewModel() {
 
     val uiState: StateFlow<BlendListUiState> = blendRepository.observeBlends()
-        .map<List<BlendSummary>, BlendListUiState> { BlendListUiState.Ready(it) }
+        .map { BlendListUiState.Ready(it) as BlendListUiState }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -44,11 +45,20 @@ class BlendListViewModel(
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            runSuspendCatching { blendRepository.createBlend(trimmed) }
-                .onSuccess { entity ->
-                    _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
-                    onCreated?.invoke(entity.id)
+            val created = if (onCreated == null) {
+                runSuspendCatching { blendRepository.createBlend(trimmed) }
+            } else {
+                // Its page slides over Library: the list, and the message, wait until that is in.
+                blendRepository.keepingListStill {
+                    runSuspendCatching { blendRepository.createBlend(trimmed) }.onSuccess { entity ->
+                        onCreated(entity.id)
+                        delay(PageInMs)
+                    }
                 }
+            }
+            created.onSuccess { entity ->
+                _messages.tryEmit(UiText.Res(R.string.blend_msg_created, listOf(entity.title)))
+            }
         }
     }
 
@@ -63,13 +73,23 @@ class BlendListViewModel(
         }
     }
 
+    /** From the confirm dialog: the Blend goes once that has faded, so the cells closing up don't pass under it. */
     fun deleteBlend(blendId: String, title: String) {
-        viewModelScope.launch {
+        viewModelScope.launchToTheEnd {
+            delay(DialogFadeMs)
             runSuspendCatching { blendRepository.deleteBlend(blendId) }
                 .onSuccess {
                     _messages.tryEmit(UiText.Res(R.string.blend_msg_deleted, listOf(title)))
                 }
         }
+    }
+
+    private companion object {
+        /** The system's fade of a dialog's window, and a frame. */
+        const val DialogFadeMs = 170L
+
+        /** A page sliding in, all of it. */
+        const val PageInMs = 600L
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
