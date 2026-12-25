@@ -6,7 +6,7 @@ kotlin = "2.5.0"
 ksp = "2.3.16"
 
 # Compose
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 material3Expressive = "1.5.0"
 # Window size class + fold posture (currentWindowAdaptiveInfo). NOT in the
 # Compose BOM — versioned independently. Pulls androidx.window transitively.
@@ -78,7 +78,7 @@ graphicsShapes = "1.1.0"
 # Home-screen widgets (Play / Memory)
 glance = "1.2.0"
 # 回响 / Echoes' background work (Glance already brings WorkManager; this pins the version the app calls).
-work = "2.11.2"
+work = "2.12.0"
 
 # DI — manual (no Hilt/Dagger for lightweight MVP)
 
@@ -239,7 +239,7 @@ androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concu
 play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version.ref = "playServicesWearable" }
 
 # Core AndroidX
-core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.19.1" }
+core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.20.0" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version = "1.2.0" }
 androidx-browser = { group = "androidx.browser", name = "browser", version = "1.10.0" }
 
