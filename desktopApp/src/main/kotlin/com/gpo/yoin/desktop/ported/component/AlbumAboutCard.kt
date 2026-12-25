@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.data.AlbumAboutView
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_about

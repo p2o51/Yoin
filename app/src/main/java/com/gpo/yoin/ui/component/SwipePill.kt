@@ -1,9 +1,15 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -12,7 +18,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,11 +28,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -52,9 +60,12 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -78,10 +89,16 @@ private const val SwipeCommitVelocity = 1_400f
 private const val FoldStartFraction = 0.97f
 private const val FoldHoldMs = 120L
 
+/** This wide, the pill is as tall as its row. */
+private val PillRound = 48.dp
+
+/** The beat of a row that comes back: nothing folds, so the words are read before it returns. */
+private const val ReadHoldMs = 420L
+
 /**
  * What a row's pull toward one side does, and how its pill looks: tonal until the line ([icon], [container]), then
  * the accent ([armedIcon], [armedContainer]) with [label], and [doneLabel] once let go. [label] is also the
- * TalkBack action. [onCommit] runs after the row has slid off and folded. Not [enabled]: the row doesn't pull
+ * TalkBack action. [onCommit] runs after the row has slid off and folded (or, where it [folds] not, turned back). Not [enabled]: the row doesn't pull
  * that way.
  */
 @Immutable
@@ -95,6 +112,8 @@ internal class SwipePillAction(
     val armedContainer: Color,
     val onArmedContainer: Color,
     val enabled: Boolean = true,
+    /** False: the row says what was done and comes back, instead of folding away. */
+    val folds: Boolean = true,
     val onCommit: () -> Unit,
 )
 
@@ -154,10 +173,12 @@ internal class SwipePillState {
         fold: FiniteAnimationSpec<Float>,
         onStart: () -> Unit,
         onEnd: () -> Unit,
+        startFolds: Boolean = true,
+        endFolds: Boolean = true,
     ) {
         when (releaseDirection(velocity)) {
-            -1 -> commit(-1, slide, fold, onStart)
-            1 -> commit(1, slide, fold, onEnd)
+            -1 -> commit(-1, slide, fold, startFolds, onStart)
+            1 -> commit(1, slide, fold, endFolds, onEnd)
             else -> if (committed == 0) offset.animateTo(0f, slide)
         }
     }
@@ -165,12 +186,13 @@ internal class SwipePillState {
     /**
      * The row slides off toward [direction] (-1 the start, +1 the end), its pill filling the row and saying so;
      * the fold starts as the slide lands (not when its spring has fully settled), so the confirmation reads for a
-     * beat and no longer.
+     * beat and no longer. A row that doesn't fold ([folds]) comes back instead, done.
      */
     suspend fun commit(
         direction: Int,
         slide: FiniteAnimationSpec<Float>,
         fold: FiniteAnimationSpec<Float>,
+        folds: Boolean = true,
         onDone: () -> Unit,
     ) {
         // Once is enough: a second tap on the row's own button mid-slide does nothing.
@@ -182,10 +204,13 @@ internal class SwipePillState {
             // A row that got wider mid-slide lands short of the new width: the slide's end counts too.
             sliding.invokeOnCompletion { landing.cancel() }
             landing.join()
-            delay(FoldHoldMs)
-            collapse.animateTo(1f, fold)
+            delay(if (folds) FoldHoldMs else ReadHoldMs)
+            if (folds) collapse.animateTo(1f, fold)
         }
         onDone()
+        if (folds) return
+        offset.animateTo(0f, slide)
+        committed = 0
     }
 
     /** What was asked for didn't happen: the row is back where it was, unfolding with [fold]. */
@@ -272,13 +297,20 @@ internal fun SwipePillFrame(
             scope.launch { swipe.offset.animateTo(0f, slide) }
         }
     }
+    // Scrolled away in the hand: the drag never says it ended.
+    val currentScope by rememberUpdatedState(scope)
+    DisposableEffect(swipe) {
+        onDispose {
+            if (swipe.committed == 0 && swipe.offset.value != 0f) currentScope.launch { swipe.offset.animateTo(0f, slide) }
+        }
+    }
     val commitStart: () -> Unit = {
         haptics.performConfirm()
-        scope.launch { swipe.commit(-1, slide, fold) { toStart?.onCommit?.invoke() } }
+        scope.launch { swipe.commit(-1, slide, fold, toStart?.folds != false) { toStart?.onCommit?.invoke() } }
     }
     val commitEnd: () -> Unit = {
         haptics.performConfirm()
-        scope.launch { swipe.commit(1, slide, fold) { toEnd?.onCommit?.invoke() } }
+        scope.launch { swipe.commit(1, slide, fold, toEnd?.folds != false) { toEnd?.onCommit?.invoke() } }
     }
     // The pulls, as actions for TalkBack and switch access.
     val pullActions = listOfNotNull(
@@ -334,6 +366,8 @@ internal fun SwipePillFrame(
                                 fold = fold,
                                 onStart = { toStart?.onCommit?.invoke() },
                                 onEnd = { toEnd?.onCommit?.invoke() },
+                                startFolds = toStart?.folds != false,
+                                endFolds = toEnd?.folds != false,
                             )
                         }
                     },
@@ -369,28 +403,50 @@ private fun SwipePill(
         animationSpec = YoinMotion.effectsSpring(),
         label = "swipePillContent",
     )
+    val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
+    val widthDp = with(density) { (pulled - 8.dp.toPx()).coerceAtLeast(0f).toDp() }
+    // How far the label is in: the icon glides aside for it instead of jumping as it appears.
+    val labelled = armed && widthDp > LabelMinPill
+    val said = animateFloatAsState(
+        targetValue = if (labelled) 1f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "swipePillLabel",
+    )
+    val saying by remember { derivedStateOf { said.value > 0f } }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     Box(modifier, contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart) {
-        val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
         if (pulled <= 0.5f) return@Box
-        val gap = with(density) { 8.dp.toPx() }
-        val widthDp = with(density) { (pulled - gap).coerceAtLeast(0f).toDp() }
+        val wide = with(density) { widthDp.toPx() }
+        val round = with(density) { PillRound.toPx() }
         Box(
             modifier = Modifier
                 .padding(vertical = 6.dp)
                 .padding(start = if (toStart) 0.dp else 8.dp, end = if (toStart) 8.dp else 0.dp)
                 .width(widthDp)
-                .fillMaxHeight()
-                .graphicsLayer {
-                    val c = swipe.collapse.value
-                    alpha = 1f - c
-                    scaleY = 1f - c * 0.3f
+                // A drop that grows into the pill, never a line; and no taller than the folding row has room for, so it stays
+                // a whole capsule and the row never cuts it.
+                .layout { measurable, constraints ->
+                    val full = constraints.maxHeight
+                    val margins = 12.dp.roundToPx()
+                    val room = (((full + margins) * (1f - swipe.collapse.value)).roundToInt() - margins).coerceIn(0, full)
+                    val open = (wide / round).coerceIn(0f, 1f)
+                    val drop = (wide + (full - wide) * open * open * (3f - 2f * open)).roundToInt()
+                    val tall = drop.coerceIn(0, room)
+                    val pill = measurable.measure(constraints.copy(minHeight = tall, maxHeight = tall))
+                    layout(pill.width, full) { pill.place(0, (room - tall) / 2) }
                 }
+                .graphicsLayer { alpha = (1f - swipe.collapse.value) * (wide / 2.dp.toPx()).coerceAtMost(1f) }
                 .background(container, YoinShapeTokens.Full),
             contentAlignment = Alignment.Center,
         ) {
-            val iconScale = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f)
+            // Whole in a drop still smaller than it is.
+            val iconScale = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f) * (widthDp / 32.dp).coerceIn(0f, 1f)
             val committed = if (toStart) swipe.committed < 0 else swipe.committed > 0
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                // Gone while the pill is still taller than its words.
+                modifier = Modifier.graphicsLayer { alpha = (1f - swipe.collapse.value * 2.5f).coerceIn(0f, 1f) },
+            ) {
                 AnimatedContent(
                     targetState = armed,
                     transitionSpec = {
@@ -410,20 +466,58 @@ private fun SwipePill(
                         },
                     )
                 }
-                val labelAlpha = if (armed) ((widthDp - 150.dp) / 60.dp).coerceIn(0f, 1f) else 0f
-                if (labelAlpha > 0f) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (committed) action.doneLabel else action.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = content.copy(alpha = content.alpha * labelAlpha),
-                        maxLines = 1,
-                    )
+                if (labelled || saying) {
+                    val wordRoom = YoinMotion.spatialSpring(IntSize.VisibilityThreshold)
+                    val room = ((widthDp - LabelMinPill) / 60.dp).coerceIn(0f, 1f)
+                    Row(
+                        modifier = Modifier
+                            // Seen once most of its place is there, so it never runs past the pill.
+                            .graphicsLayer {
+                                alpha = room * ((said.value - LabelUnseen) / (1f - LabelUnseen)).coerceIn(0f, 1f)
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            }
+                            .layout { measurable, constraints ->
+                                val label = measurable.measure(constraints)
+                                val share = if (reduced) (if (labelled) 1f else 0f) else said.value.coerceIn(0f, 1f)
+                                layout((label.width * share).roundToInt(), label.height) { label.placeRelative(0, 0) }
+                            },
+                    ) {
+                        Spacer(Modifier.width(8.dp))
+                        // On release: one word after the other, the room between them gliding, so the icon does too.
+                        AnimatedContent(
+                            targetState = committed,
+                            transitionSpec = {
+                                if (reduced) {
+                                    ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+                                } else {
+                                    YoinMotion.outThenIn(LabelSwapMs) using SizeTransform(clip = false) { _, _ ->
+                                        wordRoom
+                                    }
+                                }
+                            },
+                            label = "swipePillWord",
+                        ) { done ->
+                            Text(
+                                text = if (done) action.doneLabel else action.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = content,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+/** The label shows only in a pill wider than this. */
+private val LabelMinPill = 150.dp
+
+/** How far the label's place opens before its words begin to show. */
+private const val LabelUnseen = 0.15f
+
+private const val LabelSwapMs = 120
 
 @Preview(showBackground = true, widthDp = 412)
 @Composable

@@ -127,6 +127,14 @@ class SubsonicLibrary(
         },
     )
 
+    override val findsSongs: Boolean get() = true
+
+    /** `search3`: reading every album's songs would take a request per album. Servers fold accents, not letter width. */
+    override fun songSearch(query: String): SongPager {
+        val plain = java.text.Normalizer.normalize(query, java.text.Normalizer.Form.NFKC)
+        return SongSearchPager { offset, count -> io { client.searchSongs(plain, count, offset) }.map(map::song) }
+    }
+
     override fun restoreTrack(track: DesktopTrack): DesktopTrack = track.copy(streamUrl = client.streamUrl(track.id, null, null))
 
     override suspend fun favorites(): SearchHits {
@@ -169,8 +177,15 @@ class SubsonicLibrary(
         SearchHits(r.songs.map(map::song), r.albums.map(map::album), r.artists.map(map::artist), playlistsDeferred.await())
     }
 
-    override suspend fun lyrics(track: TrackItem): Lyrics? =
-        runCatching { io { client.lyricsFor(track.track.id, track.track.artist, track.track.title) } }.getOrNull()
+    override suspend fun lyrics(track: TrackItem): Lyrics? = try {
+        io { client.lyricsFor(track.track.id, track.track.artist, track.track.title) }
+    } catch (e: LibraryException) {
+        // Out of reach (or a proxy answering for a server that is down) or a sign-in it no longer takes is no answer; any
+        // other refusal means it has none to give.
+        val down = ((e.cause as? SubsonicException)?.httpStatus ?: 0) >= 500
+        if (down || e.reason == LibraryException.Reason.UNREACHABLE || e.reason == LibraryException.Reason.SIGN_IN_AGAIN) throw e
+        null
+    }
 
     override fun coverUrl(coverRef: String?, sizePx: Int): String? = coverRef?.let { client.coverArtUrl(it, sizePx) }
 

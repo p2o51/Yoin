@@ -128,10 +128,6 @@
     <string name="detail_artist_show_fewer">Show fewer</string>
     <string name="detail_artist_show_all">Show all %1$d</string>
     <string name="detail_artist_latest">Latest</string>
-    <string name="detail_artist_kind_album">Album</string>
-    <string name="detail_artist_kind_ep">EP</string>
-    <string name="detail_artist_kind_single">Single</string>
-    <string name="detail_artist_kind_compilation">Compilation</string>
 
     <!-- Playlist page -->
     <string name="detail_playlist_share">Share</string>

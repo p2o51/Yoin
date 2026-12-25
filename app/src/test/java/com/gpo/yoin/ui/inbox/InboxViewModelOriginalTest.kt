@@ -81,7 +81,7 @@ class InboxViewModelOriginalTest {
     @After
     fun tearDown() = database.close()
 
-    private fun viewModel(scope: kotlinx.coroutines.CoroutineScope): Pair<InboxViewModel, InboxRepository> {
+    private fun viewModel(scope: kotlinx.coroutines.CoroutineScope, undoMs: Long = InboxViewModel.UNDO_MS): Pair<InboxViewModel, InboxRepository> {
         val repository = InboxRepository(database)
         val coordinator = InboxCoordinator(
             scope = scope,
@@ -104,6 +104,7 @@ class InboxViewModelOriginalTest {
             player = player,
             nowPlaying = nowPlaying,
             sweepFiles = { sweeps += it },
+            undoMs = { undoMs },
         )
         return vm to repository
     }
@@ -184,5 +185,18 @@ class InboxViewModelOriginalTest {
 
         assertTrue(sweeps.last() > InboxAudioFiles.GRACE_MS)
         assertTrue(repository.items.first().isEmpty())
+    }
+
+    @Test
+    fun should_sweepFilesOnlyAfterTheLongerUndo_when_theListenerAskedForMoreTime() = runTest {
+        val (vm, repository) = viewModel(backgroundScope, undoMs = 120_000L)
+        backgroundScope.launch { vm.state.collect {} }
+        val entry = repository.add(InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", origin = InboxOrigin.File))
+
+        vm.archive(entry.entryId)
+        eventually({ sweeps.toList() }) { it.size == 2 }
+
+        assertTrue(inboxFileGraceMillis(120_000L) > 120_000L)
+        assertTrue(sweeps.last() > inboxFileGraceMillis(120_000L))
     }
 }

@@ -29,7 +29,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.R
-import com.gpo.yoin.ui.experience.YoinHaptics
+import com.gpo.yoin.ui.experience.AndroidYoinHaptics
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -226,7 +226,7 @@ class ConnectGuideActivity : ComponentActivity() {
     private fun copyStepValue() {
         val value = steps.getOrNull(step)?.copyValue(this) ?: return
         getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Yoin", value))
-        YoinHaptics(window.decorView).performConfirm()
+        AndroidYoinHaptics(window.decorView).performConfirm()
         flashJob?.cancel()
         flash = getString(R.string.guide_copied)
         flashJob = lifecycleScope.launch {

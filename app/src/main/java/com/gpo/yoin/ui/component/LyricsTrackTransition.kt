@@ -5,19 +5,19 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
-import com.gpo.yoin.ui.theme.YoinMotionSpeed
 
 /**
  * Song change inside an open lyrics view reads as the lyric stream carrying
  * on: the finished song's lines keep drifting up and dissolve while the next
  * song's lines rise in from below (reversed when stepping back in the queue).
- * Both sides ride the spatial spring; alpha rides the effects spring.
+ * Both sides ride the spatial spring; their fades take turns.
  *
  * The outgoing song is frozen at its last playhead. Otherwise it would read
  * the NEW song's position during its exit, snap its active line back to the
@@ -58,33 +58,29 @@ fun <T> LyricsTrackTransition(
         lastQueueIndex[0] = queueIndex
         queueIndex >= previous
     }
+    // What each song on screen shows. The transition itself runs on the key alone: with the data in its state, every
+    // later part of the new song (its length, its lyrics) was another target, and the leaving song was cut away.
+    val shown = remember { HashMap<Any, T>() }
+    shown[trackKey] = data
     AnimatedContent(
-        targetState = TrackFrame(trackKey, data),
-        contentKey = { it.key },
+        targetState = trackKey,
         transitionSpec = {
             val from = initialState
-            if (latestContinuesInto(from.data, lastPositions[from.key] ?: 0L, targetState.key)) {
+            if (latestContinuesInto(shown.getValue(from), lastPositions[from] ?: 0L, targetState)) {
                 // The outgoing view already staged the next song exactly where
                 // the incoming one starts (its "up next" block handed over at
                 // the top): swap in place, no second motion on top of it.
                 return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
             }
             val sign = if (forward) 1 else -1
-            (
-                YoinMotion.slideInVertically(role = YoinMotionRole.Expressive) { sign * it / 4 } +
-                    YoinMotion.fadeIn(role = YoinMotionRole.Expressive)
-                ) togetherWith (
-                YoinMotion.slideOutVertically(role = YoinMotionRole.Expressive) { -sign * it / 4 } +
-                    // Slow fade so the leaving lines are still readable while
-                    // they drift; a default-speed fade had them gone before the
-                    // movement registered.
-                    YoinMotion.fadeOut(role = YoinMotionRole.Expressive, speed = YoinMotionSpeed.Slow)
-                )
+            // The leaving lines go while they drift, and the new ones come once they can't be read any more.
+            val turns = YoinMotion.outThenIn(TrackTurnMs)
+            (YoinMotion.slideInVertically(role = YoinMotionRole.Expressive) { sign * it / 4 } + turns.targetContentEnter) togetherWith
+                (YoinMotion.slideOutVertically(role = YoinMotionRole.Expressive) { -sign * it / 4 } + turns.initialContentExit)
         },
         label = "lyricsTrack",
         modifier = modifier,
-    ) { frame ->
-        val key = frame.key
+    ) { key ->
         // liveTrackKey is snapshot state, so the live→frozen flip invalidates
         // derivedStateOf readers of this lambda (the active-line index).
         val frozenAt = remember { longArrayOf(0L) }
@@ -100,8 +96,12 @@ fun <T> LyricsTrackTransition(
                 }
             }
         }
-        content(frame.data, songPosition)
+        DisposableEffect(key) {
+            onDispose { if (liveTrackKey != key) shown.remove(key) }
+        }
+        content(if (key == trackKey) data else shown.getValue(key), songPosition)
     }
 }
 
-private data class TrackFrame<T>(val key: Any, val data: T)
+/** Both songs' fades: the old lines' half, then the new ones'. */
+private const val TrackTurnMs = 240

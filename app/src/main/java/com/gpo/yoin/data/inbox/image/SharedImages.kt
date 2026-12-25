@@ -23,6 +23,7 @@ fun sharedImageOf(resolver: ContentResolver, uri: Uri, fallbackType: String? = n
         name = name ?: uri.lastPathSegment,
         mimeType = runCatching { resolver.getType(uri) }.getOrNull() ?: fallbackType,
         sizeBytes = size,
+        uri = uri,
         open = { resolver.openInputStream(uri) },
     )
 }

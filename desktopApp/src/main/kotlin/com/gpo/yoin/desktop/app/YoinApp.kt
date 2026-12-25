@@ -19,12 +19,18 @@ import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.PlayRecord
 import com.gpo.yoin.desktop.data.SecretStore
+import com.gpo.yoin.desktop.data.StoreData
 import com.gpo.yoin.desktop.data.SubsonicLibrary
 import com.gpo.yoin.desktop.data.SubsonicSecret
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.data.TrackLyrics
 import com.gpo.yoin.desktop.data.snapshot
+import com.gpo.yoin.desktop.data.subsonicAccount
 import com.gpo.yoin.desktop.data.trackKey
+import com.gpo.yoin.desktop.notes.NoteDraft
+import com.gpo.yoin.desktop.notes.NoteEditDraft
+import com.gpo.yoin.desktop.notes.NoteFieldState
+import com.gpo.yoin.desktop.notes.NotePin
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopPlayer
 import com.gpo.yoin.desktop.player.DesktopTrack
@@ -489,6 +495,9 @@ class YoinApp(
     /** Focus for the top row's search field (⌘F). */
     val searchFocus = androidx.compose.ui.focus.FocusRequester()
 
+    /** ⌘F while the field isn't on screen yet (the Library covers Search): the Search page takes it up. */
+    var searchFocusWanted = false
+
     /** True while a text field has focus: Space and the arrows then type instead of controlling playback. */
     var typing by mutableStateOf(false)
 
@@ -587,6 +596,8 @@ class YoinApp(
                 if (nextCover != null) com.gpo.yoin.desktop.image.CoverImages.prefetch(nextCover, sizePx = 512, withSeed = true)
             }
         }.launchIn(scope)
+        // Another translation language, picked here or synced: with no Translate key to hide it, a translation shown goes.
+        store.data.map { translatesLyrics }.distinctUntilChanged().onEach { if (!it) showTranslation = false }.launchIn(scope)
         // YOI-48: the next two songs' lyrics, fetched ahead once the queue holds still.
         player.state.map { s -> s.queue.drop(s.index + 1).take(2).map(::trackKey) to s.index }.distinctUntilChanged().onEach {
             val s = player.state.value
@@ -1015,11 +1026,12 @@ class YoinApp(
         store.settings { it.copy(panelTab = tab.name.lowercase()) }
     }
 
-    /** The bar's Note button: open the Note tab, its field ready at the current second. */
+    /** The bar's Note button: open the Note tab, its field ready at the current second; words put away with the panel keep theirs. */
     fun writeNoteNow() {
         val s = player.state.value
         val pos = s.positionMs + if (s.isPlaying) (System.nanoTime() / 1_000_000 - s.positionSampledAtMs) else 0
-        noteRequestAtMs = pos
+        val putAway = !(panelOpen && panelTab == PanelTab.NOTE) && noteDraft.field.text.isNotEmpty()
+        noteRequestAtMs = noteDraft.pin?.atMs?.takeIf { putAway } ?: pos
         openPanel(PanelTab.NOTE)
     }
 
@@ -1427,7 +1439,7 @@ class YoinApp(
             val avg = rated.map { it.second }.average()
             val facts = listOfNotNull(
                 album.subtitle,
-                s(Res.string.album_scores_facts, rated.size, tracks.size, com.gpo.yoin.desktop.ported.component.ratingLabel(avg.toFloat()).orEmpty()),
+                s(Res.string.album_scores_facts, rated.size, tracks.size, com.gpo.yoin.ui.component.ratingLabel(avg.toFloat()).orEmpty()),
             ).joinToString(" · ")
             val n = rated.size
             dialog = ConfirmSpec(
@@ -1491,10 +1503,35 @@ class YoinApp(
             showSnack(text)
         }
     }
-    fun addNote(item: TrackItem, atMs: Long?, text: String) {
+    /** The Note panel's new note as written so far. */
+    val noteDraft = NoteDraft()
+
+    /** [item] at [atMs] as a note's place, under its service's account now. */
+    fun notePin(item: TrackItem, atMs: Long) = NotePin(item, store.data.value.accountFor(item.track.source)?.id, atMs)
+
+    /** A note on [item], under [accountId] (null, or an account signed out since: its service's account now). */
+    fun addNote(item: TrackItem, atMs: Long?, text: String, accountId: String? = null) {
         if (text.isBlank()) return
-        val account = store.data.value.accountFor(item.track.source)
-        store.addNote(item.key, Note(atMs = atMs, text = text.trim(), accountId = account?.id, title = item.track.title, artist = item.track.artist))
+        val d = store.data.value
+        val account = accountId?.takeIf { id -> d.accounts.any { it.id == id } } ?: d.accountFor(item.track.source)?.id
+        store.addNote(item.key, Note(atMs = atMs, text = text.trim(), accountId = account, title = item.track.title, artist = item.track.artist))
+    }
+
+    private val albumNoteDrafts = HashMap<String, NoteFieldState>()
+
+    /**
+     * The new album note as written so far on [album]'s scrapbook, per account and album. Words started under an account
+     * signed out since go on under the one there now, as a song's do ([addNote]).
+     */
+    fun albumNoteDraft(album: com.gpo.yoin.desktop.data.LibraryItem): NoteFieldState {
+        val d = store.data.value
+        val key = "${d.accountFor(album.source)?.id}|${album.key}"
+        albumNoteDrafts[key]?.takeIf { it.text.isNotEmpty() }?.let { return it }
+        val left = albumNoteDrafts.entries.firstOrNull { (k, v) ->
+            v.text.isNotEmpty() && k.substringAfter('|') == album.key && d.accounts.none { it.id == k.substringBefore('|') }
+        }?.key
+        if (left != null) albumNoteDrafts.remove(left)?.let { albumNoteDrafts[key] = it }
+        return albumNoteDrafts.getOrPut(key) { NoteFieldState("") }
     }
 
     /** A note on a whole album (the scrapbook's paper; Android `album_notes`), under the album's service's account. */
@@ -1535,8 +1572,89 @@ class YoinApp(
     /** Where [editingNote] is open: the Note panel or the album scrapbook. */
     var editingIn by mutableStateOf(NotePlace.PANEL)
 
+    /** Notes' unsaved words by note id: they survive a song change, the panel closing and another note's card opening. */
+    private val noteEdits = java.util.concurrent.ConcurrentHashMap<String, NoteEditDraft>()
+
+    init {
+        scope.launch {
+            var before = store.data.value
+            store.data.collect { now ->
+                if (noteEdits.isNotEmpty() && (now.notes !== before.notes || now.albumNotes !== before.albumNotes)) keepEditsOfDeleted(before, now)
+                before = now
+            }
+        }
+    }
+
+    /** Notes deleted on the phone while their cards hold unsaved words: those words become a note of their own in the same place. */
+    private fun keepEditsOfDeleted(before: StoreData, now: StoreData) {
+        fun StoreData.place(id: String): Triple<Boolean, String, Note>? = listOf(false to notes, true to albumNotes).firstNotNullOfOrNull { (album, all) ->
+            all.firstNotNullOfOrNull { (key, list) -> list.firstOrNull { it.id == id }?.let { Triple(album, key, it) } }
+        }
+        noteEdits.forEach { (id, draft) ->
+            if (!draft.changed || now.place(id) != null) return@forEach
+            val (album, key, gone) = before.place(id) ?: return@forEach
+            // Closed here meanwhile (Delete, Done): nothing to keep.
+            if (!noteEdits.remove(id, draft)) return@forEach
+            val mine = draft.field.text.trim()
+            val open = editingNote?.takeIf { it.id == id }
+            // Nothing new written: the note stays deleted.
+            if (mine.isEmpty() || mine == draft.saved.trim() || mine == gone.text.trim()) {
+                if (open != null) editingNote = null
+                return@forEach
+            }
+            val note = Note(atMs = gone.atMs, text = mine, accountId = gone.accountId, title = gone.title, artist = gone.artist)
+            if (album) store.addAlbumNote(key, note) else store.addNote(key, note)
+            // Still being written: its card stays open on the new note, under the key it was opened with (a linked album's).
+            if (open != null) startEditing(open.copy(id = note.id), editingIn)
+        }
+    }
+
+    /** [ref]'s words in its card: the ones left unsaved, else [text] as stored. */
+    fun noteEdit(ref: NoteRef, text: String): NoteEditDraft =
+        noteEdits[ref.id]?.takeIf { it.changed || it.saved == text } ?: NoteEditDraft(text).also { noteEdits[ref.id] = it }
+
+    /**
+     * Done (or, with [atMs], Align to now) on [ref]'s card: [text] takes the place of the words the card was opened with.
+     * Words changed elsewhere meanwhile (the phone, by cloud sync) stay, and [text] becomes a second note beside them.
+     */
+    fun finishEditing(ref: NoteRef, draft: NoteEditDraft, text: String, atMs: Long? = null) {
+        val d = store.data.value
+        val found = (if (ref.album) d.albumNotes else d.notes).firstNotNullOfOrNull { (key, notes) ->
+            notes.firstOrNull { it.id == ref.id }?.let { key to it }
+        }
+        if (found == null) {
+            // Deleted on the phone this moment: the words are left to keepEditsOfDeleted.
+            if (editingNote == ref) editingNote = null
+            return
+        }
+        val (key, now) = found
+        val mine = text.trim()
+        stopEditing(ref)
+        when {
+            now.text == draft.saved -> if (atMs != null) editNote(ref, text.ifBlank { now.text }, atMs) else if (mine != now.text.trim()) editNote(ref, text)
+            // Nothing written here: the newer words stand.
+            mine.isEmpty() || mine == draft.saved.trim() || mine == now.text.trim() -> if (atMs != null) editNote(ref, now.text, atMs)
+            else -> {
+                val second = Note(atMs = atMs ?: now.atMs, text = mine, accountId = now.accountId, title = now.title, artist = now.artist)
+                if (ref.album) store.addAlbumNote(key, second) else store.addNote(key, second)
+            }
+        }
+    }
+
+    /** A to-do ticked on [ref]'s note while its card is put away with unsaved words: those get the tick too. */
+    fun rebaseEdit(ref: NoteRef, from: String, line: Int, to: String) {
+        noteEdits[ref.id]?.takeIf { it.saved == from }?.let { noteEdits[ref.id] = it.ticked(line, to) }
+    }
+
+    /** [ref]'s card closes for good (Done, Cancel, Align to now): nothing unsaved is kept. */
+    fun stopEditing(ref: NoteRef) {
+        noteEdits.remove(ref.id)
+        if (editingNote == ref) editingNote = null
+    }
+
     /** Opens [ref]'s note card in [place] (closing any other). */
     fun startEditing(ref: NoteRef, place: NotePlace) {
+        noteEdits[ref.id]?.takeFocus = true
         editingIn = place
         editingNote = ref
     }
@@ -1560,8 +1678,8 @@ class YoinApp(
 
     /** Deletes a note (cloud sync sends a tombstone, as Android's delete) and offers Undo in a toast. */
     fun deleteNote(ref: NoteRef) {
+        stopEditing(ref)
         val change = if (ref.album) store.deleteAlbumNote(ref.key, ref.id) else store.deleteNote(ref.key, ref.id)
-        if (editingNote == ref) editingNote = null
         change?.let { noteDeleted(ref.copy(key = it.key ?: ref.key), it.before) }
     }
 
@@ -1586,17 +1704,24 @@ class YoinApp(
         val client = SubsonicClient(url, username.trim(), password)
         return try {
             val info = client.ping()
-            // [reuseId]: the same account signed in again (its scores are keyed by the id).
-            val id = reuseId ?: ("subsonic-" + UUID.randomUUID().toString().take(8))
+            // The same account signed in again ([reuseId], or this user on this server) keeps its id: its scores are keyed by it.
+            val id = reuseId ?: store.data.value.subsonicAccount(url, username)?.id ?: ("subsonic-" + UUID.randomUUID().toString().take(8))
             if (!secrets.put(id, SubsonicSecret(client.token, client.salt).encode())) {
                 client.close()
                 return "keychain"
             }
             val server = info.type?.replaceFirstChar { it.uppercase() } ?: "Subsonic"
-            val created = store.data.value.accounts.firstOrNull { it.id == id }?.createdAt ?: System.currentTimeMillis()
+            val before = store.data.value.accounts.firstOrNull { it.id == id }
+            // An account from before the time was kept stays without one (cloud sync reads that as the oldest).
+            val created = if (before != null) before.createdAt else System.currentTimeMillis()
             val account = Account(id, AccountKind.SUBSONIC, "$server · ${username.trim()}", url, username.trim(), createdAt = created)
-            store.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == id } + account, activeAccountId = id) }
+            store.update { d ->
+                val known = d.accounts.any { it.id == id }
+                d.copy(accounts = if (known) d.accounts.map { if (it.id == id) account else it } else d.accounts + account, activeAccountId = id)
+            }
             client.close()
+            // Its lists in memory carry the last sign-in's address and token.
+            libraryCache.dropMemory(id)
             connectActiveAccount()
             null
         } catch (e: CancellationException) {
@@ -1714,8 +1839,15 @@ class YoinApp(
     /** ⌘F / View › Search: the search page with the field focused. */
     fun startSearch() {
         search(searchQuery)
-        runCatching { searchFocus.requestFocus() }
+        searchFocusWanted = !runCatching { searchFocus.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
     }
+
+    private var serviceSearch: com.gpo.yoin.desktop.pages.ServiceSearch? = null
+
+    /** What [library]'s service found for [query], as Search left it (Back from a result), else a new search. */
+    internal fun serviceSearch(library: MusicLibrary?, query: String): com.gpo.yoin.desktop.pages.ServiceSearch =
+        serviceSearch?.takeIf { it.library === library && it.answer?.query == query }
+            ?: com.gpo.yoin.desktop.pages.ServiceSearch(library).also { serviceSearch = it }
 
     fun search(query: String) {
         searchQuery = query
@@ -1767,6 +1899,7 @@ class YoinApp(
         dlna?.takeIf { it.isCasting && store.data.value.activeAccountId != castAccountId }?.let { cast -> scope.launch { cast.stop() } }
         castAccountId = store.data.value.activeAccountId
         _library.value?.close()
+        serviceSearch = null
         connected = null
         marks.clearOnAccountSwitch()
         albumSaved.clear()
@@ -1802,6 +1935,9 @@ class YoinApp(
     val translationLanguage: String
         get() = store.data.value.settings.translationLanguage?.let(com.gpo.yoin.desktop.data.TranslationLanguages::normalize)
             ?: com.gpo.yoin.desktop.data.TranslationLanguages.defaultFor(java.util.Locale.getDefault())
+
+    /** Lyrics can be translated here: into Chinese only (the providers' own translations; the desktop has no AI). */
+    val translatesLyrics: Boolean get() = com.gpo.yoin.desktop.data.TranslationLanguages.isChinese(translationLanguage)
 
     fun setTranslationLanguage(language: String) {
         store.settings { it.copy(translationLanguage = com.gpo.yoin.desktop.data.TranslationLanguages.normalize(language)) }

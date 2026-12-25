@@ -115,8 +115,8 @@ object YoinTokens {
 
     /**
      * The diagonal line across the play-mode symbol for repeat off, drawn from the top-left with round
-     * caps: Now Playing's play-mode button, the bars' repeat keys (PlaybackControls.kt repeatOffSlash,
-     * desktopApp RepeatOffSlash.kt, iOS RepeatOffSlash.swift, HarmonyOS repeat_off_slash.dart).
+     * caps: Now Playing's play-mode button, the bars' repeat keys (:ui:components
+     * RepeatOffSlash.kt, iOS RepeatOffSlash.swift, HarmonyOS repeat_off_slash.dart).
      * Fractions of the symbol's shorter side.
      */
     object RepeatOffSlash {

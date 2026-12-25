@@ -9,6 +9,7 @@ on:
     paths:
       - 'desktopApp/**'
       - 'shared/**'
+      - 'ui/**'
       - 'gradle/**'
       - 'build-logic/**'
       - '*.gradle.kts'
@@ -74,7 +75,7 @@ jobs:
       - name: Desktop and shared JVM tests (with a real libVLC playback check)
         run: |
           vlc_dir="$(cygpath -w "$GITHUB_WORKSPACE/desktopApp/build/app-resources/windows-x64/vlc")"
-          ./gradlew :desktopApp:test :shared:jvmTest -PyoinSymbolsDir=yoin-symbols "-Pyoin.vlcDir=$vlc_dir"
+          ./gradlew :desktopApp:test :shared:jvmTest :ui:core:jvmTest :ui:components:jvmTest -PyoinSymbolsDir=yoin-symbols "-Pyoin.vlcDir=$vlc_dir"
       - name: Build the MSI (unsigned)
         # Google's Desktop app OAuth client for cloud sync sign-in (loopback redirect, docs/windows.md); empty when the
         # repository has no such secrets (sign-in then says it isn't set up in this build).
@@ -131,6 +132,7 @@ jobs:
           path: |
             desktopApp/build/reports/tests/**
             shared/build/reports/tests/jvmTest/**
+            ui/*/build/reports/tests/jvmTest/**
             desktopApp/build/ui-shots/**
           if-no-files-found: ignore
           retention-days: 14

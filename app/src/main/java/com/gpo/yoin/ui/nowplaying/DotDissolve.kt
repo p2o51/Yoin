@@ -60,7 +60,7 @@ fun Modifier.dotDissolve(progress: () -> Float): Modifier = this
                 drawContent()
                 return@onDrawWithContent
             }
-            val shrink = 1f - smoothstep(min(1f, c * 1.35f))
+            val shrink = 1f - smoothstep(min(1f, c * DotShrink))
             val step = (shrink * RadiusSteps).roundToInt()
             if (step <= 0) return@onDrawWithContent
             drawContent()
@@ -70,6 +70,10 @@ fun Modifier.dotDissolve(progress: () -> Float): Modifier = this
 
 private fun smoothstep(x: Float): Float = x * x * (3f - 2f * x)
 
+/** From here on [dotDissolve] draws nothing. */
+internal fun dotsGone(progress: Float): Boolean = progress * DotShrink >= 1f
+
+private const val DotShrink = 1.35f
 private val DotCell = 5.dp
 private val DotRadius = 3.3.dp
 private const val RadiusSteps = 20

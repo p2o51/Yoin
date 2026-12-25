@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.theme
 
 import android.graphics.Bitmap
 import com.gpo.yoin.shared.palette.Palette
+import com.gpo.yoin.ui.component.CoverSeedColorCount
+import com.gpo.yoin.ui.component.coverSeedSwatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -20,8 +22,6 @@ import kotlinx.coroutines.withContext
  * Builder's resize stay here, on Android bitmaps.
  */
 object CoverSeedExtractor {
-    private const val MaxColors = 16
-
     /** The edge, in px, of the bitmap the cover is decoded at for the seed (the playback theme's request). */
     const val BitmapSizePx = 200
 
@@ -34,20 +34,18 @@ object CoverSeedExtractor {
     }
 
     /**
-     * The seed's Palette pass: [MaxColors] colours with Palette's default
+     * The seed's Palette pass: [CoverSeedColorCount] colours with Palette's default
      * filter (no near-black, near-white or skin-tone "I line" swatches). Blocking.
      * [maximumColorCount] / [filters] (empty = `clearFilters()`) are for other passes over a cover.
      */
     fun palette(
         bitmap: Bitmap,
-        maximumColorCount: Int = MaxColors,
+        maximumColorCount: Int = CoverSeedColorCount,
         filters: List<Palette.Filter> = listOf(Palette.DEFAULT_FILTER),
     ): Palette = Palette.generate(palettePixels(bitmap), maximumColorCount, filters)
 
     /** The album's colour in [palette]: vivid first, then dominant, then muted. */
-    fun seedSwatch(palette: Palette): Palette.Swatch? = palette.vibrantSwatch
-        ?: palette.dominantSwatch
-        ?: palette.mutedSwatch
+    fun seedSwatch(palette: Palette): Palette.Swatch? = coverSeedSwatch(palette)
 
     /**
      * The pixels `Palette.from(bitmap).generate()` quantizes: the Builder's

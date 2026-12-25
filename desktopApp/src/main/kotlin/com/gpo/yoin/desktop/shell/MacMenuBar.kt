@@ -21,6 +21,7 @@ import javax.swing.JMenuBar
 import javax.swing.JMenuItem
 import javax.swing.KeyStroke
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.runBlocking
@@ -148,6 +149,7 @@ class MacMenuBar(private val app: YoinApp) {
         merge(
             app.playback.map { Unit },
             app.marks.hearts.map { Unit },
+            app.store.data.map { app.translatesLyrics }.distinctUntilChanged().map { Unit },
             snapshotFlow { signature(MacMenus.build(app)) }.map { Unit },
         ).conflate().collect { refresh() }
     }

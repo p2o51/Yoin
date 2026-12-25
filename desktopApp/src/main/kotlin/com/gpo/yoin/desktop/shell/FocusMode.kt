@@ -49,10 +49,10 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.FocusBackdrop
 import com.gpo.yoin.desktop.ported.component.LyricsList
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.googleSansFlex
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.focus_leave
 import com.gpo.yoin.symbols.YoinSymbols
@@ -109,9 +109,14 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
         val h = maxHeight.value
         val mine = ly?.takeIf { it.first == item?.key }?.second
         val lyrics = mine?.lyrics?.takeIf { it.lines.isNotEmpty() }
+        // Two columns with lyrics, the cover alone in the middle without. While a song's lyrics are looked up the layout
+        // stays as it was (the column empty), so changing songs doesn't throw the cover to the middle and back.
+        val lastColumns = remember { booleanArrayOf(true) }
+        val columns = if (mine == null) lastColumns[0] else lyrics != null
+        androidx.compose.runtime.SideEffect { lastColumns[0] = columns }
         val margin = (0.06f * w).coerceIn(24f, 56f)
         if (item != null) {
-            if (lyrics != null) {
+            if (columns) {
                 val leftW = (0.42f * w).coerceIn(260f, 640f)
                 val cover = minOf(leftW - margin - 8f, h * 0.52f)
                 val rw = w - leftW - 2 * margin
@@ -120,17 +125,19 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
                     Box(Modifier.width(leftW.dp).fillMaxHeight().padding(start = margin.dp), contentAlignment = Alignment.CenterStart) {
                         CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, cover)
                     }
+                    if (lyrics == null) return@Row
                     // The 5 Hz position reaches the lyrics only when it changes the line.
                     // YOI-70: while the progress bar is dragged, the line at the drag.
                     val line by remember(lyrics) { derivedStateOf { lyrics.lineIndexAt(app.lyricTools.previewMs ?: pos.value) } }
                     LyricsList(
                         lines = lyrics.lines,
+                        songKey = item.key,
                         currentIndex = line,
                         onSeek = { app.lyricTools.follow(); app.player.seekTo(it) },
                         // Lyrics, not a title: the static text cut at every size (D2's display cut is for titles), so a line
                         // keeps its width when it becomes current in the rounded cut.
                         lineStyle = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = googleSansFlex(), fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium,
+                            fontFamily = GoogleSansFlex, fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium,
                         ),
                         // The current line level with the cover's middle (the cover block, title under it, is
                         // centred in the window), as Android / iPad Focus (YOI-43: it sat near the bottom).
@@ -186,7 +193,7 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
 
 @Composable
 private fun CoverMeta(url: String?, artist: String, title: String, size: Float, centred: Boolean = false) {
-    val rounded = googleSansFlexRounded()
+    val rounded = GoogleSansFlexRounded
     Column(horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start) {
         AnimatedContent(url, transitionSpec = { fadeIn(YoinMotion.slowEffectsSpec()) togetherWith fadeOut(YoinMotion.defaultEffectsSpec()) }) { u ->
             CoverImage(

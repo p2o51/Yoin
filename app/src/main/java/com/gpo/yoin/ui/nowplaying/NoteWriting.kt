@@ -2,9 +2,6 @@ package com.gpo.yoin.ui.nowplaying
 
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -22,6 +19,7 @@ import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteTarget
 import com.gpo.yoin.ui.component.NoteWriteBarState
+import com.gpo.yoin.ui.component.isImeStaying
 import com.gpo.yoin.ui.component.sortNotes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -91,10 +89,9 @@ internal fun resolveNoteTrack(target: NoteTarget?, playback: PlaybackState): Tra
     )
 }
 
-/** Whether the keyboard is up (or rising) — flips once per show / hide. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Whether the keyboard is up (or rising) — flips once per show / hide, as the keyboard starts to move. */
 @Composable
-internal fun isImeUp(): Boolean = WindowInsets.isImeVisible
+internal fun isImeUp(): Boolean = isImeStaying()
 
 /**
  * The Write pill's keyboard waits for the stage to (nearly) finish expanding:
@@ -140,7 +137,8 @@ internal sealed interface NoteRow {
 
     /** A note just deleted: "已删除 · 撤销" in its place until the undo window closes. */
     data class Deleted(val note: SongNote) : NoteRow {
-        override val key: Any get() = note.id
+        // Not the note's own: the list fades one row out and the other in, instead of a cut inside one row.
+        override val key: Any get() = "deleted-${note.id}"
     }
 
     /** The note being written, at the moment it will be filed at. */
@@ -267,9 +265,11 @@ internal class NoteDeletionState {
  */
 internal fun collapsedUndoRowIndex(before: List<NoteRow>, after: List<NoteRow>): Int {
     val index = before.indexOfFirst { it is NoteRow.Deleted }
-    if (index < 0) return -1
-    val key = before[index].key
-    return if (after.none { it.key == key }) index else -1
+    val undoRow = before.getOrNull(index) as? NoteRow.Deleted ?: return -1
+    val key = undoRow.key
+    // Undone, the note is back in a row with a key of its own.
+    val back = NoteRow.Line(undoRow.note).key
+    return if (after.none { it.key == key || it.key == back }) index else -1
 }
 
 /**

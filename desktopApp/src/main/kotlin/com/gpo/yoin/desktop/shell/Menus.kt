@@ -150,17 +150,21 @@ fun trackMenu(
     playlist: LibraryItem? = null,
     playlistRow: Int = index,
 ): MenuSpec {
+    val t = item.track
+    // ⌘D and ⌘N act on the playing song (handleShortcut), so only its own menu names them.
+    val playing = app.playback.value.current?.let { it.id == t.id && it.source == t.source } == true
+    val likeKeys = if (playing) "$CMD D" else null
+    val noteKeys = if (playing) "$CMD N" else null
     val heart = app.heartOf(item)
     // The heart's item, as on Android: like / unlike where the service has favorites, add to the library on
     // Apple Music (gone once the song is there), nothing on a service with neither.
     val heartAction = when (heart) {
         is Heart.Favorite -> MenuAction(
-            if (heart.liked) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, if (heart.liked) l.unlike else l.like, "$CMD D",
+            if (heart.liked) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, if (heart.liked) l.unlike else l.like, likeKeys,
         ) { app.toggleLike(item) }
-        is Heart.Library -> if (heart.membership == LibraryMembership.ADDED) null else MenuAction(YoinSymbols.LibraryAdd, l.addToLibrary, "$CMD D") { app.toggleLike(item) }
+        is Heart.Library -> if (heart.membership == LibraryMembership.ADDED) null else MenuAction(YoinSymbols.LibraryAdd, l.addToLibrary, likeKeys) { app.toggleLike(item) }
         Heart.None -> null
     }
-    val t = item.track
     return MenuSpec(
         at,
         MenuHeader(t.coverUrl, t.title, listOfNotNull(t.artist.ifBlank { null }, t.album).joinToString(" · ")),
@@ -172,7 +176,7 @@ fun trackMenu(
             ),
             listOfNotNull(
                 if (app.canAddToPlaylist(item)) MenuAction(YoinSymbols.Playlist, l.addToPlaylist, submenu = PlaylistTarget.of(item)) else null,
-                MenuAction(YoinSymbols.EditNote, l.writeNote, "$CMD N") {
+                MenuAction(YoinSymbols.EditNote, l.writeNote, noteKeys) {
                     if (app.playback.value.current?.id != t.id) app.play(queue, index)
                     app.writeNoteNow()
                 },

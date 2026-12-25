@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.theme
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.component.AndroidCoverColors
+import com.gpo.yoin.ui.component.LocalYoinCoverColors
+import com.gpo.yoin.ui.image.CoilImages
+import com.gpo.yoin.ui.image.LocalYoinImages
 
 /**
  * Composition local for the resolved color scheme (may be palette-driven).
@@ -88,7 +93,12 @@ fun YoinTheme(
         shared = playbackThemeState?.sharedScheme,
     )
 
-    CompositionLocalProvider(LocalYoinColors provides colorScheme) {
+    CompositionLocalProvider(
+        LocalYoinColors provides colorScheme,
+        LocalYoinImages provides CoilImages,
+        LocalYoinCoverColors provides AndroidCoverColors,
+        LocalYoinMotionSpecs provides AndroidMotionSpecs,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             motionScheme = motionScheme,
@@ -97,6 +107,15 @@ fun YoinTheme(
             content = content,
         )
     }
+}
+
+/** What shared components move on: this app's [YoinMotion]. */
+private object AndroidMotionSpecs : YoinMotionSpecs {
+    @Composable
+    override fun <T> effects(): FiniteAnimationSpec<T> = YoinMotion.defaultEffectsSpec()
+
+    @Composable
+    override fun <T> shapeMorph(): FiniteAnimationSpec<T> = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive)
 }
 
 // ── Preview ────────────────────────────────────────────────────────────

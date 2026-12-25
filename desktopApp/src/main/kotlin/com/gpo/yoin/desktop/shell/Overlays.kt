@@ -68,7 +68,7 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.HomeLayouts
 import com.gpo.yoin.shared.home.HomeSection
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
@@ -131,6 +131,7 @@ import com.gpo.yoin.desktop.res.kc_hold_ring
 import com.gpo.yoin.desktop.res.mouse_rail_double
 import com.gpo.yoin.desktop.res.sc_settings
 import com.gpo.yoin.desktop.res.sc_close_window
+import com.gpo.yoin.desktop.res.sc_close_window_win
 import com.gpo.yoin.desktop.res.shortcuts_filter
 import com.gpo.yoin.desktop.res.shortcuts_title
 import com.gpo.yoin.symbols.YoinSymbols
@@ -243,7 +244,8 @@ private data class Shortcut(val label: StringResource, val keys: String)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ShortcutsSheet(app: YoinApp) {
+internal fun ShortcutsSheet(app: YoinApp, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac) {
+    val rightClick = stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win, mac))
     val groups: List<Pair<StringResource, List<Shortcut>>> = listOf(
         Res.string.sc_playback to listOf(
             Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD ← →"),
@@ -255,11 +257,11 @@ private fun ShortcutsSheet(app: YoinApp) {
             Shortcut(Res.string.sc_rail, "$CMD B"), Shortcut(Res.string.sc_panel, "$CMD ⇧ P"), Shortcut(Res.string.sc_focus, "$CMD L"),
             Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "$CMD 1–4"), Shortcut(Res.string.sc_back_forward, "$CMD [ ]"),
             Shortcut(Res.string.sc_esc, "Esc"), Shortcut(Res.string.sc_sheet, "?"),
-            Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
+            Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(osRes(Res.string.sc_close_window, Res.string.sc_close_window_win, mac), "$CMD W"),
         ),
         Res.string.sc_mouse to listOf(
-            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win))),
-            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(osRes(Res.string.kc_right_click, Res.string.kc_right_click_win)) + " ♥"),
+            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_rail_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, rightClick),
+            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, "$rightClick ♥"),
             Shortcut(Res.string.sc_pick_lyrics, stringResource(Res.string.sc_pick_lyrics_keys)),
         ),
     )
@@ -317,7 +319,7 @@ private fun ShortcutsSheet(app: YoinApp) {
                                 Modifier.widthIn(max = 128.dp).padding(vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) { platformKeys(r.keys).split(" ").forEach { Kbd(it) } }
+                            ) { platformKeys(r.keys, mac).split(" ").forEach { Kbd(it, mac = mac) } }
                         }
                     }
                 }

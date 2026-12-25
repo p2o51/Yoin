@@ -33,7 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -42,7 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
@@ -320,6 +322,9 @@ private fun rememberBottomPillsLayout(
 private fun pillBareWidth(pillHeight: Dp): Dp = pillHeight * 0.36f + pillHeight * 0.6f
 
 private val PillLabelGap = 4.dp
+
+/** The label's share of its width at which it is no longer seen. */
+private const val PillLabelGone = 0.8f
 private val PillGroupGap = 2.dp
 private val PillMinWidth = ButtonDefaults.MinWidth
 
@@ -374,14 +379,19 @@ private fun ButtonGroupScope.PillButton(
             modifier = Modifier.size((pillHeight.value * 0.36f).dp),
         )
         // Keep text always in composition — animate width to 0 via layout
-        // so there's no sudden jump when content is removed
+        // so there's no sudden jump when content is removed. The words fade
+        // ahead of their width and are never cut to it: what no longer fits
+        // runs into the pill's own padding while the last of it fades.
         Row(
             modifier = Modifier
-                .graphicsLayer { alpha = labelFraction }
-                .clipToBounds()
+                .graphicsLayer {
+                    alpha = ((labelFraction - PillLabelGone) / (1f - PillLabelGone)).coerceIn(0f, 1f)
+                    // Drawn straight, not through a layer as wide as the room: that would cut it again.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    val w = (placeable.width * labelFraction * labelWidthMultiplier).roundToInt()
+                    val placeable = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
+                    val w = (constraints.constrainWidth(placeable.width) * labelFraction * labelWidthMultiplier).roundToInt()
                     layout(w, placeable.height) {
                         placeable.placeRelative(0, 0)
                     }

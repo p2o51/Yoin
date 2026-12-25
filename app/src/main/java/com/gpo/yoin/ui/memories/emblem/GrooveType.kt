@@ -2,8 +2,8 @@ package com.gpo.yoin.ui.memories.emblem
 
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import com.gpo.yoin.R
 import com.gpo.yoin.shared.tokens.YoinTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlexFile
 import com.gpo.yoin.ui.theme.yoinFont
 import kotlin.math.roundToInt
 
@@ -49,7 +49,7 @@ internal object GrooveType {
             cache.getOrPut(axes) {
                 FontFamily(
                     yoinFont(
-                        R.font.google_sans_flex_variable,
+                        GoogleSansFlexFile.Variable,
                         weight,
                         mapOf(
                             "wght" to axes.weight.toFloat(),

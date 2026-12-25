@@ -20,7 +20,6 @@ import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
-import com.gpo.yoin.desktop.ported.component.WaveProgressBar
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.focus_leave
 import com.gpo.yoin.desktop.theme.ThemeMode
@@ -59,7 +58,7 @@ class DesktopFeel3UiTest {
         setContent {
             YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
-                    WaveProgressBar(0.1f, 200_000, { seeks += it }, Modifier.width(400.dp).testTag("wave"), isPlaying = false)
+                    SeekBar(0.1f, 200_000, { seeks += it }, Modifier.width(400.dp).testTag("wave"), isPlaying = false)
                 }
             }
         }
@@ -86,6 +85,29 @@ class DesktopFeel3UiTest {
         frames(16)
         assertEquals(3, seeks.size)
         assertEquals(0.1f, seeks.last(), 0.01f)
+    }
+
+    @Test
+    fun movingThePointerOverTheWaveRecomposesItsBubbleAlone() = runDesktopComposeUiTest(600, 200) {
+        mainClock.autoAdvance = false
+        setContent {
+            YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
+                Box(Modifier.fillMaxSize()) {
+                    SeekBar(0.1f, 200_000, {}, Modifier.width(400.dp).testTag("wave"), isPlaying = false)
+                }
+            }
+        }
+        frames(100)
+        val wave = onNodeWithTag("wave")
+        wave.performMouseInput { moveTo(Offset(20f, center.y)) }
+        frames(100)
+        val before = LatencyProbe.countOf("wave")
+        repeat(40) { i ->
+            wave.performMouseInput { moveTo(Offset(30f + i * 8f, center.y)) }
+            frames(16)
+        }
+        val moved = LatencyProbe.countOf("wave") - before
+        assertTrue(moved <= 1, "40 pointer moves recomposed the wave $moved times")
     }
 
     @Test

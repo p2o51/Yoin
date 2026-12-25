@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * LRCLIB 歌词源（https://lrclib.net）—— FOSS、无 key、无速率限制，LRC 同步歌词。
  * 两次 HTTP GET：
  * 1. 搜索：`/api/search?track_name=&artist_name=`，返回数组（LRCLIB 的搜索是模糊的）。
+ *    手动搜索只有一串字、分不出艺人时改用 `?q=`：整串塞进 track_name 只会匹配到把艺人写进歌名的翻唱。
  *    自动匹配先去掉 `instrumental` 的条目，再交给 [LyricCandidateMatcher] 认标题、艺人、专辑，
  *    同档里挑长度对得上的——同一首歌在 LRCLIB 常有单曲、专辑、合辑好几条，第一条不一定是
  *    正在播的那个版本；长度只在认出来的条目里起作用，后排同长的伴奏、翻唱抢不走前排的原版。
@@ -68,16 +69,21 @@ internal class LrclibLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = findTracks(title, artist, limit).map(LrclibTrack::match)
+    ): List<SongMatch> = findTracks(title, artist, limit, freeText = artist.isBlank()).map(LrclibTrack::match)
 
     private suspend fun findTracks(
         title: String,
         artist: String,
         limit: Int,
+        freeText: Boolean = false,
     ): List<LrclibTrack> {
         val url = URLBuilder("$baseUrl/api/search").apply {
-            parameters.append("track_name", title)
-            parameters.append("artist_name", artist)
+            if (freeText) {
+                parameters.append("q", title)
+            } else {
+                parameters.append("track_name", title)
+                parameters.append("artist_name", artist)
+            }
         }.build()
 
         return attempt(onError = { emptyList() }) {

@@ -36,9 +36,11 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.addpanel.AddPanelButton
+import com.gpo.yoin.ui.addpanel.AddPanelHost
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.newname.NewNameKind
-import com.gpo.yoin.ui.newname.NewNameSheet
+import com.gpo.yoin.ui.newname.NewNamePanel
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -169,13 +171,21 @@ class LibraryBlendRenders {
     @Composable
     private fun Sheet(shown: NewNameKind, name: String = "") {
         Library(LibraryTab.Playlists, LibraryLayout.List)
-        NewNameSheet(
-            kind = shown,
-            choices = NewNameKind.entries,
-            onDismiss = {},
-            onCreate = {},
-            initialName = name,
-        )
+        AddPanelHost {
+            Box(Modifier.fillMaxSize().padding(16.dp), Alignment.BottomEnd) {
+                AddPanelButton(open = true, label = "新建", onClick = {}) {
+                    NewNamePanel(
+                        state = it,
+                        kind = shown,
+                        choices = NewNameKind.entries,
+                        onKindChange = {},
+                        onDismiss = {},
+                        onCreate = { _, _ -> },
+                        initialName = name,
+                    )
+                }
+            }
+        }
     }
 
     @Composable

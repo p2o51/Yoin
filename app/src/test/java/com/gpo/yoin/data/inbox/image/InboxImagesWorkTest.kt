@@ -32,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -155,6 +156,22 @@ class InboxImagesWorkTest {
     private suspend fun state(id: String) = repository.image(id)?.songsState
 
     @Test
+    fun should_throwAwayAPhotoNeverSaved_when_theAppStartsAgain() = runBlocking {
+        val photos = tmp.newFolder("inbox-camera")
+        val left = File(photos, "left.jpg").apply { writeText("a photo") }
+        InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = reader,
+            finder = ImageSongFinder(accounts),
+            names = ImageNameReader(device = { null }, cloud = { null }),
+            onScreen = MutableStateFlow(true),
+            photos = photos,
+        ).start(scope)
+        waitFor("the photo has gone") { !left.exists() }
+    }
+
+    @Test
     fun should_leaveAPictureForNano_whileYoinIsOffScreen_andReadItWhenYoinIsBack() = runBlocking {
         val onScreen = MutableStateFlow(false)
         val asked = AtomicInteger()
@@ -187,6 +204,29 @@ class InboxImagesWorkTest {
         val read = repository.image(id)!!
         assertEquals(InboxImageRow.SONGS_CHECKED, read.songsState)
         assertEquals(NamesBy.Rules.code, read.namesBy)
+    }
+
+    @Test
+    fun should_keepThePictureAsLongAsUndoIsOffered_when_theListenerAskedForMoreTime() = runBlocking {
+        val now = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val images = InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = reader,
+            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
+            clock = now::get,
+            graceMs = { 121_000L },
+        )
+        val id = keepRead(lemon)
+        repository.archive(id)
+
+        now.addAndGet(119_000L)
+        images.sweep()
+        assertEquals("still there to come back", id, repository.image(id)?.entryId)
+
+        now.addAndGet(5_000L)
+        images.sweep()
+        assertNull(repository.image(id))
     }
 
     // ---- A look-up no account answered (the Fold: 查找歌曲 forever, Nano asked again on every new picture) ----
@@ -229,18 +269,77 @@ class InboxImagesWorkTest {
     fun should_answerNull_forTypedWords_when_noAccountAnswersOrInTime() = runBlocking {
         val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
         reach = Reach.No
-        assertNull("not reached", images.songsInText("Lemon by 米津玄師"))
+        assertNull("not reached", images.songsInText("Lemon by 米津玄師").songs)
         reach = Reach.Hangs
-        assertNull("not in time", images.songsInText("Lemon by 米津玄師"))
+        assertNull("not in time", images.songsInText("Lemon by 米津玄師").songs)
         reach = Reach.Yes
-        assertEquals(listOf(ImageSong.FOUND), images.songsInText("Lemon by 米津玄師")?.map { it.state })
+        assertEquals(listOf(ImageSong.FOUND), images.songsInText("Lemon by 米津玄師").songs?.map { it.state })
+    }
+
+    @Test
+    fun should_tellWhereTheWordsWereRead() = runBlocking {
+        val onDevice = images(ImageNameReader(device = { lemonNano }, cloud = { null })).songsInText("Lemon by 米津玄師")
+        assertFalse(onDevice.textSent)
+        val byTheAiService = images(ImageNameReader(device = { null }, cloud = { lemonNano })).songsInText("Lemon by 米津玄師")
+        assertTrue(byTheAiService.textSent)
+    }
+
+    // ---- A photo not kept yet ----
+
+    /** A small picture to look at; what is read off it is [reader]'s to say. */
+    private fun aPhoto(): InboxImages.SharedImage {
+        val png = java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        return InboxImages.SharedImage("p.png", "image/png", png.size.toLong()) { png.inputStream() }
+    }
+
+    private suspend fun look(read: suspend () -> InboxTextRead, fetched: () -> Unit = {}): InboxImages.Look {
+        val images = InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = object : InboxTextReader {
+                override suspend fun read(file: File) = read()
+                override suspend fun fetch() = fetched()
+            },
+            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
+            names = ImageNameReader(device = { lemonNano }, cloud = { null }),
+        ).also { it.start(scope) }
+        // Its scope is the worker's, there once that runs.
+        delay(50)
+        return images.look(aPhoto())
+    }
+
+    @Test
+    fun should_sayThePhotoWasNotRead_andAskForTheReader_when_itIsNotOnTheDeviceYet() = runBlocking {
+        val fetched = AtomicInteger()
+        val none = look({ throw TextModelsMissing() }) { fetched.incrementAndGet() }
+        assertEquals(InboxImages.Unread.Downloading, none.unread)
+        assertTrue(none.unreached)
+        waitFor("asked for") { fetched.get() == 1 }
+
+        val partly = look({ InboxTextRead(OcrText(emptyList()), missing = setOf(OcrScript.Japanese)) })
+        assertEquals("the one missing may read it", InboxImages.Unread.Downloading, partly.unread)
+    }
+
+    @Test
+    fun should_tellAPhotoThatCouldNotBeRead_fromOneWithNoSongs() = runBlocking {
+        val broken = look({ error("no reading this") })
+        assertEquals(InboxImages.Unread.Failed, broken.unread)
+        assertTrue(broken.unreached)
+
+        val blank = look({ InboxTextRead(OcrText(emptyList())) })
+        assertEquals(null, blank.unread)
+        assertFalse(blank.unreached)
+
+        assertEquals(listOf(ImageSong.FOUND), look({ InboxTextRead(OcrText(lemon)) }).songs?.map { it.state })
     }
 
     @Test
     fun should_answerNoSongs_forTypedWords_when_thereIsNoAccountToLookIn() = runBlocking {
         profiles = emptyList()
         val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
-        assertEquals("nothing to look in is no failure to retry", emptyList<ImageSong>(), images.songsInText("Lemon by 米津玄師"))
+        assertEquals("nothing to look in is no failure to retry", emptyList<ImageSong>(), images.songsInText("Lemon by 米津玄師").songs)
     }
 
     @Test

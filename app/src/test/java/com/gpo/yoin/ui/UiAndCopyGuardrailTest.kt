@@ -1,5 +1,11 @@
 package com.gpo.yoin.ui
 
+import com.gpo.yoin.appAndSharedUiSources
+import com.gpo.yoin.rel
+import com.gpo.yoin.resolveProjectRoot
+import com.gpo.yoin.sharedUiModules
+import com.gpo.yoin.sharedUiSourceSets
+import com.gpo.yoin.walkKotlinFiles
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -24,6 +30,7 @@ class UiAndCopyGuardrailTest {
     private val allowedArtworkVectorFiles = setOf(
         "app/src/main/java/com/gpo/yoin/ui/settings/ServiceMarks.kt",
         "app/src/main/java/com/gpo/yoin/ui/component/YoinMark.kt",
+        "app/src/main/java/com/gpo/yoin/ui/addpanel/AddPanelSymbols.kt",
         "app/src/main/java/com/gpo/yoin/ui/component/doodle/Doodle.kt",
         "app/src/main/java/com/gpo/yoin/ui/landing/LandingMascot.kt",
         "app/src/main/java/com/gpo/yoin/ui/nowplaying/SingControls.kt",
@@ -32,6 +39,7 @@ class UiAndCopyGuardrailTest {
 
     private val allowedPredictiveBackInfraFiles = setOf(
         "app/src/main/java/com/gpo/yoin/ui/detail/DetailPredictiveBackCollapse.kt",
+        "app/src/main/java/com/gpo/yoin/ui/navigation/back/AddPanelBackHandlerAndroid.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/LandingBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoriesBackHandler.kt",
         "app/src/main/java/com/gpo/yoin/ui/navigation/back/MemoryDeckBackHandler.kt",
@@ -104,12 +112,11 @@ class UiAndCopyGuardrailTest {
     @Test
     fun should_useYoinSymbolsOnly_when_renderingUiIcons() {
         val root = resolveProjectRoot()
-        val appMain = root.resolve("app/src/main/java")
         val wearMain = root.resolve("wear/src/main/java")
         val vectorPattern = Regex("""\b(?:ImageVector\.Builder|addPathNodes|PathParser)\b""")
         val violations = mutableListOf<String>()
 
-        listOf(appMain, wearMain).filter(Files::exists).forEach { dir ->
+        (appAndSharedUiSources(root) + listOf(wearMain)).filter(Files::exists).forEach { dir ->
             walkKotlinFiles(dir).forEach { file ->
                 val rel = file.rel(root)
                 file.readLines().forEachIndexed { idx, line ->
@@ -149,13 +156,13 @@ class UiAndCopyGuardrailTest {
     @Test
     fun should_keepPredictiveBackAndModalSheetsInSharedInfrastructure_when_scanningUi() {
         val root = resolveProjectRoot()
-        val appMain = root.resolve("app/src/main/java")
+        val uiSources = appAndSharedUiSources(root)
         val rawPredictiveBack = Regex("""\bPredictiveBackHandler\s*\(""")
         val rawModalSheet = Regex("""(?<!Yoin)\bModalBottomSheet\s*\(""")
         val legacyBackOverride = Regex("""\boverride\s+fun\s+onBackPressed\s*\(|\bKEYCODE_BACK\b""")
         val violations = mutableListOf<String>()
 
-        walkKotlinFiles(appMain).forEach { file ->
+        uiSources.asSequence().flatMap(::walkKotlinFiles).forEach { file ->
             val rel = file.rel(root)
             file.readLines().forEachIndexed { idx, line ->
                 val code = line.substringBefore("//").trim()
@@ -181,13 +188,13 @@ class UiAndCopyGuardrailTest {
     @Test
     fun should_readLocalYoinWindowInfoAndTopBars_when_layingOutAdaptiveScreens() {
         val root = resolveProjectRoot()
-        val uiDir = root.resolve("app/src/main/java/com/gpo/yoin/ui")
+        val uiSources = listOf(root.resolve("app/src/main/java/com/gpo/yoin/ui")) + sharedUiSourceSets(root)
         val windowSizeLeak =
             Regex("""\.(?:screenWidthDp|screenHeightDp)\b|\bcurrentWindowAdaptiveInfo\s*\(|\bWindowMetricsCalculator\b""")
         val rawStatusBars = Regex("""\bstatusBarsPadding\s*\(|WindowInsets\.statusBars\b""")
         val violations = mutableListOf<String>()
 
-        walkKotlinFiles(uiDir).forEach { file ->
+        uiSources.asSequence().flatMap(::walkKotlinFiles).forEach { file ->
             val rel = file.rel(root)
             file.readLines().forEachIndexed { idx, line ->
                 val code = line.substringBefore("//").trim()
@@ -217,7 +224,7 @@ class UiAndCopyGuardrailTest {
     @Test
     fun should_passElevation_when_usingMaterialControlsThatLiftOnHover() {
         val root = resolveProjectRoot()
-        val appMain = root.resolve("app/src/main/java")
+        val uiSources = appAndSharedUiSources(root)
         val wrappers = "app/src/main/java/com/gpo/yoin/ui/component/YoinButtons.kt"
         val liftingNames = listOf(
             "Button", "FilledTonalButton", "ElevatedButton",
@@ -233,7 +240,7 @@ class UiAndCopyGuardrailTest {
         )
         val violations = mutableListOf<String>()
 
-        walkKotlinFiles(appMain).forEach { file ->
+        uiSources.asSequence().flatMap(::walkKotlinFiles).forEach { file ->
             val rel = file.rel(root)
             if (rel == wrappers) return@forEach
             // Comments out, line breaks kept so a match still has its line number.
@@ -280,7 +287,7 @@ class UiAndCopyGuardrailTest {
     @Test
     fun should_castNoShadow_when_pressedHoveredOrDragged() {
         val root = resolveProjectRoot()
-        val appMain = root.resolve("app/src/main/java")
+        val uiSources = appAndSharedUiSources(root)
         val interaction = """\b(?:lift|lifted|pressed|isPressed|hovered|isHovered|dragging|isDragging|held)\b"""
         val growingShadow = Regex("""(?:shadowElevation\s*=|\.shadow\()[^\n]*$interaction""")
         val shadowWhileDragging = Regex("""if\s*\(\s*(?:dragging|isDragging|lifted|pressed|isPressed)\s*\)\s*\{?\s*\n?\s*Modifier\s*\n?\s*\.shadow\(""")
@@ -288,7 +295,7 @@ class UiAndCopyGuardrailTest {
             """\.size\(\s*RowCover\s*\)[\s\S]{0,800}?\.clickable\((?![^)]*indication\s*=\s*null)""",
         )
         val violations = mutableListOf<String>()
-        walkKotlinFiles(appMain).forEach { file ->
+        uiSources.asSequence().flatMap(::walkKotlinFiles).forEach { file ->
             val rel = file.rel(root)
             val code = file.readLines().joinToString("\n") { line ->
                 val trimmed = line.trim()
@@ -339,6 +346,7 @@ class UiAndCopyGuardrailTest {
         val resourceFiles = buildList {
             Files.list(enDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
             Files.list(zhDir).use { s -> addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }) }
+            addAll(sharedUiStringFiles(root))
             addAll(requiredIosCatalogs)
         }
 
@@ -388,6 +396,7 @@ class UiAndCopyGuardrailTest {
             Files.list(zhDir).use { s ->
                 addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" })
             }
+            addAll(sharedUiStringFiles(root))
         }
 
         xmlFiles.forEach { xmlFile ->
@@ -444,6 +453,14 @@ class UiAndCopyGuardrailTest {
         )
     }
 
+    /** The shared UI's texts, both languages. That they match is checked where they are compiled (`yoin.ui-text`). */
+    private fun sharedUiStringFiles(root: Path): List<Path> = sharedUiModules(root)
+        .map { it.resolve("src/sharedRes") }
+        .filter(Files::exists)
+        .flatMap { dir ->
+            Files.walk(dir).use { files -> files.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" }.toList() }
+        }
+
     private fun collectTranslatableStringKeys(valuesDir: Path): Set<String> {
         val keys = mutableSetOf<String>()
         val factory = DocumentBuilderFactory.newInstance()
@@ -467,14 +484,4 @@ class UiAndCopyGuardrailTest {
         }
         return keys
     }
-
-    private fun walkKotlinFiles(dir: Path): Sequence<Path> =
-        Files.walk(dir).asSequence().filter { Files.isRegularFile(it) && it.extension == "kt" }
-
-    private fun resolveProjectRoot(): Path {
-        val userDir = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
-        return if (Files.exists(userDir.resolve("app/src/main/java"))) userDir else userDir.parent
-    }
-
-    private fun Path.rel(root: Path): String = root.relativize(this.normalize()).invariantSeparatorsPathString
 }

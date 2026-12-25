@@ -9,8 +9,10 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.em
+import com.gpo.yoin.ui.component.SheetPresence
 
 /** The editor's span colours (the chip's tint follows the host's palette). */
 data class NoteEditorColors(
@@ -68,6 +71,8 @@ fun NoteMarkupField(
     // False: no @ picker of its own (a Tips demo draws its rows in the phone).
     mentionPopup: Boolean = true,
     enabled: Boolean = true,
+    // False: focused but not being written in (the write bar on its way back to a capsule).
+    caret: Boolean = true,
 ) {
     // One transformation for the field's whole life: a new one (each frame of a colour spring — the Note
     // page's filled capsule opening) restarts the field's input session, hiding and re-showing the keyboard
@@ -84,23 +89,17 @@ fun NoteMarkupField(
     LaunchedEffect(mentionPopup, triggerAt, focused) {
         if (mentionPopup && triggerAt != null && focused) state.openPicker()
     }
-    // The picker closed: the field takes the keyboard back, the caret where the pick (or the `@`) left it.
-    var pickerWasOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(state.pickerOpen) {
-        if (state.pickerOpen) {
-            pickerWasOpen = true
-        } else if (pickerWasOpen) {
-            pickerWasOpen = false
-            runCatching { focus.requestFocus() }
-        }
-    }
+    // The picker is gone (not still sliding down: until then the keyboard is its window's): the field takes the
+    // keyboard back, the caret where the pick (or the `@`) left it.
+    var pickersGone by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pickersGone) { if (pickersGone > 0) runCatching { focus.requestFocus() } }
 
     BasicTextField(
         state = state.fieldState,
         enabled = enabled,
         modifier = modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         textStyle = textStyle.copy(color = colors.text),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        cursorBrush = SolidColor(if (caret) MaterialTheme.colorScheme.primary else Color.Transparent),
         lineLimits = lineLimits,
         inputTransformation = state.inputTransformation,
         outputTransformation = output,
@@ -120,7 +119,8 @@ fun NoteMarkupField(
             }
         },
     )
-    if (mentionPopup && state.pickerOpen) {
+    SheetPresence(mentionPopup && state.pickerOpen) {
+        DisposableEffect(Unit) { onDispose { pickersGone++ } }
         MentionPickerSheet(
             // Read once, as the sheet opens: the words typed after the `@` so far.
             initialQuery = remember { state.query.orEmpty() },

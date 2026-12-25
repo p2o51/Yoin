@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -68,7 +69,6 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.ported.component.NoteInk
 import com.gpo.yoin.desktop.notes.NoteField
-import com.gpo.yoin.desktop.notes.NoteFieldState
 import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.notes.NoteMarkupText
 import com.gpo.yoin.desktop.notes.toggleTodo
@@ -77,14 +77,15 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.data.TrackLyrics
+import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.AboutReceipt
 import com.gpo.yoin.desktop.ported.component.LyricsList
 import com.gpo.yoin.desktop.ported.component.ReceiptRow
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -118,6 +119,7 @@ import com.gpo.yoin.desktop.res.panel_lyrics
 import com.gpo.yoin.desktop.res.panel_note
 import com.gpo.yoin.shared.data.model.LyricCreditRole
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -211,6 +213,7 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
         else -> Box(modifier.fillMaxSize()) {
             LyricsList(
                 lines = lines,
+                songKey = item.key,
                 currentIndex = currentLine,
                 onSeek = { tools.follow(); app.player.seekTo(it) },
                 modifier = Modifier.fillMaxSize(),
@@ -334,13 +337,14 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
             items(notes, key = { it.id }) { n ->
                 val ref = NoteRef(item.key, n.id)
                 if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
+                    val draft = remember(ref, n.text) { app.noteEdit(ref, n.text) }
                     NoteEditCard(
-                        initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
+                        draft = draft, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
                         onDelete = { app.deleteNote(ref) },
-                        onDone = { text -> if (text.trim() != n.text.trim()) app.editNote(ref, text); app.editingNote = null },
-                        onCancel = { app.editingNote = null },
+                        onDone = { text -> app.finishEditing(ref, draft, text) },
+                        onCancel = { app.stopEditing(ref) },
                         nowMs = if (playingHere) app::positionNow else null,
-                        onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { n.text }, atMs); app.editingNote = null },
+                        onAlignToNow = { text, atMs -> app.finishEditing(ref, draft, text, atMs) },
                         onTyping = { app.typing = it },
                         modifier = itemPlacement(),
                     )
@@ -366,27 +370,33 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
 private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
     val s by app.playback.collectAsState()
     val pos = rememberPositionMs(s)
-    val field = remember(item.key) { NoteFieldState("") }
-    var pinnedAt by remember(item.key) { mutableStateOf<Long?>(null) }
+    val draft = app.noteDraft
+    val field = draft.field
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(app.noteRequestAtMs) {
         app.noteRequestAtMs?.let {
-            pinnedAt = it
+            draft.request(app.notePin(item, it))
             runCatching { focus.requestFocus() }
             app.noteRequestAtMs = null
         }
     }
-    val at = pinnedAt ?: pos
-    // The second is pinned at the first keystroke (the words belong to that moment, not to when Send is pressed).
+    // The song and second are pinned at the first keystroke (the words belong to that moment, not to when Send is pressed).
     val started = field.text.isNotEmpty()
+    val at = draft.pin?.takeIf { started || it.item.key == item.key }?.atMs ?: pos
+    // Words started on another song: its cover sits beside their second (Android's NoteStampChip).
+    val carried = draft.pin?.item?.takeIf { started && it.key != item.key }
     val latestPos by rememberUpdatedState(pos)
-    LaunchedEffect(started) { if (started && pinnedAt == null) pinnedAt = latestPos }
+    LaunchedEffect(started, item.key) {
+        if (started) draft.start(app.notePin(item, latestPos)) else draft.follow(item)
+    }
+    // Put away without words, it keeps no second either.
+    DisposableEffect(draft) { onDispose { if (field.text.isEmpty()) draft.clear() } }
     fun save() {
         if (field.text.isBlank()) return
-        app.addNote(item, at, field.text)
-        field.setText("")
-        pinnedAt = null
+        val pin = draft.pin ?: app.notePin(item, latestPos)
+        app.addNote(pin.item, pin.atMs, field.text, pin.accountId)
+        draft.clear()
     }
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
         if (focused || field.text.isNotEmpty()) {
@@ -397,15 +407,20 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                 .padding(start = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            Row(
+                Modifier.padding(vertical = 6.dp).height(32.dp).testTag(NoteComposerTags.STAMP).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(start = if (carried != null) 6.dp else 10.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
+                carried?.let {
+                    CoverImage(it.track.coverUrl, Modifier.size(24.dp), YoinArtworkShapes.Thumb, requestSize = 48.dp, contentDescription = it.track.title)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(formatTrackDurationMs(at, hours = true), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
             }
             Box(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                 if (field.text.isEmpty()) {
-                    Text(stringResource(Res.string.note_placeholder, formatTrackDuration(at)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.note_placeholder, formatTrackDurationMs(at, hours = true)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 NoteField(
                     field,
@@ -420,7 +435,7 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                             if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && !cmd && !e.isShiftPressed) {
                                 save(); true
                             } else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
-                                field.setText(""); pinnedAt = null; false
+                                draft.clear(); false
                             } else {
                                 false
                             }
@@ -440,6 +455,7 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
 
 object NoteComposerTags {
     const val FIELD = "note.composer.field"
+    const val STAMP = "note.composer.stamp"
 }
 
 /**
@@ -464,7 +480,7 @@ private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Text(
-            n.atMs?.let { formatTrackDuration(it) } ?: "—",
+            n.atMs?.let { formatTrackDurationMs(it, hours = true) } ?: "—",
             style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold),
             color = ink.copy(alpha = 0.7f),
             modifier = Modifier.width(48.dp),

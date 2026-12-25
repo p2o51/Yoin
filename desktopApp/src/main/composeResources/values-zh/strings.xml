@@ -345,7 +345,7 @@
     <string name="playlist_couldnt_add_to">无法添加到 %1$s</string>
     <string name="playlist_couldnt_create">无法创建「%1$s」</string>
     <string name="playlist_created_but_failed">已创建 %1$s，但无法添加曲目</string>
-    <string name="mouse_click">查看歌曲剪贴簿</string>
+    <string name="mouse_click">在专辑页查看歌曲剪贴簿</string>
     <string name="playlist_find">查找播放列表</string>
     <string name="playlist_found">找到 %1$d 个</string>
     <string name="playlist_new">新建播放列表</string>
@@ -525,6 +525,7 @@
     <string name="settings_error_log">显示错误日志</string>
     <string name="sc_volume">增大 / 减小音量</string>
     <string name="sc_close_window">关闭窗口（音乐继续播放）</string>
+    <string name="sc_close_window_win">退出 Yoin</string>
     <string name="sc_settings">设置</string>
     <!-- Accessibility and key-cap words (Mac 0.8 WP9) -->
     <string name="a11y_playing">正在播放</string>
@@ -727,11 +728,6 @@
     <string name="mb_all_memories">全部 Memories</string>
 
     <!-- 资料库补全（Mac 0.8 WP17）：Android 的 strings_library_sort.xml、strings_detail.xml、strings_inbox.xml。 -->
-    <string name="explicit_badge_cd">含不雅内容</string>
-    <string name="release_kind_album">专辑</string>
-    <string name="release_kind_ep">EP</string>
-    <string name="release_kind_single">单曲</string>
-    <string name="release_kind_compilation">合辑</string>
     <string name="library_sort_recents">最近</string>
     <string name="library_sort_recently_added">最近添加</string>
     <string name="library_sort_alphabetical">字母顺序</string>

@@ -285,9 +285,29 @@ internal class Media3QueueController(
 
     fun clearQueue() = executeOrQueue { it.clearMediaItems() }
 
-    fun skipToQueueItem(index: Int) = executeOrQueue { player ->
-        if (index in 0 until player.mediaItemCount) {
-            player.seekToDefaultPosition(index)
+    /** Plays the entry last seen at [index]; [onFound] runs first, and only when the queue still has it. */
+    fun skipToQueueItem(
+        index: Int,
+        entryId: String? = null,
+        songId: String? = null,
+        onFound: () -> Unit = {},
+    ) = executeOrQueue { player ->
+        val at = if (entryId == null) {
+            index
+        } else {
+            // The player itself: its list is newer than the last published state.
+            queuePlaceOf(
+                size = player.mediaItemCount,
+                index = index,
+                entryId = entryId,
+                songId = songId,
+                entryIdAt = { player.getMediaItemAt(it).queueEntryId(it) },
+                songIdAt = { player.getMediaItemAt(it).toTrack().id.toString() },
+            )
+        }
+        if (at in 0 until player.mediaItemCount) {
+            onFound()
+            player.seekToDefaultPosition(at)
         }
     }
 

@@ -36,13 +36,28 @@ data class LibraryView(
     val songsLoading: Boolean = false,
     val songsEnd: Boolean = false,
     val songsError: Throwable? = null,
+    /** Pages of songs read on demand so far: a page that brought no row to show still changes the state. */
+    val songPages: Int = 0,
+    /** What the service found for the Songs view's filter ([LibraryFeed.findSongs]); null: not looked up. */
+    val found: FoundSongs? = null,
+)
+
+/** The songs the service found for [query] so far, page after page. */
+data class FoundSongs(
+    val query: String,
+    val songs: List<TrackItem> = emptyList(),
+    val pages: Int = 0,
+    val loading: Boolean = false,
+    val end: Boolean = false,
+    val error: Throwable? = null,
 )
 
 /**
  * Library's lists for the active account (Mac 0.8 WP4): stale-while-revalidate over [LibraryCache]. Opening Library
  * shows the kept lists at once (this run's, or the snapshot from the last run) and reads them again only when they are
  * older than [staleMs] or came from disk; Reload reads them again now. A first read with nothing kept shows the albums
- * as their pages arrive. The Songs view pages on demand ([loadMoreSongs]) through the library's [SongPager].
+ * as their pages arrive. The Songs view pages on demand ([loadMoreSongs]) through the library's [SongPager]; its filter
+ * asks the service where that can search its songs ([findSongs]), and reads on through the same pager elsewhere.
  */
 class LibraryFeed(
     private val scope: CoroutineScope,
@@ -59,6 +74,8 @@ class LibraryFeed(
     private var songsJob: Job? = null
     private var pager: SongPager? = null
     private var diskJob: Job? = null
+    private var finder: SongPager? = null
+    private var findJob: Job? = null
 
     /** Bumped on every account change: work for an earlier account never lands. */
     @Volatile
@@ -71,7 +88,9 @@ class LibraryFeed(
         refreshJob?.cancel()
         songsJob?.cancel()
         diskJob?.cancel()
+        findJob?.cancel()
         pager = null
+        finder = null
         this.accountId = accountId
         this.library = library
         _state.value = LibraryView()
@@ -90,6 +109,9 @@ class LibraryFeed(
             }
         }
     }
+
+    /** The Songs view's filter is looked up by the service ([findSongs]). */
+    val findsSongs: Boolean get() = library?.findsSongs == true
 
     /** Library opened: read the lists again when there are none, they came from disk, or they are stale; [force]: now. */
     @Synchronized
@@ -157,6 +179,7 @@ class LibraryFeed(
                         albumsSoFar = 0, songsEnd = fresh.second, songsError = null,
                     )
                 }
+                findAgain()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -182,8 +205,10 @@ class LibraryFeed(
     @Synchronized
     fun loadMoreSongs() {
         val s = _state.value
-        if (s.songsEnd || s.songsLoading || songsJob?.isActive == true || refreshJob?.isActive == true) return
-        val p = pager ?: return // kept songs from disk: the refresh brings a pager
+        if (s.songsEnd || s.songsLoading || s.refreshing) return
+        // Kept songs from disk: the refresh brings a pager. Kept ones that needed no refresh, or whose refresh failed: a new one.
+        if (pager == null && s.fromDisk && s.error == null) return
+        val p = pager ?: library?.songPager()?.also { pager = it } ?: return
         val gen = generation
         _state.update { it.copy(songsLoading = true, songsError = null) }
         songsJob = scope.launch {
@@ -194,7 +219,8 @@ class LibraryFeed(
                     val c = v.contents
                     v.copy(
                         contents = c?.copy(songs = (c.songs + page).distinctBy { it.key }),
-                        songsLoading = false, songsEnd = p.reachedEnd,
+                        // A page read across a refresh says nothing about the new list's end.
+                        songsLoading = false, songsEnd = if (pager === p) p.reachedEnd else v.songsEnd, songPages = v.songPages + 1,
                     )
                 }
             } catch (e: CancellationException) {
@@ -205,8 +231,61 @@ class LibraryFeed(
         }
     }
 
+    /**
+     * The Songs view is filtered by [query] (blank: no more). Where the service can search its songs, it is asked; the
+     * search before is dropped.
+     */
+    @Synchronized
+    fun findSongs(query: String) {
+        val q = query.trim()
+        if (_state.value.found?.query.orEmpty() == q) return
+        findJob?.cancel()
+        val p = if (q.isEmpty()) null else library?.takeIf { it.findsSongs }?.songSearch(q)
+        finder = p
+        _state.update { it.copy(found = if (p == null) null else FoundSongs(q)) }
+        loadMoreFound()
+    }
+
+    /** The filtered Songs view is near its end: the search's next page, once at a time. */
+    @Synchronized
+    fun loadMoreFound() {
+        val p = finder ?: return
+        val f = _state.value.found ?: return
+        if (f.loading || f.end) return
+        _state.update { it.copy(found = f.copy(loading = true, error = null)) }
+        readFound(p, f)
+    }
+
+    /** The lists were read again: so is what the service found, whose rows stay until the new ones are in. */
+    @Synchronized
+    private fun findAgain() {
+        val f = _state.value.found ?: return
+        val p = library?.takeIf { it.findsSongs }?.songSearch(f.query) ?: return
+        findJob?.cancel()
+        finder = p
+        _state.update { it.copy(found = f.copy(loading = true, error = null)) }
+        readFound(p, FoundSongs(f.query))
+    }
+
+    private fun readFound(p: SongPager, f: FoundSongs) {
+        findJob = scope.launch {
+            val next = try {
+                val page = p.next()
+                f.copy(songs = f.songs + page, pages = f.pages + 1, end = p.reachedEnd, error = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                f.copy(error = e)
+            }
+            synchronized(this@LibraryFeed) {
+                if (finder === p) _state.update { it.copy(found = next) }
+            }
+        }
+    }
+
     /** The footer's "try again" after a page of songs failed. */
     fun retrySongs() {
+        if (_state.value.found?.error != null) return loadMoreFound()
         _state.update { it.copy(songsError = null) }
         loadMoreSongs()
     }

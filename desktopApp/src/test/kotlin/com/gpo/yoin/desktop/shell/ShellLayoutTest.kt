@@ -53,6 +53,15 @@ class ShellLayoutTest {
     }
 
     @Test
+    fun searchPutsItsBestMatchBesideTheSongsOnlyWithRoomForTheirTitles() {
+        fun beside(window: Float, library: Boolean, panel: Boolean) = ShellLayout.compute(window, library, panel).mainWidth >= ShellLayout.SEARCH_SIDE_BY_SIDE
+        assertFalse(beside(1280f, library = true, panel = true))
+        assertTrue(beside(1280f, library = true, panel = false))
+        assertTrue(beside(1280f, library = false, panel = true))
+        assertTrue(beside(1440f, library = true, panel = true), "the first window's size keeps them side by side")
+    }
+
+    @Test
     fun homeIsOneColumnBesideAWideLibraryAndTwoBesideTheRail() {
         assertTrue(ShellLayout.homeTwoColumns(ShellLayout.compute(1280f, false, false).mainWidth))
         assertFalse(ShellLayout.homeTwoColumns(ShellLayout.compute(1280f, true, false, 320f).mainWidth))

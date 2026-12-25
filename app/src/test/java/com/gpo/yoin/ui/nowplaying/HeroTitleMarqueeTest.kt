@@ -72,7 +72,7 @@ class HeroTitleMarqueeTest {
                         text = sample,
                         style = style,
                         color = Color.Black,
-                        stretchScale = 1.03f,
+                        stretchScale = { 1.03f },
                         overflowStretchScale = 1.03f,
                         modifier = Modifier.onGloballyPositioned {
                             marqueeContainerWidthPx = it.size.width
@@ -85,7 +85,7 @@ class HeroTitleMarqueeTest {
                         text = sample,
                         style = style,
                         color = Color.Black,
-                        stretchScale = 1.0f,
+                        stretchScale = { 1.0f },
                         overflowStretchScale = 1.0f,
                         modifier = Modifier.onGloballyPositioned {
                             staticContainerWidthPx = it.size.width
@@ -135,8 +135,8 @@ class HeroTitleMarqueeTest {
                     CompactBottomHero(
                         state = state,
                         heroBoundsSpec = androidx.compose.animation.core.spring(),
-                        titleStretchScale = stretch,
-                        artistStretchScale = 1f,
+                        titleStretchScale = { stretch },
+                        artistStretchScale = { 1f },
                         titleRouteInteraction = null,
                         artistRouteInteraction = null,
                         sharedTransitionScope = null,
@@ -193,8 +193,8 @@ class HeroTitleMarqueeTest {
                     CompactBottomHero(
                         state = state,
                         heroBoundsSpec = androidx.compose.animation.core.spring(),
-                        titleStretchScale = 1.03f,
-                        artistStretchScale = 1f,
+                        titleStretchScale = { 1.03f },
+                        artistStretchScale = { 1f },
                         titleRouteInteraction = null,
                         artistRouteInteraction = null,
                         sharedTransitionScope = null,

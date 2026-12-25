@@ -42,7 +42,7 @@ import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxFeatures
 import com.gpo.yoin.ui.inbox.InboxLaunch
-import com.gpo.yoin.symbols.R as SymbolsR
+import com.gpo.yoin.ui.core.R as SymbolsR
 
 class InboxWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = InboxWidget()

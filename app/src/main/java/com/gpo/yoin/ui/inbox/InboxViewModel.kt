@@ -15,10 +15,9 @@ import com.gpo.yoin.data.inbox.InboxKnownMatch
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
-import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
+import com.gpo.yoin.data.inbox.InboxPlaylistCutShort
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
-import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
@@ -42,7 +41,8 @@ import com.gpo.yoin.data.recognition.SongRecognition
 import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinTextSongListParser
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
@@ -80,7 +81,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class InboxViewModel internal constructor(
     private val coordinator: InboxCoordinator,
-    profiles: Flow<List<Profile>>,
+    private val profiles: Flow<List<Profile>>,
     private val activeProfileId: StateFlow<String?>,
     private val activeSource: StateFlow<MusicSource?>,
     private val barcodeLookup: suspend (String) -> BarcodeRelease?,
@@ -99,18 +100,12 @@ class InboxViewModel internal constructor(
     private val matcher: InboxMatcher = InboxMatcher(),
     /** Share to Yoin's pipeline ([com.gpo.yoin.data.inbox.ShareToInbox.share]): a pasted link goes in as a shared one. */
     private val shareLink: (String) -> StateFlow<ShareToInboxState> = { MutableStateFlow(ShareToInboxState.NoLink(it)) },
-    /** The kept link's 在 Yoin 中打开 (Open in Yoin's routing for kept links, as the share sheet's). */
-    private val openSharedLink: suspend (YoinMusicLink, MusicLinkMetadata?) -> OpenInWay? = { _, _ -> null },
     /** Live progress of any shared Inbox playlist currently auto-matching. */
     activePlaylistMatch: StateFlow<InboxPlaylistMatchProgress?> = MutableStateFlow(null),
     /** Shared Inbox playlist entry ids currently queued or running in the auto-matcher. */
     pendingPlaylistIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
     /** Enqueues a shared playlist for background per-account auto-matching. */
     private val enqueuePlaylistMatch: (entryId: String) -> Unit = {},
-    /** Plays all matched tracks of a shared playlist on [profileId] in playlist order. */
-    private val playMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
-    /** Creates a same-named playlist on [profileId] holding all matched tracks of [entryId]. */
-    private val saveMatchedPlaylist: suspend (entryId: String, profileId: String) -> Boolean = { _, _ -> false },
     /** Plays an entry's own audio or an account's version (Inbox phase 2). */
     private val player: InboxRowPlayer = InboxRowPlayer.None,
     /** What plays now: the playing row's mark. */
@@ -124,7 +119,7 @@ class InboxViewModel internal constructor(
      * throw) when the look-up didn't go through: Gemini Nano waits for Yoin on screen, or no account answered in
      * time. Null: words are only searched for.
      */
-    private val songsInText: (suspend (String) -> List<ImageSong>?)? = null,
+    private val songsInText: (suspend (String) -> InboxImages.Look)? = null,
     /** A photo's or a picked picture's code, read before it is kept (YOI-146: tide code, then album barcode). */
     private val pictureCodes: InboxPictureCodeReader = InboxPictureCodeReader.None,
     /** Library's search for words no song was found for (as the picture page's Yoin 搜索). */
@@ -133,6 +128,16 @@ class InboxViewModel internal constructor(
     private val keepAudio: ((InboxAudioFiles.SharedAudio) -> StateFlow<ShareToInboxState>)? = null,
     /** 识别 on an entry's own audio file; null where the build has no recognizer for files. */
     private val fileRecognizer: AudioFileRecognizer? = null,
+    /** The songs on a photo not kept yet ([InboxImages.look]); null: they are looked for once it is kept. */
+    private val lookAtPicture: (suspend (InboxImages.SharedImage) -> InboxImages.Look)? = null,
+    /** 保存 on that photo, with what was read off it already. */
+    private val keepPhoto: (suspend (InboxImages.SharedImage, InboxOrigin, InboxImages.Look?) -> InboxImages.Imported)? = null,
+    /** What a music link names, read before it is kept (a QR code in the viewfinder). */
+    private val readLink: suspend (String) -> MusicLinkMetadata? = { null },
+    /** How long what left the wall can be called back (longer where the listener asked for more time). */
+    private val undoMs: () -> Long = { UNDO_MS },
+    /** The accounts' emblems, by profile. */
+    faces: Flow<Map<String, InboxAccountFace>> = flowOf(emptyMap()),
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -148,12 +153,9 @@ class InboxViewModel internal constructor(
         readPendingLinks = { container.shareToInbox.enrichPending() },
         recognition = container.songRecognition,
         shareLink = container.shareToInbox::share,
-        openSharedLink = container.openInCoordinator::openKept,
         activePlaylistMatch = container.inboxPlaylistMatcher.active,
         pendingPlaylistIds = container.inboxPlaylistMatcher.pendingEntryIds,
         enqueuePlaylistMatch = container.inboxPlaylistMatcher::enqueue,
-        playMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.play(container, entryId, profileId) },
-        saveMatchedPlaylist = { entryId, profileId -> InboxPlaylistActions.saveAsPlaylist(container, entryId, profileId) },
         player = InboxPlayback.of(container, container.appContext),
         nowPlaying = inboxNowPlaying(container.playbackManager.playbackState),
         keepImages = { images, origin ->
@@ -165,6 +167,15 @@ class InboxViewModel internal constructor(
         searchInYoin = container.openInCoordinator::searchLibrary,
         keepAudio = { audio -> container.shareToInbox.shareFiles(listOf(audio), appName = null, label = null) },
         fileRecognizer = container.songRecognition?.file,
+        lookAtPicture = { picture -> container.inboxImages.look(picture) },
+        keepPhoto = { photo, origin, look -> container.inboxImages.import(photo, origin, appName = null, look = look) },
+        readLink = { text ->
+            YoinMusicLinkParser.findFirst(text)
+                ?.let { container.musicLinkLookup.resolve(it) }
+                ?.let { container.musicLinkLookup.metadata(it) }
+        },
+        undoMs = { inboxUndoMillis(container.appContext, UNDO_MS) },
+        faces = inboxAccountFaces(container),
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -181,25 +192,19 @@ class InboxViewModel internal constructor(
 
     private val listedKeys = MutableStateFlow<Set<String>>(emptySet())
 
-    private val savingPlaylists = MutableStateFlow<Set<InboxSearchKey>>(emptySet())
-
     private val playlistAutoMatched = HashSet<String>()
 
     private data class PlaylistOverlay(
         val matches: Map<String, Map<String, com.gpo.yoin.data.inbox.InboxPlaylistMatch>>,
         val active: InboxPlaylistMatchProgress?,
         val pending: Set<String>,
-        val saving: Set<InboxSearchKey>,
     )
 
     private val playlistOverlay: Flow<PlaylistOverlay> = combine(
         coordinator.repository.listedPlaylistMatches,
         activePlaylistMatch,
         pendingPlaylistIds,
-        savingPlaylists,
-    ) { matches, active, pending, saving ->
-        PlaylistOverlay(matches, active, pending, saving)
-    }
+    ) { matches, active, pending -> PlaylistOverlay(matches, active, pending) }
 
     private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxImageRow>>> =
         combine(coordinator.repository.originals, nowPlaying, coordinator.repository.images) { originals, playing, images ->
@@ -212,7 +217,9 @@ class InboxViewModel internal constructor(
         },
         playlistOverlay,
         temporaryOverlay,
-    ) { (items, accounts, active, searching, source), overlay, (originals, playing, images) ->
+        // The rows don't wait for them: they come in a moment later.
+        faces.onStart { emit(emptyMap()) }.distinctUntilChanged(),
+    ) { (items, accounts, active, searching, source), overlay, (originals, playing, images), emblems ->
         listedKeys.value = items.mapTo(HashSet()) { InboxDedupe.key(it.entry.kind, it.entry.title, it.entry.artist) }
         // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
@@ -223,7 +230,7 @@ class InboxViewModel internal constructor(
             items.forEach { item ->
                 if (item.entry.keepsSongs) {
                     val known = overlay.matches[item.entry.id].orEmpty()
-                    val needsMatch = accounts.any { it.id !in known }
+                    val needsMatch = accounts.any { known[it.id]?.autoRunDone != true }
                     if (needsMatch && item.entry.id !in overlay.pending && playlistAutoMatched.add(item.entry.id)) {
                         enqueuePlaylistMatch(item.entry.id)
                     }
@@ -238,13 +245,12 @@ class InboxViewModel internal constructor(
                 profiles = accounts,
                 activeProfileId = active,
                 searching = searching,
-                playlistMatches = overlay.matches,
                 activePlaylistMatch = overlay.active,
-                pendingPlaylistIds = overlay.pending,
-                savingPlaylistKeys = overlay.saving,
                 originals = originals,
                 nowPlaying = playing,
                 images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
+                faces = emblems,
+                playlistMatches = overlay.matches,
             ) { coverUrl(it, active, source) },
             loaded = true,
         )
@@ -318,6 +324,7 @@ class InboxViewModel internal constructor(
             text = (sheet.text as? InboxTextState.Found)
                 ?.let { found -> found.copy(hits = found.hits.map { it.copy(inInbox = it.draftKey() in keys) }) }
                 ?: sheet.text,
+            shot = sheet.shot?.let { shot -> shot.copy(hits = shot.hits.map { it.copy(inInbox = it.draftKey() in keys) }) },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, InboxSheetState())
 
@@ -325,6 +332,10 @@ class InboxViewModel internal constructor(
     private var textJob: Job? = null
     private var pictureJob: Job? = null
     private var barcodeJob: Job? = null
+    private var sightJob: Job? = null
+
+    /** The entry an audio file became, opened once the panel has gone ([keepAudioFile]). */
+    private var revealAfter: String? = null
     private var recognizeJob: Job? = null
     private var recognizer: SongRecognizer? = null
     private var availabilityJob: Job? = null
@@ -336,14 +347,84 @@ class InboxViewModel internal constructor(
 
     // ── The list ────────────────────────────────────────────────────────────────────────────────────
 
-    /** 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. */
+    private val _undo = MutableStateFlow<InboxUndoUi?>(null)
+
+    /** The piece that left the wall last, for as long as it can be called back (the pill beside the add button). */
+    val undo: StateFlow<InboxUndoUi?> = _undo.asStateFlow()
+    private var undoing: Undoing? = null
+    private var undoJob: Job? = null
+    private var undoSerial = 0L
+
+    /** How the last leaving is taken back, or let stand. */
+    private class Undoing(val back: suspend () -> Unit, val stand: () -> Unit = {})
+
+    private fun offerUndo(row: InboxRowUi?, added: Boolean, undoing: Undoing) {
+        settleUndo()
+        if (row == null) return undoing.stand()
+        this.undoing = undoing
+        _undo.value = InboxUndoUi(row.id, row, added, ++undoSerial)
+        undoJob = viewModelScope.launch {
+            delay(undoMs())
+            settleUndo()
+        }
+    }
+
+    /** What left last stays gone: its time is up, something else left, or the page went. */
+    fun settleUndo() {
+        undoJob?.cancel()
+        undoing?.stand?.invoke()
+        undoing = null
+        _undo.value = null
+    }
+
+    /** 撤销: the piece the pill shows, back where it was. */
+    fun undoLast() {
+        undoJob?.cancel()
+        val last = undoing ?: return
+        undoing = null
+        _undo.value = null
+        viewModelScope.launch { last.back() }
+    }
+
+    override fun onCleared() {
+        settleUndo()
+        _sheet.value.shot?.takeUnless { it.image === saving }?.discard()
+    }
+
+    /**
+     * 加入资料库 in [profileId] (the account in use when null); a failure brings the entry back and says so. In the
+     * account in use the entry leaves the wall, and can be called back for a few seconds ([undo]).
+     */
     fun addToLibrary(id: String, profileId: String? = null) {
+        val row = state.value.rows.firstOrNull { it.id == id }
+        if (row != null && (profileId == null || profileId == activeProfileId.value)) {
+            val whole = row.playlistAdd == InboxPlaylistAdd.Whole
+            val wait = undoMs() + UNDO_SLACK_MS
+            val held = if (whole) coordinator.addPlaylistWithUndo(id, wait) else coordinator.addWithUndo(id, wait)
+            offerUndo(row, added = true, Undoing(back = { held.undo() }, stand = held::settle))
+            viewModelScope.launch {
+                val failure = held.result.await()?.exceptionOrNull() ?: return@launch
+                if (_undo.value?.id == id) settleUndo()
+                val cutShort = (failure as? InboxPlaylistCutShort)?.saved
+                notices.post(
+                    when {
+                        cutShort != null -> InboxPlaylistActions.savedNotice(cutShort, accountName(cutShort.profileId))
+                        whole -> AppNotice(UiText.Res(R.string.inbox_playlist_save_failed))
+                        else -> AppNotice(UiText.Res(R.string.inbox_add_failed))
+                    },
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             coordinator.addToLibrary(id, profileId).onFailure {
                 notices.post(AppNotice(UiText.Res(R.string.inbox_add_failed)))
             }
         }
     }
+
+    private suspend fun accountName(profileId: String): String =
+        profiles.first().firstOrNull { it.id == profileId }?.let { it.displayName.ifBlank { it.provider } }.orEmpty()
 
     /**
      * Opens a shared entry from its link ([com.gpo.yoin.data.openin.OpenInRouting.way]): a song or album on
@@ -462,45 +543,27 @@ class InboxViewModel internal constructor(
         coordinator.research(id, profileId)
     }
 
-    /** Plays the matched songs of shared playlist [entryId] on [profileId] in playlist order. */
-    fun playPlaylist(entryId: String, profileId: String) {
-        viewModelScope.launch { playMatchedPlaylist(entryId, profileId) }
-    }
-
-    /** Creates a same-named playlist on [profileId] with the matched songs of [entryId]. */
-    fun savePlaylist(entryId: String, profileId: String) {
-        val key = InboxSearchKey(entryId, profileId)
-        if (key in savingPlaylists.value) return
-        savingPlaylists.update { it + key }
-        viewModelScope.launch {
-            try {
-                saveMatchedPlaylist(entryId, profileId)
-            } finally {
-                savingPlaylists.update { it - key }
-            }
-        }
-    }
-
     /**
-     * Archives [id] (a pull to the end, or the opened row's 归档): kept under 已归档 on the unlimited Inbox, gone
-     * on the free one. A snackbar offers Undo either way; the free Inbox's first archive also shows the one-time
-     * note that archived items aren't kept there.
+     * Archives [id] (a pull to the end, the opened piece's 归档, or its page's): kept under 已归档 on the unlimited Inbox, gone on
+     * the free one. It can be called back for a few seconds either way ([undo]); the free Inbox's first archive also
+     * shows the one-time note that archived items aren't kept there.
      */
     fun archive(id: String) {
+        val row = state.value.rows.firstOrNull { it.id == id }
         viewModelScope.launch {
             val result = coordinator.archive(id) ?: return@launch
             // A shared file's copy goes once Undo has had its time (owner's decision: archived means gone).
-            sweepFiles(InboxAudioFiles.GRACE_MS + SWEEP_AFTER_UNDO_MS)
+            sweepFiles(inboxFileGraceMillis(undoMs()) + SWEEP_AFTER_UNDO_MS)
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
-            notices.post(
-                AppNotice(
-                    message = UiText.Res(R.string.inbox_archived),
-                    action = AppNotice.Action(UiText.Res(R.string.inbox_card_undo)) {
-                        viewModelScope.launch { coordinator.undoArchive(result) }
-                    },
-                ),
-            )
+            offerUndo(row, added = false, Undoing(back = { coordinator.undoArchive(result) }))
         }
+    }
+
+    /** Archived on its own page: the wall lets it go once that is closed. */
+    val archivedOnPage: StateFlow<String?> = coordinator.archivedOnPage.asStateFlow()
+
+    fun onArchivedOnPageTaken() {
+        coordinator.archivedOnPage.value = null
     }
 
     /** The note read: it doesn't come back. */
@@ -519,6 +582,7 @@ class InboxViewModel internal constructor(
     fun openSheet(mode: InboxSheetMode = InboxSheetMode.Pick) {
         val canRecognize = _sheet.value.canRecognize
         _sheet.value = InboxSheetState(open = true, mode = mode, canRecognize = canRecognize)
+        added.clear()
         checkRecognition()
     }
 
@@ -528,16 +592,36 @@ class InboxViewModel internal constructor(
         textJob?.cancel()
         pictureJob?.cancel()
         barcodeJob?.cancel()
+        sightJob?.cancel()
         stopListening()
         // Dismissed mid-flight: the row shows its cover at once rather than waiting for a flight that won't come.
-        _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
-        _sheet.update { it.copy(open = false, leaving = false, recognize = InboxRecognizeState.Idle, quietHint = false) }
+        letLand()
+        _sheet.value.shot?.takeUnless { it.image === saving }?.discard()
+        _sheet.update {
+            it.copy(open = false, leaving = false, recognize = InboxRecognizeState.Idle, quietHint = false, sight = InboxSight.None, shot = null)
+        }
+        revealAfter?.let(::reveal)
+        revealAfter = null
     }
+
+    /** [entryId] is in, from [hit]'s place in the panel: the panel shrinks back while it flies to its own. */
+    private fun leaveWith(entryId: String, hit: InboxHitUi) {
+        if (!_sheet.value.open) return
+        land(entryId, hit)
+        leaveSheet()
+    }
+
+    private fun land(entryId: String, hit: InboxHitUi) {
+        // It left a moment ago and comes back another way: there is nothing left to call back.
+        if (_undo.value?.id == entryId) settleUndo()
+        _landing.value = InboxLanding(entryId, hit)
+    }
+
+    /** What was to fly in doesn't after all: its piece is simply there. */
+    private fun letLand() = _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
 
     /** The sheet's work is done (a picture kept, a file in): it sinks, then [closeSheet] once it has gone. */
     private fun leaveSheet() = _sheet.update { if (it.open) it.copy(leaving = true) else it }
-
-    fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
 
     /**
      * Pictures from the drop area (YOI-97): 选图片's picks ([InboxOrigin.Picked]) or a picture on the clipboard
@@ -562,6 +646,7 @@ class InboxViewModel internal constructor(
      */
     fun pasteLink(text: String?, fromField: Boolean = false) {
         pasteJob?.cancel()
+        letLandLink()
         val pasted = text?.trim().orEmpty()
         if (pasted.isEmpty()) {
             _sheet.update { it.copy(pasteField = true, pasteProblem = InboxPasteProblem.ClipboardEmpty.takeUnless { fromField }) }
@@ -586,11 +671,24 @@ class InboxViewModel internal constructor(
                                 readText(shared.text)
                             }
                         }
-                        is ShareToInboxState.Kept -> _sheet.update {
-                            it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null)
+                        is ShareToInboxState.Kept -> {
+                            // New: its place on the wall is kept free from now on, and it comes there once, out of the panel.
+                            if (!shared.alreadyListed && _sheet.value.open) land(shared.entryId, shared.asHit())
+                            _sheet.update { it.copy(mode = InboxSheetMode.Link, shared = shared, pasteField = false, pasteProblem = null) }
                         }
-                        is ShareToInboxState.Refused -> _sheet.update {
-                            it.copy(pasteField = true, pasteProblem = pasteProblemOf(shared.reason))
+                        // Its code named nothing that can be kept: the picture itself still can.
+                        is ShareToInboxState.Refused -> if (_sheet.value.mode == InboxSheetMode.Picture) {
+                            saveShot()
+                        } else {
+                            // The reason is said over the ways in, wherever the link came from (the viewfinder too).
+                            _sheet.update {
+                                it.copy(
+                                    mode = InboxSheetMode.Pick,
+                                    sight = InboxSight.None,
+                                    pasteField = true,
+                                    pasteProblem = pasteProblemOf(shared.reason),
+                                )
+                            }
                         }
                     }
                 }
@@ -629,7 +727,6 @@ class InboxViewModel internal constructor(
         if (tracks.isEmpty()) return
         viewModelScope.launch {
             coordinator.repository.keepTextPlaylist(name = name, artistLine = artistLine, tracks = tracks)
-            _sheet.update { it.copy(textList = null, mode = InboxSheetMode.Pick) }
             closeSheet()
         }
     }
@@ -637,15 +734,6 @@ class InboxViewModel internal constructor(
     /** Typing in the paste field: what it said about the last paste goes. */
     fun clearPasteProblem() {
         if (_sheet.value.pasteProblem != null) _sheet.update { it.copy(pasteProblem = null) }
-    }
-
-    /** The kept link's 在 Yoin 中打开: opened as its row's would be ([open]), the sheet gone. */
-    fun openShared() {
-        val kept = _sheet.value.shared as? ShareToInboxState.Kept ?: return
-        closeSheet()
-        // A share with audio of its own (Inbox phase 2) has no link Yoin opens: its row is right there.
-        val link = kept.link ?: return
-        viewModelScope.launch { openSharedLink(link, kept.metadata)?.let { leftOver(kept.entryId, it) } }
     }
 
     // ── Words typed or pasted (YOI-146) ─────────────────────────────────────────────────────────────
@@ -658,35 +746,33 @@ class InboxViewModel internal constructor(
      */
     private fun readText(text: String) {
         textJob?.cancel()
-        _sheet.update { it.copy(mode = InboxSheetMode.Text, text = InboxTextState.Reading(text), pasteField = false, pasteProblem = null) }
+        _sheet.update { it.copy(mode = InboxSheetMode.Text, text = InboxTextState.Reading(text), textSent = false, pasteField = false, pasteProblem = null) }
         val read = songsInText
         textJob = viewModelScope.launch {
-            val songs = if (read == null) {
-                emptyList()
-            } else {
-                try {
-                    read(text)
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Exception) {
-                    null
-                }
+            val look = try {
+                read?.invoke(text)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                InboxImages.Look(null, null, null)
             }
             val active = activeProfileId.value
             val source = activeSource.value
-            val hits = songs.orEmpty()
-                .filter { it.found || it.state == ImageSong.REVIEW }
-                .sortedByDescending { it.found }
-                .take(MAX_TEXT_HITS)
-                .map { typedHit(it, active, source) }
+            val hits = look?.songs.toShow().map { typedHit(it, active, source) }
             val next = when {
-                songs == null -> InboxTextState.Failed(text)
+                look?.unreached == true -> InboxTextState.Failed(text)
                 hits.isEmpty() -> InboxTextState.None(text)
                 else -> InboxTextState.Found(text, hits)
             }
-            _sheet.update { if (it.mode != InboxSheetMode.Text) it else it.copy(text = next) }
+            _sheet.update { if (it.mode != InboxSheetMode.Text) it else it.copy(text = next, textSent = look?.textSent == true) }
         }
     }
+
+    /** The songs worth showing: those found, then those that may be the ones meant. */
+    private fun List<ImageSong>?.toShow(): List<ImageSong> = orEmpty()
+        .filter { it.found || it.state == ImageSong.REVIEW }
+        .sortedByDescending { it.found }
+        .take(MAX_TEXT_HITS)
 
     /** 重试 after a look-up that didn't go through: the same words asked again. */
     fun retryTyped() {
@@ -706,13 +792,19 @@ class InboxViewModel internal constructor(
         searchInYoin(words.trim())
     }
 
+    /** The panel turns from a link it was showing to something else. */
+    private fun letLandLink() {
+        if (_sheet.value.mode == InboxSheetMode.Link && !_sheet.value.leaving) letLand()
+    }
+
     /** Back from the words' songs to the ways in, the words still in the field. */
     fun backToPick() {
         textJob?.cancel()
+        letLandLink()
         _sheet.update { it.copy(mode = InboxSheetMode.Pick, text = InboxTextState.Idle) }
     }
 
-    private fun typedHit(song: ImageSong, active: String?, source: MusicSource?): InboxHitUi {
+    private fun typedHit(song: ImageSong, active: String?, source: MusicSource?, origin: InboxOrigin = InboxOrigin.Typed): InboxHitUi {
         val title = song.title ?: song.candidateTitle
         val artist = song.artist ?: song.candidateArtist.orEmpty()
         val profileId = song.profileId
@@ -727,7 +819,7 @@ class InboxViewModel internal constructor(
             coverKey = song.coverKey?.takeIf { CoverRef.fromStorageKey(it) !is CoverRef.Url },
             coverProfileId = profileId,
             durationSec = song.durationSec,
-            origin = InboxOrigin.Typed,
+            origin = origin,
             originProvider = provider,
             originId = mediaId,
             known = if (profileId != null && provider != null && mediaId != null && song.found) {
@@ -763,7 +855,7 @@ class InboxViewModel internal constructor(
             leaveSheet()
             return
         }
-        _sheet.update { it.copy(mode = InboxSheetMode.Picture) }
+        _sheet.update { it.copy(mode = InboxSheetMode.Picture, shot = InboxShot(single, single.uri, origin)) }
         pictureJob = viewModelScope.launch {
             val code = try {
                 pictureCodes.read(single)
@@ -774,12 +866,10 @@ class InboxViewModel internal constructor(
             }
             when (code) {
                 is InboxPictureCode.Barcode -> onBarcode(code.code, origin)
-                // The tide code's look-up isn't on main yet (draft PR #673): kept as a picture meanwhile.
-                is InboxPictureCode.Tide, null -> {
-                    keepPictures(images, origin)
-                    _sheet.update { if (it.mode == InboxSheetMode.Picture) it.copy(mode = InboxSheetMode.Pick) else it }
-                    leaveSheet()
-                }
+                // A QR code with a music link is that link pasted.
+                is InboxPictureCode.Link -> pasteLink(code.text)
+                // Nothing says yet what a tide code stands for: kept as a picture.
+                is InboxPictureCode.Tide, null -> saveShot()
             }
         }
     }
@@ -790,14 +880,23 @@ class InboxViewModel internal constructor(
      */
     fun keepAudioFile(audio: InboxAudioFiles.SharedAudio) {
         val keep = keepAudio ?: return
+        _sheet.update { it.copy(mode = InboxSheetMode.File) }
         viewModelScope.launch {
             val kept = keep(audio).first { it !is ShareToInboxState.Saving }
             when (kept) {
                 is ShareToInboxState.Kept -> {
-                    leaveSheet()
-                    reveal(kept.entryId)
+                    revealAfter = kept.entryId
+                    if (_sheet.value.open) leaveWith(kept.entryId, kept.asHit()) else closeSheet()
                 }
-                else -> notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+                else -> {
+                    // Said in the panel while it is there (it covers the page's notices).
+                    val here = _sheet.value.open && _sheet.value.mode == InboxSheetMode.File
+                    if (here) {
+                        _sheet.update { it.copy(mode = InboxSheetMode.Pick, pasteProblem = InboxPasteProblem.File) }
+                    } else {
+                        notices.post(AppNotice(UiText.Res(R.string.inbox_add_file_failed)))
+                    }
+                }
             }
         }
     }
@@ -843,9 +942,244 @@ class InboxViewModel internal constructor(
         }
     }
 
-    /** Adds a barcode result (the sheet stays, the result reading 已在收件箱). */
+    /**
+     * Adds [hit] to the Inbox: a found song's or album's plus (the row then reads 已在收件箱). Once everything the panel
+     * found is in, it closes on its own, the last one flying to its place.
+     */
     fun add(hit: InboxHitUi) {
-        viewModelScope.launch { coordinator.add(hit.draft) }
+        viewModelScope.launch {
+            val entryId = coordinator.add(hit.draft).entryId
+            val sheet = _sheet.value
+            val hits = when (sheet.mode) {
+                InboxSheetMode.Barcode -> listOfNotNull((sheet.barcode as? InboxBarcodeState.Found)?.hit)
+                InboxSheetMode.Text -> (sheet.text as? InboxTextState.Found)?.hits.orEmpty()
+                InboxSheetMode.Shot -> sheet.shot?.takeUnless { it.looking }?.hits.orEmpty()
+                else -> emptyList()
+            }
+            added += hit.draftKey()
+            if (hits.isEmpty() || hits.any { it.draftKey() !in added && it.draftKey() !in listedKeys.value }) return@launch
+            if (!sheet.open || sheet.leaving) return@launch
+            // Its place on the wall is kept free from now on: it comes there once, out of the panel.
+            land(entryId, hit)
+            delay(ALL_IN_MS)
+            if (_sheet.value.mode == sheet.mode && !_sheet.value.leaving) {
+                leaveSheet()
+            } else {
+                // More is being looked for: it is simply there.
+                _landing.update { if (it?.entryId == entryId) it.copy(landed = true) else it }
+            }
+        }
+    }
+
+    /** A picture on the clipboard (粘贴): it goes in as one, and flies from the panel to its place. */
+    fun pastePicture(image: InboxImages.SharedImage) {
+        pictureJob?.cancel()
+        _sheet.update { it.copy(mode = InboxSheetMode.Picture, shot = InboxShot(image, image.uri, InboxOrigin.Pasted)) }
+        saveShot()
+    }
+
+    /** What the panel put in since it opened ([listedKeys] follows a moment later). */
+    private val added = HashSet<String>()
+
+    // ── 拍照 (Inbox v3) ─────────────────────────────────────────────────────────────────────────────
+
+    /** The viewfinder opens in the panel, or says why it can't ([access]: Android's answer). */
+    fun openCamera(access: InboxCameraAccess) {
+        sightJob?.cancel()
+        known.clear()
+        _sheet.update { it.copy(mode = InboxSheetMode.Camera, camera = access, sight = InboxSight.None) }
+    }
+
+    /** What the look-ups of this viewfinder came to, so a code seen again shows at once. */
+    private val known = HashMap<InboxPictureCode, InboxSight>()
+
+    /** [code] is what the viewfinder rests on now (null: nothing): what it names is looked up, and the shutter follows. */
+    fun onSight(code: InboxPictureCode?) {
+        val sheet = _sheet.value
+        if (!sheet.open || sheet.mode != InboxSheetMode.Camera || sheet.leaving) return
+        sightJob?.cancel()
+        if (code == null) {
+            _sheet.update { it.copy(sight = InboxSight.None) }
+            return
+        }
+        known[code]?.let { before ->
+            _sheet.update { it.copy(sight = before) }
+            return
+        }
+        if (code is InboxPictureCode.Tide) {
+            _sheet.update { it.copy(sight = InboxSight.Seen(code)) }
+            return
+        }
+        _sheet.update { it.copy(sight = InboxSight.Looking(code)) }
+        sightJob = viewModelScope.launch {
+            val hit = try {
+                hitFor(code)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                _sheet.update { it.copy(sight = InboxSight.Failed(code)) }
+                return@launch
+            }
+            val sight = if (hit == null) InboxSight.Seen(code) else InboxSight.Found(code, hit)
+            known[code] = sight
+            _sheet.update { it.copy(sight = sight) }
+        }
+    }
+
+    /** What [code] names, to add; null for nothing. Throws when it couldn't be looked up. */
+    private suspend fun hitFor(code: InboxPictureCode): InboxHitUi? = when (code) {
+        is InboxPictureCode.Barcode -> barcodeLookup(code.code)?.let { barcodeHit(code.code, it) }
+        is InboxPictureCode.Link -> linkHit(code.text, readLink(code.text))
+        is InboxPictureCode.Tide -> null
+    }
+
+    /** The shutter while the viewfinder holds something: its album or song goes in and flies to its place, or 重试. */
+    fun takeSight() {
+        when (val sight = _sheet.value.sight) {
+            is InboxSight.Failed -> onSight(sight.code)
+            is InboxSight.Found -> {
+                if (_sheet.value.leaving) return
+                viewModelScope.launch {
+                    val link = sight.hit.link
+                    if (link == null) {
+                        leaveWith(coordinator.add(sight.hit.draft).entryId, sight.hit)
+                    } else {
+                        // As pasting it does: kept first, its title filled in by the share's own read.
+                        when (val kept = shareLink(link).first { it !is ShareToInboxState.Saving }) {
+                            is ShareToInboxState.Kept -> leaveWith(kept.entryId, sight.hit)
+                            else -> pasteLink(link)
+                        }
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** A photo taken in the viewfinder: it stays on the panel, the songs and albums on it looked for meanwhile. */
+    fun onPhoto(photo: InboxImages.SharedImage, model: Any?, discard: () -> Unit = {}) {
+        sightJob?.cancel()
+        // Closed while the photo was being written.
+        if (!_sheet.value.open || _sheet.value.mode != InboxSheetMode.Camera) return discard()
+        _sheet.update {
+            it.copy(mode = InboxSheetMode.Shot, sight = InboxSight.None, shot = InboxShot(photo, model, InboxOrigin.Camera, looking = true, discard = discard))
+        }
+        lookAtShot()
+    }
+
+    /** 重试 when the names on the photo couldn't be looked for. */
+    fun retryShot() {
+        if (_sheet.value.shot?.failed != true) return
+        _sheet.update { it.copy(shot = it.shot?.copy(looking = true, failed = false)) }
+        lookAtShot()
+    }
+
+    private fun lookAtShot() {
+        val shot = _sheet.value.shot ?: return
+        pictureJob?.cancel()
+        pictureJob = viewModelScope.launch {
+            fun show(change: (InboxShot) -> InboxShot) = _sheet.update { sheet ->
+                sheet.shot?.takeIf { it.image === shot.image }?.let { sheet.copy(shot = change(it)) } ?: sheet
+            }
+            suspend fun <T> tried(read: suspend () -> T): T? = try {
+                read()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            val coded = tried { pictureCodes.read(shot.image) }?.let { code -> tried { hitFor(code) } }
+            if (coded != null) show { it.copy(hits = listOf(coded)) }
+            val look = lookAtPicture?.let { read -> tried { read(shot.image) } }
+            val active = activeProfileId.value
+            val source = activeSource.value
+            val hits = listOfNotNull(coded) + look?.songs.toShow().map { typedHit(it, active, source, shot.origin) }
+            show { it.copy(hits = hits, looking = false, failed = hits.isEmpty() && look?.unreached == true, look = look) }
+        }
+    }
+
+    /** → beside 保存: the photo as a print with what was found under it. It is not kept by this. */
+    fun openShotPage() = _sheet.update { it.copy(shot = it.shot?.copy(page = true)) }
+
+    /** Back from the print to the photo. */
+    fun closeShotPage() = _sheet.update { it.copy(shot = it.shot?.copy(page = false)) }
+
+    /** 保存 (or a picked picture with no code): the picture goes in, with the songs found so far, and flies to its place. */
+    fun saveShot() {
+        val shot = _sheet.value.shot ?: return
+        if (_sheet.value.leaving) return
+        pictureJob?.cancel()
+        saving = shot.image
+        leaveSheet()
+        viewModelScope.launch {
+            val kept = try {
+                keepPhoto?.invoke(shot.image, shot.origin, shot.look) ?: keepImages?.invoke(listOf(shot.image), shot.origin)?.firstOrNull()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                null
+            }
+            shot.discard()
+            val waiting = _sheet.value.leaving && _sheet.value.shot?.image === shot.image
+            if (kept is InboxImages.Imported.Kept) {
+                if (waiting) land(kept.entryId, pictureHit(kept))
+            } else {
+                notices.post(AppNotice(UiText.Res(R.string.inbox_drop_kept_failed)))
+                if (waiting) closeSheet()
+            }
+        }
+    }
+
+    /** The photo on its way in: its file goes once it is copied, not when the panel closes. */
+    private var saving: InboxImages.SharedImage? = null
+
+    private fun pictureHit(kept: InboxImages.Imported.Kept) = InboxHitUi(
+        key = PICTURE_KEY,
+        kind = InboxKind.Image,
+        title = "",
+        line = "",
+        coverUrl = kept.filePath,
+        inInbox = false,
+        draft = InboxDraft(kind = InboxKind.Image, title = "", artist = "", origin = InboxOrigin.Picked),
+    )
+
+    private fun ShareToInboxState.Kept.asHit() = InboxHitUi(
+        key = KEPT_KEY,
+        kind = kind,
+        title = title.orEmpty(),
+        line = artist.orEmpty(),
+        coverUrl = artworkUrl,
+        inInbox = alreadyListed,
+        draft = InboxDraft(kind = kind, title = title.orEmpty(), artist = artist.orEmpty(), origin = InboxOrigin.Link),
+    )
+
+    /** The pasted link has shown what it is: it flies to its place. */
+    fun leaveWithLink() {
+        val sheet = _sheet.value
+        val kept = sheet.shared as? ShareToInboxState.Kept ?: return
+        if (sheet.mode == InboxSheetMode.Link && !sheet.leaving) leaveWith(kept.entryId, kept.asHit())
+    }
+
+    /** A link in a QR code: what it names, or (its page not read) the link itself, which is read again once kept. */
+    private fun linkHit(text: String, metadata: MusicLinkMetadata?): InboxHitUi {
+        val link = YoinMusicLinkParser.findFirst(text)
+        val kind = when (metadata?.kind ?: link?.kind) {
+            YoinMusicLinkKind.Album -> InboxKind.Album
+            YoinMusicLinkKind.Artist -> InboxKind.Artist
+            YoinMusicLinkKind.Playlist -> InboxKind.Playlist
+            else -> InboxKind.Song
+        }
+        val title = metadata?.title?.takeIf(String::isNotBlank) ?: link?.canonicalUrl ?: text
+        return InboxHitUi(
+            key = "link:$text",
+            kind = kind,
+            title = title.removePrefix("https://"),
+            line = metadata?.artist.orEmpty(),
+            coverUrl = metadata?.artworkUrl,
+            inInbox = false,
+            draft = InboxDraft(kind = kind, title = title, artist = metadata?.artist.orEmpty(), origin = InboxOrigin.Link),
+            link = text,
+        )
     }
 
     /**
@@ -928,12 +1262,6 @@ class InboxViewModel internal constructor(
         } else {
             _sheet.update { it.copy(recognize = InboxRecognizeState.Denied(permanent = !canAskAgain)) }
         }
-    }
-
-    /** 暂不 on the rationale (or a dismissal while it shows): the sheet goes back to its ways in. */
-    fun cancelRecognition() {
-        stopListening()
-        _sheet.update { it.copy(mode = InboxSheetMode.Pick, recognize = InboxRecognizeState.Idle) }
     }
 
     /** The microphone's level while listening (null: the recognizer can't tell; the mark breathes on its own). */
@@ -1036,7 +1364,7 @@ class InboxViewModel internal constructor(
         _sheet.update { it.copy(recognize = InboxRecognizeState.Adding(found.hit)) }
         viewModelScope.launch {
             val result = coordinator.add(found.hit.draft)
-            _landing.value = InboxLanding(entryId = result.entryId, hit = found.hit)
+            land(result.entryId, found.hit)
         }
     }
 
@@ -1045,7 +1373,8 @@ class InboxViewModel internal constructor(
         if (_landing.value?.landed == true) return
         _landing.update { it?.copy(landed = true) }
         _recognizeEvents.tryEmit(InboxRecognizeEvent.Landed)
-        closeSheet()
+        // Opened again while it flew: that one stays.
+        if (_sheet.value.leaving || _sheet.value.recognize is InboxRecognizeState.Adding) closeSheet()
     }
 
     /** The landed row has shown its words: the list is itself again. */
@@ -1127,7 +1456,7 @@ class InboxViewModel internal constructor(
         entry.artworkUrl ?: entry.coverKey
             ?.takeIf { entry.coverProfileId == active }
             ?.let(CoverRef::fromStorageKey)
-            ?.let { source?.resolveCoverUrl(it, COVER_PX) }
+            ?.let { source?.resolveCoverUrl(it, ENTRY_COVER_PX) }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -1137,8 +1466,18 @@ class InboxViewModel internal constructor(
     internal companion object {
         const val COVER_PX = 256
 
+        /** An entry's cover: the wall draws it up to two squares wide, the opened card right across. One address for both. */
+        const val ENTRY_COVER_PX = 1024
+
         /** At most this many of the songs typed words name are listed. */
         const val MAX_TEXT_HITS = 5
+
+        /** The last plus turns into its check before the panel goes. */
+        const val ALL_IN_MS = 420L
+
+        /** [InboxHitUi.key] of a kept picture, and of a kept link or file: where in the panel it flies from. */
+        const val PICTURE_KEY = "picture"
+        const val KEPT_KEY = "kept"
 
         /** How long typing rests before the pictures' words are asked. */
         const val SEARCH_SETTLE_MS = 150L
@@ -1150,6 +1489,12 @@ class InboxViewModel internal constructor(
 
         /** A beat past the archive's Undo before a file's copy goes. */
         const val SWEEP_AFTER_UNDO_MS = 1_000L
+
+        /** Undo beside the add button (owner: five seconds). */
+        const val UNDO_MS = 5_000L
+
+        /** The held write waits this much longer than the pill shows, so a last-moment tap is still in time. */
+        const val UNDO_SLACK_MS = 1_000L
     }
 }
 

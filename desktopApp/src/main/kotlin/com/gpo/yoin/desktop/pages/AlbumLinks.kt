@@ -51,8 +51,8 @@ import com.gpo.yoin.desktop.data.StoreData
 import com.gpo.yoin.desktop.data.TrackCollection
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.ScrapbookColors
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_link_action
 import com.gpo.yoin.desktop.res.album_link_and

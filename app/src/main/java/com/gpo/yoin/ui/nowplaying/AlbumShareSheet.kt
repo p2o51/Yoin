@@ -2,16 +2,10 @@ package com.gpo.yoin.ui.nowplaying
 
 import android.os.Build
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -20,7 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -28,26 +21,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.launch
 
 /*
@@ -135,7 +120,7 @@ internal fun AlbumShareSheet(
     val tone = YoinShareCards.albumTone(tab, ui.tone)
     var sharing by remember { mutableStateOf(false) }
     var saveStatus by remember { mutableStateOf(SaveStatus.Idle) }
-    // One layer per shown image: during a cross-fade both draw, and neither may overwrite the other's recording.
+    // One layer per shown image: while one gives way to the next both draw, and neither may overwrite the other's recording.
     val layers = remember { mutableMapOf<Pair<AlbumShareTab, LyricsShareFormat>, GraphicsLayer>() }
     val couldntShare = stringResource(R.string.np_share_failed)
     val canSave = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -273,7 +258,7 @@ internal fun AlbumShareSheetBody(
     )
 }
 
-/** The preview in a fixed box: the image itself, drawn through its export layer, rounded only here. */
+/** The preview, as the song sheet's ([SharePreviewSwap]). */
 @Composable
 private fun AlbumSharePreview(
     content: AlbumShareContent,
@@ -284,41 +269,28 @@ private fun AlbumSharePreview(
     maxHeight: Dp,
     maxScale: Float,
 ) {
-    val sizeSpec = YoinMotion.defaultSpatialSpec<IntSize>(role = YoinMotionRole.Expressive)
-    AnimatedContent(
-        targetState = tab to format,
-        transitionSpec = {
-            (
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                ) using SizeTransform(clip = false) { _, _ -> sizeSpec }
+    val scheme = MaterialTheme.colorScheme
+    SharePreviewSwap(
+        target = tab to format,
+        tone = tone,
+        ground = remember(scheme, tab, format, tone) {
+            val colors = tone.colors(scheme, tab.role)
+            if (format == LyricsShareFormat.Story) colors.backdrop else colors.card
         },
-        contentAlignment = Alignment.Center,
+        format = { it.second },
+        layers = layers,
+        maxHeight = maxHeight,
+        maxScale = maxScale,
         label = "albumSharePreview",
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(maxHeight)
-            .testTag(SharePreviewBoxTag),
-    ) { (shownTab, shownFormat) ->
-        val key = shownTab to shownFormat
-        val layer = rememberGraphicsLayer()
-        DisposableEffect(key, layer) {
-            layers[key] = layer
-            onDispose { if (layers[key] === layer) layers.remove(key) }
-        }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            AlbumShareImage(
-                content = content,
-                tab = shownTab,
-                format = shownFormat,
-                tone = tone,
-                exportLayer = layer,
-                modifier = Modifier
-                    .clip(if (shownFormat == LyricsShareFormat.Story) YoinContainerShapes.Card else YoinContainerShapes.Panel)
-                    .scaleDownToFit(maxHeight = maxHeight, maxScale = maxScale)
-                    .testTag(SharePreviewTag),
-            )
-        }
+    ) { (shownTab, shownFormat), shownTone, layer, modifier ->
+        AlbumShareImage(
+            content = content,
+            tab = shownTab,
+            format = shownFormat,
+            tone = shownTone,
+            exportLayer = layer,
+            modifier = modifier,
+        )
     }
 }
 

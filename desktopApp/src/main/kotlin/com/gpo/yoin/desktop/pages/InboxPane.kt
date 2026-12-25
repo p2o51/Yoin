@@ -42,15 +42,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -66,7 +65,7 @@ import com.gpo.yoin.desktop.app.inboxAddFiles
 import com.gpo.yoin.desktop.app.inboxDrop
 import com.gpo.yoin.desktop.app.inboxOpenImageFile
 import com.gpo.yoin.desktop.data.InboxImageFiles
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.res.inbox_drop_paste
 import com.gpo.yoin.desktop.res.inbox_drop_pick
 import com.gpo.yoin.desktop.res.inbox_image_open
@@ -95,7 +94,8 @@ import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_add_to_library
 import com.gpo.yoin.desktop.res.inbox_archive
@@ -117,12 +117,15 @@ import com.gpo.yoin.desktop.res.inbox_time_minutes
 import com.gpo.yoin.desktop.res.inbox_time_now
 import com.gpo.yoin.desktop.res.inbox_time_weeks
 import com.gpo.yoin.desktop.res.inbox_time_yesterday
+import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.MenuAction
 import com.gpo.yoin.desktop.shell.MenuHeader
 import com.gpo.yoin.desktop.shell.MenuSpec
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.contextMenu
+import com.gpo.yoin.desktop.shell.reportsTyping
 import com.gpo.yoin.symbols.YoinSymbols
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -289,12 +292,24 @@ fun InboxPane(app: YoinApp) {
     LaunchedEffect(Unit) { app.inboxReadPictures() }
     val lib = app.library.value
     val pasted = remember(query, store.accounts) { if (InboxPaste.looksPasted(query)) app.inboxClassify(query) else null }
-    val hits by produceState<SearchHits?>(null, query, lib, pasted) {
-        value = null
+    // The last hits stay up until the next ones are in; another account starts without them.
+    var hits by remember(lib) { mutableStateOf<Load<SearchHits>>(Load.Loading) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(query, lib, pasted, attempt) {
         val q = query.trim()
-        if (q.length < 2 || lib == null || pasted != null) return@produceState
+        if (q.length < 2 || lib == null || pasted != null) {
+            hits = Load.Loading
+            return@LaunchedEffect
+        }
+        if (hits !is Load.Ready) hits = Load.Loading
         delay(250)
-        value = runCatching { lib.search(q) }.getOrNull() ?: SearchHits()
+        hits = try {
+            Load.Ready(lib.search(q))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Load.Failed(e)
+        }
     }
     val entries = remember(store.inbox) { InboxEntries.listed(store.inbox) }
     val unlimited = InboxEntries.unlimited
@@ -376,7 +391,7 @@ fun InboxPane(app: YoinApp) {
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                         keyboardActions = KeyboardActions(onDone = { if (pasted != null) scope.launch { onPasted(app.inboxPaste(query)) } }),
-                                        modifier = Modifier.fillMaxWidth().testTag(InboxTags.FIELD).onFocusChanged { app.typing = it.isFocused },
+                                        modifier = Modifier.fillMaxWidth().testTag(InboxTags.FIELD).reportsTyping(app),
                                     )
                                 }
                                 if (query.isNotEmpty()) RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { query = "" }, size = 32.dp, iconSize = 16.dp)
@@ -408,16 +423,16 @@ fun InboxPane(app: YoinApp) {
                             }
                         },
                     )
-                    AnimatedVisibility(draft == null && query.trim().length >= 2, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    AnimatedVisibility(draft == null && query.trim().length >= 2, enter = expandVertically(YoinMotion.spatialSpring()) + fadeIn(YoinMotion.defaultEffectsSpec()), exit = shrinkVertically(YoinMotion.spatialSpring()) + fadeOut(YoinMotion.fastEffectsSpec())) {
                         if (pasted != null) {
                             PasteOffer(app, pasted) { scope.launch { onPasted(app.inboxPaste(query)) } }
                         } else {
-                            InboxResults(app, hits)
+                            InboxResults(app, hits) { attempt++ }
                         }
                     }
-                    AnimatedVisibility(draft != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    AnimatedVisibility(draft != null, enter = expandVertically(YoinMotion.spatialSpring()) + fadeIn(YoinMotion.defaultEffectsSpec()), exit = shrinkVertically(YoinMotion.spatialSpring()) + fadeOut(YoinMotion.fastEffectsSpec())) {
                         draft?.let { list ->
-                            TextListCard(list, onCancel = { draft = null }) { name, songs ->
+                            TextListCard(app, list, onCancel = { draft = null }) { name, songs ->
                                 scope.launch {
                                     app.inboxKeepTextList(name, songs)
                                     draft = null
@@ -634,7 +649,7 @@ private fun PasteOffer(app: YoinApp, pasted: InboxPasted, onAdd: () -> Unit) {
  * artist swapped where the line didn't say which is which, all of them swapped at once; Save keeps it as a playlist entry.
  */
 @Composable
-private fun TextListCard(list: YoinTextSongList, onCancel: () -> Unit, onSave: (String, List<YoinTextSong>) -> Unit) {
+private fun TextListCard(app: YoinApp, list: YoinTextSongList, onCancel: () -> Unit, onSave: (String, List<YoinTextSong>) -> Unit) {
     val c = MaterialTheme.colorScheme
     val today = remember { java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.SHORT)) }
     val defaultName = stringResource(Res.string.inbox_text_list_default_name, today)
@@ -655,7 +670,7 @@ private fun TextListCard(list: YoinTextSongList, onCancel: () -> Unit, onSave: (
                 name, { name = it }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.onSurface),
                 cursorBrush = SolidColor(c.primary),
-                modifier = Modifier.padding(start = 12.dp).weight(1f).testTag(InboxTags.TEXT_LIST_NAME),
+                modifier = Modifier.padding(start = 12.dp).weight(1f).testTag(InboxTags.TEXT_LIST_NAME).reportsTyping(app),
             )
         }
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -688,15 +703,17 @@ private fun TextListCard(list: YoinTextSongList, onCancel: () -> Unit, onSave: (
     }
 }
 
-/** The search's hits (songs and albums, five each) with Add to Inbox, or "In your Inbox" once listed. */
+/** The search's hits (songs and albums, five each) with Add to Inbox, or "In your Inbox" once listed; a search that failed, with Try again. */
 @Composable
-private fun InboxResults(app: YoinApp, hits: SearchHits?) {
+private fun InboxResults(app: YoinApp, load: Load<SearchHits>, onRetry: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(
         Modifier.padding(top = 10.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(20.dp)).background(c.surfaceContainer)
             .testTag(InboxTags.RESULTS).verticalScroll(rememberScrollState()).padding(8.dp),
     ) {
+        val hits = (load as? Load.Ready)?.value
         when {
+            load is Load.Failed -> SearchFailedLine(load.error, onRetry, Modifier.padding(12.dp))
             hits == null -> Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }

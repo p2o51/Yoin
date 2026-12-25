@@ -117,16 +117,14 @@ internal fun ShareTilesLayout(
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp + bottomPadding),
             verticalArrangement = Arrangement.spacedBy(TileGap),
         ) {
-            var order = 0
             // song.link's place is held while its page is read, so the grid doesn't drop when it lands.
             val bannerHeld = !state.queryEdited && state.aggregate != AggregateState.Unavailable
-            val bannerOrder = if (bannerHeld) order++ else 0
             AnimatedVisibility(
                 visible = bannerHeld,
                 enter = EnterTransition.None,
                 exit = if (reduced) ExitTransition.None else YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
             ) {
-                AggregateBanner(state.aggregateCard, actions, reduced, Modifier.staggerIn(bannerOrder).padding(bottom = 4.dp))
+                AggregateBanner(state.aggregateCard, actions, reduced, Modifier.padding(bottom = 4.dp))
             }
             state.tiles.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
@@ -138,7 +136,7 @@ internal fun ShareTilesLayout(
                                 actions,
                                 reduced,
                                 // The Tips demo's touch finds a tile by its service.
-                                Modifier.weight(1f).staggerIn(order++).demoTarget("shareTile-${slot.service.name}"),
+                                Modifier.weight(1f).demoTarget("shareTile-${slot.service.name}"),
                             )
                         }
                     }
@@ -146,7 +144,7 @@ internal fun ShareTilesLayout(
                 }
             }
             // Under the grid, already final: nothing above them changes height, so they never move.
-            if (state.rows.isNotEmpty()) WebSearchRows(state.rows, actions, Modifier.staggerIn(order++))
+            if (state.rows.isNotEmpty()) WebSearchRows(state.rows, actions)
             // What can only come at the end goes last, under everything that was already there.
             if (state.nothingFound) NothingFound(state, actions)
             if (state.phase == SharePhase.Done && state.tiles.any { it.result is ServiceResult.Found }) HoldHint()

@@ -3,7 +3,6 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +48,6 @@ import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.theme.YoinShapeTokens
 
 /*
  * Inbox phase 2: the row of an entry that carries audio of its own (a Navidrome share, a file shared in), one card
@@ -116,19 +112,20 @@ internal fun InboxOriginalPanel(
     onDownload: () -> Unit,
     onPlayOn: (profileId: String) -> Unit,
     onAdd: (InboxAccountUi) -> Unit,
-    onPlayPlaylist: (profileId: String) -> Unit,
-    onArchive: () -> Unit,
+    /** What holding a version an account found opens; null where it has no menu. */
+    onMenu: (InboxAccountUi) -> (() -> Unit)?,
+    onArchive: (() -> Unit)?,
     onOpenLink: (() -> Unit)?,
-    onOpenTracks: (() -> Unit)?,
     // 识别 (YOI-146): a file's audio matched to its song; null offers none.
     onRecognize: (() -> Unit)? = null,
     recognition: InboxFileRecognition? = null,
+    endInset: Dp = 16.dp,
 ) {
     var renaming by rememberSaveable(row.id) { mutableStateOf(false) }
     Surface(
         shape = YoinContainerShapes.Card,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(start = startInset, end = 16.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = startInset, end = endInset, bottom = 8.dp),
     ) {
         Column(Modifier.padding(vertical = 6.dp)) {
             OriginalCapsule(
@@ -137,16 +134,17 @@ internal fun InboxOriginalPanel(
                 onPlay = onPlayOriginal,
                 onRename = { renaming = true },
                 onDownload = onDownload,
-                onOpenTracks = onOpenTracks,
                 onRecognize = onRecognize,
                 recognition = recognition,
             )
-            Destinations(row, onPlayOn = onPlayOn, onAdd = onAdd, onPlayPlaylist = onPlayPlaylist)
+            Destinations(row, onPlayOn = onPlayOn, onAdd = onAdd, onMenu = onMenu)
             Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
-                    Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.inbox_archive))
+                if (onArchive != null) {
+                    TextButton(onClick = onArchive, modifier = Modifier.handPointer()) {
+                        Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.inbox_archive))
+                    }
                 }
                 if (onOpenLink != null) {
                     TextButton(onClick = onOpenLink, modifier = Modifier.handPointer()) {
@@ -180,7 +178,6 @@ private fun OriginalCapsule(
     onPlay: () -> Unit,
     onRename: () -> Unit,
     onDownload: () -> Unit,
-    onOpenTracks: (() -> Unit)?,
     onRecognize: (() -> Unit)?,
     recognition: InboxFileRecognition?,
 ) {
@@ -222,7 +219,7 @@ private fun OriginalCapsule(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            // Wraps on a narrow column: 播原件, 歌曲 and 下载到手机文件 side by side don't always fit.
+            // Wraps on a narrow column: 播原件, 下载到手机文件 side by side don't always fit.
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 // Filled: the capsule is the tonal colour already.
                 YoinButton(
@@ -237,13 +234,6 @@ private fun OriginalCapsule(
                     Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.inbox_original_play), style = MaterialTheme.typography.labelLarge)
-                }
-                if (onOpenTracks != null) {
-                    TextButton(onClick = onOpenTracks, modifier = Modifier.handPointer()) {
-                        Icon(YoinSymbols.Playlist, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.inbox_open_tracks))
-                    }
                 }
                 if (!share) {
                     if (onRecognize != null) RecognizeFileButton(recognition, onRecognize)
@@ -321,10 +311,10 @@ private fun Destinations(
     row: InboxRowUi,
     onPlayOn: (profileId: String) -> Unit,
     onAdd: (InboxAccountUi) -> Unit,
-    onPlayPlaylist: (profileId: String) -> Unit,
+    onMenu: (InboxAccountUi) -> (() -> Unit)?,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val found = row.accounts.filter { it.state is InboxAccountState.Found }
-    val foundPlaylists = row.playlistAccounts.filter { it.foundCount > 0 }
     Text(
         text = stringResource(R.string.inbox_original_destinations),
         style = MaterialTheme.typography.labelMedium,
@@ -332,28 +322,22 @@ private fun Destinations(
         modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 2.dp),
     )
     found.forEach { account ->
-        DestinationRow(
-            name = account.name,
-            provider = account.provider,
-            detail = (account.state as InboxAccountState.Found).title,
-            inLibrary = (account.state as InboxAccountState.Found).inLibrary,
-            onPlay = { onPlayOn(account.profileId) },
+        InboxAccountRow(
+            account = account,
+            kind = row.kind,
+            artist = row.artist,
+            ink = scheme.onSurface,
+            ground = scheme.surfaceContainerHigh,
             onAdd = { onAdd(account) },
+            onResearch = {},
+            onPlay = { onPlayOn(account.profileId) },
+            onMenu = onMenu(account),
+            modifier = Modifier.padding(start = 8.dp),
+            emblemColumn = 56.dp,
         )
     }
-    foundPlaylists.forEach { account ->
-        DestinationRow(
-            name = account.name,
-            provider = account.provider,
-            detail = stringResource(R.string.inbox_playlist_found_count, account.foundCount, account.totalCount),
-            inLibrary = false,
-            onPlay = { onPlayPlaylist(account.profileId) },
-            onAdd = null,
-        )
-    }
-    if (found.isEmpty() && foundPlaylists.isEmpty()) {
-        val searching = row.accounts.any { it.state == InboxAccountState.Searching } ||
-            row.playlistAccounts.any { it.isMatching || it.isQueued }
+    if (found.isEmpty()) {
+        val searching = row.accounts.any { it.state == InboxAccountState.Searching }
         Text(
             text = stringResource(
                 if (searching) R.string.inbox_original_destinations_searching else R.string.inbox_original_destinations_none,
@@ -362,71 +346,6 @@ private fun Destinations(
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
             modifier = Modifier.padding(start = 14.dp, top = 6.dp, bottom = 8.dp),
         )
-    }
-}
-
-@Composable
-private fun DestinationRow(
-    name: String,
-    provider: String,
-    detail: String?,
-    inLibrary: Boolean,
-    onPlay: () -> Unit,
-    onAdd: (() -> Unit)?,
-) {
-    val haptics = rememberYoinHaptics()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clickable(role = Role.Button) {
-                haptics.performConfirm()
-                onPlay()
-            }
-            .handPointer()
-            .padding(start = 14.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(providerGlyph(provider), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!detail.isNullOrBlank()) {
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Icon(
-            YoinSymbols.PlayFilled,
-            contentDescription = stringResource(R.string.inbox_original_play_on, name),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp).size(18.dp),
-        )
-        when {
-            inLibrary -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
-                Icon(YoinSymbols.LibraryAdded, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.inbox_match_in_library), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            onAdd != null -> Surface(
-                onClick = onAdd,
-                shape = YoinShapeTokens.Full,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(end = 4.dp).handPointer(),
-            ) {
-                Row(Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(YoinSymbols.LibraryAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.inbox_match_add), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
     }
 }
 

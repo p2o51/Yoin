@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.spotify
 
 import com.gpo.yoin.desktop.data.ArtistPage
 import com.gpo.yoin.desktop.data.HeartKind
+import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryException
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.MusicLibrary
@@ -194,14 +195,31 @@ class SpotifyLibrary(
         }
     }
 
-    override suspend fun search(query: String): SearchHits = guard {
-        val r = api.search(query)
+    override suspend fun search(query: String): SearchHits = guard { searchHits(api.search(query)) }
+
+    override suspend fun searchMore(query: String, kind: ItemKind, page: Int): SearchHits = guard {
+        val type = when (kind) {
+            ItemKind.SONG -> "track"
+            ItemKind.ALBUM -> "album"
+            ItemKind.ARTIST -> "artist"
+            ItemKind.PLAYLIST -> "playlist"
+        }
+        searchHits(api.search(query, limit = SEARCH_PAGE, types = type, offset = page * SEARCH_PAGE))
+    }
+
+    private fun searchHits(r: SpotifySearch): SearchHits {
         val known = knownSavedIds()
-        SearchHits(
+        return SearchHits(
             songs = r.tracks?.items.orEmpty().mapNotNull { SpotifyMapper.track(it, saved = known) },
             albums = r.albums?.items.orEmpty().mapNotNull { SpotifyMapper.album(it) },
             artists = r.artists?.items.orEmpty().map { SpotifyMapper.artist(it) },
             playlists = r.playlists?.items.orEmpty().filterNotNull().map(SpotifyMapper::playlist),
+            more = buildSet {
+                if (r.tracks?.next != null) add(ItemKind.SONG)
+                if (r.albums?.next != null) add(ItemKind.ALBUM)
+                if (r.artists?.next != null) add(ItemKind.ARTIST)
+                if (r.playlists?.next != null) add(ItemKind.PLAYLIST)
+            },
         )
     }
 
@@ -356,6 +374,9 @@ class SpotifyLibrary(
 
     private companion object {
         const val LIKED_CHECK_MAX = 120
+
+        /** Spotify's most results a type in one search (Development Mode, 2026). */
+        const val SEARCH_PAGE = 10
     }
 
     /** One read shared by everyone asking at once, kept until [clear] (a failure isn't kept). */

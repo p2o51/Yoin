@@ -251,7 +251,8 @@ class LyricsRegistry internal constructor(
     /**
      * Manual search with one free-text [query] (title and artist together): every provider is asked in
      * parallel for up to 3 candidates; the result has one section per provider, in priority order, including
-     * the manual-only ones and the ones that found nothing. Blank query -> empty list.
+     * the manual-only ones and the ones that found nothing. A source that couldn't be asked says so in
+     * [ProviderSection.errorMessage]. Blank query -> empty list.
      */
     @Throws(CancellationException::class)
     suspend fun search(query: String): List<ProviderSection> {
@@ -266,15 +267,26 @@ class LyricsRegistry internal constructor(
         coroutineScope {
             providers.map { provider ->
                 async {
-                    val result = attempt(onError = { Result.failure(it) }) {
-                        Result.success(provider.searchMultiple(title, artist, limit = limitPerProvider))
+                    val tracker = HttpAttemptTracker()
+                    val result: Result<List<SongMatch>> = attempt(onError = { Result.failure(it) }) {
+                        Result.success(
+                            withContext(LyricAttemptContext(tracker)) {
+                                provider.searchMultiple(title, artist, limit = limitPerProvider)
+                            },
+                        )
                     }
+                    // NetEase and LRCLIB answer a failed request with an empty list.
+                    val unanswered = result.getOrNull()?.isEmpty() == true && tracker.sawFailure && !tracker.sawClean
                     ProviderSection(
                         providerName = provider.name,
                         candidates = result.getOrDefault(emptyList()).map { match ->
                             LyricsCandidate(provider.name, match.songId, match.title, match.artist)
                         },
-                        errorMessage = result.exceptionOrNull()?.message,
+                        errorMessage = if (unanswered) {
+                            tracker.failureMessage ?: "${provider.name} search failed"
+                        } else {
+                            result.exceptionOrNull()?.message
+                        },
                     )
                 }
             }.awaitAll()

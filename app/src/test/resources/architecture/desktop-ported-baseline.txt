@@ -1,0 +1,11 @@
+# The desktop's hand-made copies of Android UI (desktopApp/.../ported). They move into ui/ one by one.
+# This list only gets shorter: see should_onlyShrinkDesktopCopies in SharedUiGuardrailTest.
+component/AboutReceipt.kt
+component/AlbumAboutCard.kt
+component/BackdropArtwork.kt
+component/FocusBackdrop.kt
+component/LyricsList.kt
+component/NoteMarkupText.kt
+component/RatingBar.kt
+component/ScrapbookPieces.kt
+theme/YoinShapesMotion.kt

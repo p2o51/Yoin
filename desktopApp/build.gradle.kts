@@ -38,18 +38,10 @@ val hostOs: String = System.getProperty("os.name").orEmpty()
 val isMacHost = hostOs.startsWith("Mac")
 val isWindowsHost = hostOs.startsWith("Windows")
 
-// Every UI icon is YoinSymbols (AGENTS.md "Icons"). Its Kotlin is plain Compose, so the desktop app
-// compiles the sibling checkout's sources directly (never copied into this repo) until yoin-symbols
-// publishes a KMP artifact. -PyoinSymbolsDir overrides the location, as for the Android build.
-val yoinSymbolsSources = rootProject.file(
-    providers.gradleProperty("yoinSymbolsDir").getOrElse("../yoin-symbols") +
-        "/android/yoin-symbols/src/main/kotlin",
-)
-check(yoinSymbolsSources.isDirectory) { "Yoin Symbols not found at $yoinSymbolsSources (clone p2o51/yoin-symbols next to Yoin)" }
-sourceSets.main { kotlin.srcDir(yoinSymbolsSources) }
-
 dependencies {
     implementation(project(":shared"))
+    // The UI shared with Android: colours, type, shapes and Yoin Symbols (every UI icon, AGENTS.md "Icons").
+    implementation(project(":ui:components"))
     implementation(compose.desktop.currentOs)
     implementation(compose.components.resources)
     implementation(libs.cmp.material3)

@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.app
 
+import androidx.compose.ui.window.WindowPlacement
+import com.gpo.yoin.desktop.data.Settings
 import kotlinx.serialization.Serializable
 
 /** The main window's frame in screen points (AWT's coordinates on macOS: the same numbers as dp). */
@@ -12,13 +14,21 @@ data class WindowFrame(val x: Int, val y: Int, val width: Int, val height: Int) 
 /** One display: [id] from its bounds (stable across launches while the arrangement stays), [usable] without the menu bar and Dock. */
 data class ScreenArea(val id: String, val bounds: WindowFrame, val usable: WindowFrame)
 
+/** How the main window opens: over [frame] (null = the default size, centred), filling its display when [maximized]. */
+data class WindowOpening(val frame: WindowFrame?, val maximized: Boolean)
+
 /**
  * The main window's size and place, remembered per display (Settings.windowFrames, keyed by [screenId]) with the display
  * it was last on (Settings.windowScreen). At launch: that display's frame if it's still connected, else the frame saved
  * for a display that is, else nothing (the default size, centred); always clamped to the display's usable area and the
- * window's minimum size, so a window never comes back off screen or under the menu bar.
+ * window's minimum size, so a window never comes back off screen or under the menu bar. Whether it was maximised is kept
+ * beside the frame (Settings.windowMaximized), so it reopens maximised and un-maximises to the frame it had before.
  */
 object WindowFrames {
+    /** The window's size when nothing is saved. */
+    const val DEFAULT_WIDTH = 1440
+    const val DEFAULT_HEIGHT = 900
+
     fun screenId(bounds: WindowFrame): String = "${bounds.width}x${bounds.height}@${bounds.x},${bounds.y}"
 
     /** The display holding [frame]'s centre, else the one it overlaps most, else null. */
@@ -51,6 +61,35 @@ object WindowFrames {
     fun remember(saved: Map<String, WindowFrame>, frame: WindowFrame, screens: List<ScreenArea>): Pair<Map<String, WindowFrame>, String>? {
         val screen = screenOf(frame, screens) ?: return null
         return (saved + (screen.id to frame)) to screen.id
+    }
+
+    /**
+     * How to open with [settings]: [restore]'s frame, maximised if it was left so. Left maximised on a connected display
+     * that has no frame of its own, it opens there over the default size, not on another display.
+     */
+    fun opening(settings: Settings, screens: List<ScreenArea>, minWidth: Int, minHeight: Int): WindowOpening {
+        val last = screens.firstOrNull { it.id == settings.windowScreen }
+        val frame = if (settings.windowMaximized && last != null && last.id !in settings.windowFrames) {
+            val w = minOf(DEFAULT_WIDTH, last.usable.width)
+            val h = minOf(DEFAULT_HEIGHT, last.usable.height)
+            val centred = WindowFrame(last.usable.centerX - w / 2, last.usable.centerY - h / 2, w, h)
+            clamp(centred, last.usable, minWidth, minHeight)
+        } else {
+            restore(settings.windowFrames, settings.windowScreen, screens, minWidth, minHeight)
+        }
+        return WindowOpening(frame, settings.windowMaximized)
+    }
+
+    /**
+     * [settings] after the window settled at [frame] in [placement]. Floating: the frame ([remember]), no longer maximised.
+     * Maximised: only that and its display, the floating frame stays for un-maximising. Full screen changes nothing.
+     */
+    fun settled(settings: Settings, frame: WindowFrame, placement: WindowPlacement, screens: List<ScreenArea>): Settings = when (placement) {
+        WindowPlacement.Fullscreen -> settings
+        WindowPlacement.Maximized -> settings.copy(windowMaximized = true, windowScreen = screenOf(frame, screens)?.id ?: settings.windowScreen)
+        WindowPlacement.Floating -> remember(settings.windowFrames, frame, screens)?.let { (frames, screen) ->
+            settings.copy(windowFrames = frames, windowScreen = screen, windowMaximized = false)
+        } ?: settings
     }
 
     /** The displays now (AWT). */

@@ -49,8 +49,8 @@ import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.devices_open_spotify_sub_win
 import com.gpo.yoin.desktop.res.devices_this_mac_win

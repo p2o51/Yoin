@@ -45,7 +45,6 @@ import com.gpo.yoin.desktop.data.provider
 import com.gpo.yoin.desktop.image.ArtworkUrls
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.pages.shortDate
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.backlink_album_note
 import com.gpo.yoin.desktop.res.backlink_review
@@ -58,6 +57,7 @@ import com.gpo.yoin.shared.notes.NoteBacklinkKind
 import com.gpo.yoin.shared.notes.NoteBacklinkTarget
 import com.gpo.yoin.shared.notes.NoteBacklinkTrack
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.pluralStringResource
@@ -155,7 +155,7 @@ private fun BacklinkClipping(app: YoinApp, link: DeskBacklink, ink: Color, paper
     val account = if (elsewhere) store.accounts.firstOrNull { it.id == place.accountId }?.label else null
     val meta = listOfNotNull(
         kind,
-        place.positionMs?.let { formatTrackDuration(it) },
+        place.positionMs?.let { formatTrackDurationMs(it, hours = true) },
         shortDate(link.writing.at),
         account?.let { stringResource(Res.string.mention_in_account, it) },
     ).joinToString(" · ")

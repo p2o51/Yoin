@@ -374,7 +374,7 @@ fun YoinButtonGroup(
                 // Home keeps its taps in the transient overlap.
                 if (mergedAlpha > 0f) {
                     LibraryButton(
-                        selected = selectedSection == YoinSection.LIBRARY,
+                        selection = { 1f - homeSelection },
                         width = g.libraryWidth,
                         containerColor = doneContainer,
                         contentColor = doneContent,
@@ -437,11 +437,9 @@ fun YoinButtonGroup(
                         Box(contentAlignment = Alignment.Center) {
                             if (editSwap < 0.99f) {
                                 BarIconLabelRow(
-                                    icon = if (selectedSection == YoinSection.HOME) {
-                                        YoinSymbols.HomeFilled
-                                    } else {
-                                        YoinSymbols.Home
-                                    },
+                                    icon = YoinSymbols.Home,
+                                    selectedIcon = YoinSymbols.HomeFilled,
+                                    selection = { homeSelection },
                                     label = homeLabel,
                                     labelWeight = g.idleWeight,
                                     labelAlpha = idleLabelAlpha,
@@ -564,7 +562,7 @@ fun YoinButtonGroup(
             ) {
                 if (morph < 0.99f && navLibraryAlpha > 0f) {
                     LibraryButton(
-                        selected = selectedSection == YoinSection.LIBRARY,
+                        selection = { 1f - homeSelection },
                         width = g.libraryWidth,
                         containerColor = doneContainer,
                         contentColor = doneContent,
@@ -746,7 +744,7 @@ internal fun resolveBarGeometry(
  */
 @Composable
 private fun LibraryButton(
-    selected: Boolean,
+    selection: () -> Float,
     width: Dp,
     containerColor: Color,
     contentColor: Color,
@@ -794,7 +792,9 @@ private fun LibraryButton(
         ) {
             if (editSwap < 0.99f) {
                 BarIconLabelRow(
-                    icon = if (selected) YoinSymbols.LibraryFilled else YoinSymbols.Library,
+                    icon = YoinSymbols.Library,
+                    selectedIcon = YoinSymbols.LibraryFilled,
+                    selection = selection,
                     label = libraryLabel,
                     labelWeight = labelWeight,
                     labelAlpha = labelAlpha,
@@ -818,7 +818,10 @@ private fun LibraryButton(
     }
 }
 
-/** A bar button's icon with its idle-pose label, which shows only while [labelAlpha] does. */
+/**
+ * A bar button's icon with its idle-pose label, which shows only while [labelAlpha] does. A destination's icon fills
+ * up to [selectedIcon] with [selection].
+ */
 @Composable
 private fun BarIconLabelRow(
     icon: ImageVector,
@@ -829,17 +832,30 @@ private fun BarIconLabelRow(
     contentDescription: String? = null,
     color: Color = LocalContentColor.current,
     iconSize: Dp = BarIconSize,
+    selectedIcon: ImageVector? = null,
+    selection: () -> Float = { 0f },
 ) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = color,
-            modifier = Modifier.size(iconSize),
-        )
+        if (selectedIcon != null) {
+            SelectionFillIcon(
+                outline = icon,
+                filled = selectedIcon,
+                progress = selection,
+                contentDescription = contentDescription,
+                tint = color,
+                modifier = Modifier.size(iconSize),
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = color,
+                modifier = Modifier.size(iconSize),
+            )
+        }
         if (labelWeight > 0f) {
             Text(
                 text = label,

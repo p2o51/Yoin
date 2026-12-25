@@ -40,7 +40,7 @@ import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.pages.SettingsPage
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.shell.LocalMainWidth
 import com.gpo.yoin.desktop.shell.PopupLayer
 import com.gpo.yoin.desktop.sync.MacSyncDomain

@@ -1,10 +1,10 @@
 package com.gpo.yoin.ui.home
 
 import androidx.compose.foundation.layout.IntrinsicSize
+import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -91,6 +91,7 @@ import com.gpo.yoin.ui.home.edit.homeEditShelfClip
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -454,19 +455,20 @@ internal fun LyricHighlightSection(
     }
 }
 
-/** A lyric card's place on its shelf: the line in it fades to the next one ("Another line"), on the effects spring. */
+/** A lyric card's place on its shelf: the next one ("Another line") fades in over it, the card opaque throughout. */
 @Composable
 private fun LyricCardPlace(
     card: HomeLyricHighlight,
     modifier: (HomeLyricHighlight) -> Modifier,
     content: @Composable (HomeLyricHighlight) -> Unit,
 ) {
-    Crossfade(
-        targetState = card,
+    // Fast: the old words still show through the new ones on the way.
+    FadeOver(
+        target = card,
         modifier = modifier(card),
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "lyricCard",
-    ) { shown -> content(shown) }
+        speed = YoinMotionSpeed.Fast,
+        content = content,
+    )
 }
 
 /** The card's cover, through [buildCoverArtUrl] for a server's own id. */

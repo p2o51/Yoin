@@ -35,7 +35,7 @@ import com.gpo.yoin.desktop.ported.component.DashedRule
 import com.gpo.yoin.desktop.ported.component.NoteInk
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.noteText
-import com.gpo.yoin.desktop.ported.theme.googleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.share_card_about_eyebrow
 import com.gpo.yoin.desktop.res.share_card_ai_generic
@@ -171,7 +171,7 @@ private fun SongNoteBody(song: SongShareContent, colors: ShareCardColors) {
         Text(
             noteText(note.content, NoteInk(colors.content)),
             // Lighter than a lyric line, so the note's own **bold** reads.
-            style = TextStyle(fontFamily = googleSansFlex(), fontSize = 21.sp, lineHeight = 1.38.em, fontWeight = FontWeight.Normal),
+            style = TextStyle(fontFamily = GoogleSansFlex, fontSize = 21.sp, lineHeight = 1.38.em, fontWeight = FontWeight.Normal),
             color = colors.content,
             modifier = Modifier.padding(top = if (note.positionMs != null) 12.dp else 20.dp),
         )
@@ -191,7 +191,7 @@ private fun TimeChip(text: String, colors: ShareCardColors, modifier: Modifier =
         Icon(YoinSymbols.PlayFilled, contentDescription = null, tint = colors.content, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(4.dp))
         Text(
-            text, style = TextStyle(fontFamily = googleSansFlex(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            text, style = TextStyle(fontFamily = GoogleSansFlex, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             color = colors.content, maxLines = 1, softWrap = false,
         )
     }
@@ -325,7 +325,7 @@ private fun AlbumReviewBody(album: AlbumShareContent, colors: ShareCardColors, s
             }
             Text(
                 noteText(review, NoteInk(colors.content)),
-                style = TextStyle(fontFamily = googleSansFlex(), fontSize = reviewSizeSp(review).sp, lineHeight = 1.42.em, fontWeight = FontWeight.Normal),
+                style = TextStyle(fontFamily = GoogleSansFlex, fontSize = reviewSizeSp(review).sp, lineHeight = 1.42.em, fontWeight = FontWeight.Normal),
                 color = colors.content,
                 modifier = Modifier.padding(top = if (hasEmblem) 30.dp else 20.dp),
             )

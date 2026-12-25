@@ -199,9 +199,9 @@ internal fun ExperimentalFeaturesGroup(
     val nanoHere = state.nano != null && state.nano != NanoStatus.UNAVAILABLE
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsGroup(title = stringResource(R.string.labs_features_section)) {
-            item { NanoStatusItem(nano = state.nano, reason = state.reason, onDownload = onDownload, onCheckAgain = onCheckAgain) }
+            item(key = "nano") { NanoStatusItem(nano = state.nano, reason = state.reason, onDownload = onDownload, onCheckAgain = onCheckAgain) }
             if (state.singModel != null) {
-                item {
+                item(key = "sing") {
                     LyraSingLabsRow(
                         overview = state.singModel,
                         onDownload = { onDownloadSingModel?.invoke() },
@@ -212,7 +212,7 @@ internal fun ExperimentalFeaturesGroup(
             } else {
                 state.singBackend?.let { run ->
                     // Fallback for isolated previews/harnesses that pass only singBackend.
-                    item {
+                    item(key = "sing") {
                         SettingsItem(
                             icon = YoinSymbols.Mic,
                             title = stringResource(R.string.np_sing),
@@ -223,7 +223,7 @@ internal fun ExperimentalFeaturesGroup(
                 }
             }
             if (onOpenDiagnostics != null) {
-                item {
+                item(key = "diagnostics") {
                     SettingsItem(
                         icon = YoinSymbols.Insights,
                         title = stringResource(R.string.nano_diag_title),
@@ -242,7 +242,7 @@ internal fun ExperimentalFeaturesGroup(
                     )
                 }
             }
-            item {
+            item(key = "lyrics") {
                 SettingsItem(
                     icon = YoinSymbols.MusicNote,
                     title = stringResource(HomeSection.LyricHighlight.titleRes),
@@ -266,7 +266,7 @@ internal fun ExperimentalFeaturesGroup(
                 )
             }
             if (onGreetingsChange != null) {
-                item {
+                item(key = "greetings") {
                     SettingsItem(
                         icon = YoinSymbols.LightMode,
                         title = stringResource(R.string.labs_greetings_title),
@@ -291,7 +291,7 @@ internal fun ExperimentalFeaturesGroup(
                 }
             }
             if (onAboutFollowUpsChange != null) {
-                item {
+                item(key = "followUps") {
                     SettingsItem(
                         icon = YoinSymbols.Sparkle,
                         title = stringResource(R.string.labs_about_followups_title),

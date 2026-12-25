@@ -3,12 +3,10 @@ package com.gpo.yoin
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
-import kotlin.io.path.extension
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.name
 import kotlin.io.path.readLines
 import kotlin.io.path.readText
-import kotlin.streams.asSequence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +28,7 @@ class ArchitectureGuardrailTest {
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.POST_PROMOTED_NOTIFICATIONS",
         "android.permission.RECORD_AUDIO", // Inbox song recognition (ShazamKit / YOI-8)
+        "android.permission.CAMERA", // Inbox "+" panel's viewfinder (Inbox v3), asked when 拍照 is tapped
         "android.permission.VIBRATE",
     )
 
@@ -56,17 +55,6 @@ class ArchitectureGuardrailTest {
         "LyricsCache",
         "LyricsTranslationCache",
     )
-
-    private val multiplatformAndroidx =
-        listOf("lifecycle", "navigation3", "navigationevent", "savedstate", "annotation", "collection", "graphics.shapes")
-
-    private val androidOnlyCompose = Regex(
-        """\.(LocalContext|LocalView|LocalConfiguration|LocalResources|ComposeView|AbstractComposeView|""" +
-            """nativeCanvas|as(Android|Compose)\w+|asImageBitmap|toAndroid\w+|dynamic(Light|Dark)ColorScheme)$|""" +
-            """\.ui\.viewinterop\.""",
-    )
-
-    private val androidQualifiedName = Regex("""(?<![\w."])android\.[a-z]+\.""")
 
     @Test
     fun should_keepCommonMainPureMultiplatform_when_scanningSharedModule() {
@@ -276,29 +264,6 @@ class ArchitectureGuardrailTest {
             )
         }
     }
-
-    private fun touchesAndroid(line: String): Boolean {
-        val code = line.trim()
-        if (code.startsWith("*") || code.startsWith("/*") || code.startsWith("//")) return false
-        if (!code.startsWith("import ")) return androidQualifiedName.containsMatchIn(code.substringBefore("//"))
-        val imported = code.removePrefix("import ").substringBefore(" as ").trim()
-        return when {
-            imported.startsWith("android.") -> true
-            imported.startsWith("androidx.compose.") -> androidOnlyCompose.containsMatchIn(imported)
-            imported.startsWith("androidx.") -> multiplatformAndroidx.none { imported.startsWith("androidx.$it.") }
-            else -> false
-        }
-    }
-
-    private fun walkKotlinFiles(dir: Path): Sequence<Path> =
-        Files.walk(dir).asSequence().filter { Files.isRegularFile(it) && it.extension == "kt" }
-
-    private fun resolveProjectRoot(): Path {
-        val userDir = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
-        return if (Files.exists(userDir.resolve("app/src/main/java"))) userDir else userDir.parent
-    }
-
-    private fun Path.rel(root: Path): String = root.relativize(this.normalize()).invariantSeparatorsPathString
 
     private companion object {
         const val ANDROID_UI_BASELINE = "app/src/test/resources/architecture/android-ui-baseline.txt"

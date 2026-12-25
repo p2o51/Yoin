@@ -145,6 +145,27 @@ class DetailPagerSyncTest {
         assertFalse(leftNotePage(null, NowPlayingDetailPage.Lyrics))
     }
 
+    @Test
+    fun should_tellAboutIsLeftOnce_when_noteFollowsOrTheLeftPageCloses() {
+        var page by mutableStateOf(NowPlayingDetailPage.About)
+        var open by mutableStateOf(true)
+        var left = 0
+        rule.setContent {
+            SpineDetailPageEffects(detailPage = page, open = open, onAboutOpened = {}, onAboutLeft = { left++ })
+        }
+        rule.waitForIdle()
+        assertEquals(0, left)
+        page = NowPlayingDetailPage.Note
+        rule.waitForIdle()
+        assertEquals(1, left)
+        page = NowPlayingDetailPage.About
+        rule.waitForIdle()
+        assertEquals(1, left)
+        open = false
+        rule.waitForIdle()
+        assertEquals(2, left)
+    }
+
     /** The real pager sync over a pager whose Note page holds a focusable composer. */
     private inner class NoteComposerPager(startOn: NowPlayingDetailPage) {
         var modelPage by mutableStateOf(startOn)

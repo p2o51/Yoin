@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -144,7 +143,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                 clientId, { clientId = it.trim(); error = null },
                 label = { Text(stringResource(Res.string.spotify_client_id)) },
                 singleLine = true, enabled = !busy,
-                modifier = Modifier.fillMaxWidth().testTag(SpotifyTags.CLIENT_ID).onFocusChanged { if (it.isFocused) app.typing = true },
+                modifier = Modifier.fillMaxWidth().testTag(SpotifyTags.CLIENT_ID).reportsTyping(app),
             )
             Text(stringResource(Res.string.spotify_client_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(

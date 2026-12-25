@@ -84,7 +84,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 54
+        versionCode = 55
         versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -189,6 +189,8 @@ android {
     // One of two ShazamKitRecognizers objects: the real one with the AAR, the stand-in without it.
     val recognizerSources = if (shazamKitAar != null) "src/shazamkit/java" else "src/noShazamkit/java"
     sourceSets.getByName("main").kotlin.srcDir(recognizerSources)
+    // AndroidStringsTest reads the app's strings with the reader that gives the desktop the shared UI's (yoin.ui-text).
+    sourceSets.getByName("test").kotlin.srcDir(rootProject.file("build-logic/src/main/kotlin/strings"))
 
     testOptions {
         unitTests {
@@ -347,6 +349,8 @@ ksp {
 dependencies {
     // Kotlin Multiplatform code shared with the iOS app: MCU, the Palette port, YoinTokens, pure algorithms.
     implementation(project(":shared"))
+    // The UI shared with the desktop app: colours, type, shapes and Yoin Symbols (the app's icon set).
+    implementation(project(":ui:components"))
     implementation(files("libs/musickitauth-release-1.1.2.aar"))
     // libs/ playback AAR with its 64-bit native libraries patched for 16 KB pages (build-logic MusicKitRelroPlugin)
     implementation(files(tasks.named<PatchMusicKitRelro>("patchMusicKitRelro").flatMap { it.patchedAar }))
@@ -366,8 +370,6 @@ dependencies {
 
     // Material3 — stable from BOM + Expressive alpha explicit
     implementation(libs.material3)
-    // Yoin Symbols — the app's icon set (composite build, see settings.gradle.kts)
-    implementation(libs.yoin.symbols)
     implementation(libs.material3.expressive)
     // Window size class + fold posture (currentWindowAdaptiveInfo)
     implementation(libs.material3.adaptive)
@@ -406,9 +408,13 @@ dependencies {
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.text.recognition.korean)
     // Google authorization for optional Drive appDataFolder cloud sync
-    // The Inbox's photos (YOI-146): 拍照 hands off to the camera app (no CAMERA permission), and a photo or a
-    // picked picture is read for an album's EAN / UPC first (ML Kit's barcode model from Play services).
+    // The Inbox's photos (YOI-146): a photo, a picked picture or the viewfinder is read for an album's EAN / UPC or a
+    // QR code with a music link first (ML Kit's barcode model from Play services).
     implementation(libs.mlkit.barcode.scanning)
+    // The "+" panel's viewfinder (Inbox v3), with the CAMERA permission asked when it opens.
+    implementation(libs.camerax.camera2)
+    implementation(libs.camerax.lifecycle)
+    implementation(libs.camerax.compose)
     implementation(libs.play.services.auth) {
         // Declared by the 22.0.0 POM but referenced by no Play services class; sync has its own Task.await().
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-play-services")
@@ -616,3 +622,20 @@ tasks.register("verifyGoldens") {
     description = "Compares the Android render goldens with app/src/test/goldens; fails on any change."
     dependsOn("verifyRoborazziDebug")
 }
+
+/*
+ * The guardrail tests read source files of the whole repository (desktopApp/, ui/, .github/ …), which Gradle doesn't
+ * know: a pull request that touches only those would get the unit tests' old result from the cache. They take seconds,
+ * so `test` runs them once more here, every time.
+ */
+val sourceGuardrails = tasks.register<Test>("sourceGuardrails") {
+    group = "verification"
+    description = "Runs the *GuardrailTest classes against the sources as they are now, never from the cache."
+    val unitTests = project.provider { tasks.named<Test>("testDebugUnitTest").get() }
+    testClassesDirs = files(unitTests.map { it.testClassesDirs })
+    classpath = files(unitTests.map { it.classpath })
+    include("**/*GuardrailTest.class")
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+}
+tasks.matching { it.name == "test" }.configureEach { dependsOn(sourceGuardrails) }
