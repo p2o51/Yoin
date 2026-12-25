@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.isSubsonic
 import com.gpo.yoin.desktop.musickit.AppleMusicAuthorization
 import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
@@ -265,8 +266,14 @@ private fun AccountRow(app: YoinApp, a: com.gpo.yoin.desktop.data.Account, activ
             { Text(d, style = MaterialTheme.typography.bodyMedium, color = if (a.needsReconnect) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         },
     ) {
-        if (a.kind == AccountKind.SPOTIFY && a.needsReconnect) {
-            TextButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify(reuseId = a.id) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.spotify_sign_in_again)) }
+        // Spotify says when it needs this; a server only refuses, so its accounts always have it. Apple Music has no sign-in here.
+        val signInAgain: (() -> Unit)? = when {
+            a.kind == AccountKind.SUBSONIC -> { { app.nav.go(Route.SignInAgain(a.id)) } }
+            a.kind == AccountKind.SPOTIFY && a.needsReconnect -> { { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify(reuseId = a.id) } }
+            else -> null
+        }
+        signInAgain?.let {
+            TextButton(onClick = it, modifier = Modifier.handCursor().testTag("settings.signin.${a.id}")) { Text(stringResource(Res.string.spotify_sign_in_again)) }
         }
         if (active) {
             Text(stringResource(Res.string.settings_active), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 4.dp))
@@ -387,12 +394,16 @@ private fun VolumeLevelingSetting(app: YoinApp, current: String) {
     }
 }
 
-/** Sign in to Navidrome / Subsonic: the password becomes a Subsonic token pair in the Keychain. */
+/**
+ * Sign in to Navidrome / Subsonic: the password becomes a Subsonic token pair in the Keychain. [againId]: an account here
+ * signed in again; with another server or user typed over its own, it's any other sign-in.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SignInPage(app: YoinApp) {
-    var server by remember { mutableStateOf("") }
-    var user by remember { mutableStateOf("") }
+fun SignInPage(app: YoinApp, againId: String? = null) {
+    val again = remember(againId) { app.store.data.value.accounts.firstOrNull { it.id == againId } }
+    var server by remember { mutableStateOf(again?.serverUrl.orEmpty()) }
+    var user by remember { mutableStateOf(again?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -407,7 +418,7 @@ fun SignInPage(app: YoinApp) {
         busy = true
         error = null
         scope.launch {
-            val r = app.signInSubsonic(server, user, password)
+            val r = app.signInSubsonic(server, user, password, reuseId = again?.takeIf { it.isSubsonic(server, user) }?.id)
             busy = false
             if (r == null) {
                 password = ""

@@ -7,6 +7,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -18,8 +19,14 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.queue_clear
+import com.gpo.yoin.symbols.YoinSymbols
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Keeps [YoinApp.typing] true while this text field has focus. A field that leaves the window focused lets go of it too,
@@ -70,6 +77,13 @@ fun ReleaseSearchField(app: YoinApp, focused: () -> Boolean) {
     val hasFocus by rememberUpdatedState(focused)
     val searching = app.nav.current is Route.Search && !app.libraryFullScreen
     LaunchedEffect(searching) { if (!searching && hasFocus()) focusManager.clearFocus() }
+}
+
+/** A search field's ✕, there while it holds [query]: empties it and leaves the keyboard in [field]. */
+@Composable
+fun SearchClearKey(query: String, field: FocusRequester, size: Dp = 32.dp, onClear: () -> Unit) {
+    if (query.isEmpty()) return
+    RoundKey(YoinSymbols.Close, stringResource(Res.string.queue_clear), { onClear(); field.requestFocus() }, size = size, iconSize = 16.dp)
 }
 
 /** On what a search found: a press there (open, play, the menu) takes the keyboard from the search field. */

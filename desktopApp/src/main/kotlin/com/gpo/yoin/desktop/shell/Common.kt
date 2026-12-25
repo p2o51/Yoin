@@ -124,7 +124,8 @@ fun platformKeys(keys: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isM
 fun osRes(
     mac: org.jetbrains.compose.resources.StringResource,
     win: org.jetbrains.compose.resources.StringResource,
-): org.jetbrains.compose.resources.StringResource = if (com.gpo.yoin.desktop.DesktopOs.isMac) mac else win
+    isMac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac,
+): org.jetbrains.compose.resources.StringResource = if (isMac) mac else win
 
 /** A sentence with chords in it ("press ⌘N"), each chord written as this OS does ([platformKeys]). */
 fun platformText(text: String, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac): String =
@@ -345,12 +346,12 @@ fun Modifier.sliderSemantics(
 
 /** A keyboard key cap (prototype kbd). */
 @Composable
-fun Kbd(text: String, modifier: Modifier = Modifier) {
+fun Kbd(text: String, modifier: Modifier = Modifier, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac) {
     Box(
         modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .padding(horizontal = 7.dp, vertical = 2.dp),
     ) {
-        Text(platformKeys(text), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(platformKeys(text, mac), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

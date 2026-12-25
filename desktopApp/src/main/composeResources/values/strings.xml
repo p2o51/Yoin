@@ -540,6 +540,7 @@
     <string name="settings_error_log">Show Error Log</string>
     <string name="sc_volume">Volume up / down</string>
     <string name="sc_close_window">Close the window (the music keeps playing)</string>
+    <string name="sc_close_window_win">Quit Yoin</string>
     <string name="sc_settings">Settings</string>
     <!-- Accessibility and key-cap words (Mac 0.8 WP9) -->
     <string name="a11y_playing">Playing</string>

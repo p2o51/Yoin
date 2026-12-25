@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.TranslationLanguages
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopSource
@@ -15,6 +16,7 @@ import com.gpo.yoin.desktop.res.mb_pause
 import com.gpo.yoin.desktop.res.mb_play
 import com.gpo.yoin.desktop.shell.handleShortcut
 import java.awt.event.KeyEvent
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,7 +59,7 @@ class MacMenusTest {
                 DesktopPlaybackState(volume = volume, playMode = mode)
             },
         )
-        val store = LocalStore(null).apply { settings { it.copy(volume = volume, playMode = mode.name) } }
+        val store = LocalStore(null).apply { settings { it.copy(volume = volume, playMode = mode.name, translationLanguage = TranslationLanguages.SIMPLIFIED_CHINESE) } }
         val app = YoinApp(store, InMemorySecretStore(), NoTokens, player)
         val w = RecordingWindows()
         app.windows = w
@@ -221,5 +223,21 @@ class MacMenusTest {
         // ⌘↑ while typing stays with the text field (caret to the start).
         app.typing = true
         assertFalse(handleShortcut(app, keyEvent(MenuKey(KeyEvent.VK_UP))))
+    }
+
+    /** ⌘W / Ctrl+W and the close button alike ([closeMainWindow]): the Mac hides and plays on, Windows quits, both saved. */
+    @Test
+    fun should_hideOnTheMacAndQuitOnWindows_when_theMainWindowIsClosed() {
+        for (mac in listOf(true, false)) {
+            val file = Files.createTempDirectory("yoin-close").resolve("store.json")
+            val player = FakeDesktopPlayer(DesktopPlaybackState(queue = listOf(track), index = 0, isPlaying = true, durationMs = 247_000))
+            val app = YoinApp(LocalStore(file), InMemorySecretStore(), NoTokens, player)
+            app.store.settings { it.copy(libraryWidth = 333f) }
+            val calls = mutableListOf<String>()
+            closeMainWindow(app, hide = { calls += "hide" }, exit = { calls += "exit:${player.released}" }, mac = mac)
+            assertEquals(listOf(if (mac) "hide" else "exit:true"), calls)
+            assertEquals(!mac, player.released, "the music plays on only on the Mac")
+            assertTrue("333" in Files.readString(file), "the store is saved")
+        }
     }
 }

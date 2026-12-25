@@ -77,11 +77,13 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.data.TrackLyrics
+import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.AboutReceipt
 import com.gpo.yoin.desktop.ported.component.LyricsList
 import com.gpo.yoin.desktop.ported.component.ReceiptRow
 import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
@@ -382,6 +384,8 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
     // The song and second are pinned at the first keystroke (the words belong to that moment, not to when Send is pressed).
     val started = field.text.isNotEmpty()
     val at = draft.pin?.takeIf { started || it.item.key == item.key }?.atMs ?: pos
+    // Words started on another song: its cover sits beside their second (Android's NoteStampChip).
+    val carried = draft.pin?.item?.takeIf { started && it.key != item.key }
     val latestPos by rememberUpdatedState(pos)
     LaunchedEffect(started, item.key) {
         if (started) draft.start(app.notePin(item, latestPos)) else draft.follow(item)
@@ -403,10 +407,15 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
                 .padding(start = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            Row(
+                Modifier.padding(vertical = 6.dp).height(32.dp).testTag(NoteComposerTags.STAMP).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .padding(start = if (carried != null) 6.dp else 10.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                carried?.let {
+                    CoverImage(it.track.coverUrl, Modifier.size(24.dp), YoinArtworkShapes.Thumb, requestSize = 48.dp, contentDescription = it.track.title)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(formatTrackDurationMs(at, hours = true), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
             }
             Box(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -446,6 +455,7 @@ private fun NoteComposerRow(app: YoinApp, item: TrackItem) {
 
 object NoteComposerTags {
     const val FIELD = "note.composer.field"
+    const val STAMP = "note.composer.stamp"
 }
 
 /**

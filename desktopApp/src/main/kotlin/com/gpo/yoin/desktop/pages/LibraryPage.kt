@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -84,6 +86,7 @@ import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.data.itemKey
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.SearchClearKey
 import com.gpo.yoin.desktop.shell.popAnchor
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.ui.component.ExplicitBadge
@@ -253,8 +256,9 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
             Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
             if (filter.listsLibrary) {
+                val field = remember { FocusRequester() }
                 Row(
-                    Modifier.width(260.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
+                    Modifier.width(260.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 14.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(YoinSymbols.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -264,9 +268,10 @@ fun LibraryPage(app: YoinApp, onExitFullScreen: (() -> Unit)? = null) {
                             query, { query = it }, singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth().reportsTyping(app),
+                            modifier = Modifier.fillMaxWidth().focusRequester(field).reportsTyping(app),
                         )
                     }
+                    SearchClearKey(query, field) { query = "" }
                 }
                 Spacer(Modifier.width(16.dp))
             }

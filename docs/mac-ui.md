@@ -733,6 +733,7 @@ longer rows (`AppleMusicMapper.song`).
 - **Closing the window keeps the music playing** (the owner's default, as Music.app): the red button or ⌘W hides the
   main window and flushes the store; Yoin stays in the Dock and plays on; clicking the Dock icon (`AppReopenedListener`),
   Window › Yoin ⌘0 or a second launch brings the window back; ⌘Q quits. While hidden the Spotify state isn't polled.
+  On Windows the close button and Ctrl+W both quit (`closeMainWindow`), and the ? sheet says so.
 - **Window frame per display** (`app/WindowFrames.kt`, `Settings.windowFrames` / `windowScreen`): the size and place are
   kept for the display the window settles on (keyed by the display's bounds, 0.6 s after a move or resize, not while
   zoomed or minimised); at launch the last display's frame if it's connected, else one saved for a connected display,
@@ -879,8 +880,9 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   translation by the song id the lyrics came with (`:shared LyricsRegistry.fetchTranslation`, aligned by timestamp in
   `LyricTranslations`) → "Lyrics translated"; none → the next automatic provider that has one is offered in a 10 s toast
   ("NetEase translation is available" · Switch: lyrics and translation replaced, "Lyrics translated from NetEase").
-  Server or LRCLIB lyrics, or a non-Chinese language (Android's AI path) → "No <language> translation for these
-  lyrics"; every provider failing → "Couldn't reach the lyrics services". Off at every song change (Android resets it
+  Server or LRCLIB lyrics → "No <language> translation for these lyrics"; with a non-Chinese language (Android's AI
+  path) there is no key, ⌘T does nothing and the menu item is off (`YoinApp.translatesLyrics`); every provider
+  failing → "Couldn't reach the lyrics services". Off at every song change (Android resets it
   too); a translation stays with the song for the session (Android also caches it in Room — the Mac doesn't persist it).
 - **Display** (Android `LyricsFullscreenPane.LyricRow`): a second line under each translated line, 0.68 of its size
   (bodyLarge under headlineSmall), Medium on the current line / Normal elsewhere, the line's colour at 82 % / 70 %,

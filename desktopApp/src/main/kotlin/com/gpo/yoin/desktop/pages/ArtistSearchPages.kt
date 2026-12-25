@@ -98,8 +98,10 @@ import com.gpo.yoin.shared.search.leadingArtist
 import com.gpo.yoin.desktop.shell.FailedState
 import com.gpo.yoin.desktop.shell.Load
 import com.gpo.yoin.desktop.shell.LoadingState
+import com.gpo.yoin.desktop.shell.LocalMainWidth
 import com.gpo.yoin.desktop.shell.PageScrollbar
 import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.SearchClearKey
 import com.gpo.yoin.desktop.shell.SectionTitle
 import com.gpo.yoin.desktop.shell.ShellLayout
 import com.gpo.yoin.desktop.shell.contextMenu
@@ -483,7 +485,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
             com.gpo.yoin.desktop.shell.ReleaseSearchField(app) { focused }
             Row(
                 Modifier.padding(start = 32.dp, end = 32.dp, top = 20.dp).fillMaxWidth().height(52.dp).clip(YoinShapeTokens.Full)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 18.dp),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 18.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(YoinSymbols.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -497,6 +499,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                             .escLeavesSearch(app, focusManager),
                     )
                 }
+                SearchClearKey(q, app.searchFocus, size = 36.dp) { app.search("") }
             }
             // Search opens ready to type; back from a result, Space and the arrows stay the player's.
             var opened by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -578,7 +581,10 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
 /** How many notes and memories All shows before "Show all" (the Memories chip lists every one). */
 const val SEARCH_ALL_MEMORIES = 6
 
-/** The All list: best match and songs side by side, your notes and memories, then albums, artists and playlists. */
+/**
+ * The All list: best match and songs side by side (one over the other on a page under [ShellLayout.SEARCH_SIDE_BY_SIDE]),
+ * your notes and memories, then albums, artists and playlists.
+ */
 @Composable
 private fun SearchAll(
     app: YoinApp,
@@ -594,33 +600,14 @@ private fun SearchAll(
     val best = remember(r, trimmed) {
         SearchQuery(trimmed).leadingArtist(r.serviceRows())?.let(r.artists::getOrNull) ?: r.albums.firstOrNull() ?: r.artists.firstOrNull()
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        best?.let { b ->
-            val hover = remember { MutableInteractionSource() }
-            Column(Modifier.width(360.dp)) {
-                SectionTitle(stringResource(Res.string.search_best), Modifier.padding(start = 12.dp, bottom = 8.dp))
-                Row(
-                    Modifier.fillMaxWidth().height(150.dp).clip(YoinContainerShapes.Panel).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .itemGestures(app, b, hover).padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CellCover(b) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
-                    Column(Modifier.padding(start = 16.dp)) {
-                        Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOfNotNull(stringResource(if (b.kind == ItemKind.ARTIST) Res.string.kind_artist else Res.string.kind_album), b.subtitle, b.year?.toString()).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+    if (LocalMainWidth.current >= ShellLayout.SEARCH_SIDE_BY_SIDE) {
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            best?.let { BestMatch(app, it, Modifier.width(360.dp)) }
+            if (r.songs.isNotEmpty()) SongHits(app, r.songs, trimmed, Modifier.weight(1f))
         }
-        if (r.songs.isNotEmpty()) {
-            Column(Modifier.weight(1f)) {
-                SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
-                SongRows(app, r.songs.take(6), trimmed)
-            }
-        }
+    } else {
+        best?.let { BestMatch(app, it) }
+        if (r.songs.isNotEmpty()) SongHits(app, r.songs, trimmed)
     }
     if (inboxHits.isNotEmpty()) {
         // The Inbox has no chip: Show all lists the rest here.
@@ -667,5 +654,37 @@ private fun SearchAll(
                 CoverGrid(app, list, Modifier.padding(start = 12.dp), size = 100)
             }
         }
+    }
+}
+
+/** All's best match: an album or an artist on a card. */
+@Composable
+private fun BestMatch(app: YoinApp, b: LibraryItem, modifier: Modifier = Modifier) {
+    val hover = remember { MutableInteractionSource() }
+    Column(modifier) {
+        SectionTitle(stringResource(Res.string.search_best), Modifier.padding(start = 12.dp, bottom = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().height(150.dp).clip(YoinContainerShapes.Panel).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .itemGestures(app, b, hover).padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CellCover(b) { BackdropArtwork(b.coverUrl, b.kind, size = 108.dp) }
+            Column(Modifier.padding(start = 16.dp)) {
+                Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(stringResource(if (b.kind == ItemKind.ARTIST) Res.string.kind_artist else Res.string.kind_album), b.subtitle, b.year?.toString()).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** All's first songs. */
+@Composable
+private fun SongHits(app: YoinApp, songs: List<TrackItem>, query: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        SectionTitle(stringResource(Res.string.filter_songs), Modifier.padding(start = 12.dp, bottom = 8.dp))
+        SongRows(app, songs.take(6), query)
     }
 }
