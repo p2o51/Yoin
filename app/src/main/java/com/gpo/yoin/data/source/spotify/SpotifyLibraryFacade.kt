@@ -198,6 +198,7 @@ internal class SpotifyLibraryFacade(
             ).copy(
                 tracksUnavailable = indexedTracks == null,
                 unreadable = if (limit == null || items == null) emptyList() else items.unreadableItems(),
+                entryCount = if (limit == null) null else playlist.entries?.total,
             )
         }
     }

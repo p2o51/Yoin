@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.source.spotify
 
 import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.PlaylistItemRef
@@ -79,6 +80,13 @@ internal class SpotifyWriteFacade(
 
     override suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit> =
         Result.failure(UnsupportedOperationException("Spotify has no 5-star rating"))
+
+    /** Spotify's library is a set: one already in it, or the listener's own, stays as it is. */
+    override suspend fun savePlaylist(id: MediaId): Result<LibraryMembership> = runSuspendCatching {
+        apiClient.saveToLibrary("spotify:playlist:${requireSpotify(id).rawId}")
+        playlistsCache.invalidate()
+        LibraryMembership.Added
+    }
 
     override suspend fun createPlaylist(
         name: String,

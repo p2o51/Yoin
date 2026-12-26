@@ -129,6 +129,7 @@ object ServiceFeatureCatalog {
             Capability.PLAYLISTS_READ,
             Capability.PLAYLISTS_WRITE,
             Capability.PLAYLIST_IMPORT,
+            Capability.PLAYLIST_SAVE,
         ),
     )
 
@@ -153,6 +154,7 @@ object ServiceFeatureCatalog {
             // another profile. Not PLAYLISTS_WRITE: Apple's API has no rename,
             // delete or remove for them (docs/playlist-transfer.md).
             Capability.PLAYLIST_IMPORT,
+            Capability.PLAYLIST_SAVE,
         ),
     )
     val local = ServiceFeatures(

@@ -112,9 +112,19 @@ class AppleMusicApiClient(
     /** 202 only means accepted. The caller must confirm membership before showing a check. */
     suspend fun addSongToLibrary(catalogId: String): AppleMusicLibraryMutation {
         require(catalogId.matches(Regex("[0-9]+"))) { "A catalog song ID is required" }
+        return addToLibrary("songs", catalogId)
+    }
+
+    /** 202 only means accepted, and Apple ignores an id it can't add without saying so: confirm it afterwards. */
+    suspend fun addPlaylistToLibrary(catalogId: String): AppleMusicLibraryMutation {
+        require(catalogId.matches(CATALOG_PLAYLIST_ID)) { "A catalog playlist ID is required" }
+        return addToLibrary("playlists", catalogId)
+    }
+
+    private suspend fun addToLibrary(type: String, catalogId: String): AppleMusicLibraryMutation {
         request(
             url("v1", "me", "library").newBuilder()
-                .addQueryParameter("ids[songs]", catalogId).build(),
+                .addQueryParameter("ids[$type]", catalogId).build(),
             personal = true,
             post = true,
             expectedStatus = 202
@@ -265,6 +275,36 @@ class AppleMusicApiClient(
             throw IOException("Apple Music returned an invalid library relationship")
         }
         return libraryId
+    }
+
+    /**
+     * The library playlist a catalog playlist was saved as (its `library` relationship); null when it isn't there: an
+     * empty relationship, or 404 as an unsaved song's answers ([librarySongId]).
+     */
+    suspend fun libraryPlaylistId(storefront: String, catalogId: String): String? {
+        val response = orNullWhenMissing {
+            get(playlistUrl(storefront, catalogId, "library"), personal = true)
+        } ?: return null
+        val resources = response["data"] as? JsonArray
+            ?: throw IOException("Apple Music returned no library relationship")
+        return resources.firstNotNullOfOrNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }
+    }
+
+    /** Whether [storefront] has the catalog playlist. Asked as the listener: a personal mix is theirs alone. */
+    suspend fun hasCatalogPlaylist(storefront: String, catalogId: String): Boolean =
+        orNullWhenMissing { get(playlistUrl(storefront, catalogId), personal = true) } != null
+
+    private fun playlistUrl(storefront: String, catalogId: String, vararg rest: String): HttpUrl {
+        require(storefront.matches(Regex("[a-z]{2}")))
+        require(catalogId.matches(CATALOG_PLAYLIST_ID)) { "A catalog playlist ID is required" }
+        return url("v1", "catalog", storefront, "playlists", catalogId, *rest)
+    }
+
+    private inline fun orNullWhenMissing(read: () -> JsonObject): JsonObject? = try {
+        read()
+    } catch (error: AppleMusicApiException) {
+        if (error.failure != AppleMusicApiFailure.Http(404)) throw error
+        null
     }
 
     /**
@@ -439,6 +479,9 @@ data class AppleMusicTrackRef(val id: String, val type: String) {
         require(id.isNotBlank())
     }
 }
+
+/** Apple's (`pl.…`), a listener's shared one (`pl.u-…`), a personal mix (`pl.pm-…`). */
+internal val CATALOG_PLAYLIST_ID = Regex("pl\\.[A-Za-z0-9-]+")
 
 /** Codes per `filter[isrc]` request. */
 internal const val ISRC_BATCH = 25

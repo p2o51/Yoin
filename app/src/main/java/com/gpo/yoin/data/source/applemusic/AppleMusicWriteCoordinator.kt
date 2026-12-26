@@ -4,10 +4,15 @@ import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiClient
+import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
+import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.remote.applemusic.AppleMusicTrackRef
+import com.gpo.yoin.data.remote.applemusic.CATALOG_PLAYLIST_ID
 import com.gpo.yoin.data.source.PLAYLIST_ADD_BATCH
 import com.gpo.yoin.data.source.PartialPlaylistImportException
+import com.gpo.yoin.data.source.PlaylistNotSavableException
 import com.gpo.yoin.util.runSuspendCatching
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -15,15 +20,23 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * Coordinates Apple Music write actions: idempotent library song additions with confirmation
- * polling and batched library playlist creation/appends.
+ * polling, catalog playlists saved the same way, and batched library playlist creation/appends.
  */
 internal class AppleMusicWriteCoordinator(
     private val providerId: String,
     private val api: AppleMusicApiClient,
     private val storefront: suspend () -> String,
+    /** Whether the library's own list holds a catalog playlist: a second word on what the relationship says. */
+    private val libraryLists: suspend (catalogId: String) -> Boolean,
 ) {
     private val libraryMutationMutex = Mutex()
     private val pendingLibraryAdds = ConcurrentHashMap.newKeySet<String>()
+
+    /** One save of a playlist at a time; another playlist's doesn't wait for its confirmation. */
+    private val playlistSaves = ConcurrentHashMap<String, Mutex>()
+
+    /** Playlists Apple accepted and the library hadn't shown by the end of the wait. */
+    private val unconfirmedPlaylists = ConcurrentHashMap.newKeySet<String>()
 
     suspend fun libraryMembership(trackId: MediaId): Result<LibraryMembership> = runSuspendCatching {
         require(trackId.provider == providerId)
@@ -61,6 +74,50 @@ internal class AppleMusicWriteCoordinator(
             }
             LibraryMembership.Pending
         }
+    }
+
+    /**
+     * Saves the catalog playlist itself. Apple answers 202 for an id it can't add as well, and leaves it out: only
+     * the library says whether it went in. One that hasn't shown after the wait is a failure; asked for again and still
+     * not there, Apple can't save it ([PlaylistNotSavableException]), nor one its storefront doesn't have.
+     */
+    suspend fun savePlaylist(id: MediaId): Result<LibraryMembership> = runSuspendCatching {
+        require(id.provider == providerId)
+        val catalogId = id.rawId
+        if (catalogId.startsWith("library:")) return@runSuspendCatching LibraryMembership.Added
+        if (!catalogId.matches(CATALOG_PLAYLIST_ID)) throw PlaylistNotSavableException()
+        playlistSaves.computeIfAbsent(catalogId) { Mutex() }.withLock {
+            if (api.libraryPlaylistId(storefront(), catalogId) != null || libraryLists(catalogId)) {
+                unconfirmedPlaylists -= catalogId
+                return@withLock LibraryMembership.Added
+            }
+            if (unconfirmedPlaylists.remove(catalogId) || !api.hasCatalogPlaylist(storefront(), catalogId)) {
+                throw PlaylistNotSavableException()
+            }
+            try {
+                api.addPlaylistToLibrary(catalogId)
+            } catch (error: AppleMusicApiException) {
+                val refused = error.failure == AppleMusicApiFailure.Http(400) || error.failure == AppleMusicApiFailure.Http(404)
+                throw if (refused) PlaylistNotSavableException(error) else error
+            }
+            confirmPlaylist(catalogId)
+        }
+    }
+
+    private suspend fun confirmPlaylist(catalogId: String): LibraryMembership {
+        val there = runSuspendCatching {
+            for (waitMs in PLAYLIST_CONFIRM_DELAYS_MS) {
+                delay(waitMs)
+                if (api.libraryPlaylistId(storefront(), catalogId) != null) return@runSuspendCatching true
+            }
+            libraryLists(catalogId)
+        }.getOrElse {
+            // Apple accepted it, and can't be asked just now: no reason to call it lost.
+            return LibraryMembership.Pending
+        }
+        if (there) return LibraryMembership.Added
+        unconfirmedPlaylists += catalogId
+        throw IOException("Apple Music accepted the playlist, but the library doesn't have it")
     }
 
     suspend fun createPlaylist(name: String, description: String?): Result<Playlist> =
@@ -131,5 +188,8 @@ internal class AppleMusicWriteCoordinator(
     companion object {
         private val CATALOG_SONG_ID = Regex("[0-9]+")
         private val CONFIRM_POLL_DELAYS_MS = listOf(0L, 500L, 1_000L, 2_000L, 4_000L)
+
+        /** Longer than a song's: an unconfirmed song passes as pending, an unconfirmed playlist comes back. */
+        private val PLAYLIST_CONFIRM_DELAYS_MS = listOf(0L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L)
     }
 }

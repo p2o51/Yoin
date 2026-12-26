@@ -31,6 +31,10 @@ internal class AppleMusicPlaylistReader(
     suspend fun getPlaylists(): List<Playlist> =
         fetchAll(pathFor("playlists", null), emptyMap()).map(::listedPlaylist)
 
+    /** Whether the library lists the catalog playlist [catalogId] as one of its own (`playParams.globalId`). */
+    suspend fun libraryLists(catalogId: String): Boolean =
+        fetchAll(pathFor("playlists", null), emptyMap()).any { it.catalogId() == catalogId }
+
     /** Personal mixes (`pl.pm-...`) from `/v1/me/recommendations`, hydrating bare entries from the catalog. */
     suspend fun madeForYou(): List<MadeForYouPlaylist> {
         val listed = AppleMusicCatalogMapper.madeForYouMixes(fetchAll(listOf("v1", "me", "recommendations"), emptyMap()))
@@ -77,7 +81,7 @@ internal class AppleMusicPlaylistReader(
     fun listedPlaylist(resource: JsonObject): Playlist {
         val playlist = AppleMusicCatalogMapper.playlist(resource)
         if (resource.text("type") == "library-playlists") {
-            val catalogId = (resource.attributes()["playParams"] as? JsonObject)?.text("globalId")
+            val catalogId = resource.catalogId()
             if (catalogId != null && catalogId.startsWith("pl.")) {
                 catalogPlaylists[playlist.id.rawId] = CatalogPlaylist(catalogId, playlist)
             }
@@ -106,6 +110,8 @@ internal class AppleMusicPlaylistReader(
     } else {
         mapOf("include" to "albums,artists")
     }
+
+    private fun JsonObject.catalogId(): String? = (attributes()["playParams"] as? JsonObject)?.text("globalId")
 
     private data class CatalogPlaylist(val catalogId: String, val listed: Playlist)
 }

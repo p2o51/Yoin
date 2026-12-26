@@ -183,13 +183,16 @@ interface InboxDao {
     @Query("DELETE FROM inbox_matches WHERE profileId NOT IN (:profileIds)")
     suspend fun deleteMatchesOfOtherProfiles(profileIds: List<String>)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM inbox_playlists WHERE entryId = :entryId)")
+    suspend fun hasPlaylist(entryId: String): Boolean
+
     @Query("SELECT * FROM inbox_playlists WHERE entryId = :entryId")
     suspend fun playlist(entryId: String): InboxPlaylistRow?
 
     @Query("SELECT * FROM inbox_playlists WHERE entryId = :entryId")
     fun observePlaylist(entryId: String): Flow<InboxPlaylistRow?>
 
-    /** Which of the listed entries have songs kept (a NetEase / QQ Music playlist read whole). */
+    /** Which of the listed entries have songs kept (a playlist read whole, a list split from text). */
     @Query(
         "SELECT p.entryId FROM inbox_playlists p JOIN inbox_entries e ON e.id = p.entryId WHERE e.state = 'inbox'",
     )
