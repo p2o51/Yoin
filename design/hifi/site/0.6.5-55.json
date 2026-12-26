@@ -1,0 +1,12 @@
+{
+  "about": "Changelog figure for Yoin 0.6.5 (Android 55) on yoin-site (public/changelog.html, section v0-6-5-android-55). Inbox v3 cover wall (with Before view from 0.6.5 (54)) and floating song card.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.5-55",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "inbox-wall-was", "page": "library", "state": "view=inbox&ver=54" },
+    { "name": "inbox-wall", "page": "library", "state": "view=inbox" },
+    { "name": "inbox-card", "page": "library", "state": "view=inbox&inbox=card" }
+  ]
+}

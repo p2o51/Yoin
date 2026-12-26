@@ -73,3 +73,58 @@ function seatLyrics(root) {
   }
 }
 
+/** Full-screen Lyrics search sheet (LyricsSheets.kt, 0.6.5 (56): grouped source cards, checkmark beside the active
+    source, inline More; was = flat rows separated by hairline dividers before 0.6.5 (56)). */
+function lyricsSearchSheet(coverKey, was = false) {
+  const t = NP_TRACKS[coverKey];
+  const query = `${t.title} ${t.artist}`;
+  const groups = [
+    {
+      name: loc('QQ Music', 'QQ 音乐'),
+      rows: [
+        [t.title, t.artist],
+        [`${t.title} (${t.from})`, t.artist],
+        [`${t.title} (${loc('Live', '现场版')})`, t.artist],
+      ],
+    },
+    {
+      name: loc('NetEase', '网易云'),
+      inUse: true,
+      more: true,
+      rows: [
+        [t.title, t.artist],
+        [t.title, `${t.artist} · ${t.from}`],
+        [`${t.title} (${loc('Acoustic', '不插电版')})`, t.artist],
+      ],
+    },
+    {
+      name: loc('Huawei Music', '华为音乐'),
+      rows: [
+        [t.title, t.artist],
+        [`${t.title} (${loc('Album Version', '专辑版')})`, t.artist],
+        [`${t.title} (${loc('Remastered', '重制版')})`, t.artist],
+      ],
+    },
+  ];
+  const restore = loc('Use automatic lyrics', '用回自动歌词');
+  const more = loc('More', '更多');
+  if (was) {
+    const body = groups.map((g, gi) => {
+      const head = `<div class="lys-wh"><span>${g.name}</span>${g.inUse ? ic('check', 16) : ''}</div>`;
+      const rows = g.rows.map(([ti, ar]) => `<div class="lys-wr"><span class="col"><b class="ell">${ti}</b><span class="ell">${ar}</span></span>${ic('chevron_right', 20, 'lys-ch')}</div>`).join('');
+      const m = g.more ? `<div class="lys-wm"><span>${more}</span>${ic('chevron_down', 20, 'lys-ch')}</div>` : '';
+      return `${gi ? '<div class="lys-div"></div>' : ''}${head}${rows}${m}`;
+    }).join('');
+    return `<div class="lys was"><div class="lys-wbar">${ic('back', 24)}<span class="ell">${query}<i class="lys-cur"></i></span>${ic('close', 24)}</div>` +
+      `<div class="lys-body"><div class="lys-wres"><span>${restore}</span>${ic('chevron_right', 20, 'lys-ch')}</div>${body}</div></div>`;
+  }
+  const body = groups.map((g) => {
+    const head = `<div class="lys-h"><span>${g.name}</span>${g.inUse ? ic('check', 18) : ''}</div>`;
+    const rows = g.rows.map(([ti, ar]) => `<div class="lys-r"><span class="col"><b class="ell">${ti}</b><span class="ell">${ar}</span></span></div>`).join('');
+    const m = g.more ? `<div class="lys-r lys-m"><span>${more}</span>${ic('chevron_down', 20)}</div>` : '';
+    return `<section class="lys-g">${head}<div class="lys-seg">${rows}${m}</div></section>`;
+  }).join('');
+  return `<div class="lys"><div class="lys-pill">${ic('back', 24)}<span class="ell">${query}</span>${ic('close', 24)}</div>` +
+    `<div class="lys-body"><div class="lys-res">${ic('undo', 20)}<span>${restore}</span></div>${body}</div></div>`;
+}
+
