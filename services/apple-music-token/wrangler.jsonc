@@ -4,7 +4,12 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-09-06",
   "compatibility_flags": ["nodejs_compat"],
+  // workers.dev is blocked in mainland China, so apps ask the custom domain first.
+  // The old address stays for the versions already out.
   "workers_dev": true,
+  "routes": [
+    { "pattern": "token.gojyuplus.com", "custom_domain": true }
+  ],
   "observability": {"enabled": true, "head_sampling_rate": 0.1},
   "ratelimits": [{
     "name": "TOKEN_LIMITER", "namespace_id": "2026090601",
