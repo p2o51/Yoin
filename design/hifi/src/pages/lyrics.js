@@ -10,6 +10,7 @@ const LY_CTL = [
   { key: 'state', label: 'List', options: [['follow', 'Following'], ['away', 'Scrolled away'], ['select', 'Select']], def: 'follow' },
   // 'none' = the tool row before Sing (0.6.3 (31) and earlier: four keys), for before/after figures
   { key: 'sing', label: 'Sing', options: [['0', 'Off'], ['1', 'On'], ['none', 'Before 0.6.3 (32)']], def: '0' },
+  { key: 'sheet', label: 'Search sheet', options: [['off', 'Off'], ['now', '0.6.5 (56)'], ['was', 'Before 0.6.5 (56)']], def: 'off' },
   { key: 'cover', label: 'Cover', options: [['glass', 'Glass Orchard'], ['yehang', '夜航']], def: 'glass' },
 ];
 function lyTools(st) {
@@ -22,6 +23,7 @@ function lyList(st, t) {
   return st.state === 'away' ? html.replace('class="ly lyx', 'data-off="-300" class="ly lyx') : html;
 }
 function renderLyrics(st, size) {
+  if (st.sheet !== 'off') return lyricsSearchSheet(st.cover, st.sheet === 'was');
   const t = NP_TRACKS[st.cover], sing = st.sing === '1';
   if (size.cls === 'expanded') {
     const icons = `<div class="dual-icons">${['queue', 'devices', 'edit_note'].map((i) => `<span>${ic(i, 24)}</span>`).join('')}<button class="np-round dark" aria-label="Back to side panel">${ic('close_fullscreen', 20)}</button></div>`;

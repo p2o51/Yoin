@@ -95,6 +95,25 @@ function settingsPage(page, dark, { links = true, labs = 'ready' } = {}) {
     return `${sHead(loc('Music links', '音乐链接'))}<section class="sgrp"><div class="sseg">${srow('link', loc('Detect music links in clipboard', '识别剪贴板中的音乐链接'), loc('Checks the clipboard only when you open Yoin. Only looks for music links; nothing else is uploaded or saved.', '仅在打开 Yoin 时检查剪贴板，只识别音乐链接，其他内容不会上传或保存。'), { trail: switchEl(links) })}</div></section>` +
       `<section class="sgrp"><div class="sseg">${srow('share', loc('Open in Yoin', '在 Yoin 中打开'), loc('Choose "Open in Yoin" from the share menu in other apps to send a song or link straight to Yoin.', '在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。'))}${srow('search', loc('Open or search across services', '跨服务打开与搜索'), loc('Links from a service you\'re signed into open directly; links from other services search in your current service.', '已登录对应服务的链接会直接打开，未登录对应服务时会在你当前使用的服务中搜索。'))}</div></section>`;
   }
+  if (page === 'lyrics') {
+    // SmartAssistPage.kt (AssistLyricsPageBody) + LyricsSourceOrderList.kt + strings_assist.xml / strings_nowplaying.xml, 0.6.5 (54)
+    const aiRows = [
+      srow('translate', loc('Lyrics translation', '歌词翻译'), loc('Tap Translate on the lyrics page. Gemini translates into English', '在歌词页轻点「翻译」，由 Gemini 译成简体中文')),
+      srow('search', loc('Finding lyrics', '找歌词'), loc("When a title doesn't match, Gemini looks up its original release name", '歌名对不上时，Gemini 会查原版发行名来找歌词')),
+    ];
+    const sources = [
+      srow('drag_handle', loc('QQ Music', 'QQ 音乐'), ''),
+      srow('drag_handle', loc('NetEase', '网易云'), ''),
+      srow('drag_handle', 'LRCLIB', ''),
+    ];
+    const sing = [
+      srow('mic', 'Lyra Sing', loc('Not downloaded (4.1 MB)', '尚未下载（约 4.1 MB）'), {
+        sub2: loc('Uses GPU acceleration', '使用 GPU 加速'),
+        trail: `<button type="button" class="s-pillbtn">${loc('Download', '下载')}</button>`,
+      }),
+    ];
+    return `${sHead(loc('Lyrics', '歌词'))}<div class="s-plain">${aiRows.join('')}</div>${sgroup(loc('Lyrics source order', '歌词源顺序'), sources)}${sgroup(loc('Sing', '唱歌'), sing)}`;
+  }
   if (page === 'sync') {
     return `${sHead('Sync and backups')}${sgroup('', [srow('devices', 'Cloud sync', 'On<br>Synced 5 min ago'), srow('reviews', 'NeoDB', 'Sync album ratings and reviews'), srow('playlist', 'Playlist cloud backup', '')])}`;
   }

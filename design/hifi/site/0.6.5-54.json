@@ -1,0 +1,10 @@
+{
+  "about": "Changelog figure for Yoin 0.6.5 (Android 54) on yoin-site (public/changelog.html, section v0-6-5-android-54). New Lyrics source order group in Settings › Lyrics.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.5-54",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "lyrics-order", "page": "settings", "state": "page=lyrics" }
+  ]
+}

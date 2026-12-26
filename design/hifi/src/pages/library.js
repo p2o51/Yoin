@@ -7,7 +7,8 @@
 const LIB_CTL = [
   { key: 'view', label: 'View', options: [['all', 'All'], ['inbox', 'Inbox'], ['playlists', 'Playlists'], ['artists', 'Artists'], ['albums', 'Albums'], ['songs', 'Songs'], ['favorites', 'Favorites']], def: 'all' },
   { key: 'layout', label: 'Layout', options: [['grid', 'Grid'], ['list', 'List']], def: 'grid' },
-  { key: 'ver', label: 'Version', options: [['now', 'Now'], ['52', 'Before 0.6.5 (53)'], ['51', 'Before 0.6.5 (52)'], ['50', 'Before 0.6.5 (51)'], ['49', 'Before 0.6.5 (50)'], ['47', 'Before 0.6.5 (48)']], def: 'now' },
+  { key: 'ver', label: 'Version', options: [['now', 'Now'], ['54', 'Before 0.6.5 (55)'], ['52', 'Before 0.6.5 (53)'], ['51', 'Before 0.6.5 (52)'], ['50', 'Before 0.6.5 (51)'], ['49', 'Before 0.6.5 (50)'], ['47', 'Before 0.6.5 (48)']], def: 'now' },
+  { key: 'inbox', label: 'Inbox overlay', options: [['wall', 'Wall'], ['card', 'Song card'], ['menu', 'Long-press menu']], def: 'wall' },
   { key: 'sort', label: 'Sort menu', options: [['closed', 'Closed'], ['open', 'Open']], def: 'closed' },
   { key: 'scroller', label: 'Fast scroller', options: [['off', 'Hidden'], ['rest', 'Shown'], ['held', 'Dragging']], def: 'off' },
   { key: 'search', label: 'Search', options: [['off', 'Off'], ['on', '"Harbor"']], def: 'off' },
@@ -37,7 +38,7 @@ function libView(st, size, W) {
 }
 function libScreen(st, size, W, cls) {
   const sc = st.scroller !== 'off' && ['all', 'artists', 'albums'].includes(st.view) ? fastScroller(st.scroller === 'held', cls === 'compact' ? 330 : 300) : '';
-  const [inbox, add] = st.view === 'inbox' ? inboxPane(libVer(st), cls !== 'compact') : [];
+  const [inbox, add] = st.view === 'inbox' ? inboxPane(libVer(st), cls !== 'compact', st.inbox) : [];
   const fab = st.view === 'playlists' ? `<div class="lib-fab">${ic('add', 24)}${loc('New playlist', '新建播放列表')}</div>` : add || '';
   return `<div class="lib">${libHeader(cls, st.view, libVer(st))}<div class="lib-body ${inbox ? 'ibx' : ''}">${inbox || libView(st, size, W)}</div>${sc}${fab}</div>`;
 }
@@ -59,6 +60,8 @@ function renderLib(st, size) {
     return `${paneSplit(libScreen(st, size, 600, 'medium'), albumPane('harbor', { W: 656 }))}${barDissolve(size)}${detailBar(size, { mode: 'shell', playing: { k: NOW_PLAYING.k, s: NOW_PLAYING.s }, title: NOW_PLAYING.t })}`;
   }
   if (open) return `${albumPane('harbor', { W: size.w })}${barDissolve(size)}${detailBar(size, { playing: { k: NOW_PLAYING.k, s: NOW_PLAYING.s }, title: NOW_PLAYING.t })}`;
-  return `${libScreen(st, size, size.w, size.cls)}${barDissolve(size)}${bottomBar({ size, active: 'library', ...(CAT.real ? { playing: CAT.slowtide, title: CAT.slowtide.t } : { playing: CAT.yehang, title: '灯塔' }) })}`;
+  const v3 = st.view === 'inbox' && libVer(st) >= 55;
+  const overBar = v3 && st.inbox === 'menu' ? inboxMenuOverlay() : v3 && st.inbox === 'card' ? inboxCardOverlay() : '';
+  return `${libScreen(st, size, size.w, size.cls)}${barDissolve(size)}${bottomBar({ size, active: 'library', ...(CAT.real ? { playing: NOW_PLAYING, title: NOW_PLAYING.t } : { playing: CAT.yehang, title: '灯塔' }) })}${overBar}`;
 }
 Proto.init({ title: 'Library', controls: LIB_CTL, scheme: (st) => (st.detail !== 'none' ? 'harbor' : CAT.real ? 'weyes' : 'yehang'), render: renderLib, shelves: true, after: (dev, st) => { dev.dataset.names = longNames(libVer(st)); libSettleChips(dev); } });
