@@ -7,7 +7,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
-import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,7 +43,7 @@ class LyricsSearchAnchorTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             YoinTheme {
-                search = rememberSearchBarState()
+                search = rememberContainedSearchBarState()
                 scope = rememberCoroutineScope()
                 var open by remember { mutableStateOf(false) }
                 val density = androidx.compose.ui.platform.LocalDensity.current.density

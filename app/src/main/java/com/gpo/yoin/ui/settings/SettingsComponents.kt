@@ -281,12 +281,16 @@ private fun SettingsSegment(
     }
 }
 
-/** The group label on its own, for groups whose body isn't segments (e.g. a full-bleed card row). */
+/**
+ * The group label on its own, for groups whose body isn't segments (e.g. a full-bleed card row). [mark]: a small sign
+ * right after the title.
+ */
 @Composable
 internal fun SettingsGroupLabel(
     title: String,
     modifier: Modifier = Modifier,
     trailingLabel: String? = null,
+    mark: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -301,9 +305,10 @@ internal fun SettingsGroupLabel(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier
-                .weight(1f)
+                .weight(1f, fill = mark == null)
                 .semantics { heading() },
         )
+        mark?.invoke()
         if (trailingLabel != null) {
             Text(
                 text = trailingLabel,

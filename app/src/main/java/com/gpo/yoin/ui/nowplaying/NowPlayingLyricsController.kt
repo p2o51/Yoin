@@ -303,6 +303,7 @@ internal class NowPlayingLyricsController(
                 query = query,
                 loading = false,
                 providers = emptyList(),
+                resultsQuery = null,
                 errorMessage = null,
                 searchFailed = false,
             )
@@ -338,7 +339,7 @@ internal class NowPlayingLyricsController(
                     found = sections.map { it.toUi() }
                     val state = _lyricsSearchState.value
                     // An edit since doesn't stop this search (a newer one cancels it): what it found shows.
-                    if (state.isOpen) _lyricsSearchState.value = state.copy(providers = found)
+                    if (state.isOpen) _lyricsSearchState.value = state.copy(providers = found, resultsQuery = trimmed)
                 }
             val sourcesFailed = found.count { it.errorMessage != null }
             if (failed || sourcesFailed > 0) searchedLyricsQuery = null
@@ -350,6 +351,7 @@ internal class NowPlayingLyricsController(
                 nothingAnswered && !typing -> state.copy(
                     loading = false,
                     providers = emptyList(),
+                    resultsQuery = null,
                     errorMessage = UiText.Res(R.string.np_msg_couldnt_search),
                     searchFailed = true,
                 )

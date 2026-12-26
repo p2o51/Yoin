@@ -4,14 +4,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import com.gpo.yoin.R
+import com.gpo.yoin.data.lyrics.LyricsCachePolicy
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
@@ -29,7 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** YOI-159: a song on the user's own lyrics pick has a way back to its automatic lyrics in the search list. */
+/** YOI-159: the lyrics search list: the way back to the automatic lyrics, the source in use, a source's other rows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
 class LyricsSearchRestoreRowTest {
@@ -123,21 +128,42 @@ class LyricsSearchRestoreRowTest {
         state = state.copy(providers = results, providerInUse = "netease")
         show()
 
-        rule.onNodeWithText("NetEase").assertIsSelected()
-        rule.onNodeWithText("QQ Music").assert(isSelected().not())
+        rule.onNodeWithText("NetEase").assert(inUse)
+        rule.onNodeWithText("QQ Music").assert(inUse.not())
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h1600dp")
+    fun should_markNoSource_when_theLyricsComeFromNoneOfThem() {
+        state = state.copy(providers = results)
+        show()
+
+        // None at all, text the user pasted, the server's own.
+        for (source in listOf(null, LyricsCachePolicy.MANUAL_PROVIDER, "subsonic")) {
+            rule.runOnIdle { state = state.copy(providerInUse = source) }
+            rule.onNodeWithText("QQ Music").assertExists()
+            rule.onAllNodes(inUse).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun should_showItsLoaderInTheRow_when_aResultIsApplied() {
+        state = state.copy(providers = results)
+        show()
+        rule.onAllNodes(loader, useUnmergedTree = true).assertCountEquals(0)
+
+        rule.runOnIdle { state = state.copy(applyingCandidateKey = "qq:1") }
+        rule.waitForIdle()
+
+        rule.onAllNodes(loader, useUnmergedTree = true).assertCountEquals(1)
+        rule.onNode(loader and hasAnyAncestor(hasAnyDescendant(hasText("Take 1"))), useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithText("Take 2").onFirst().assertIsNotEnabled()
     }
 
     @Test
     @Config(qualifiers = "w400dp-h1600dp")
     fun should_openTheRestOfOneSourceInPlace_when_tappingMore() {
-        state = state.copy(
-            providers = listOf("qq", "netease").map { provider ->
-                LyricsSearchProviderUi(
-                    provider,
-                    List(4) { LyricsSearchResultUi(provider, "$it", "$provider $it", "Night Band") },
-                )
-            } + LyricsSearchProviderUi("lrclib", List(3) { LyricsSearchResultUi("lrclib", "$it", "l$it", "") }),
-        )
+        state = state.copy(providers = longSources())
         show()
         rule.onNodeWithText("qq 3").assertDoesNotExist()
         rule.onAllNodesWithText("More").assertCountEquals(2)
@@ -147,13 +173,35 @@ class LyricsSearchRestoreRowTest {
 
         rule.onNodeWithText("qq 3").assertExists()
         rule.onNodeWithText("netease 3").assertDoesNotExist()
+        rule.onAllNodesWithText("More").assertCountEquals(1)
+    }
 
-        // A new search is short again.
-        val found = state.providers
-        rule.runOnIdle { state = state.copy(providers = found.map { it.copy(results = emptyList()) }) }
+    @Test
+    @Config(qualifiers = "w400dp-h1600dp")
+    fun should_showEverySourceShortAgain_when_anotherSearchAnswers() {
+        state = state.copy(providers = longSources(), resultsQuery = "Harbour Lights")
+        show()
+        rule.onAllNodesWithText("More").onFirst().performClick()
         rule.waitForIdle()
-        rule.runOnIdle { state = state.copy(providers = found) }
+
+        // While the new search looks, what the last one found stays as it was left.
+        rule.runOnIdle { state = state.copy(query = "Harbour", loading = true) }
+        rule.waitForIdle()
+        rule.onNodeWithText("qq 3").assertExists()
+
+        // Its rows take the place of the old ones: the list is never empty in between.
+        rule.runOnIdle { state = state.copy(providers = longSources(), resultsQuery = "Harbour") }
+        rule.waitForIdle()
         rule.onNodeWithText("qq 3").assertDoesNotExist()
+        rule.onAllNodesWithText("More").assertCountEquals(2)
+    }
+
+    /** Two sources with more than shows at first, one without. */
+    private fun longSources() = listOf("qq" to 4, "netease" to 4, "lrclib" to 3).map { (provider, count) ->
+        LyricsSearchProviderUi(
+            provider,
+            List(count) { LyricsSearchResultUi(provider, "$it", "$provider $it", "Night Band") },
+        )
     }
 
     private fun show() {
@@ -174,5 +222,7 @@ class LyricsSearchRestoreRowTest {
 
     private companion object {
         const val ROW = "Use automatic lyrics"
+        val inUse = hasStateDescription("In use")
+        val loader = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
     }
 }

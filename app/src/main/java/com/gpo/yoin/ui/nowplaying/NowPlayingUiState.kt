@@ -161,6 +161,8 @@ data class LyricsSearchState(
     val loading: Boolean = false,
     val applyingCandidateKey: String? = null,
     val providers: List<LyricsSearchProviderUi> = emptyList(),
+    /** The words [providers]' results were found for; [query] runs ahead of it until the next answer. Null: no results. */
+    val resultsQuery: String? = null,
     val errorMessage: UiText? = null,
     /** [errorMessage] is the search's own, which can be tried again. */
     val searchFailed: Boolean = false,
