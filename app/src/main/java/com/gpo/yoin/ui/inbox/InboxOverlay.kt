@@ -209,8 +209,8 @@ private fun InboxInTheAir(node: InboxWallNode, stage: InboxStage) {
 
 // ── Undo ────────────────────────────────────────────────────────────────────────────────────────────
 
-/** What can be taken back for a few seconds: the entry that left, added to the Library or archived. */
-data class InboxUndoUi(val id: String, val row: InboxRowUi, val added: Boolean, val serial: Long = 0)
+/** What can be taken back for a few seconds: the entry that left, added to the Library, archived or [deleted]. */
+data class InboxUndoUi(val id: String, val row: InboxRowUi, val added: Boolean, val serial: Long = 0, val deleted: Boolean = false)
 
 /**
  * The last piece that left, beside the add button, to call back: it slides out from behind the button with the cover
@@ -248,7 +248,13 @@ internal fun InboxUndoPill(
     val squeeze = remember { Animatable(0f) }
     LaunchedEffect(pressed) { squeeze.to(if (pressed) 1f else 0f, springs.quick) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val gone = stringResource(if (now.added) R.string.inbox_added_to_library else R.string.inbox_archived)
+    val gone = stringResource(
+        when {
+            now.added -> R.string.inbox_added_to_library
+            now.deleted -> R.string.np_note_deleted
+            else -> R.string.inbox_archived
+        },
+    )
     val label = stringResource(R.string.inbox_card_undo)
     val corner = with(LocalDensity.current) { InboxCoverCorner.toPx() }
     val cover = remember { arrayOfNulls<LayoutCoordinates>(1) }

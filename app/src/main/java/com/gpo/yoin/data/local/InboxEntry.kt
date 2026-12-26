@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.Flow
  * A row outlives its time in the list: [state] says whether it is still listed ([STATE_INBOX]), went to a
  * library ([STATE_LIBRARY]), rolled off the bottom of a full Inbox ([STATE_EVICTED]), was archived on the
  * unlimited Inbox ([STATE_ARCHIVED]: kept, shown under 已归档 and found by search) or archived on the free one
- * ([STATE_DISCARDED]: gone for good from the listener's view, kept only as a date for 回响). [addedAt] (when it was
+ * ([STATE_DISCARDED]: gone for good from the listener's view, kept only as a date for 回响). One deleted by hand
+ * ([STATE_DELETED]) is a row only until its Undo is over. [addedAt] (when it was
  * first found) stays put, so 回响 / Echoes can say "N years ago today · you found"; [listedAt] is its place in the
  * list, newest first, and moves to now when the same thing is added again.
  */
@@ -75,6 +76,7 @@ data class InboxEntryRow(
         const val STATE_EVICTED = "evicted"
         const val STATE_ARCHIVED = "archived"
         const val STATE_DISCARDED = "discarded"
+        const val STATE_DELETED = "deleted"
     }
 }
 
@@ -164,6 +166,9 @@ interface InboxDao {
 
     @Query("UPDATE inbox_entries SET state = :state, updatedAt = :now WHERE id = :id")
     suspend fun setState(id: String, state: String, now: Long)
+
+    @Query("SELECT id FROM inbox_entries WHERE state = 'deleted'")
+    suspend fun deletedIds(): List<String>
 
     @Query("DELETE FROM inbox_entries WHERE id = :id")
     suspend fun delete(id: String)

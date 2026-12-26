@@ -103,9 +103,9 @@ internal fun playlistStrip(state: InboxPlaylistPageState.Content): List<Float> {
         when {
             position in found -> 1f
             position in missing -> 0f
+            position in state.removed -> null
             position >= state.checkedCount -> 0f
             running -> 0.5f
-            // Taken out by hand.
             else -> null
         }
     }
@@ -216,7 +216,9 @@ internal fun PlaylistHead(
 /** How much of the list the account has: a mark for each song, tall once it is found, and the count in words. */
 @Composable
 private fun PlaylistFound(state: InboxPlaylistPageState.Content, ink: Color, ground: Color, onContinueMatching: () -> Unit) {
-    val strip = remember(state.matched, state.unmatched, state.checkedCount, state.totalTracks, state.activeProgress != null) { playlistStrip(state) }
+    val strip = remember(state.matched, state.unmatched, state.removed, state.checkedCount, state.totalTracks, state.activeProgress != null) {
+        playlistStrip(state)
+    }
     if (strip.isEmpty()) return
     val active = state.activeProgress
     val count = if (active != null) {

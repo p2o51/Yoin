@@ -255,6 +255,49 @@ internal fun LibraryEntityMenuBody(
     // The Tips demo's: names a row for its touch.
     rowModifier: (EntityRow) -> Modifier = { Modifier },
 ) {
+    EntityMenuColumn(
+        title = title,
+        subtitle = subtitle,
+        groups = listOf(rows, lastRows),
+        onRowClick = onRowClick,
+        modifier = modifier,
+        rowModifier = rowModifier,
+    ) {
+        if (target is LibraryEntityMenuTarget.BlendTarget) {
+            BlendCoverCollage(
+                coverRefs = target.blend.coverRefs,
+                resolver = target.slot.covers,
+                size = 56.dp,
+                title = target.blend.title,
+            )
+        } else {
+            ExpressiveMediaArtwork(
+                model = target.coverUrl,
+                contentDescription = null,
+                modifier = Modifier.size(56.dp),
+                shape = if (target is LibraryEntityMenuTarget.ArtistTarget) CircleShape else YoinArtworkShapes.Thumb,
+                fallbackIcon = when (target) {
+                    is LibraryEntityMenuTarget.ArtistTarget -> YoinSymbols.Artist
+                    is LibraryEntityMenuTarget.PlaylistTarget -> YoinSymbols.Playlist
+                    else -> YoinSymbols.Album
+                },
+                tonalElevation = 0.dp,
+            )
+        }
+    }
+}
+
+/** A long-press sheet's content, whatever was held: its [cover] and names, then its rows in [groups]. */
+@Composable
+internal fun EntityMenuColumn(
+    title: String,
+    subtitle: String?,
+    groups: List<List<EntityRow>>,
+    onRowClick: (EntityRow) -> Unit,
+    modifier: Modifier = Modifier,
+    rowModifier: (EntityRow) -> Modifier = { Modifier },
+    cover: @Composable () -> Unit,
+) {
     val scroll = rememberScrollState()
     Column(
         // A landscape phone is shorter than the rows.
@@ -265,27 +308,7 @@ internal fun LibraryEntityMenuBody(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (target is LibraryEntityMenuTarget.BlendTarget) {
-                BlendCoverCollage(
-                    coverRefs = target.blend.coverRefs,
-                    resolver = target.slot.covers,
-                    size = 56.dp,
-                    title = target.blend.title,
-                )
-            } else {
-                ExpressiveMediaArtwork(
-                    model = target.coverUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(56.dp),
-                    shape = if (target is LibraryEntityMenuTarget.ArtistTarget) CircleShape else YoinArtworkShapes.Thumb,
-                    fallbackIcon = when (target) {
-                        is LibraryEntityMenuTarget.ArtistTarget -> YoinSymbols.Artist
-                        is LibraryEntityMenuTarget.PlaylistTarget -> YoinSymbols.Playlist
-                        else -> YoinSymbols.Album
-                    },
-                    tonalElevation = 0.dp,
-                )
-            }
+            cover()
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 // The sheet's album / artist / playlist and its byline scroll rather than ending in "…" (YOI-71).
@@ -306,7 +329,7 @@ internal fun LibraryEntityMenuBody(
                 }
             }
         }
-        for (group in listOf(rows, lastRows)) {
+        for (group in groups) {
             if (group.isEmpty()) continue
             TrackMenuGroup(count = group.size) { index, shape ->
                 val row = group[index]

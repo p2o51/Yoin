@@ -10,9 +10,12 @@ import com.gpo.yoin.data.model.PlaybackHandle
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.openin.SharedPlaylist
+import com.gpo.yoin.data.openin.SharedPlaylistTrack
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.testProfile
 import com.gpo.yoin.ui.common.AppNotice
@@ -570,5 +573,40 @@ class InboxTemporarySourceTest {
             """.trimIndent()
             return NavidromeShareReader.Page(200, html)
         }
+    }
+
+    @Test
+    fun should_deleteTheCopyAndEverythingElse_when_theEntryIsDeleted() = runBlocking {
+        val files = files(InboxAudioTags(picture = byteArrayOf(9)))
+        val inbox = InboxCoordinator(
+            scope = scope,
+            repository = repository,
+            accounts = object : InboxAccounts {
+                override suspend fun profiles(): List<Profile> = emptyList()
+                override fun activeProfileId(): String? = null
+                override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = null
+            },
+            matcher = InboxMatcher(),
+            writer = InboxLibraryWriter { _, _, _ -> Result.success(Unit) },
+            dropFiles = { files.sweep() },
+        )
+        val kept = files.import(audio("a.ogg"), appName = null) as InboxAudioFiles.Imported.Kept
+        val dir = File(repository.original(kept.entryId)!!.filePath!!).parentFile!!
+        repository.savePlaylist(
+            kept.entryId,
+            SharedPlaylist(YoinMusicLinkService.NetEaseMusic, "List", null, null, null, 1, listOf(SharedPlaylistTrack("Alpha", listOf("A"), null, 210))),
+        )
+        repository.savePlaylistMatch(InboxPlaylistMatch(kept.entryId, "nd", MediaId.PROVIDER_SUBSONIC, 1, 1, emptyList(), completed = true, updatedAt = 0))
+
+        inbox.delete(kept.entryId)
+        assertEquals("there for the Undo", 2, dir.listFiles()!!.size)
+        inbox.purge(kept.entryId).join()
+
+        assertEquals(0, dir.listFiles()!!.size)
+        val dao = database.inboxDao()
+        assertNull(dao.byId(kept.entryId))
+        assertNull(dao.original(kept.entryId))
+        assertNull(dao.playlist(kept.entryId))
+        assertTrue(dao.playlistMatches(kept.entryId).isEmpty())
     }
 }

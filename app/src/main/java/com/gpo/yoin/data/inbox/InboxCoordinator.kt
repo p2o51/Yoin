@@ -51,6 +51,8 @@ class InboxCoordinator(
     private val held: InboxHeldStore = InboxHeldStore.None,
     /** Where [held] is read and written. */
     private val disk: CoroutineDispatcher = Dispatchers.IO,
+    /** Deletes the pictures and audio files whose entries are gone. */
+    private val dropFiles: suspend () -> Unit = {},
 ) {
     private val _searching = MutableStateFlow<Set<InboxSearchKey>>(emptySet())
 
@@ -64,7 +66,10 @@ class InboxCoordinator(
 
     val items: Flow<List<InboxItem>> get() = repository.items
 
-    /** Entries a process that ended was still holding back ([addWithUndo]): never written, so back in the list. */
+    /**
+     * What a process that ended left: entries it was still holding back ([addWithUndo]) were never written, so they are
+     * back in the list; deleted ones still in their Undo go for good.
+     */
     private val leftovers: Job? = if (held === InboxHeldStore.None) {
         null
     } else {
@@ -73,6 +78,7 @@ class InboxCoordinator(
                 if (repository.entry(id) != null) repository.restore(id)
                 withContext(disk) { held.drop(id) }
             }
+            if (repository.deletedIds().count { repository.purge(it) } > 0) dropFiles()
         }
     }
 
@@ -392,6 +398,17 @@ class InboxCoordinator(
         if (!result.kept) matchMissing(result.entryId)
         Unit
     }
+
+    /** Deletes [entryId] ([InboxRepository.delete]); gone for good at [purge]. Null when it wasn't listed. */
+    suspend fun delete(entryId: String): InboxDeleteResult? = outlivingThePage {
+        leftovers?.join()
+        repository.delete(entryId)
+    }
+
+    suspend fun undoDelete(result: InboxDeleteResult) = outlivingThePage { repository.undoDelete(result) }
+
+    /** The delete's Undo is over: all that was kept for [entryId] goes, its files with it. */
+    fun purge(entryId: String): Job = scope.launch { if (repository.purge(entryId)) dropFiles() }
 
     suspend fun unarchive(entryId: String) = outlivingThePage {
         repository.unarchive(entryId)

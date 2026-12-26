@@ -89,6 +89,40 @@ class InboxRepository(
         evictOverflow(clock())
     }
 
+    /**
+     * Deletes [id]: off the list now, and gone with everything kept for it once [purge]d. Until then the row stands as
+     * it was, for [undoDelete]. Null when it wasn't listed.
+     */
+    suspend fun delete(id: String): InboxDeleteResult? = database.withTransaction {
+        val row = dao.byId(id)?.takeIf { it.state == InboxEntryRow.STATE_INBOX } ?: return@withTransaction null
+        dao.setState(id, InboxEntryRow.STATE_DELETED, clock())
+        InboxDeleteResult(id, row)
+    }
+
+    /** The delete undone: the entry back where it was in the list (the cap applied again). */
+    suspend fun undoDelete(result: InboxDeleteResult) = database.withTransaction {
+        if (dao.byId(result.entryId)?.state != InboxEntryRow.STATE_DELETED) return@withTransaction
+        dao.upsert(result.previous)
+        evictOverflow(clock())
+    }
+
+    /**
+     * A deleted entry's rows go: what was found for it, its songs and it itself. Its picture's and its audio's own rows
+     * name their files, so they go with those ([com.gpo.yoin.data.inbox.image.InboxImages.sweep],
+     * [InboxAudioFiles.sweep]), at once now that the entry is gone. False when it isn't deleted (added again meanwhile).
+     */
+    suspend fun purge(id: String): Boolean = database.withTransaction {
+        if (dao.byId(id)?.state != InboxEntryRow.STATE_DELETED) return@withTransaction false
+        dao.deleteMatches(id)
+        dao.deletePlaylist(id)
+        dao.deletePlaylistMatches(id)
+        dao.delete(id)
+        true
+    }
+
+    /** The entries deleted and not [purge]d yet. */
+    suspend fun deletedIds(): List<String> = dao.deletedIds()
+
     /** An archived entry back on top of the list (the unlimited Inbox's 已归档 and search). */
     suspend fun unarchive(id: String) = database.withTransaction {
         val row = dao.byId(id)?.takeIf { it.state == InboxEntryRow.STATE_ARCHIVED } ?: return@withTransaction
@@ -391,9 +425,18 @@ class InboxRepository(
     suspend fun playlistMatch(entryId: String, profileId: String): InboxPlaylistMatch? =
         dao.playlistMatch(entryId, profileId)?.let(InboxPlaylistMatchCodec::fromRow)
 
-    suspend fun savePlaylistMatch(match: InboxPlaylistMatch) {
-        if (dao.byId(match.entryId) == null) return
-        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(match))
+    /**
+     * Keeps what a run found, with the songs replaced or taken out by hand meanwhile as they are now. Returns it as
+     * kept; null when there is no such entry any more.
+     */
+    suspend fun savePlaylistMatch(match: InboxPlaylistMatch): InboxPlaylistMatch? = database.withTransaction {
+        if (dao.byId(match.entryId) == null) return@withTransaction null
+        val byHand = playlistMatch(match.entryId, match.profileId)?.tracks.orEmpty()
+            .filter { it.isRemoved || it.status == InboxPlaylistTrackMatch.STATUS_PICKED }
+            .associateBy { it.position }
+        val kept = match.copy(tracks = (match.tracks.associateBy { it.position } + byHand).values.sortedBy { it.position })
+        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(kept))
+        kept
     }
 
     /** Replaces the song at [position] for [profileId] with a manually searched [track]. */
@@ -673,7 +716,8 @@ class InboxRepository(
     }
 
     suspend fun undo(result: InboxAddResult) = database.withTransaction {
-        if (result.created) {
+        // Deleted just before it was added again: undone, it is deleted for good.
+        if (result.created || result.previous?.state == InboxEntryRow.STATE_DELETED) {
             dao.deleteMatches(result.entryId)
             dao.deleteOriginal(result.entryId)
             dao.deleteImage(result.entryId)
@@ -694,8 +738,8 @@ class InboxRepository(
         evictOverflow(clock())
     }
 
-    suspend fun saveMatch(entryId: String, profileId: String, match: InboxMatch) {
-        if (dao.byId(entryId) == null) return
+    suspend fun saveMatch(entryId: String, profileId: String, match: InboxMatch) = database.withTransaction {
+        if (dao.byId(entryId) == null) return@withTransaction
         dao.upsertMatch(match.toRow(entryId, profileId, clock()))
     }
 
@@ -720,7 +764,7 @@ class InboxRepository(
      */
     suspend fun findsOn(date: LocalDate, zone: ZoneId): List<InboxFind> {
         val leapFallback = date.monthValue == 2 && date.dayOfMonth == 28 && !date.isLeapYear
-        return dao.all().filter { it.title.isNotBlank() }.mapNotNull { row ->
+        return dao.all().filter { it.title.isNotBlank() && it.state != InboxEntryRow.STATE_DELETED }.mapNotNull { row ->
             val found = Instant.ofEpochMilli(row.addedAt).atZone(zone).toLocalDate()
             val sameDay = found.monthValue == date.monthValue &&
                 (found.dayOfMonth == date.dayOfMonth || (leapFallback && found.dayOfMonth == 29))

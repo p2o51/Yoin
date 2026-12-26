@@ -62,6 +62,7 @@ class InboxViewModelArchiveTest {
     private var source: MusicSource? = null
     private var signedIn = emptyList<Profile>()
     private val queued = mutableListOf<String>()
+    private var dropped = 0
 
     @Before
     fun setUp() {
@@ -96,6 +97,7 @@ class InboxViewModelArchiveTest {
                 writes += id.rawId
                 Result.success(Unit)
             },
+            dropFiles = { dropped++ },
         )
         val vm = InboxViewModel(
             coordinator = coordinator,
@@ -270,5 +272,40 @@ class InboxViewModelArchiveTest {
 
     private companion object {
         const val POLL_MS = 20L
+    }
+
+    @Test
+    fun should_bringItBack_when_aDeleteIsUndone() = runTest {
+        val (vm, repository) = viewModel(backgroundScope)
+        backgroundScope.launch { vm.state.collect {} }
+        val first = repository.add(InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", origin = InboxOrigin.Searched))
+        eventually({ vm.state.value.rows.size }) { it == 1 }
+
+        vm.delete(first.entryId)
+        val undo = eventually({ vm.undo.value }) { it != null }!!
+        assertTrue(undo.deleted)
+        assertFalse(undo.added)
+        eventually({ vm.state.value.rows.size }) { it == 0 }
+        assertFalse("the archive's note is not a delete's", vm.state.value.archiveNote)
+
+        vm.undoLast()
+        eventually({ vm.state.value.rows.size }) { it == 1 }
+        assertEquals(0, dropped)
+    }
+
+    @Test
+    fun should_beGoneWithItsFiles_when_aDeletesUndoIsOver() = runTest {
+        val (vm, repository) = viewModel(backgroundScope)
+        backgroundScope.launch { vm.state.collect {} }
+        val first = repository.add(InboxDraft(InboxKind.Song, "Ajala", "Ezra Collective", origin = InboxOrigin.Searched))
+        eventually({ vm.state.value.rows.size }) { it == 1 }
+
+        vm.delete(first.entryId)
+        eventually({ vm.undo.value }) { it != null }
+        assertEquals("deleted", database.inboxDao().byId(first.entryId)?.state)
+
+        vm.settleUndo()
+        eventually({ dropped }) { it == 1 }
+        assertNull(database.inboxDao().byId(first.entryId))
     }
 }

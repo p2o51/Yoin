@@ -19,6 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -383,5 +384,143 @@ class InboxPlaylistMatcherTest {
         val match = repository.playlistMatch(entryId, "sp")!!
         assertEquals(2, match.foundCount)
         assertEquals(listOf(1), match.unmatchedPositions.map { it.position })
+    }
+
+    // ── 重新搜索 ──
+
+    /** Five songs of which the account had only Alpha: Beta was picked by hand since, Gamma taken out. */
+    private suspend fun TestScope.fiveSongsTwoStillMissing(catalog: MutableList<Track>, matcher: InboxPlaylistMatcher): String {
+        val entryId = addSharedPlaylist(
+            "https://music.163.com/playlist?id=4001",
+            "Grows",
+            listOf("Alpha", "Beta", "Gamma", "Delta", "Epsilon").map { SharedPlaylistTrack(it, listOf("A"), "Album", 210) },
+        )
+        catalog += track(MediaId.PROVIDER_SPOTIFY, "alpha", "Alpha", "A")
+        matcher.enqueue(entryId)
+        eventually { matcher.pendingEntryIds.value.isEmpty() }
+        repository.replacePlaylistTrack(entryId, "sp", MediaId.PROVIDER_SPOTIFY, 1, track(MediaId.PROVIDER_SPOTIFY, "mine", "Beta (mine)", "A"))
+        repository.removePlaylistTrack(entryId, "sp", MediaId.PROVIDER_SPOTIFY, 2)
+        assertEquals(listOf(3, 4), repository.playlistMatch(entryId, "sp")!!.unmatchedPositions.map { it.position })
+        // The account has them all by now.
+        catalog.clear()
+        catalog += listOf("Alpha", "Beta", "Gamma", "Delta", "Epsilon").map { track(MediaId.PROVIDER_SPOTIFY, "new-${it.lowercase()}", it, "A") }
+        return entryId
+    }
+
+    @Test
+    fun should_findWhatTheAccountHasByNow_andKeepTheRest_when_refreshed() = runTest {
+        val catalog = mutableListOf<Track>()
+        val searched = mutableListOf<String>()
+        val matcher = matcherOf(fakeSource(MediaId.PROVIDER_SPOTIFY, catalog) { searched += it })
+        val entryId = fiveSongsTwoStillMissing(catalog, matcher)
+        searched.clear()
+
+        var done: Boolean? = null
+        backgroundScope.launch { done = matcher.refresh(entryId, "sp") }
+        eventually { done != null }
+
+        assertEquals(true, done)
+        assertEquals("only the songs not found are looked for", listOf("Delta A", "Epsilon A"), searched)
+        val match = repository.playlistMatch(entryId, "sp")!!
+        assertEquals(listOf("alpha", "mine", "new-delta", "new-epsilon"), match.playableTracks.map { it.id.rawId })
+        assertEquals(InboxPlaylistTrackMatch.STATUS_PICKED, match.byPosition[1]?.status)
+        assertTrue(match.byPosition[2]!!.isRemoved)
+        assertEquals(5, match.checkedCount)
+        assertTrue(match.completed)
+        assertTrue(match.addsWhole)
+        assertTrue(matcher.pendingEntryIds.value.isEmpty())
+    }
+
+    @Test
+    fun should_loseNothing_when_aRefreshDoesNotGoThrough() = runTest {
+        val catalog = mutableListOf<Track>()
+        var offlineAt: String? = null
+        val matcher = matcherOf(
+            fakeSource(MediaId.PROVIDER_SPOTIFY, catalog) { query ->
+                if (offlineAt != null && offlineAt!! in query) throw java.net.UnknownHostException()
+            },
+        )
+        val entryId = fiveSongsTwoStillMissing(catalog, matcher)
+        val before = repository.playlistMatch(entryId, "sp")!!
+
+        // Offline from the first search: everything as it was.
+        offlineAt = "Delta"
+        var done: Boolean? = null
+        backgroundScope.launch { done = matcher.refresh(entryId, "sp") }
+        eventually { done != null }
+        assertEquals(false, done)
+        assertEquals(before, repository.playlistMatch(entryId, "sp"))
+
+        // Offline half way: what was found till then is kept, the other is still there to look for.
+        offlineAt = "Epsilon"
+        done = null
+        backgroundScope.launch { done = matcher.refresh(entryId, "sp") }
+        eventually { done != null }
+        assertEquals(false, done)
+        val half = repository.playlistMatch(entryId, "sp")!!
+        assertEquals(listOf("alpha", "mine", "new-delta"), half.playableTracks.map { it.id.rawId })
+        assertEquals(listOf(4), half.unmatchedPositions.map { it.position })
+        assertEquals(5, half.checkedCount)
+        assertTrue(half.completed)
+        assertEquals(null, matcher.active.value)
+    }
+
+    @Test
+    fun should_keepThePickMadeMeanwhile_andCountOnlyWhatIsLookedFor_when_refreshing() = runTest {
+        val catalog = mutableListOf<Track>()
+        var gate: CompletableDeferred<Unit>? = null
+        val matcher = matcherOf(fakeSource(MediaId.PROVIDER_SPOTIFY, catalog) { query -> if ("Epsilon" in query) gate?.await() })
+        val entryId = fiveSongsTwoStillMissing(catalog, matcher)
+
+        gate = CompletableDeferred()
+        var done: Boolean? = null
+        backgroundScope.launch { done = matcher.refresh(entryId, "sp") }
+        eventually { matcher.active.value?.done == 1 }
+        val running = matcher.active.value!!
+        assertEquals(2, running.total)
+        assertEquals("the page keeps its rows meanwhile", 5, running.checked)
+
+        repository.replacePlaylistTrack(entryId, "sp", MediaId.PROVIDER_SPOTIFY, 3, track(MediaId.PROVIDER_SPOTIFY, "my-delta", "Delta (mine)", "A"))
+        gate!!.complete(Unit)
+        eventually { done != null }
+        assertEquals(listOf("alpha", "mine", "my-delta", "new-epsilon"), repository.playlistMatch(entryId, "sp")!!.playableTracks.map { it.id.rawId })
+    }
+
+    @Test
+    fun should_goOnWhereARunWasCutShort_when_refreshed() = runTest {
+        val entryId = addSharedPlaylist("https://music.163.com/playlist?id=4002", "Cut", threeSongs)
+        var offline = true
+        val matcher = matcherOf(
+            fakeSource(MediaId.PROVIDER_SPOTIFY, threeFound) { query -> if (offline && "Alpha" !in query) throw java.net.UnknownHostException() },
+        )
+        matcher.enqueue(entryId)
+        eventually { matcher.pendingEntryIds.value.isEmpty() }
+        offline = false
+
+        var done: Boolean? = null
+        backgroundScope.launch { done = matcher.refresh(entryId, "sp") }
+        eventually { done != null }
+
+        assertEquals(3, repository.playlistMatch(entryId, "sp")?.foundCount)
+    }
+
+    @Test
+    fun should_keepNoMatches_when_theEntryIsDeletedDuringARun() = runTest {
+        val entryId = addSharedPlaylist("https://music.163.com/playlist?id=4003", "Gone", threeSongs)
+        val gate = CompletableDeferred<Unit>()
+        var searching = false
+        val matcher = matcherOf(
+            fakeSource(MediaId.PROVIDER_SPOTIFY, threeFound) {
+                searching = true
+                gate.await()
+            },
+        )
+        matcher.enqueue(entryId)
+        eventually { searching }
+        repository.delete(entryId)
+        assertTrue(repository.purge(entryId))
+        gate.complete(Unit)
+        eventually { matcher.pendingEntryIds.value.isEmpty() }
+        assertEquals(null, repository.playlistMatch(entryId, "sp"))
     }
 }
