@@ -50,8 +50,8 @@ final class SpotifyWakeRaceTests: XCTestCase {
         XCTAssertTrue(engine.isPlaying)
     }
 
-    func test_should_keep_the_context_start_off_by_default() {
-        XCTAssertFalse(SpotifyAudioOutput.contextStartEnabled)
+    func test_should_have_the_context_start_on_by_default() {
+        XCTAssertTrue(SpotifyAudioOutput.contextStartEnabled)
     }
 
     func test_should_take_the_start_from_me_player_when_app_remote_stays_silent() {

@@ -13,8 +13,8 @@ YOIN_GOOGLE_IOS_REVERSED_CLIENT_ID = com.googleusercontent.apps.747031130557-i0s
 // (spotifyClientId): Config/Spotify.local.xcconfig, `YOIN_SPOTIFY_CLIENT_ID = …`. Empty without it;
 // Settings › Spotify sets one at runtime either way.
 YOIN_SPOTIFY_CLIENT_ID =
-// Spotify on this iPhone plays the listener's album or playlist itself (YOI-156), not yet run on a real
-// iPhone. A testers' build turns it on: `xcodebuild … YOIN_SPOTIFY_CONTEXT_START=YES`, or that line in
-// Config/Spotify.local.xcconfig.
-YOIN_SPOTIFY_CONTEXT_START = NO
+// Spotify on this iPhone plays the listener's album or playlist itself (YOI-156), on by default. A build
+// turns it off with `xcodebuild … YOIN_SPOTIFY_CONTEXT_START=NO`, or that line in
+// Config/Spotify.local.xcconfig; one launch with `-spotifyContextStart NO`.
+YOIN_SPOTIFY_CONTEXT_START = YES
 #include? "Spotify.local.xcconfig"

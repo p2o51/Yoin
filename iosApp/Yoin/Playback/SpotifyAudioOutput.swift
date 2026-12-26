@@ -637,24 +637,24 @@ final class SpotifyAudioOutput: AudioOutput {
         }
     }
 
-    /// The album / playlist context start on this iPhone (C-F1), and the move onto it after a wake (YOI-156),
-    /// are off until they have run on a real iPhone. (The 0:00 hold on build 11, 2026-11-06 23:03, was the
-    /// wake's: Yoin read Spotify's state 1 ms after the connection, before it had a song, and played over it;
-    /// 1d39ff026.) On with `-spotifyContextStart YES`, or in a build made with
-    /// `YOIN_SPOTIFY_CONTEXT_START=YES` (Config/GoogleSignIn.xcconfig).
+    /// The album / playlist context start on this iPhone (C-F1), and the move onto it after a wake (YOI-156):
+    /// on by default since 2026-12-26. (The 0:00 hold on build 11, 2026-11-06 23:03, was the wake's: Yoin
+    /// read Spotify's state 1 ms after the connection, before it had a song, and played over it; 1d39ff026.)
+    /// Off with `-spotifyContextStart NO`, or in a build made with `YOIN_SPOTIFY_CONTEXT_START=NO`
+    /// (Config/GoogleSignIn.xcconfig): each song is then started alone, with one next song handed over.
     nonisolated static var contextStartEnabled: Bool {
         contextStart(launch: UserDefaults.standard.object(forKey: "spotifyContextStart"),
                      build: Bundle.main.object(forInfoDictionaryKey: "YoinSpotifyContextStart"))
     }
 
-    /// The launch argument wins over the build's setting, off as well as on.
+    /// The launch argument wins over the build's setting, off as well as on; with neither, it is on.
     nonisolated static func contextStart(launch: Any?, build: Any?) -> Bool {
         let on: (Any?) -> Bool? = { value in
             if let b = value as? Bool { return b }
             guard let s = value as? String, !s.isEmpty else { return nil }
             return (s as NSString).boolValue
         }
-        return on(launch) ?? on(build) ?? false
+        return on(launch) ?? on(build) ?? true
     }
 
     // MARK: The listener's album or playlist on this iPhone (YOI-156, SpotifyHandoff)

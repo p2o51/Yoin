@@ -5,8 +5,8 @@ import Foundation
 /// is one song too: after it Spotify goes on through that song's album or its own recommendations. Once
 /// App Remote is connected, `playItem:skipToTrackIndex:` starts the album or playlist at the song.
 ///
-/// The decisions only; SpotifyAudioOutput carries them out. Off unless
-/// `SpotifyAudioOutput.contextStartEnabled`.
+/// The decisions only; SpotifyAudioOutput carries them out, unless `SpotifyAudioOutput.contextStartEnabled`
+/// is turned off.
 enum SpotifyHandoff {
     /// The album or playlist to play, from which of its items.
     struct Move: Equatable, Sendable {

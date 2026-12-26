@@ -462,8 +462,9 @@ final class SpotifyQueueHandoffTests: XCTestCase {
         XCTAssertFalse(SpotifyHandoff.alreadyFollows(spotifys: [], upcoming: ["b"]))
     }
 
-    func test_should_turnOnByLaunchArgumentOrBuild() {
-        XCTAssertFalse(SpotifyAudioOutput.contextStart(launch: nil, build: nil))
+    func test_should_beOn_unlessLaunchArgumentOrBuildTurnsItOff() {
+        XCTAssertTrue(SpotifyAudioOutput.contextStart(launch: nil, build: nil))
+        XCTAssertTrue(SpotifyAudioOutput.contextStart(launch: nil, build: ""))
         XCTAssertFalse(SpotifyAudioOutput.contextStart(launch: nil, build: "NO"))
         XCTAssertTrue(SpotifyAudioOutput.contextStart(launch: nil, build: "YES"))
         XCTAssertTrue(SpotifyAudioOutput.contextStart(launch: "YES", build: "NO"))
