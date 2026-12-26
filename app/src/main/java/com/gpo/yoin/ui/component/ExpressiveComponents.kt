@@ -205,6 +205,8 @@ internal fun ExpressiveMediaArtwork(
     // A playlist's (or Blend's) name: with no artwork, or under a failed one, its letter cover (LetterCover.kt)
     // stands in for [fallbackIcon], which is then drawn only for a name with no letter. Null: the icon alone.
     fallbackName: String? = null,
+    // True once a cover stands here, false when one failed to load: for what is laid over the artwork.
+    onArtworkShown: ((Boolean) -> Unit)? = null,
     // One cover giving way to another crossfades even when the new one is in memory ([ArtworkSwap]).
     fadeCached: Boolean = false,
 ) {
@@ -284,9 +286,15 @@ internal fun ExpressiveMediaArtwork(
                     requestSizePx = requestSizePx,
                     reveal = reveal,
                     direction = revealDirection,
-                    onError = { error -> retry = retry.failed(error) },
+                    onError = { error ->
+                        onArtworkShown?.invoke(false)
+                        retry = retry.failed(error)
+                    },
                     revealFirstLoad = retry.fallbackUnder,
-                    onRevealed = { if (retry.fallbackUnder) retry = retry.revealed() },
+                    onRevealed = {
+                        onArtworkShown?.invoke(true)
+                        if (retry.fallbackUnder) retry = retry.revealed()
+                    },
                     fadeCached = fadeCached,
                 )
             } else if (artworkModel != null) {

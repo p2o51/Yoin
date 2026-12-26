@@ -72,9 +72,8 @@ internal fun MagicSharingDemo(playing: Boolean) {
     val album = DemoAlbums[1]
     val cover = covers[1]
     val density = LocalDensity.current
-    // A tile's two buttons on its top line (ShareElsewhereTiles: 16dp inset, 44dp buttons 6dp apart), from its top-right.
+    // A tile's two buttons at its right edge (ShareElsewhereTiles: 8dp in, 44dp each): Search at the top, Share at the bottom.
     val centrePx = with(density) { TileButtonCentre.toPx() }
-    val searchPx = with(density) { (TileButtonCentre + TileButtonPitch).toPx() }
     val friendsTopPx = with(density) { FriendsGroupTop.toPx() }
 
     var step by remember { mutableIntStateOf(0) }
@@ -157,7 +156,7 @@ internal fun MagicSharingDemo(playing: Boolean) {
             delay(1_400)
             // 3. A tile's Share sends that app's own link.
             step = 2
-            moveTo("shareTile-AppleMusic", fx = 1f, fy = 0f, dx = -centrePx, dy = centrePx)
+            moveTo("shareTile-AppleMusic", fx = 1f, fy = 1f, dx = -centrePx, dy = -centrePx)
             delay(250)
             tap { systemSheet = true }
             delay(500)
@@ -168,7 +167,7 @@ internal fun MagicSharingDemo(playing: Boolean) {
             delay(300)
             // 4. A tile's Search: its results, another one picked.
             step = 3
-            moveTo("shareTile-Spotify", fx = 1f, fy = 0f, dx = -searchPx, dy = centrePx)
+            moveTo("shareTile-Spotify", fx = 1f, fy = 0f, dx = -centrePx, dy = centrePx)
             delay(250)
             tap { repick = YoinMusicLinkService.Spotify }
             delay(1_200)
@@ -464,9 +463,8 @@ private val SheetTop = 24.dp
 /** The panel's share of the screen, as ShareElsewhereActivity gives it. */
 private const val PanelHeight = 0.9f
 
-/** A tile's Share button centre, in from its top-right corner both ways (inset + half a button), and the pitch to Search. */
-private val TileButtonCentre = 38.dp
-private val TileButtonPitch = 50.dp
+/** A tile's button centre, in from its corner both ways (inset + half a button). */
+private val TileButtonCentre = 30.dp
 
 /** Where the friends' apps group comes to rest on the settings page, from its top (its label in view). */
 private val FriendsGroupTop = 174.dp

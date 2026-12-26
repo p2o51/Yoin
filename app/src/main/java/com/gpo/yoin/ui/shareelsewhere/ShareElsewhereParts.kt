@@ -67,6 +67,9 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
 import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
+import com.gpo.yoin.ui.home.WidgetBackdropArtwork
+import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.YoinSearchField
@@ -131,23 +134,21 @@ internal fun ServiceBadge(service: YoinMusicLinkService, modifier: Modifier = Mo
 
 /** "同版 / Same recording": the only emphasised badge, for an ISRC match. */
 @Composable
-internal fun SameRecordingBadge(modifier: Modifier = Modifier, withIcon: Boolean = true) {
+internal fun SameRecordingBadge(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .padding(start = if (withIcon) 6.dp else 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+            .padding(start = 6.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (withIcon) {
-            Icon(
-                YoinSymbols.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(12.dp),
-            )
-            Spacer(Modifier.width(3.dp))
-        }
+        Icon(
+            YoinSymbols.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(Modifier.width(3.dp))
         Text(
             text = stringResource(R.string.share_elsewhere_same_recording),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -233,7 +234,7 @@ internal fun CandidateMeta(
 }
 
 @Composable
-internal fun CandidateArt(candidate: ShareCandidate, size: Dp, modifier: Modifier = Modifier) {
+internal fun CandidateArt(candidate: ShareCandidate, size: Dp, modifier: Modifier = Modifier, onArtworkShown: ((Boolean) -> Unit)? = null) {
     ExpressiveMediaArtwork(
         model = candidate.artworkUrl,
         contentDescription = null,
@@ -245,6 +246,7 @@ internal fun CandidateArt(candidate: ShareCandidate, size: Dp, modifier: Modifie
             ShareKind.Artist -> YoinSymbols.Artist
         },
         tonalElevation = 0.dp,
+        onArtworkShown = onArtworkShown,
     )
 }
 
@@ -315,7 +317,7 @@ internal fun ShareTargetMenu(url: String, actions: ShareElsewhereActions, menu: 
 
 /**
  * The item being shared, pinned at the top as the ruler every candidate is read against: its cover, title,
- * artist / album and length. Quieter than the candidates (smaller cover, no container). A tap turns its lines
+ * artist / album and length (no container). A tap turns its lines
  * into the search field (no keyboard until then, no extra control on the panel).
  */
 @Composable
@@ -349,17 +351,18 @@ internal fun SourceReference(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ExpressiveMediaArtwork(
+        // The song leads the panel, its cover on its kind's backdrop shape as on Home.
+        WidgetBackdropArtwork(
             model = subject.coverUrl,
-            contentDescription = null,
-            modifier = Modifier.size(SourceCoverSize),
-            shape = if (subject.kind == ShareKind.Artist) CircleShape else YoinArtworkShapes.Thumb,
-            fallbackIcon = when (subject.kind) {
-                ShareKind.Track -> YoinSymbols.MusicNote
-                ShareKind.Album -> YoinSymbols.Album
-                ShareKind.Artist -> YoinSymbols.Artist
+            kind = when (subject.kind) {
+                ShareKind.Track -> WidgetShapeKind.Song
+                ShareKind.Album -> WidgetShapeKind.Album
+                ShareKind.Artist -> WidgetShapeKind.Artist
             },
-            tonalElevation = 0.dp,
+            contentDescription = "",
+            extractBackdropColors = true,
+            modifier = Modifier.size(if (LocalYoinWindowInfo.current.isCompactHeight) SourceArtSizeShort else SourceArtSize),
+            letterName = null,
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -405,7 +408,7 @@ private fun SourceLines(subject: ShareSubject, modifier: Modifier = Modifier) {
         // The song being shared scrolls rather than ending in "…" (YOI-71).
         MarqueeText(
             text = subject.title,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
         )
@@ -522,4 +525,8 @@ internal fun ServiceHeader(
     }
 }
 
-internal val SourceCoverSize = 48.dp
+
+private val SourceArtSize = 104.dp
+
+/** On a landscape handset, where the panel's room is the tiles'. */
+private val SourceArtSizeShort = 64.dp

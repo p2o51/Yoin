@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.source
 
 import com.gpo.yoin.data.model.MediaId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +40,12 @@ class ServiceFeatureCatalogTest {
         assertTrue(Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(MediaId.PROVIDER_SPOTIFY).capabilities)
         assertTrue(Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(MediaId.PROVIDER_SUBSONIC).capabilities)
         assertFalse(Capability.PLAYLIST_IMPORT in ServiceFeatureCatalog.forProvider(MediaId.PROVIDER_LOCAL).capabilities)
+    }
+
+    @Test
+    fun should_saveAPlaylistItself_onlyWhereItIsNotInTheLibraryAnyway() {
+        val saves = ServiceFeatureCatalog.entries.filter { Capability.PLAYLIST_SAVE in it.capabilities }.map { it.id }
+        assertEquals(setOf(MediaId.PROVIDER_SPOTIFY, MediaId.PROVIDER_APPLE_MUSIC), saves.toSet())
     }
 
     @Test

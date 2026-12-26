@@ -53,7 +53,7 @@ import org.robolectric.annotation.GraphicsMode
  * Review renders of Share elsewhere (not a check: skipped unless YOIN_RENDER_OUT names a folder): the five
  * scenarios (song, album, artist, versions, slow network, nothing found) in the app-tiles layout, as the sheet sits
  * over a page, into `<YOIN_RENDER_OUT>/tiles-<scenario>-<device>-<theme>-<lang>.png`, the re-pick sheet, and entry-motion frames
- * (`tiles-motion-<ms>ms.png`), keyline overlays (`…-keylines.png`), and the tiles filling in place (`fill-*.png`).
+ * (`tiles-motion-<ms>ms.png`), and the tiles filling in place (`fill-*.png`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*ShareElsewhereRenders*'`
  */
@@ -72,7 +72,6 @@ abstract class ShareElsewhereRenderBase {
         widthDp: Int,
         heightDp: Int,
         scenario: Scenario,
-        keylines: Boolean = false,
         fullHeight: Boolean = false,
     ) {
         val dir = requireOut()
@@ -81,16 +80,14 @@ abstract class ShareElsewhereRenderBase {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalTileKeylines provides keylines) {
-                        SheetFrame(rises = false, fullHeight = fullHeight) { bottom ->
-                            ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
-                        }
+                    SheetFrame(rises = false, fullHeight = fullHeight) { bottom ->
+                        ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                     }
                 }
             }
         }
         settle()
-        save(dir, "tiles-${scenario.key}-$device-$theme-$lang" + (if (keylines) "-keylines" else "") + (if (fullHeight) "-fullheight" else ""))
+        save(dir, "tiles-${scenario.key}-$device-$theme-$lang" + (if (fullHeight) "-fullheight" else ""))
     }
 
     /** A card's 搜索: the re-pick sheet over the panel, for [service] in [scenario]. */
@@ -365,7 +362,7 @@ abstract class ShareElsewhereRenderBase {
     private companion object {
         val StatusBarHeight = 36.dp
         val MOTION_FRAMES = listOf(60L, 140L, 240L, 400L, 700L)
-        val FADE_FRAMES = listOf(0L, 40L, 80L, 120L, 160L, 220L, 300L)
+        val FADE_FRAMES = listOf(0L, 40L, 80L, 120L, 160L, 200L, 260L, 340L, 500L)
     }
 }
 
@@ -411,11 +408,16 @@ class ShareElsewhereRendersFullHeight : ShareElsewhereRenderBase() {
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
-class ShareElsewhereRendersKeylines : ShareElsewhereRenderBase() {
-    @Test fun track() = render("phone", "light", "zh", 412, 915, Scenario.Track, keylines = true)
+@Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi", fontScale = 1.5f)
+class ShareElsewhereRendersPhoneLargeText : ShareElsewhereRenderBase() {
+    @Test fun track() = render("phonelarge", "light", "zh", 412, 915, Scenario.Track)
+}
 
-    @Test fun album() = render("phone", "light", "zh", 412, 915, Scenario.Album, keylines = true)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w915dp-h412dp-land-notnight-xhdpi")
+class ShareElsewhereRendersPhoneLandscape : ShareElsewhereRenderBase() {
+    @Test fun track() = render("phoneland", "light", "zh", 915, 412, Scenario.Track)
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -458,4 +460,11 @@ class ShareElsewhereRendersFillMoments : ShareElsewhereRenderBase() {
 @Config(qualifiers = "zh-rCN-w412dp-h1400dp-notnight-xxhdpi")
 class ShareElsewhereRendersBottom : ShareElsewhereRenderBase() {
     @Test fun moments() = bottom()
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h800dp-notnight-xxhdpi", fontScale = 1.3f)
+class ShareElsewhereRendersNarrowLargeEn : ShareElsewhereRenderBase() {
+    @Test fun track() = render("narrowlarge", "light", "en", 360, 800, Scenario.Track)
 }

@@ -11,6 +11,7 @@ import com.gpo.yoin.data.inbox.InboxOriginalTrack
 import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistTrackMatch
 import com.gpo.yoin.data.inbox.InboxSearchKey
+import com.gpo.yoin.data.inbox.InboxUnsavable
 import com.gpo.yoin.data.inbox.OpenInInbox
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.openin.MusicLinkMetadata
@@ -87,12 +88,12 @@ class InboxRowsTest {
         val pending = entry.copy(id = "e2", title = "", artist = "", origin = InboxOrigin.Shared, originService = "Spotify", linkUrl = url)
         val rows = inboxRows(listOf(InboxItem(playlist, emptyMap()), InboxItem(pending, emptyMap())), profiles, "sp", emptySet()) { null }
 
-        // Not looked for per account: no lines, nothing to add here; the row's end opens it from its link.
+        // Not looked for per account: no lines; the row's end opens it from its link.
         rows.forEach { row ->
             assertTrue(row.accounts.isEmpty())
-            assertFalse(row.canAddHere)
             assertTrue(row.opensFromLink)
         }
+        assertFalse(rows[1].canAddHere)
         assertFalse(rows[0].pending)
         assertTrue(rows[1].pending)
         // A song shared and read is matched as any other.
@@ -149,6 +150,61 @@ class InboxRowsTest {
         // Yoin reads this one's songs itself, whatever account is in use.
         val netease = playlist.copy(linkUrl = "https://music.163.com/playlist?id=19723756")
         assertEquals(InboxPage.Songs, pageOf(netease, "nav"))
+    }
+
+    @Test
+    fun should_takePartInTheSwipe_when_aSpotifyPlaylistsSongsAreKept() {
+        val url = "https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n"
+        val link = entry.copy(kind = InboxKind.Playlist, origin = InboxOrigin.Shared, linkUrl = url)
+        fun row(
+            entry: InboxEntry,
+            active: String,
+            checked: Int = 2,
+            status: String = InboxPlaylistTrackMatch.STATUS_MATCHED,
+            unsavable: Set<InboxUnsavable> = emptySet(),
+        ) = inboxRows(
+            listOf(InboxItem(entry, emptyMap())),
+            profiles,
+            active,
+            emptySet(),
+            playlistMatches = mapOf(
+                entry.id to mapOf(
+                    active to InboxPlaylistMatch(
+                        entry.id, active, "x", checkedCount = checked, totalTracks = 2,
+                        tracks = (0 until checked).map { InboxPlaylistTrackMatch(it, status, trackId = "spotify:$it") },
+                        completed = checked == 2, updatedAt = 0,
+                    ),
+                ),
+            ),
+            unsavable = unsavable,
+        ) { null }.single()
+
+        // On its own service the playlist itself is saved, whatever is known of its songs.
+        val kept = link.copy(songsKept = true)
+        val missing = InboxPlaylistTrackMatch.STATUS_NOT_FOUND
+        for (own in listOf(row(link, "sp"), row(link.copy(title = ""), "sp"), row(kept, "sp"), row(kept, "sp", checked = 1), row(kept, "sp", status = missing))) {
+            assertEquals(InboxPlaylistAdd.Original, own.playlistAdd)
+            assertTrue(own.canAddHere)
+        }
+        // On another, a copy: nothing before its songs are kept.
+        for (other in listOf("nav", "am")) {
+            assertNull(row(link, other).playlistAdd)
+            assertFalse(row(link, other).canAddHere)
+            assertEquals(InboxPlaylistAdd.Whole, row(kept, other).playlistAdd)
+            assertEquals(InboxPlaylistAdd.Review, row(kept, other, checked = 1).playlistAdd)
+            assertEquals(InboxPlaylistAdd.Review, row(kept, other, status = missing).playlistAdd)
+        }
+        // And where the service said it can't save it.
+        val refused = setOf(InboxUnsavable(link.id, "sp"))
+        assertNull(row(link, "sp", unsavable = refused).playlistAdd)
+        assertEquals(InboxPlaylistAdd.Whole, row(kept, "sp", unsavable = refused).playlistAdd)
+        assertEquals(InboxPlaylistAdd.Review, row(kept, "sp", checked = 1, unsavable = refused).playlistAdd)
+
+        // A tap still opens its own page on its service, unless there are songs to look over.
+        assertEquals(InboxPage.Detail(InboxKind.Playlist, "spotify:3cEYpjA9oz9GiPac4AsH4n"), row(link, "sp").page)
+        assertEquals(InboxPage.Detail(InboxKind.Playlist, "spotify:3cEYpjA9oz9GiPac4AsH4n"), row(kept, "sp").page)
+        assertEquals(InboxPage.Songs, row(kept, "sp", checked = 1).page)
+        assertEquals(InboxPage.Songs, row(kept, "nav").page)
     }
 
     @Test

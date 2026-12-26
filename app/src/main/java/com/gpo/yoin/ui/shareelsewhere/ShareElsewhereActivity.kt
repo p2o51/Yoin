@@ -21,15 +21,18 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -44,6 +47,7 @@ import com.gpo.yoin.data.shareelsewhere.shareRegionStorefront
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.component.moving
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -69,6 +73,13 @@ class ShareElsewhereActivity : ComponentActivity() {
             YoinTheme {
                 val state by session.state.collectAsState()
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                val windowInfo = LocalWindowInfo.current
+                // The menu this was opened from goes once the panel is over it.
+                LaunchedEffect(sheetState) {
+                    snapshotFlow { runCatching { sheetState.requireOffset() }.getOrNull() }
+                        .first { it != null && it <= windowInfo.containerSize.height * UP_TOP }
+                    ShareElsewhere.onPanelUp()
+                }
                 var repick by rememberSaveable { mutableStateOf<String?>(null) }
                 val actions = remember(session) {
                     actions(session, state.subject, onRepick = { repick = it.name })
@@ -131,6 +142,7 @@ class ShareElsewhereActivity : ComponentActivity() {
 
     override fun finish() {
         super.finish()
+        ShareElsewhere.onPanelUp()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         } else {
@@ -175,6 +187,9 @@ class ShareElsewhereActivity : ComponentActivity() {
 
     private companion object {
         const val SHEET_HEIGHT = 0.9f
+
+        /** The sheet's top at this share of the window: over a song's menu, with little of its rise left. */
+        const val UP_TOP = 0.3f
     }
 }
 

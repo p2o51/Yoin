@@ -12,12 +12,14 @@ import com.gpo.yoin.data.inbox.InboxDraft
 import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxKnownMatch
+import com.gpo.yoin.data.inbox.InboxLinkPlaylists
 import com.gpo.yoin.data.inbox.InboxMatch
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.InboxPlaylistCutShort
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
+import com.gpo.yoin.data.inbox.InboxUnsavable
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
@@ -95,6 +97,8 @@ class InboxViewModel internal constructor(
     private val openLink: suspend (String) -> OpenInWay? = { null },
     /** Reads the shared links not read yet ([com.gpo.yoin.data.inbox.ShareToInbox.enrichPending]). */
     private val readPendingLinks: () -> Unit = {},
+    /** Reads the songs of the Spotify and Apple Music playlists that lack them ([InboxLinkPlaylists.readDue]). */
+    private val readLinkPlaylists: (List<InboxEntry>, List<Profile>) -> Unit = { _, _ -> },
     /** 听歌识曲, or null in a build without a recognizer (no ShazamKit AAR): never offered then. */
     private val recognition: SongRecognition? = null,
     private val matcher: InboxMatcher = InboxMatcher(),
@@ -151,6 +155,7 @@ class InboxViewModel internal constructor(
         markArchiveNoteSeen = container.inboxEntitlement::markArchiveNoteSeen,
         openLink = container.openInCoordinator::openKeptUrl,
         readPendingLinks = { container.shareToInbox.enrichPending() },
+        readLinkPlaylists = container.inboxLinkPlaylists::readDue,
         recognition = container.songRecognition,
         shareLink = container.shareToInbox::share,
         activePlaylistMatch = container.inboxPlaylistMatcher.active,
@@ -198,13 +203,15 @@ class InboxViewModel internal constructor(
         val matches: Map<String, Map<String, com.gpo.yoin.data.inbox.InboxPlaylistMatch>>,
         val active: InboxPlaylistMatchProgress?,
         val pending: Set<String>,
+        val unsavable: Set<InboxUnsavable>,
     )
 
     private val playlistOverlay: Flow<PlaylistOverlay> = combine(
         coordinator.repository.listedPlaylistMatches,
         activePlaylistMatch,
         pendingPlaylistIds,
-    ) { matches, active, pending -> PlaylistOverlay(matches, active, pending) }
+        coordinator.unsavable,
+    ) { matches, active, pending, unsavable -> PlaylistOverlay(matches, active, pending, unsavable) }
 
     private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxImageRow>>> =
         combine(coordinator.repository.originals, nowPlaying, coordinator.repository.images) { originals, playing, images ->
@@ -225,7 +232,7 @@ class InboxViewModel internal constructor(
         if (items.any { item -> item.entry.matchable && accounts.any { it.id !in item.matches } }) {
             coordinator.matchMissing(items)
         }
-        // Shared NetEase / QQ Music playlists missing matches on any account auto-match in background.
+        // Playlists whose songs are kept missing matches on any account auto-match in background.
         if (accounts.isNotEmpty()) {
             items.forEach { item ->
                 if (item.entry.keepsSongs) {
@@ -239,6 +246,8 @@ class InboxViewModel internal constructor(
         }
         // Links shared in while they couldn't be read (offline): read now, at most once a minute each.
         if (items.any { it.entry.pending }) readPendingLinks()
+        val unread = items.map { it.entry }.filter { it.songsUnread }
+        if (unread.isNotEmpty()) readLinkPlaylists(unread, accounts)
         InboxUiState(
             rows = inboxRows(
                 items = items,
@@ -251,6 +260,7 @@ class InboxViewModel internal constructor(
                 images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
                 faces = emblems,
                 playlistMatches = overlay.matches,
+                unsavable = overlay.unsavable,
             ) { coverUrl(it, active, source) },
             loaded = true,
         )
@@ -400,7 +410,11 @@ class InboxViewModel internal constructor(
         if (row != null && (profileId == null || profileId == activeProfileId.value)) {
             val whole = row.playlistAdd == InboxPlaylistAdd.Whole
             val wait = undoMs() + UNDO_SLACK_MS
-            val held = if (whole) coordinator.addPlaylistWithUndo(id, wait) else coordinator.addWithUndo(id, wait)
+            val held = when (row.playlistAdd) {
+                InboxPlaylistAdd.Original -> coordinator.saveOriginalWithUndo(id, wait)
+                InboxPlaylistAdd.Whole -> coordinator.addPlaylistWithUndo(id, wait)
+                else -> coordinator.addWithUndo(id, wait)
+            }
             offerUndo(row, added = true, Undoing(back = { held.undo() }, stand = held::settle))
             viewModelScope.launch {
                 val failure = held.result.await()?.exceptionOrNull() ?: return@launch
@@ -451,7 +465,10 @@ class InboxViewModel internal constructor(
                 return@launch
             }
             entry.linkUrl?.let { url ->
-                openLink(url)?.let { leftOver(id, it) }
+                openLink(url)?.let { way ->
+                    // Its songs are here: their page rather than its service's.
+                    leftOver(id, if (way is OpenInWay.External && entry.keepsSongs) OpenInWay.SharedPlaylist else way)
+                }
                 return@launch
             }
             val artist = ownArtistId(entry) ?: return@launch

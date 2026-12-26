@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.shareelsewhere.ServiceResult
+import com.gpo.yoin.data.shareelsewhere.ShareElsewhereState
+import com.gpo.yoin.data.shareelsewhere.ShareFailure
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -79,6 +81,58 @@ class RepickMotionTest {
             assertTrue("no jump: $heights", a - b < whole * 0.35f)
         }
     }
+
+    /** Found, searched again, found: the sheet over the keyboard stays where it is, and folds only for less. */
+    @Test
+    fun searching_again_keeps_the_height_of_the_last_answer() {
+        val found = fixtures.filling(setOf(YoinMusicLinkService.AppleMusic), linkReady = true).withRows(5)
+        state = found
+        rule.mainClock.autoAdvance = false
+        show()
+        val from = frames(5).last()
+        state = searching
+        val again = frames(40)
+        assertTrue("still while it searches: $from $again", again.all { abs(it - from) < 0.5f })
+        state = found
+        val back = frames(40)
+        assertTrue("still as the answer comes: $from $back", back.all { abs(it - from) < 0.5f })
+        state = searching
+        frames(40)
+        state = none
+        assertTrue("less folds", frames(60).last() < from - 60f)
+    }
+
+    /** After a line of text the skeleton has its own height: the longer list before it is no longer the last answer. */
+    @Test
+    fun searching_after_nothing_or_a_failure_makes_no_room_for_the_list_before_it() {
+        rule.mainClock.autoAdvance = false
+        show()
+        val skeleton = frames(5).last()
+        val found = fixtures.filling(setOf(YoinMusicLinkService.AppleMusic), linkReady = true).withRows(5)
+        val failed = none.copy(
+            slots = none.slots.map { if (it.service == YoinMusicLinkService.AppleMusic) it.copy(result = ServiceResult.Failed(ShareFailure.Network)) else it },
+        )
+        for (line in listOf(none, failed)) {
+            state = found
+            assertTrue("the list is taller than the skeleton", frames(60).last() > skeleton + 60f)
+            state = searching
+            frames(40)
+            state = line
+            assertTrue("a line of text", frames(60).last() < skeleton - 60f)
+            state = searching
+            val again = frames(60)
+            assertTrue("no higher than the skeleton: $skeleton $again", again.all { it <= skeleton + 0.5f })
+            assertEquals("the skeleton's own height", skeleton, again.last(), 0.5f)
+        }
+    }
+
+    private fun ShareElsewhereState.withRows(count: Int) = copy(
+        slots = slots.map { slot ->
+            val first = (slot.result as? ServiceResult.Found)?.candidates?.first()
+            if (slot.service != YoinMusicLinkService.AppleMusic || first == null) return@map slot
+            slot.copy(result = ServiceResult.Found(List(count) { first.copy(title = "Row $it", url = "https://example.com/$it") }))
+        },
+    )
 
     private fun count(text: String) = rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
 

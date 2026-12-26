@@ -194,6 +194,8 @@ data class InboxEntry(
     val listedAt: Long,
     /** The music link it came from (a share), its canonical URL; null for one searched or scanned. */
     val linkUrl: String? = null,
+    /** Its songs are kept beside it ([InboxPlaylist]). */
+    val songsKept: Boolean = false,
 ) {
     /**
      * Kept from a shared link whose title isn't read yet (offline, a dead page): the row reads "Spotify link ·
@@ -206,11 +208,16 @@ data class InboxEntry(
 
     /**
      * A playlist whose songs Yoin keeps beside it ([InboxPlaylist]) and looks for in each account: a NetEase / QQ
-     * Music playlist read from its link, or a list split from text ([InboxOrigin.Text]).
+     * Music playlist read from its link, or a list split from text ([InboxOrigin.Text]); a Spotify or Apple Music one
+     * once its songs could be read ([InboxLinkPlaylists]).
      */
     val keepsSongs: Boolean
         get() = kind == InboxKind.Playlist && !pending &&
-            (origin == InboxOrigin.Text || InboxPlaylist.readsSongs(linkUrl) || fromNavidromeShare)
+            (songsKept || origin == InboxOrigin.Text || InboxPlaylist.readsSongs(linkUrl) || fromNavidromeShare)
+
+    /** A Spotify or Apple Music playlist kept as its link alone: its songs are still to be asked for. */
+    val songsUnread: Boolean
+        get() = kind == InboxKind.Playlist && !pending && !songsKept && InboxPlaylist.asksAccount(linkUrl)
 
     /** Kept from a Navidrome public share link (Inbox phase 2): it carries the share's own audio. */
     val fromNavidromeShare: Boolean
@@ -304,7 +311,7 @@ object InboxDedupe {
     private val WHITESPACE = Regex("\\s+")
 }
 
-internal fun InboxEntryRow.toEntry(): InboxEntry = InboxEntry(
+internal fun InboxEntryRow.toEntry(songsKept: Boolean = false): InboxEntry = InboxEntry(
     id = id,
     kind = InboxKind.of(kind),
     title = title,
@@ -323,6 +330,7 @@ internal fun InboxEntryRow.toEntry(): InboxEntry = InboxEntry(
     addedAt = addedAt,
     listedAt = listedAt,
     linkUrl = linkUrl,
+    songsKept = songsKept,
 )
 
 internal fun InboxMatchRow.toMatch(): InboxMatch = InboxMatch(

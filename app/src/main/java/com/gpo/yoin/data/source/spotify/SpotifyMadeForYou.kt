@@ -183,15 +183,21 @@ fun List<MadeForYouPlaylist>.forHomeShelf(): List<MadeForYouPlaylist> {
 }
 
 /** Every page of [uri]'s children, at most [max]; the first failure fails the read. */
-suspend fun SpotifyContentBrowser.allChildren(uri: String, max: Int = CONTENT_READ_MAX): Result<List<SpotifyContentItem>> {
+suspend fun SpotifyContentBrowser.allChildren(uri: String, max: Int = CONTENT_READ_MAX): Result<List<SpotifyContentItem>> =
+    childrenUpTo(uri, max).map { it.items }
+
+/** [allChildren] with how many [uri] has in all. */
+private suspend fun SpotifyContentBrowser.childrenUpTo(uri: String, max: Int): Result<SpotifyContentPage> {
     val items = mutableListOf<SpotifyContentItem>()
+    var total = 0
     while (items.size < max) {
         val page = children(uri, CONTENT_PAGE_SIZE, items.size).getOrElse { return Result.failure(it) }
+        total = page.total
         if (page.items.isEmpty()) break
         items += page.items
         if (items.size >= page.total) break
     }
-    return Result.success(items.take(max))
+    return Result.success(SpotifyContentPage(items.take(max), maxOf(total, items.size)))
 }
 
 /** The whole Made For You hub, kept for the playlist page ([SpotifyContentBridge.known]). */
@@ -204,8 +210,8 @@ suspend fun SpotifyContentBrowser.madeForYou(): Result<List<MadeForYouPlaylist>>
  * listed it. Null when App Remote can't read it or it has no songs.
  */
 internal suspend fun SpotifyContentBrowser.spotifyMadePlaylist(rawId: String): Playlist? {
-    val items = allChildren("$PLAYLIST_URI_PREFIX$rawId").getOrNull() ?: return null
-    val tracks = items.mapNotNull { it.toTrack() }
+    val read = childrenUpTo("$PLAYLIST_URI_PREFIX$rawId", CONTENT_READ_MAX).getOrNull() ?: return null
+    val tracks = read.items.mapNotNull { it.toTrack() }
     if (tracks.isEmpty()) return null
     val known = SpotifyContentBridge.known(rawId)
         ?: madeForYou().getOrNull()?.firstOrNull { it.rawId == rawId }
@@ -221,6 +227,7 @@ internal suspend fun SpotifyContentBrowser.spotifyMadePlaylist(rawId: String): P
         canWrite = false,
         comment = known?.subtitle?.takeIf { it.isNotBlank() },
         ownedByMe = false,
+        entryCount = read.total,
     )
 }
 

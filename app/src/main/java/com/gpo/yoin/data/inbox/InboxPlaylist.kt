@@ -4,10 +4,15 @@ import com.gpo.yoin.data.local.InboxPlaylistRow
 import com.gpo.yoin.data.backup.BackupTrack
 import com.gpo.yoin.data.backup.PlaylistBackupContent
 import com.gpo.yoin.data.backup.PlaylistBackupRecord
+import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.data.openin.SharedPlaylist
 import com.gpo.yoin.data.openin.SharedPlaylistReader
 import com.gpo.yoin.data.openin.SharedPlaylistTrack
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import kotlinx.serialization.SerialName
@@ -22,14 +27,25 @@ import kotlinx.serialization.json.Json
  * backup's restore does ([InboxPlaylist.toBackupRecord]).
  */
 
-/** One song of a kept playlist, in playlist order. Explicit @SerialName: the JSON lives in Room. */
+/**
+ * One song of a kept playlist, in playlist order. Explicit @SerialName: the JSON lives in Room. A Spotify or Apple
+ * Music playlist's songs also carry what [com.gpo.yoin.data.openin.SharedPlaylistTrack] says of them there.
+ */
 @Serializable
 data class InboxPlaylistTrack(
     @SerialName("title") val title: String,
     @SerialName("artists") val artists: List<String> = emptyList(),
     @SerialName("album") val album: String? = null,
     @SerialName("durationSec") val durationSec: Int? = null,
-)
+    @SerialName("isrc") val isrc: String? = null,
+    @SerialName("id") val id: String? = null,
+    @SerialName("idProfile") val idProfile: String? = null,
+    @SerialName("coverKey") val coverKey: String? = null,
+) {
+    /** This very song in [profile]'s account, where its id is known there: nothing to look for. */
+    fun idIn(profile: Profile): MediaId? = id?.let(MediaId::parseOrNull)
+        ?.takeIf { it.provider == profile.provider && (idProfile == null || idProfile == profile.id) }
+}
 
 /**
  * The songs kept with Inbox entry [entryId]. [owner] is the playlist's creator, or a program's radio; [totalTracks]
@@ -70,6 +86,7 @@ data class InboxPlaylist(
                     artists = track.artists,
                     album = track.album,
                     durationSec = track.durationSec,
+                    isrc = track.isrc,
                     sourceTrackId = MediaId(PROVIDER, "${entry.id}:$index").toString(),
                 )
             },
@@ -88,6 +105,16 @@ data class InboxPlaylist(
             return SharedPlaylistReader.readsSongs(link)
         }
 
+        /**
+         * Whether an entry kept from [linkUrl] is a playlist whose songs are asked of the listener's account on its
+         * service ([InboxLinkPlaylists]): Spotify, Apple Music. They may not be readable, so the entry is opened from
+         * its link until they are kept ([InboxEntry.songsKept]).
+         */
+        fun asksAccount(linkUrl: String?): Boolean {
+            val link = linkUrl?.let(YoinMusicLinkParser::parse) ?: return false
+            return link.kind == YoinMusicLinkKind.Playlist && OpenInRouting.providerOf(link.service) != null
+        }
+
         /** The placeholder provider of [toBackupRecord]'s ids: a shared playlist's songs, not any account's. */
         const val PROVIDER = "inbox-shared"
     }
@@ -97,6 +124,7 @@ internal object InboxPlaylistCodec {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        explicitNulls = false
     }
     private val TRACKS = ListSerializer(InboxPlaylistTrack.serializer())
 
@@ -160,5 +188,19 @@ internal object InboxPlaylistCodec {
         artists = track.artists,
         album = track.album,
         durationSec = track.durationSec,
+        isrc = track.isrc,
+        id = track.id?.toString(),
+        idProfile = track.idProfile,
+        coverKey = track.coverKey,
     )
+}
+
+/**
+ * The playlist this entry's link names, where [profile] is on its service and can save it to the library as it is
+ * ([Capability.PLAYLIST_SAVE]): the original, its songs read or not.
+ */
+fun InboxEntry.originalOn(profile: Profile): MediaId? {
+    if (kind != InboxKind.Playlist || Capability.PLAYLIST_SAVE !in ServiceFeatureCatalog.forProvider(profile.provider).capabilities) return null
+    val link = linkUrl?.let(YoinMusicLinkParser::parse)?.takeIf { it.kind == YoinMusicLinkKind.Playlist } ?: return null
+    return OpenInRouting.providerOf(link.service)?.takeIf { it == profile.provider }?.let { MediaId(it, link.id) }
 }

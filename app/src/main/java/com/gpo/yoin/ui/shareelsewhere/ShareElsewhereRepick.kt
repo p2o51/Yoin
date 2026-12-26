@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.shareelsewhere
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.runtime.key
 import com.gpo.yoin.data.shareelsewhere.ShareKind
@@ -35,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -59,8 +63,18 @@ import com.gpo.yoin.ui.tips.demoTarget
 /** What stands under the search field. The song on the card is part of it: results on their way out keep their check. */
 private data class RepickBody(val result: ServiceResult, val shownUrl: String?) {
     /** Rows of plates: the skeleton's, or the results in their place. */
-    val plates: Boolean get() = result is ServiceResult.Loading || result is ServiceResult.Found
+    val plates: Boolean get() = result.plateCount > 0
 }
+
+/** How many plates a result shows: the skeleton's, one for each candidate, or none. */
+private val ServiceResult.plateCount: Int
+    get() = when (this) {
+        ServiceResult.Loading -> SkeletonRows
+        is ServiceResult.Found -> candidates.size
+        else -> 0
+    }
+
+private const val SkeletonRows = 3
 
 /**
  * A card's 搜索: re-pick that service's link. The search field holds the words the service was searched with (the
@@ -105,6 +119,12 @@ internal fun RepickContent(
         val reduced = rememberShareReducedMotion()
         // Another service's results are another sheet's: only this one's own answers move.
         key(service) {
+            // The last answer's height, kept while the next one is searched: the sheet stands still over the keyboard
+            // instead of sinking behind it and coming back. Every answer counts, a line of text too: after "nothing
+            // found" the skeleton has only its own height, not that of a longer list before it.
+            val answerHeight = remember { intArrayOf(0) }
+            val answer = remember { Modifier.onSizeChanged { answerHeight[0] = it.height } }
+            val swap = remember { YoinMotion.plateContentSwap() }
             AnimatedContent(
                 targetState = RepickBody(slot.result, state.shown(service)?.url),
                 transitionSpec = {
@@ -121,21 +141,33 @@ internal fun RepickContent(
             ) { body ->
                 val result = body.result
                 val gone = Modifier.leaving(transition.targetState == EnterExitState.PostExit)
+                // From plates to plates, what is on them goes first and the next comes after; a row the next state has
+                // no plate for goes with it.
+                val next = slot.result.plateCount
+                val platesStay = !reduced && next > 0
+                val onPlate = Modifier.animateEnterExit(
+                    enter = if (platesStay) swap.targetContentEnter else EnterTransition.None,
+                    exit = if (platesStay) swap.initialContentExit else ExitTransition.None,
+                )
+                val uncovered = Modifier.animateEnterExit(
+                    enter = EnterTransition.None,
+                    exit = if (platesStay) swap.initialContentExit else ExitTransition.None,
+                )
                 when (result) {
                     ServiceResult.Loading -> Column(
-                        gone.padding(16.dp),
+                        gone.heightIn(min = with(LocalDensity.current) { answerHeight[0].toDp() }).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(SegmentGap),
                     ) {
                         val alpha = skeletonAlpha()
-                        repeat(3) { i ->
+                        repeat(SkeletonRows) { i ->
                             Box(
-                                Modifier
+                                (if (i >= next) uncovered else Modifier)
                                     .fillMaxWidth()
-                                    .clip(settingsSegmentShape(i, 3))
+                                    .clip(settingsSegmentShape(i, SkeletonRows))
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                                     .padding(12.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(onPlate, verticalAlignment = Alignment.CenterVertically) {
                                     SkeletonBlock(width = 44.dp, height = 44.dp, alpha = alpha, shape = com.gpo.yoin.ui.theme.YoinArtworkShapes.Thumb)
                                     Spacer(Modifier.width(14.dp))
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -148,7 +180,7 @@ internal fun RepickContent(
                     }
                     is ServiceResult.Found -> LazyColumn(
                         state = listState,
-                        modifier = gone.heightIn(max = 560.dp).sheetScrollEdge(listState),
+                        modifier = gone.then(answer).heightIn(max = 560.dp).sheetScrollEdge(listState),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottomPadding),
                         verticalArrangement = Arrangement.spacedBy(SegmentGap),
                     ) {
@@ -160,12 +192,13 @@ internal fun RepickContent(
                                 selected = candidate.url == body.shownUrl,
                                 onClick = { onPick(candidate) },
                                 // The Tips demo's touch finds a result by its place.
-                                modifier = Modifier.demoTarget("repickRow$i"),
+                                modifier = (if (i >= next) uncovered else Modifier).demoTarget("repickRow$i"),
+                                contentModifier = onPlate,
                             )
                         }
                     }
                     is ServiceResult.Failed -> Row(
-                        gone.padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
+                        gone.then(answer).padding(start = 24.dp, end = 16.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -182,7 +215,7 @@ internal fun RepickContent(
                         text = stringResource(R.string.share_elsewhere_no_results),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = gone.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
+                        modifier = gone.then(answer).padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp + bottomPadding),
                     )
                 }
             }
@@ -200,6 +233,7 @@ internal fun PickRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
@@ -207,7 +241,7 @@ internal fun PickRow(
         shape = shape,
         modifier = modifier.fillMaxWidth().handPointer(),
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(contentModifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             CandidateArt(candidate, 44.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
