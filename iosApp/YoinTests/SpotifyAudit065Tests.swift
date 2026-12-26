@@ -786,7 +786,8 @@ private final class AuditFakeAppRemoteLink: AppRemoteLink {
         playedURIs.append(uri)
         done(nil)
     }
-    func playContext(_ uri: String, index: Int, _ done: @escaping (Error?) -> Void) { done(nil) }
+    func playContext(_ uri: String, index: Int, while still: @escaping @MainActor () -> Bool,
+                     _ done: @escaping (Error?) -> Void) { done(nil) }
     func resume(_ done: @escaping (Error?) -> Void) { done(nil) }
     func pause(_ done: @escaping (Error?) -> Void) { done(nil) }
     func seek(toMs ms: Int, _ done: @escaping (Error?) -> Void) { done(nil) }
