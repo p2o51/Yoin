@@ -8,7 +8,6 @@
     <string name="share_elsewhere_search_hint">Song, album or artist</string>
     <string name="share_elsewhere_aggregate_title">One link for every app</string>
     <string name="share_elsewhere_aggregate_body">Friends open it in their own app</string>
-    <string name="share_elsewhere_aggregate_unit">apps</string>
     <string name="share_elsewhere_same_recording">Same recording</string>
     <string name="share_elsewhere_via_aggregate">Paired by song.link</string>
     <string name="share_elsewhere_failed">Couldn\'t load</string>
@@ -36,16 +35,11 @@
     <string name="share_elsewhere_edit_hint">Tap the song above to search other words</string>
     <string name="share_elsewhere_other_version">Other version</string>
     <string name="share_elsewhere_aggregate_chip" translatable="false">song.link</string>
-    <string name="share_elsewhere_view">View</string>
     <string name="share_elsewhere_search">Search</string>
     <string name="share_elsewhere_use">Use</string>
     <string name="share_elsewhere_try_other_words">Search with other words</string>
     <string name="share_elsewhere_repick_title">Pick on %1$s</string>
     <string name="share_elsewhere_aggregate_short">Opens in their own app</string>
-    <plurals name="share_elsewhere_more">
-        <item quantity="one">%d more</item>
-        <item quantity="other">%d more</item>
-    </plurals>
     <string name="share_elsewhere_netease_short">NetEase Music</string>
     <string name="friends_apps_question">What do your friends listen on?</string>
     <string name="friends_apps_landing_body">Pick as many as you like.</string>

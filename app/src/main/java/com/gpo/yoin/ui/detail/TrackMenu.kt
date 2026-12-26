@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onStart
 import androidx.compose.ui.platform.LocalContext
 import com.gpo.yoin.ui.component.alsoOnLongPress
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.takesNoTaps
 import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.component.audioFormatTags
@@ -106,6 +107,7 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 
 /**
@@ -255,22 +257,35 @@ internal fun TrackMenuSheet(
         onAddToPlaylist = host.onAddToPlaylist.takeUnless { host.otherAccount },
         queueAvailable = !nowPlaying && !host.otherAccount && track != null && !track.isUnplayableAppleImport,
     )
-    val close: () -> Unit = {
-        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
-            if (!sheetState.isVisible) onDismissRequest()
+    val hide: () -> Job = {
+        scope.launch { sheetState.hidePaced() }.also { job ->
+            job.invokeOnCompletion {
+                if (!sheetState.isVisible) onDismissRequest()
+            }
         }
     }
+    val close: () -> Unit = { hide() }
     val shareTrack = rememberDetailShare(host.container, WebLinkKind.Track, songId, link)
     val share: (() -> Unit)? = track?.let { song ->
         { shareTrack(listOfNotNull(song.title, song.artist).joinToString(" — ")) }
     }
-    // Hold Share: the song's links on the other services (docs/share-elsewhere.md); the sheet goes down first.
+    // Hold Share: the song's links on the other services (docs/share-elsewhere.md). This sheet goes
+    // down once the panel is over it: gone before, the bare page would show between the two. Until it is down its
+    // rows are done: a tap on one would open a second thing together with the panel. Back and the scrim still close it.
     val context = LocalContext.current
+    var openingShare by remember { mutableStateOf(false) }
     val shareElsewhere: (() -> Unit)? = track?.takeIf { !it.title.isNullOrBlank() }?.let { song ->
         {
-            haptics.performLongPress()
-            ShareElsewhere.open(context, ShareElsewhere.trackSubject(context, host.container, song, coverUrl, link))
-            close()
+            if (!openingShare) {
+                openingShare = true
+                haptics.performLongPress()
+                scope.launch {
+                    ShareElsewhere.openAndAwaitUp(context, ShareElsewhere.trackSubject(context, host.container, song, coverUrl, link))
+                    hide().join()
+                    // Still up when a finger on it stopped it: its rows work again.
+                    openingShare = false
+                }
+            }
         }
     }
     val shareElsewhereLabel = stringResource(R.string.share_elsewhere_entry)
@@ -498,6 +513,7 @@ internal fun TrackMenuSheet(
             },
             bottomPadding = 16.dp + navBottom,
             playerSection = playerSection,
+            modifier = if (openingShare) Modifier.takesNoTaps() else Modifier,
         )
     }
 }
