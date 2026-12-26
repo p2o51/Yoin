@@ -111,7 +111,7 @@ void main() {
     }
   });
 
-  test('should_keepTheSongsInclude_when_openingAnotherCatalogPlaylist', () async {
+  test('should_askForTheSongsArtistsOnly_when_openingAnotherCatalogPlaylist', () async {
     routes['/v1/catalog/jp/playlists/pl.u-editorial'] =
         '{ "data": [ { "id": "pl.u-editorial", "type": "playlists", "attributes": { "name": "Hits" } } ] }';
     routes['/v1/catalog/jp/playlists/pl.u-editorial/tracks'] = '{ "data": [] }';
@@ -119,7 +119,7 @@ void main() {
     await source().library.getPlaylist(MediaId(MediaId.providerAppleMusic, 'pl.u-editorial'));
 
     final tracks = requestTo('/v1/catalog/jp/playlists/pl.u-editorial/tracks');
-    expect(tracks.url.queryParameters['include'], 'albums,artists');
+    expect(tracks.url.queryParameters['include'], 'artists');
     expect(tracks.headers.containsKey('Music-User-Token'), isFalse);
   });
 

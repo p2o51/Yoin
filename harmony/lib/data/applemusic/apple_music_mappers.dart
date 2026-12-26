@@ -184,6 +184,17 @@ List<AppleMusicSong> songsFrom(Iterable<AppleMusicJson> entries, {bool dedupe = 
   return songs;
 }
 
+/// The album in a catalog song's `url` (`…/album/{name}/{album id}?i={song id}`).
+MediaId? albumInUrl(AppleMusicJson song) {
+  if (text(song, 'type') != 'songs') return null;
+  final url = Uri.tryParse(text(obj(song['attributes']), 'url') ?? '');
+  if (url == null || !url.pathSegments.contains('album') || !url.queryParameters.containsKey('i')) return null;
+  final id = url.pathSegments.last;
+  return _digits.hasMatch(id) ? MediaId(MediaId.providerAppleMusic, id) : null;
+}
+
+final _digits = RegExp(r'^[0-9]+$');
+
 // ------------------------------------------------------------------ albums, artists, playlists
 
 /// An album resource. A library album that lists its catalog album takes the
