@@ -89,25 +89,18 @@ final class FocusSecondNotesTests: XCTestCase {
         // 36 % of the window, and starting no higher than the controls' top (the lines above them stay whole)
         XCTAssertEqual(min(313 * focusLyricFadeShare, 804 - (694 - 16)), cut[2], accuracy: 1e-3)
         XCTAssertGreaterThanOrEqual(cut[0] - cut[2], 694 - 16)
-        XCTAssertEqual(1, focusLyricCut(600, frame, 0), accuracy: 1e-6)
-        XCTAssertEqual(0, focusLyricCut(804, frame, 0), accuracy: 1e-6)
-        let mid = focusLyricCut(760, frame, 0)
+        XCTAssertEqual(1, focusLyricCut(600, frame), accuracy: 1e-6)
+        XCTAssertEqual(0, focusLyricCut(804, frame), accuracy: 1e-6)
+        let mid = focusLyricCut(760, frame)
         XCTAssertGreaterThan(mid, 0.05)
         XCTAssertLessThan(mid, 0.95)
     }
 
-    func test_should_dimTheLinesUnderTheControls_when_theyShow() {
-        let shown = focusLyricCut(740, frame, 1)
-        let away = focusLyricCut(740, frame, 0)
-        XCTAssertEqual(shown, away * (1 - focusControlsDim), accuracy: 1e-5)
-        XCTAssertEqual(focusLyricCut(600, frame, 1), 1, accuracy: 1e-6)
-    }
-
     func test_should_keepAShortFade_when_theWindowHoldsTwoLines() {
         let short = FocusLyricFrame(winTop: 600, winBottom: 760, row1: 700, lyricX: 28, lyricWidth: 356, edgeFade: 1)
-        XCTAssertEqual(focusLyricFadeMin, focusLyricCutLine(short)[2])
+        XCTAssertEqual(focusLyricFadeMin, focusLyricFadeLine(short).length)
         let tall = FocusLyricFrame(winTop: 100, winBottom: 1100, row1: 1076, lyricX: 600, lyricWidth: 400, edgeFade: 1)
-        XCTAssertEqual(focusLyricFadeMax, focusLyricCutLine(tall)[2])
+        XCTAssertEqual(focusLyricFadeMax, focusLyricFadeLine(tall).length)
     }
 
     // MARK: The end of the song

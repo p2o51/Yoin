@@ -81,6 +81,8 @@ final class NowPlayingPresentation {
 
     // MARK: Focus's pull-down (YOI-65 / Android #525)
 
+    /// The title's ink on Focus's paper, for the title that flies home from there; nil outside Focus.
+    var focusTitleInk: Color?
     /// The page shows Focus drawn by the ink stage (NowPlayingView keeps this current): a pull-down only previews the
     /// close — the whole Focus scene moves down intact by `pullOffset` on a rubber band capped at a fifth of the close —
     /// and nothing fades or changes hands under the finger. Let go past the line (or flick) and the close plays on from
@@ -576,8 +578,8 @@ struct NowPlayingMorph: View {
                 .offset(x: x, y: y - fromTitle.height / 2)
                 .opacity(1 - smooth(0, Self.attach, q))
             Text(p.track.title)
-                .font(.gsf(36, display: true))
-                .foregroundStyle(scheme.onSurface)
+                .font(.gsf(YoinFont.rowSize(36, limit: 1.15), display: true))
+                .foregroundStyle(np.focusTitleInk ?? scheme.onSurface)
                 .scaleEffect(x: 1.03, y: 1, anchor: .leading)
                 .lineLimit(1)
                 .frame(width: toTitle.width, height: toTitle.height, alignment: .leading)

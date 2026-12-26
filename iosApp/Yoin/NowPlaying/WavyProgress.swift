@@ -231,6 +231,8 @@ public struct WavyProgressBar: View {
     /// onto it and let go, and the drag is called off: no seek, and while the finger is on it the bar shows the
     /// song's own time and `onScrubMove` reports nil (Android WaveProgressBar's cancelMark).
     var cancelMark: ScrubCancelColors?
+    /// The unplayed track's share against its own (Focus's ink on paper needs more of it than the app's surfaces).
+    var trackStrength: Double = 1
 
     @State private var shown: Double
     @State private var amplitude: CGFloat
@@ -268,12 +270,14 @@ public struct WavyProgressBar: View {
         live: Bool = true,
         actedScrub: Double? = nil,
         cancelMark: ScrubCancelColors? = nil,
+        trackStrength: Double = 1,
         onScrubbing: @escaping (Bool) -> Void = { _ in },
         onScrubMove: @escaping (Double?) -> Void = { _ in },
         onSeek: @escaping (Double) -> Void
     ) {
         self.onScrubMove = onScrubMove
         self.cancelMark = cancelMark
+        self.trackStrength = trackStrength
         self.live = live
         self.actedScrub = actedScrub.map { min(max($0, 0), 1) }
         self.noteAnchors = noteAnchors.isEmpty ? [] : noteAnchors.map { min(max($0, 0), 1) }
@@ -386,7 +390,7 @@ public struct WavyProgressBar: View {
     private func bar(phase: CGFloat) -> some View {
         let p = CGFloat(displayed)
         let active = WavyActiveShape(progress: p, amplitude: amplitude, phase: phase, metrics: metrics)
-        let trackOpacity = Self.trackOpacity(buffered: buffered > displayed + 0.02, hovered: hovered || PointerHover.preview)
+        let trackOpacity = min(1, trackStrength * Self.trackOpacity(buffered: buffered > displayed + 0.02, hovered: hovered || PointerHover.preview))
         ZStack {
             WavyTrackShape(progress: p, metrics: metrics)
                 .stroke(
@@ -535,7 +539,8 @@ public struct WavyProgressBar: View {
     }
 
     private func timeText(_ fraction: Double) -> String {
-        let total = Int((fraction * duration).rounded())
+        // (cut, not rounded, as the times beside the bar are)
+        let total = Int(fraction * duration)
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }

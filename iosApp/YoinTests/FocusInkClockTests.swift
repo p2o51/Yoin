@@ -17,31 +17,34 @@ final class FocusInkClockTests: XCTestCase {
     }
 
     func test_should_matchTheHandoffsOwnProgress_when_entering() {
-        for t in stride(from: 0.1, through: 0.9, by: 0.1) {
-            let clock = FocusInkClock.progress(t, duration: focusEntrySec)
+        for t in stride(from: 0.05, through: 0.6, by: 0.05) {
+            let clock = FocusInkClock.progress(t, entering: true)
             XCTAssertEqual(clock, Double(handoffE(after: t, entering: true)), accuracy: 0.02, "t \(t)")
         }
     }
 
     func test_should_matchTheHandoffsOwnProgress_when_leaving() {
-        for t in stride(from: 0.1, through: 0.5, by: 0.1) {
-            let clock = 1 - FocusInkClock.progress(t, duration: focusExitSec)
+        for t in stride(from: 0.05, through: 0.3, by: 0.05) {
+            let clock = FocusInkClock.progress(t, entering: false)
             XCTAssertEqual(clock, Double(handoffE(after: t, entering: false)), accuracy: 0.03, "t \(t)")
         }
     }
 
     func test_should_settleWithinTheScriptsDurations_when_entering_orLeaving() {
-        XCTAssertEqual(FocusInkClock.progress(0.9 + 0.07, duration: focusEntrySec), 1, accuracy: 1e-9)
-        XCTAssertEqual(FocusInkClock.progress(0.5 + 0.07, duration: focusExitSec), 1, accuracy: 1e-9)
-        XCTAssertLessThan(FocusInkClock.progress(0.8, duration: focusEntrySec), 1)
+        XCTAssertEqual(FocusInkClock.progress(FocusInkClock.duration(entering: true, reduced: false), entering: true), 1, accuracy: 1e-9)
+        XCTAssertLessThan(FocusInkClock.progress(0.5, entering: true), 1)
+        let out = FocusInkClock.duration(entering: false, reduced: false)
+        XCTAssertEqual(FocusInkClock.progress(0, entering: false), 1, accuracy: 1e-9)
+        XCTAssertEqual(FocusInkClock.progress(out, entering: false), 0, accuracy: 1e-9)
+        XCTAssertTrue((0.15...0.30).contains(out), "\(out)")
     }
 
     func test_should_followThePhaseCurves_when_animatingTheApp() {
-        // the pose is the cover's sink (entry geo, exit e³); the chrome is gone by e .33; the list leaves by e .50
+        // the pose is the cover's sink (entry geo, exit x²(2 − x)); the chrome is gone by e .33; the list leaves by e .50
         for e in stride(from: 0.0, through: 1.0, by: 0.05) {
             let en = focusEntry(Float(e))
             XCTAssertEqual(FocusInkClock.fraction(.pose, e: e, entering: true), Double(en.geo), accuracy: 1e-6)
-            XCTAssertEqual(FocusInkClock.fraction(.pose, e: e, entering: false), e * e * e, accuracy: 1e-5)
+            XCTAssertEqual(FocusInkClock.fraction(.pose, e: e, entering: false), e * e * (2 - e), accuracy: 1e-5)
         }
         XCTAssertEqual(FocusInkClock.fraction(.chrome, e: 0.33, entering: true), 1, accuracy: 1e-6)
         XCTAssertEqual(FocusInkClock.fraction(.list, e: 0.5, entering: true), 1, accuracy: 1e-6)
@@ -54,10 +57,10 @@ final class FocusInkClockTests: XCTestCase {
                 let dur = FocusInkClock.duration(entering: entering, reduced: false)
                 var last = -1.0
                 for i in 0...120 {
-                    let e = FocusInkClock.progress(Double(i) / 120 * (dur + 0.08), duration: dur)
+                    let e = FocusInkClock.progress(Double(i) / 120 * dur, entering: entering)
                     // the change done so far (what FocusInkPhaseAnimation scales the value by)
                     let f = entering ? FocusInkClock.fraction(phase, e: e, entering: true)
-                                     : 1 - FocusInkClock.fraction(phase, e: 1 - e, entering: false)
+                                     : 1 - FocusInkClock.fraction(phase, e: e, entering: false)
                     XCTAssertGreaterThanOrEqual(f, last - 1e-9, "\(phase) \(entering)")
                     last = f
                 }

@@ -165,6 +165,12 @@ final class FocusInkInteractions {
         add(m)
     }
 
+    /// A finger takes the song over (the progress bar): a running seek's glide gives way.
+    func dropSeek() {
+        seek = nil
+        reducedFade = 1
+    }
+
     func step(_ dt: Double, playing: Bool) {
         let p = FocusInteractParams.self
         let kT: Float = playing ? 1 : Float(p.pauseFlow)
@@ -262,4 +268,40 @@ func focusSeekLines(_ lines: [FocusLineState], _ glide: FocusSeekGlide?,
         out.append(c)
     }
     return out
+}
+
+/// The lyric line under a finger: which, when it starts (s), the tap (points), and whether it was on the words.
+struct FocusLyricTap: Equatable {
+    var line: Int
+    var startSec: Double
+    var x: Float
+    var y: Float
+    var onText: Bool
+}
+
+/// The column takes taps this far (points) beside its lines.
+let focusLyricMargin: Float = 12
+/// A tap under the last line (or over the first) still goes to it from this far (points).
+private let focusTapReach: Float = 24
+/// A line less there than this takes no taps.
+private let focusTapSeen: Float = 0.35
+
+/// The lyric line at x, y (points), as the lines stand on this frame. A line's band is the whole width of the column,
+/// every row, and the gaps between lines (each half belongs to the line beside it), so the column has no dead spots. Nil
+/// where no line shows: outside the column, or on a line that has faded into the ink, the edge or the controls.
+func focusLyricTap(_ lines: [FocusLineState], _ metrics: [FocusLineMetric], _ frame: FocusLyricFrame, x: Float, y: Float,
+                   start: (Int) -> Double) -> FocusLyricTap? {
+    if x < frame.lyricX - focusLyricMargin || x > frame.lyricX + frame.lyricWidth + focusLyricMargin { return nil }
+    func bottom(_ l: FocusLineState) -> Float { l.y + metrics[l.index].heightDp * l.scale }
+    func gap(_ l: FocusLineState) -> Float { max(l.y - y, y - bottom(l), 0) }
+    func seen(_ l: FocusLineState) -> Bool {
+        l.shown * (1 - l.soak) * focusLyricCut(min(max(y, l.y), bottom(l)), frame) >= focusTapSeen
+    }
+    let here = lines.filter { $0.set == 0 && metrics.indices.contains($0.index) }
+    guard let nearest = here.filter(seen).min(by: { gap($0) < gap($1) }) else { return nil }
+    let onGone = here.contains { !seen($0) && gap($0) == 0 }
+    if gap(nearest) > (onGone ? 0 : focusTapReach) { return nil }
+    let onText = gap(nearest) == 0 && x >= frame.lyricX
+        && x <= frame.lyricX + metrics[nearest.index].widthDp * nearest.scale
+    return FocusLyricTap(line: nearest.index, startSec: start(nearest.index), x: x, y: y, onText: onText)
 }
