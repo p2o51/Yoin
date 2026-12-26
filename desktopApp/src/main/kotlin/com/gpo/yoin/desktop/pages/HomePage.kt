@@ -46,11 +46,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -90,6 +91,7 @@ import com.gpo.yoin.desktop.res.home_other_profiles
 import com.gpo.yoin.desktop.res.home_other_switch_body
 import com.gpo.yoin.desktop.res.home_other_switch_confirm
 import com.gpo.yoin.desktop.res.home_other_switch_title
+import com.gpo.yoin.desktop.data.memories.MacMemories
 import com.gpo.yoin.desktop.data.memories.MacMemory
 import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.desktop.shell.hoverCard
@@ -100,14 +102,14 @@ import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.MemoryMark
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
-import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.ui.component.ratingLabel
 import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.home_activities
@@ -285,7 +287,7 @@ internal fun rememberHomeData(app: YoinApp): Pair<Load<HomeData?>, () -> Unit> {
 @Composable
 private fun Welcome(app: YoinApp) {
     Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold))
+        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold))
         Spacer(Modifier.height(20.dp))
         YoinButton(onClick = { app.nav.go(Route.SignIn) }, modifier = Modifier.handCursor()) { Text(stringResource(Res.string.welcome_sign_in)) }
     }
@@ -428,8 +430,11 @@ private fun HomeContent(app: YoinApp, d: HomeData, retry: () -> Unit) {
     val half = if (two) (w - 32f) / 2 else w
     val activities = remember(storeKey.plays, d) { HomeFeed.activities(storeKey.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
     val jbi = remember(d, storeKey.albumScores, storeKey.albumRatings, storeKey.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.shownAlbumScores, storeKey.albumNotes) }
-    // Memories (Mac 0.8 WP16): Android's album Memories, read once a run (their albums' songs for the account in use).
-    LaunchedEffect(app.libraryEpoch) { app.memories.open() }
+    // Memories (Mac 0.8 WP16): Android's album Memories, read again as scores, reviews and notes change.
+    LaunchedEffect(app.libraryEpoch) {
+        app.memories.open()
+        app.memories.follow()
+    }
     val recentlyPlayed = remember(d, activities) { HomeFeed.recentlyPlayed(d.recent, activities) }
     val hiddenPlaylists = app.hiddenPlaylists.toSet()
     val playlists = remember(d.playlists, hiddenPlaylists, app.playlistsEpoch) {
@@ -625,7 +630,7 @@ object HomeTags {
 @Composable
 private fun tintedCard(coverUrl: String?): androidx.compose.ui.graphics.Color {
     val c = rememberBackdropColors(coverUrl)
-    return lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, c.base, 0.32f)
+    return lerpTo(MaterialTheme.colorScheme.surfaceContainerHigh, c.baseColor, 0.32f)
 }
 
 @Composable
@@ -987,7 +992,12 @@ private fun MemoriesSection(app: YoinApp, width: Float) {
     val store = app.store.data.value
     val language = remember { appProseLanguage() }
     val pool = app.memories.pool
-    val cards = remember(pool, storeKey) { pool.orEmpty().take(5).mapNotNull { app.memories.resolve(store, it.ref.key, language) } }
+    val hand = remember { MemoriesHand() }
+    val cards = remember(pool, storeKey) {
+        val front = Snapshot.withoutReadObservation { hand.front } ?: hand.keys.firstOrNull()
+        hand.keys = MacMemories.hand(hand.keys, front, pool.orEmpty().map { it.ref.key })
+        hand.keys.mapNotNull { app.memories.resolve(store, it, language) }
+    }
     @Suppress("UNCHECKED_CAST")
     val keptEntries = remember(storeKey) {
         app.keptMemoryLedger?.takeIf { it.first == storeKey }?.second as? List<com.gpo.yoin.shared.memory.MemoryLedgerEntry>
@@ -1006,12 +1016,12 @@ private fun MemoriesSection(app: YoinApp, width: Float) {
     val wall = @Composable { m: Modifier -> entries?.takeIf { it.isNotEmpty() }?.let { AllMemoriesCard(app, it, m) } }
     if (wide) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            Box(Modifier.weight(1f)) { MemoriesDeck(app, cards) }
+            Box(Modifier.weight(1f)) { MemoriesDeck(app, cards, hand) }
             wall(Modifier.width(minOf(360f, width * 0.42f).dp))
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            MemoriesDeck(app, cards)
+            MemoriesDeck(app, cards, hand)
             wall(Modifier.fillMaxWidth())
         }
     }
@@ -1031,7 +1041,7 @@ private fun AllMemoriesCard(app: YoinApp, entries: List<com.gpo.yoin.shared.memo
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             val n = if (writings > 0) writings else entries.size
-            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+            Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.width(8.dp))
             Text(
                 if (writings > 0) pluralStringResource(Res.plurals.memory_ledger_writings_label, n) else pluralStringResource(Res.plurals.memory_ledger_scores_label, n),
@@ -1049,9 +1059,17 @@ object HomeMemoriesTags {
     fun card(i: Int) = "home.memories.card.$i"
 }
 
+/** Home's fan of Memories: the cards in their order, and the one in front (null: the first). */
+private class MemoriesHand {
+    var keys: List<String> = emptyList()
+    var front by mutableStateOf<String?>(null)
+
+    fun top(cards: List<MacMemory>): Int = cards.indexOfFirst { it.key == front }.coerceAtLeast(0)
+}
+
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
+private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>, hand: MemoriesHand) {
     if (cards.isEmpty()) {
         Text(
             stringResource(Res.string.mem_empty_title),
@@ -1059,20 +1077,24 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
         )
         return
     }
-    var top by remember(cards.size) { mutableIntStateOf(0) }
+    val top = hand.top(cards)
+    val latest by rememberUpdatedState(cards)
     var lastMove by remember { mutableLongStateOf(0L) }
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    LaunchedEffect(cards.size, hovered) {
+    // Reduce motion: the fan holds still (Android `HomeMemoryDeck`); a click still brings a card to the front.
+    val reduced = YoinMotion.reduced
+    LaunchedEffect(cards.size, hovered, reduced) {
+        if (reduced) return@LaunchedEffect
         while (true) {
             delay(3_600)
-            if (!hovered && System.currentTimeMillis() - lastMove > 2_500) top = (top + 1) % cards.size
+            if (!hovered && System.currentTimeMillis() - lastMove > 2_500) hand.front = latest[(hand.top(latest) + 1) % latest.size].key
         }
     }
     val cardW = 168.dp
     val cardH = 224.dp
     val shown = minOf(cards.size, 5)
-    val current = cards[top % cards.size]
+    val current = cards[top]
     Row(
         Modifier.fillMaxWidth().heightIn(min = cardH + 32.dp).testTag(HomeMemoriesTags.DECK).onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() },
         verticalAlignment = Alignment.CenterVertically,
@@ -1098,7 +1120,7 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
                             .background(tintedCard(cover))
                             // YOI-61: on the press, no double-click (its empty handler only held every click 300 ms).
                             .desktopClickable {
-                                if (depth == 0) app.nav.go(Route.Memories(c.key)) else top = i
+                                if (depth == 0) app.nav.go(Route.Memories(c.key)) else hand.front = c.key
                             },
                     ) {
                         MemoryFace(c, cover)
@@ -1110,7 +1132,7 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MacMemory>) {
             val serif = current.title.kind == com.gpo.yoin.desktop.data.memories.MemoryTitleKind.USER || current.title.kind == com.gpo.yoin.desktop.data.memories.MemoryTitleKind.AI
             Text(
                 current.title.text, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = if (serif) androidx.compose.ui.text.font.FontFamily.Serif else googleSansFlexRounded()),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = if (serif) androidx.compose.ui.text.font.FontFamily.Serif else GoogleSansFlexRounded),
             )
             Text(listOfNotNull(current.albumName.takeIf { serif }, current.artist).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val words = current.excerpts.firstOrNull { it.text != null }?.text

@@ -89,6 +89,9 @@ class ShareElsewhereSession {
 
   /// Each service's search in flight: a newer one (or [close]) makes an older answer stale.
   final _serials = <MusicLinkService, int>{};
+
+  /// The same for the re-pick sheet's searches, which leave the card's own alone.
+  final _repickSerials = <MusicLinkService, int>{};
   bool _started = false;
   bool _closed = false;
 
@@ -116,13 +119,16 @@ class ShareElsewhereSession {
     }
   }
 
-  /// Search [service] again after it failed (with the words it was last searched for).
+  /// Search [service] again after it failed (with the panel's words).
   void retry(MusicLinkService service) {
     if (!_searched.contains(service) || _closed) return;
-    final query = value.queryFor(service);
     _setSlot(service, const ServiceLoading());
-    _launch(service, query);
+    _launch(service, value.query);
   }
+
+  /// The re-pick sheet's Retry: its own search again, else the card's.
+  void retryRepick(MusicLinkService service) =>
+      value.repicks.containsKey(service) ? searchService(service, value.queryFor(service)) : retry(service);
 
   /// A card's 搜索: search [service] alone for [query] (the re-pick sheet). Its
   /// card keeps what it shows until the listener [pick]s one of the new results.
@@ -132,15 +138,30 @@ class ShareElsewhereSession {
     _update(
       (s) => s.copyWith(
         serviceQueries: {...s.serviceQueries, service: trimmed},
-        slots: [for (final slot in s.slots) slot.service == service ? ServiceSlot(service, const ServiceLoading()) : slot],
+        repicks: {...s.repicks, service: const ServiceLoading()},
       ),
     );
-    _launch(service, trimmed);
+    final serial = _repickSerials[service] = (_repickSerials[service] ?? 0) + 1;
+    unawaited(() async {
+      final result = await _runService(service, trimmed);
+      if (_closed || _repickSerials[service] != serial) return;
+      _update((s) => s.copyWith(repicks: {...s.repicks, service: result}));
+    }());
   }
 
   /// The listener chose [candidate] for [service]'s card: what its 分享 sends from now on.
   void pick(MusicLinkService service, ShareCandidate candidate) {
-    _update((s) => s.copyWith(picks: {...s.picks, service: candidate}));
+    final found = value.repicks[service];
+    _update(
+      (s) => s.copyWith(
+        picks: {...s.picks, service: candidate},
+        repicks: {...s.repicks}..remove(service),
+      ),
+    );
+    if (found is! ServiceFound) return;
+    // Picked from the sheet's own search: the card is among those now, whatever its own had found or still finds.
+    _serials[service] = (_serials[service] ?? 0) + 1;
+    _setSlot(service, found);
   }
 
   /// Search every service for [query] (the listener edited the search).
@@ -153,11 +174,13 @@ class ShareElsewhereSession {
       (s) => s.copyWith(
         query: trimmed,
         serviceQueries: const {},
+        repicks: const {},
         picks: const {},
         slots: [for (final slot in s.slots) ServiceSlot(slot.service, _initialResult(slot.service, trimmed))],
       ),
     );
     for (final s in _searched) {
+      _repickSerials[s] = (_repickSerials[s] ?? 0) + 1;
       _launch(s, trimmed);
     }
   }
@@ -206,7 +229,7 @@ class ShareElsewhereSession {
     unawaited(() async {
       final result = await _runService(service, query);
       if (_closed || _serials[service] != serial) return;
-      if (value.queryFor(service) == query) _setSlot(service, result);
+      if (value.query == query) _setSlot(service, result);
     }());
   }
 

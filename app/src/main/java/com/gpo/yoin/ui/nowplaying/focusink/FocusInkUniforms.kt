@@ -1,6 +1,8 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
+import com.gpo.yoin.ui.nowplaying.FocusTimedPortraitInsetFraction
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /*
  * Every uniform of the two Focus v15 passes for one frame, as plain float arrays (the prototype's
@@ -23,21 +25,35 @@ class FocusInkShown(target: FocusInkPalette) {
     var colR: Rgb = target.lyricRest.copyOf()
     var water: Rgb = target.water
 
-    /** One step of the chase toward [target] by [k] (0..1). */
-    fun chase(target: FocusInkPalette, k: Double) {
-        fun mix(a: DoubleArray, b: DoubleArray) = DoubleArray(a.size) { a[it] + (b[it] - a[it]) * k }
+    /** One step of the chase toward [target] by [k] (0..1), the lines' type by [type]. */
+    fun chase(target: FocusInkPalette, k: Double, type: Double = k) {
+        fun mix(a: DoubleArray, b: DoubleArray, by: Double = k) = DoubleArray(a.size) { a[it] + (b[it] - a[it]) * by }
         solid = target.solid
         area = target.area
         cum = target.cum
         accent = target.accent
         inverse = mix(inverse, target.inverse)
-        colA = mix(colA, target.lyricActive)
-        colR = mix(colR, target.lyricRest)
+        colA = mix(colA, target.lyricActive, type)
+        colR = mix(colR, target.lyricRest, type)
         water = target.water
     }
 
     /** The inks a track change leaves behind (`PB`). */
     fun inks(): Triple<List<DoubleArray>, DoubleArray, DoubleArray> = Triple(area, cum, accent)
+}
+
+/**
+ * The inks in the pool while [new] ones have spread through it by [spread] ([FocusTrackChange.paletteSpread]) from
+ * the [old]: a change that starts by then leaves these behind, not the ones that had hardly come up.
+ */
+fun focusInksInPool(
+    old: Triple<List<DoubleArray>, DoubleArray, DoubleArray>,
+    new: Triple<List<DoubleArray>, DoubleArray, DoubleArray>,
+    spread: Float,
+): Triple<List<DoubleArray>, DoubleArray, DoubleArray> {
+    val by = spread.coerceIn(0f, 1f).toDouble()
+    fun mix(a: DoubleArray, b: DoubleArray) = DoubleArray(b.size) { a[it] + (b[it] - a[it]) * by }
+    return Triple(List(new.first.size) { mix(old.first[it], new.first[it]) }, mix(old.second, new.second), mix(old.third, new.third))
 }
 
 /**
@@ -72,6 +88,8 @@ data class FocusInkLayout(
     val flowTear: Float = 0f,
     /** The pool's readable zone: 0 by height (the phone), 1 by distance from the cover ([general]); eased between. */
     val layK: Float = if (general) 1f else 0f,
+    /** Where the cover's running ink ends at the right at the latest (dp): two columns', at their lyrics. */
+    val inkEnd: Float = Float.POSITIVE_INFINITY,
 ) {
     companion object {
         /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
@@ -164,11 +182,6 @@ class FocusInkFrameInput(
     val melt: Float = 1f,
     /** The ink lyrics' share of the hand-off from the app's list (0..1). */
     val lyricsAlpha: Float = 1f,
-    /**
-     * How much of the transport shows (0..1): the ink lyrics fade out above its first row by this much
-     * ([FocusInkParams.LyricCutGap] / [FocusInkParams.LyricCutFade]), and run on into it once it hides.
-     */
-    val controlsShown: Float = 0f,
     /** YOI-47: the leaving song's lines ([FocusLineState.set] 1): their metrics and glyph slots. */
     val metricsOld: List<FocusLineMetric> = emptyList(),
     val slotsOld: (Int) -> FocusAtlasSlot? = { null },
@@ -179,6 +192,13 @@ class FocusInkFrameInput(
      * already eased in with the melt ([FocusCoverCut.Full]: the rect's own edge, the layout's band).
      */
     val coverCut: FocusCoverCut = FocusCoverCut.Full,
+    /** How deep the cover's left and right sides fade while it travels ([focusTravellingSides]); null: they don't. */
+    val sides: FloatArray? = null,
+    /** Where the two covers are sampled, inside their white or black bars ([focusMatteSampling]). */
+    val coverMapA: FloatArray = focusMatteSampling(FocusCoverMatte.None, FloatArray(4), 0f),
+    val coverMapB: FloatArray = coverMapA,
+    /** The title and what stands with it, over the ink; null: none to carry. */
+    val textGround: FocusTextGround? = null,
 )
 
 /**
@@ -312,6 +332,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         (c[2] - cutW + far * (fl[0] + fl[2])) * px,
         (c[3] + far * (fl[1] + fl[3])) * px,
     )
+    pool.f1("uBleedEnd", minOf(lay.inkEnd, far) * px)
     pool.f3("uBleedK", lay.bleedWobble, lay.bleedReach, lay.bleedSwirl)
 
     val dn = input.density
@@ -345,22 +366,43 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uSideK", lay.sideFeather)
     comp.f1("uFlowK", lay.flowTear)
     comp.f2("uSubj", input.coverCut.k, input.coverCut.f)
+    val bed = if (lay.edges[3] > 0f && input.frame.edgeFade <= 0f) focusInkBed(input.lines, input.frame) else null
+    if (bed == null) {
+        comp.f4("uBed", 0f, 1f, 0f, 0f)
+    } else {
+        comp.f4("uBed", bed[0] * dn, bed[1] * dn, bed[2] * input.lyricsAlpha * input.melt, FocusBedWander * dn)
+    }
+    val sung = focusSungBox(input.lines, input.metrics, input.metricsOld, fr)
+    comp.f4("uSung", (sung?.get(0) ?: 0f) * dn, (sung?.get(1) ?: 0f) * dn, (sung?.get(2) ?: 0f) * dn, (sung?.get(3) ?: 0f) * dn)
+    comp.f1("uSungK", (sung?.get(4) ?: 0f) * input.lyricsAlpha * input.melt)
+    comp.d3("uGround", focusSungGround(shown.water, dark))
+    val text = input.textGround
+    if (text == null) {
+        comp.f4("uText", 0f, 0f, 0f, 0f)
+        comp.f4("uTextG", 1f, 1f, 1f, 0f)
+        comp.f1("uTextK", 0f)
+        comp.f1("uTextW", 1f)
+        comp.f4("uTextB", 0f, 0f, 0f, 0f)
+        comp.f1("uTextBK", 0f)
+    } else {
+        val need = focusTextNeed(text.ink, dark)
+        val ground = focusTextPaper(shown.water, need, dark)
+        comp.f4("uText", text.left * dn, text.top * dn, text.right * dn, text.bottom * dn)
+        comp.f4("uTextG", ground[0].toFloat(), ground[1].toFloat(), ground[2].toFloat(), focusGroundLum(need).toFloat())
+        comp.f1("uTextK", text.shown * input.melt)
+        comp.f1("uTextW", text.thinning)
+        val aside = text.aside
+        comp.f4("uTextB", (aside?.get(0) ?: 0f) * dn, (aside?.get(1) ?: 0f) * dn, (aside?.get(2) ?: 0f) * dn, (aside?.get(3) ?: 0f) * dn)
+        comp.f1("uTextBK", if (aside == null) 0f else text.asideShown * input.melt)
+    }
     focusEntryUniforms(input, comp)
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)
-    val lf = input.frame
-    if (lf.edgeFade > 0f) {
-        comp.f2("uLyrTop", (lf.winTop - LyricTopFadeGap) * dn, LyricTopFade * dn * lf.edgeFade)
-    } else {
-        comp.f2("uLyrTop", -1e6f, 0f)
-    }
     // the ink front only delays the lines a little: past e .25–.42 they show wherever they are (round 7d: in
     // two columns the front reached the far column late, the lines popped in seconds after)
     comp.f1("uLyrInk", input.entry?.let { if (it.on && !it.outward) sstep(0.25, 0.42, it.e.toDouble()).toFloat() else 1f } ?: 1f)
     val cut = focusLyricCutLine(input.frame)
     comp.f3("uLyrCut", cut[0] * dn, cut[2] * dn, cut[1])
-    val dim = focusLyricDimLine(input.frame, input.controlsShown)
-    comp.f3("uLyrDim", dim[0] * dn, dim[2] * dn, dim[1])
     val lk = input.like
     if (lk != null) comp.f4("uLike", lk[0] * dn, lk[1] * dn, lk[2], lk[3]) else comp.f4("uLike", 0f, 0f, -1f, 0f)
     run {
@@ -379,7 +421,16 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f4("uCovX", covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     comp.f2("uCovSizeA", input.coverSizeA.first, input.coverSizeA.second)
     comp.f2("uCovSizeB", input.coverSizeB.first, input.coverSizeB.second)
+    input.coverMapA.let { m ->
+        comp.f4("uCovMapA", m[0], m[1], m[2], m[3])
+        comp.f4("uCovClipA", m[4], m[5], m[6], m[7])
+    }
+    input.coverMapB.let { m ->
+        comp.f4("uCovMapB", m[0], m[1], m[2], m[3])
+        comp.f4("uCovClipB", m[4], m[5], m[6], m[7])
+    }
     comp.f1("uFB", fadeBottom)
+    comp.f2("uSideT", input.sides?.get(0) ?: 0f, input.sides?.get(1) ?: 0f)
     comp.f1("uFBLyr", FocusInkParams.CoverFadeBottom.toFloat())
     comp.f4("uEdgeV", input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
     comp.f2("uEdgeT", (input.fieldTime * FocusInkParams.Flow).toFloat(), FocusInkParams.EdgeFlow.toFloat())
@@ -414,7 +465,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         if (count >= n) break
         // a line that can't show takes no slot (nor a line pass): YOI-47, the coming song's lines wait unseen
         // while the old ones dissolve — packed first, they pushed the leaving block out of the slots
-        if (l.opacityIn * l.entryOp <= 1e-4f) continue
+        if (l.shown <= 1e-4f) continue
         val slot = (if (l.set == 1) input.slotsOld(l.index) else input.slots(l.index)) ?: continue
         val metric = (if (l.set == 1) input.metricsOld else input.metrics).getOrNull(l.index) ?: continue
         val b = focusLineBox(l, metric, fr, dn)
@@ -435,7 +486,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         lb[o] = l.start
         lb[o + 1] = if (l.exitOn) 1f else 0f
         // the line's own opacity: its entry fade-in and how far it has surfaced while Focus comes in
-        lb[o + 2] = l.opacityIn * l.entryOp
+        lb[o + 2] = l.shown
         lb[o + 3] = (((l.index % 97) + 97) % 97) * 7.31f
         lc[o] = l.advX
         lc[o + 1] = l.advY
@@ -449,6 +500,130 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     if (count == 0) comp.f2("uLyrY", 1f, 0f) else comp.f2("uLyrY", yMin, yMax)
     return out
 }
+
+/** How far a line is there to be read, for its ground: whole a little before the line is, gone as it dries. */
+private fun focusSeen(l: FocusLineState): Float =
+    (2f * l.shown).coerceAtMost(1f) * (1f - sstep(0.0, 0.6, l.soak.toDouble()).toFloat())
+
+/**
+ * The ink's bed under the lyrics (dp): where it starts, where it is whole, and how much of it there is. It is whole
+ * from just above the first line there is to read; it follows the lines as they move, and lets go of a leaving one as
+ * that dries. Null: no lines.
+ */
+internal fun focusInkBed(lines: List<FocusLineState>, frame: FocusLyricFrame): FloatArray? {
+    var top = Float.NaN
+    var strength = 0f
+    // from the lowest up: each line lifts the bed to itself as far as it is there to be read
+    for (l in lines.asReversed()) {
+        // (a leaving line is gone within a few frames; the bed lets go of it at the pace it dries)
+        val there = if (l.exitOn) focusSeen(l.copy(opacityIn = 1f)) else focusSeen(l)
+        if (there <= 0f) continue
+        top = if (top.isNaN()) l.y else minOf(top, top + (l.y - top) * there)
+        strength = maxOf(strength, there)
+    }
+    if (top.isNaN()) return null
+    // (a line gliding away takes no more of the cover along than the lines may stand on)
+    if (frame.topGone.isFinite()) top = maxOf(top, minOf(frame.winTop, frame.topGone + FocusLeaveFade))
+    val whole = top - FocusBedMargin
+    return floatArrayOf(whole - FocusBedFeather, whole, FocusBedDepth * strength)
+}
+
+/**
+ * The line being sung (dp: left, top, right, bottom, and how much of it there is). Through a line change it takes in
+ * both lines, each from its own middle outward, so neither is without its ground and nothing jumps. Null: none.
+ */
+internal fun focusSungBox(lines: List<FocusLineState>, metrics: List<FocusLineMetric>, old: List<FocusLineMetric>, frame: FocusLyricFrame): FloatArray? {
+    fun there(l: FocusLineState) = l.cur * focusSeen(l)
+    fun metric(l: FocusLineState) = (if (l.set == 1) old else metrics).getOrNull(l.index)
+    var sum = 0f
+    var middle = 0f
+    for (l in lines) {
+        if (metric(l) == null) continue
+        sum += there(l)
+        middle += there(l) * l.yCenter
+    }
+    if (sum <= 0.01f) return null
+    middle /= sum
+    var top = middle
+    var bottom = middle
+    for (l in lines) {
+        val m = metric(l) ?: continue
+        val share = (there(l) * 2f).coerceAtMost(1f)
+        if (share <= 0f) continue
+        val half = m.heightDp * l.scale / 2f
+        top = minOf(top, middle + (l.yCenter - half - middle) * share)
+        bottom = maxOf(bottom, middle + (l.yCenter + half - middle) * share)
+    }
+    // a column's ground runs across the window like the cover's foot it stands on; beside a cover it keeps to its
+    // side, and runs on past the window's: an end close to the screen's edge would make a card of it
+    val left = if (frame.edgeFade > 0f) frame.lyricX else -1e4f
+    return floatArrayOf(left, top, 1e4f, bottom, sum.coerceAtMost(1f))
+}
+
+/** The luminance a ground needs for type of [ink] (light on a [dark] one) to read at 4.5:1, with a little to spare for the grain. */
+internal fun focusTextNeed(ink: Rgb, dark: Boolean): Double =
+    if (dark) ((relativeLuminance(ink) + 0.05) / 4.5 - 0.05).coerceAtLeast(0.0) / FocusTextNeedSpareDark
+    else (4.5 * (relativeLuminance(ink) + 0.05) - 0.05) * FocusTextNeedSpare
+
+/** The [paper]'s ink that comes up under type whose ground must be at [need]: lit past it, or deepened below it. */
+internal fun focusTextPaper(paper: Rgb, need: Double, dark: Boolean): Rgb =
+    if (dark) focusPaperAt(paper, need * FocusTextGroundDeep, dark = true) else focusPaperLit(paper, need * FocusTextGroundHead)
+
+/** A grey's relative luminance as the shader reckons it (groundLum: gamma 2). */
+internal fun focusGroundLum(luminance: Double): Double {
+    val l = luminance.coerceIn(0.0, 1.0)
+    val s = if (l <= 0.0031308) l * 12.92 else 1.055 * Math.pow(l, 1 / 2.4) - 0.055
+    return s * s
+}
+
+private const val FocusTextNeedSpare = 1.06
+
+/** (more on a dark ground: there the shader's gamma 2 takes a strong colour for darker than it is) */
+private const val FocusTextNeedSpareDark = 1.16
+private const val FocusTextGroundHead = 1.4
+private const val FocusTextGroundDeep = 0.65
+
+/** The [paper] at a luminance that carries the current line's type: thinned under dark type, deepened under light. */
+internal fun focusSungGround(paper: Rgb, dark: Boolean): Rgb = focusPaperAt(paper, if (dark) 0.095 else 0.33, dark)
+
+/** The [paper] thinned ([dark]: deepened) as far as it takes to reach [luminance]. */
+internal fun focusPaperAt(paper: Rgb, luminance: Double, dark: Boolean): Rgb {
+    val lum = relativeLuminance(paper)
+    if (if (dark) lum <= luminance else lum >= luminance) return paper
+    val end = if (dark) 0.0 else 1.0
+    var low = 0.0
+    var high = 1.0
+    fun at(t: Double) = DoubleArray(3) { paper[it] + (end - paper[it]) * t }
+    repeat(16) {
+        val mid = (low + high) / 2
+        val l = relativeLuminance(at(mid))
+        if (if (dark) l > luminance else l < luminance) low = mid else high = mid
+    }
+    return at(high)
+}
+
+/** The [paper] lit up in its own hue to [luminance] (thinned on from where a channel is full): never paler ink than its own. */
+internal fun focusPaperLit(paper: Rgb, luminance: Double): Rgb {
+    val most = paper.max()
+    if (relativeLuminance(paper) >= luminance || most <= 0.0) return focusPaperAt(paper, luminance, dark = false)
+    var low = 1.0
+    var high = 1.0 / most
+    fun at(k: Double) = DoubleArray(3) { (paper[it] * k).coerceAtMost(1.0) }
+    if (relativeLuminance(at(high)) < luminance) return focusPaperAt(at(high), luminance, dark = false)
+    repeat(16) {
+        val mid = (low + high) / 2
+        if (relativeLuminance(at(mid)) < luminance) low = mid else high = mid
+    }
+    return at(high)
+}
+
+/** The bed is whole this far (dp) above its first line, and starts this much (dp) higher still. */
+private const val FocusBedMargin = 8f
+private const val FocusBedFeather = 30f
+
+/** How far (dp) the bed's edge wanders, and how much of the cover gives way at most. */
+private const val FocusBedWander = 14f
+private const val FocusBedDepth = 0.96f
 
 /** Tracing paper: the fine grain's share of round 6's (focus-entry refinement 3: −13 %). */
 const val FocusPaperGrain = 0.87f
@@ -541,25 +716,28 @@ enum class FocusInkTier(val startLevel: Int) {
  * pillar from the top); the two-column cover's right edge met the pool steeply at the top. Wider, and
  * wandering along their length ([FocusInkShaders] coverPass).
  */
-/**
- * The ink lyrics' alpha at [yDp] (stage dp): the column's long fade down to the title, times the dimming
- * under the controls while they show — the shader's `uLyrCut` and `uLyrDim`.
- */
-fun focusLyricCut(yDp: Float, frame: FocusLyricFrame, controlsShown: Float): Float {
-    fun at(line: FloatArray): Float {
-        val end = line[0]
-        val start = end - line[2]
-        val t = ((yDp - start) / (end - start)).coerceIn(0f, 1f)
-        return 1f - line[1] * t * t * (3f - 2f * t)
-    }
-    return at(focusLyricCutLine(frame)) * at(focusLyricDimLine(frame, controlsShown))
+/** The ink lyrics' alpha at [yDp] (stage dp): the column's long fade down to the title, the shader's `uLyrCut`. */
+fun focusLyricCut(yDp: Float, frame: FocusLyricFrame): Float {
+    val (end, depth, length) = focusLyricCutLine(frame)
+    val t = ((yDp - (end - length)) / length).coerceIn(0f, 1f)
+    return 1f - depth * t * t * (3f - 2f * t)
 }
 
 /**
  * YOI-47 (51): the lyric column runs on down to just above the title and fades out toward it over a long
  * stretch — never a hard cut above the controls. (y where they are gone, how much, the fade's length; dp.)
+ * No mask where the lines fade each as a whole: phones, and beside a cover ([focusWholeLines]).
  */
 fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
+    // Keep a positive shader span even with zero mask strength (smoothstep requires distinct edges).
+    if (frame.wholePhraseEntry || frame.edgeFade > 0f) return floatArrayOf(frame.winBottom, 0f, 1f)
+    val (end, fade) = focusLyricFadeLine(frame)
+    return floatArrayOf(end, 1f, fade)
+}
+
+/** The column's fade toward its foot (dp): where it ends, and its length. */
+internal fun focusLyricFadeLine(frame: FocusLyricFrame): FloatArray {
+    if (frame.wholePhraseEntry) return floatArrayOf(frame.winBottom, 1f)
     val end = frame.winBottom - 4f
     val win = frame.winBottom - frame.winTop
     // (a window of two lines — the big square cover's — keeps a short fade at the title: there is no room)
@@ -568,17 +746,7 @@ fun focusLyricCutLine(frame: FocusLyricFrame): FloatArray {
     // lines above them stay whole, those running on under them go faint toward the title (and dim further
     // while the controls show)
     val fade = if (frame.edgeFade > 0f) long else minOf(long, (end - (frame.row1 - FocusInkParams.LyricCutGap.toFloat())).coerceAtLeast(FocusLyricFadeMin))
-    return floatArrayOf(end, 1f, fade)
-}
-
-/**
- * YOI-47 (51): while the controls show over the lyrics, the lines under them are dimmed further so the
- * controls read clearly ([controlsDim] 0..1: how much they show there; 0 where they sit beside the lyrics).
- */
-fun focusLyricDimLine(frame: FocusLyricFrame, controlsDim: Float): FloatArray {
-    val k = controlsDim.coerceIn(0f, 1f)
-    val top = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
-    return floatArrayOf(top, FocusControlsDim * k, FocusInkParams.LyricCutFade.toFloat())
+    return floatArrayOf(end, fade)
 }
 
 /** The long fade toward the title: this share of the window, within these bounds (dp). */
@@ -589,10 +757,7 @@ const val FocusLyricFadeMax = 260f
 /** Below this window height (dp) the column has only its two lines' room: no long fade. */
 const val FocusLongFadeMinWindow = 220f
 
-/** How far the lines under the shown controls are dimmed (their alpha × 1 − this). */
-const val FocusControlsDim = 1f
-
-/** The two-column window's top edge: the lyrics are gone this far (dp) above its top, over [LyricTopFade] dp. */
+/** The two-column window's top edge: a line starting there is gone this far (dp) above its top, over [LyricTopFade] dp. */
 const val LyricTopFadeGap = 64f
 const val LyricTopFade = 56f
 
@@ -614,21 +779,40 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
     val t = side * layout.edges[1]
     val r = side * layout.edges[2]
     val b = bottom * layout.edges[3]
-    return floatArrayOf(cover[0] - l - pad, cover[1] - t - pad, cover[2] + l + r + 2 * pad, cover[3] + t + b + 2 * pad)
+    // (never short of the cover itself)
+    val right = minOf(cover[0] + cover[2] + r + pad, maxOf(layout.inkEnd, cover[0] + cover[2] + pad))
+    return floatArrayOf(cover[0] - l - pad, cover[1] - t - pad, right - (cover[0] - l - pad), cover[3] + t + b + 2 * pad)
 }
 
 /**
- * YOI-47: a song without lyrics (or none yet) is the centred composition — the cover floats where the
- * app's cover settles. At [fullHeight] only the sides dissolve. [k] 0..1 eases [base] (the lyric layout)
- * into it; the pool's turn and pattern stay the lyric layout's (they would jump).
+ * How deep (dp: left, right) the [cover]'s sides fade while it is still on its way. A side that Focus sets on the
+ * screen's edge stands inside the screen until then, and cut straight there it drew a line down the picture beside the
+ * edges that dissolve. By the distance left to go: none once it is there, so a settled Focus is unchanged.
  */
-fun focusFloatingLayout(base: FocusInkLayout, k: Float, fullHeight: Float = 0f): FocusInkLayout {
+internal fun focusTravellingSides(cover: FloatArray, rest: FloatArray, full: FloatArray, widthDp: Float, melt: Float): FloatArray {
+    fun depth(now: Float, from: Float, to: Float) =
+        if (to > 0.5f || from < 1f) 0f else FocusTravelSide * melt * sqrt((now / from).coerceIn(0f, 1f))
+    return floatArrayOf(
+        depth(cover[0], rest[0], full[0]),
+        depth(widthDp - cover[0] - cover[2], widthDp - rest[0] - rest[2], widthDp - full[0] - full[2]),
+    )
+}
+
+/** The deepest (dp) a travelling side fades. */
+private const val FocusTravelSide = 40f
+
+/**
+ * YOI-47: a song without lyrics (or none yet) is the centred composition — the cover floats where the
+ * app's cover settles, or stands in the window's corner ([edges], [focusSoloEdges]). [k] 0..1 eases [base] (the
+ * lyric layout) into it; the pool's turn and pattern stay the lyric layout's (they would jump).
+ */
+fun focusFloatingLayout(base: FocusInkLayout, k: Float, edges: FloatArray = floatArrayOf(1f, 1f, 1f, 1f)): FocusInkLayout {
     if (k <= 0f) return base
     val t = k.coerceIn(0f, 1f)
     fun l(a: Float, b: Float) = a + (b - a) * t
     return base.copy(
-        edges = FloatArray(4) { l(base.edges[it], if (it % 2 == 0) 1f else 1f - fullHeight) },
-        far = FloatArray(4) { l(base.far[it], if (it % 2 == 0) 0f else fullHeight) },
+        edges = FloatArray(4) { l(base.edges[it], edges[it]) },
+        far = FloatArray(4) { l(base.far[it], 1f - edges[it]) },
         general = true,
         layK = l(base.layK, 1f),
         sideFeather = l(base.sideFeather, FloatingSideFeather),
@@ -638,8 +822,17 @@ fun focusFloatingLayout(base: FocusInkLayout, k: Float, fullHeight: Float = 0f):
         bleedReach = l(base.bleedReach, 1f),
         bleedSwirl = l(base.bleedSwirl, 1f),
         flowTear = l(base.flowTear, 0f),
+        // (no lyrics to end at: the ink runs free again well before the cover is on its own side)
+        inkEnd = base.inkEnd + 2000f * t,
     )
 }
+
+/**
+ * The dissolving edges of a cover flush against the window's right side ([side] 0) or left (1): the one toward the
+ * text, and the foot of one that is less than the window's height ([short]). Between the two, both sides.
+ */
+fun focusSoloEdges(side: Float, short: Boolean): FloatArray =
+    floatArrayOf(minOf(1f, 2f * (1f - side)), 0f, minOf(1f, 2f * side), if (short) 1f else 0f)
 
 /**
  * The floating cover's dissolve: its bottom's depth × [FloatingFeather], the sides and the top the same
@@ -725,11 +918,57 @@ const val FocusTwoLinesDp = 150f
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
 
+/** Between the cover and the lyrics (dp) where a near-square window holds the cover to the room they leave it. */
+const val FocusCoverLyricGap = 24f
+
+/** How far a cover's dissolving edge runs on past its rect in two columns, as a share of its side. */
+private const val FocusCoverInkRun = 0.13f
+
+/** In two columns the cover's running ink is gone this far (dp) into the lyrics (all but gone at their first letters). */
+private const val FocusCoverInkEnd = 8f
+
+/** Match the single column hero's actual margins, including narrow and inset windows. */
+internal fun focusPortraitAbout(left: Float, top: Float, width: Float): FloatArray? {
+    if (!left.isFinite() || !top.isFinite() || left < 0f || width <= 2f * left || top < 64f) return null
+    return floatArrayOf(left, top - 64f, width - 2f * left, top - 8f)
+}
+
 /** Two columns: About shares the title's left edge. */
 const val FocusAboutX = 24f
 
+/** The About facts' room (dp) over the artist in two columns without lyrics: two rows. */
+const val FocusSoloAboutHeight = 58f
+
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
+
+/** At least this much (dp) for a leaving line to give way in, where the lyrics start on the cover's foot. */
+internal const val FocusLeaveFade = 12f
+
+private const val TabletLyricStart = 0.53f
+private const val TabletLyricMargin = 24f
+
+// Measure wrapped lines with the same right margin the renderer reserves.
+internal fun focusWideLyricWidth(width: Float, height: Float, available: Float): Float =
+    if (height >= 600f && width > height) minOf(available, width * (1f - TabletLyricStart) - TabletLyricMargin) else available
+
+/** The frame the lines are masked in once they took their [room]: over the cover's foot where it now stands. */
+internal fun FocusLyricFrame.withRoom(room: FocusLineRoom): FocusLyricFrame {
+    if (room == FocusLineRoom.None || !topGone.isFinite()) return this
+    val slack = (winTop - topGone - FocusLeaveFade).coerceAtLeast(0f)
+    return copy(topGone = topGone - room.coverGive, winTop = winTop - room.coverGive - slack * room.drop)
+}
+
+/**
+ * The column's cover set down by [inset], its foot [give] dp higher: it goes back up first, and is smaller
+ * only by what that leaves (from its corner beside the spine, else about its middle).
+ */
+internal fun focusCoverGiving(cover: FloatArray, inset: Float, give: Float): FloatArray {
+    val up = minOf(give, inset)
+    val less = minOf(give - up, cover[3] * 0.5f)
+    val x = if (cover[0] > 0.5f) cover[0] + less / 2f else cover[0]
+    return floatArrayOf(x, cover[1] + inset - up, cover[2] - less, cover[3] - less)
+}
 
 /** The spine runs down the cover's side, clear of the status bar and short of the cover's dissolving foot. */
 private fun spineBeside(x: Float, side: Float): FloatArray? {
@@ -746,6 +985,7 @@ private fun spineBeside(x: Float, side: Float): FloatArray? {
  *  - two columns (landscape, tablets): the cover top-left, its right and bottom edges running into the
  *    pool, the lyrics in the right column, the pool turning the other way (横).
  * [lyricsTopDp] is the app list's top (the ink lyrics hand off at the same place); NaN = the prototype's rule.
+ * [coverInsetDp] is how far a column's cover is set down from the window's top: the lyrics keep clear of its foot there.
  */
 fun focusStageGeometry(
     widthDp: Float,
@@ -759,16 +999,24 @@ fun focusStageGeometry(
     lyricsBottomDp: Float,
     appCoverRightDp: Float,
     appCoverBottomDp: Float,
+    coverInsetDp: Float = 0f,
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
-        // A wide tablet lets the print dissolve behind the first words. The lyric column
+        // Keep the tablet print anchored at the top left. The regular lyric list
         // stays fixed. Short landscape phones keep their transport-driven artwork size.
         val compactSide = minOf(maxOf(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
-        val tabletSide = minOf(heightDp * 0.86f, lyricLeftDp * 1.32f)
         val grow = sstep(480.0, 600.0, heightDp.toDouble()).toFloat()
-        val side = compactSide + (tabletSide - compactSide).coerceAtLeast(0f) * grow
+        val spare = (widthDp - lyricLeftDp - lyricWidthDp - TabletLyricMargin).coerceAtLeast(0f)
+        val lyricX = lyricLeftDp + minOf(spare, (widthDp * TabletLyricStart - lyricLeftDp).coerceAtLeast(0f)) * grow
+        // (a near-square window's cover, and the ink that runs on past its edge, end before the lyrics)
+        val square = 1f - sstep(1.3, 1.55, (widthDp / heightDp).toDouble()).toFloat()
+        val clear = (lyricX - FocusCoverLyricGap * (1f - square / 2f)) / (1f + FocusCoverInkRun * square)
+        val tabletSide = minOf(maxOf(compactSide, minOf(heightDp * 0.76f, lyricLeftDp * 1.16f)), clear)
+        val side = compactSide + (tabletSide - compactSide) * grow
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
+        val top = (if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f) + 12f * grow
+        val type = focusActiveSize(lyricWidthDp, twoColumnHeightDp = heightDp) / focusActiveSize(lyricWidthDp)
         return FocusStageGeometry(
             about = floatArrayOf(FocusAboutX, minOf(compactSide + 18f, heightDp * 0.68f), compactSide - FocusAboutX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
@@ -777,8 +1025,8 @@ fun focusStageGeometry(
                 far = floatArrayOf(1f, 1f, 0f, 0f),
                 patternScale = scale,
                 general = true,
-                calmX = floatArrayOf(lyricLeftDp - 60f, widthDp),
-                pivotDp = floatArrayOf(lyricLeftDp - 20f, heightDp * 0.54f),
+                calmX = floatArrayOf(lyricX - 60f, widthDp),
+                pivotDp = floatArrayOf(lyricX - 20f, heightDp * 0.54f),
                 dir = -1f,
                 sideFeather = TwoColumnSideFeather,
                 readable = ArtFirstReadable,
@@ -787,15 +1035,18 @@ fun focusStageGeometry(
                 bleedReach = TwoColumnBleedReach,
                 bleedSwirl = TwoColumnBleedSwirl,
                 flowTear = TwoColumnFlowTear,
+                inkEnd = lyricX + FocusCoverInkEnd,
             ),
             frame = FocusLyricFrame(
-                winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,
+                winTop = top,
                 winBottom = bottom,
                 row1 = bottom - 24f,
-                lyricX = lyricLeftDp,
+                lyricX = lyricX,
                 lyricWidth = lyricWidthDp,
                 dir = -1f,
                 edgeFade = 1f,
+                history = if (heightDp >= 600f && widthDp > heightDp) 3 else 1,
+                rowDp = (FocusInkParams.FsActive * FocusInkParams.LineHeight * type).toFloat(),
             ),
         )
     }
@@ -809,10 +1060,20 @@ fun focusStageGeometry(
     // as the spine keeps its strip and two lyric lines and the title still fit below; the lyrics may be
     // two lines (the one just sung and the current one)
     val titleDp = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp
+    // the inset timed lyrics leave over the cover: its size counts only this much, so it keeps from song to song
+    val held = minOf(coverInsetDp, heightDp * FocusTimedPortraitInsetFraction)
+    // the spine's cover as the width has it, what is left between it and the two lines, and the air kept there: on the
+    // dissolve's tail where there is plenty, clear of the lines where the window holds the cover to the room it leaves
+    val widest = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, widthDp * FocusBigCoverMaxShare)
+    val spare = titleDp - FocusTwoLinesDp - held - widest
+    val lyricGap = if (held > 0f) (FocusCoverLyricGap + 16f - spare).coerceIn(FocusBigCoverLyricGap, FocusCoverLyricGap) else FocusBigCoverLyricGap
     val side = if (withSpine) {
-        // never so big that a short square window falls under two lines
-        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - FocusMinLyricsRoom)
-        kotlin.math.max(halfSide, kotlin.math.min(widthDp * FocusBigCoverMaxShare, room))
+        // never so big that a short square window falls under two lines — set down, its foot stays above them
+        val room = if (held > 0f) FocusTwoLinesDp + held + lyricGap else FocusMinLyricsRoom
+        kotlin.math.max(halfSide, kotlin.math.min(widest, titleDp - room))
+    } else if (capped) {
+        // the cover and the lyrics' inset over it share the half: on a short phone the lyrics have none to spare
+        halfSide - held
     } else {
         halfSide
     }
@@ -844,14 +1105,14 @@ fun focusStageGeometry(
         FocusInkLayout.phone(widthDp, heightDp)
     }
     // the app list's top (the hand-off), but never inside the cover's dissolve (short and near-square windows)
+    val foot = side + coverInsetDp
     val winTop = if (withSpine) {
-        // the big cover: the two lines sit just under it — or, where the title needs the room, on its
-        // dissolving foot (as in 51's sketch, the lines inside the cover's box)
-        kotlin.math.min(side + FocusBigCoverLyricGap, titleDp - FocusTwoLinesDp)
+        // the big cover: the two lines sit just under it
+        kotlin.math.min(foot + lyricGap, titleDp - FocusTwoLinesDp)
     } else if (lyricsTopDp.isNaN()) {
-        (controlsTopDp - 199f).coerceIn(side + 40f, side + 83f)
+        (controlsTopDp - 199f).coerceIn(foot + 40f, foot + 83f)
     } else {
-        kotlin.math.max(lyricsTopDp + 14f, side + 24f)
+        kotlin.math.max(lyricsTopDp + 14f, foot + 24f)
     }
     return FocusStageGeometry(
         coverFull = floatArrayOf(if (withSpine) 0f else (widthDp - side) / 2f, 0f, side, side),
@@ -865,7 +1126,10 @@ fun focusStageGeometry(
             lyricWidth = lyricWidthDp,
             // the big-cover layouts: as many lines as fit between the cover's foot and the title (at least
             // the line just sung and the current one; the transport's cut clears the controls while shown)
-            // YOI-47 (51): every column now runs on down to just above the title, fading out toward it
+            // (and where the window is too short for the long fade toward the title: there it sliced the next line)
+            wholePhraseEntry = (widthDp < FocusSpineMinWindow && heightDp > widthDp) ||
+                (if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp) - winTop < FocusLongFadeMinWindow,
+            topGone = if (withSpine) winTop - FocusLeaveFade else minOf(foot, winTop - FocusLeaveFade),
             emergeAt = if (withSpine) titleDp - FocusTitleClearance else titleDp - FocusTitleRunOn,
         ),
     )

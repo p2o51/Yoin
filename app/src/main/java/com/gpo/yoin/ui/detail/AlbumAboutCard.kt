@@ -57,7 +57,6 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.AboutPlaceholderLines
 import com.gpo.yoin.ui.component.AboutReveal
 import com.gpo.yoin.ui.component.AboutWorkingMark
-import com.gpo.yoin.ui.component.aboutPresence
 import com.gpo.yoin.ui.component.rememberAboutReducedMotion
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.handPointer
@@ -142,10 +141,9 @@ internal fun AlbumCreditsLine(items: List<AlbumCreditItem>, colors: ScrapbookCol
  *
  * Motion (51, 2026-11-28; the shared spec in AboutGenerating.kt): while the AI first writes it the card is
  * already its final size, its four lines held by shimmering placeholder lines and its ✦ turned into the
- * loading indicator's morph; the text then draws itself in. A card that turns up because the AI started on
- * it grows into the page, and the switch to the dashed ✦ circle or the Ask card (nothing known) crossfades
- * with the height on the spatial spring. [leaving] folds the card away (the first try failed and the piece
- * left the book) and then calls [onLeft].
+ * loading indicator's morph; the text then draws itself in. The switch to the dashed ✦ circle or the Ask card
+ * (nothing known) crossfades with the height on the spatial spring. Coming onto the paper (the AI started on it)
+ * and leaving it (its first try failed) are the paper's, as for every piece.
  */
 @Composable
 internal fun AlbumAboutCard(
@@ -154,15 +152,11 @@ internal fun AlbumAboutCard(
     colors: ScrapbookColors,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leaving: Boolean = false,
-    onLeft: () -> Unit = {},
     // Share as image (YOI-94): the glyph on the header, and a long-press's sheet. Null: neither.
     onShare: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val reduced = rememberAboutReducedMotion()
-    // Only a card the AI starts on while it is in view grows in; a cached one is simply there.
-    val growIn = remember { piece.pending }
     val spatial = YoinMotion.defaultSpatialSpec<IntSize>(YoinMotionRole.Standard)
     AnimatedContent(
         targetState = piece,
@@ -172,7 +166,7 @@ internal fun AlbumAboutCard(
                 SizeTransform(clip = false) { _, _ -> if (reduced) snap() else spatial }
         },
         contentAlignment = Alignment.TopStart,
-        modifier = modifier.aboutPresence(visible = !leaving, animateEnter = growIn, onGone = onLeft),
+        modifier = modifier,
         label = "albumAboutForm",
     ) { shown ->
         when (shown.paperForm()) {

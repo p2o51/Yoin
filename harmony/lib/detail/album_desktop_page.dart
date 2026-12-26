@@ -12,10 +12,9 @@ import '../desktop/desktop_layout.dart';
 import '../desktop/desktop_strings.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
-import '../ui/component/cover_art.dart';
 import '../ui/component/meta_line.dart';
+import 'album_desktop_hero.dart';
 import 'album_detail_view_model.dart';
-import 'album_hero_marks.dart';
 import 'album_release_date.dart';
 import 'album_scrapbook_page.dart';
 import 'detail_page.dart';
@@ -140,16 +139,25 @@ class _AlbumDesktopPageState extends ConsumerState<AlbumDesktopPage> with Ticker
     return LayoutBuilder(
       builder: (context, constraints) {
         final scrapbookWidth = desktopScrapbookWidth(constraints.maxWidth);
+        const sides = EdgeInsetsDirectional.only(
+          start: DesktopShellTokens.albumListStart,
+          end: DesktopShellTokens.albumListEnd,
+        );
         final list = CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: const EdgeInsetsDirectional.only(
-                start: DesktopShellTokens.albumListStart,
-                end: DesktopShellTokens.albumListEnd,
+              padding: sides,
+              sliver: AlbumDesktopHero(
+                state: _state,
+                coverUrl: widget.coverUrl,
+                restingWidth: constraints.maxWidth - (_scrapbookOpen ? scrapbookWidth : 0) - sides.horizontal,
+                holdSongs: _scrapbookOpen && _selected != null,
               ),
+            ),
+            SliverPadding(
+              padding: sides,
               sliver: SliverList.list(
                 children: [
-                  _Hero(state: _state, coverUrl: widget.coverUrl),
                   Padding(
                     padding: const EdgeInsetsDirectional.only(
                       start: DesktopShellTokens.albumCountInset,
@@ -292,60 +300,6 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// The cover and the album's own blocks (score, last play, comment) above the list, scrolling with it:
-/// side by side where the list is wide, under a smaller cover where it is narrow (the panel and the
-/// scrapbook both open).
-class _Hero extends StatelessWidget {
-  const _Hero({required this.state, required this.coverUrl});
-
-  final AlbumDetailContent state;
-  final String? coverUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final album = state.album;
-    final name = albumTitleWithoutVersion(album.name, album.version);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: DesktopShellTokens.albumHeroBottom),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final stacked = constraints.maxWidth < DesktopShellTokens.albumHeroRowMinWidth;
-          final cover = CoverArt(
-            cover: album.coverArt,
-            size: stacked ? DesktopShellTokens.albumCoverStacked : DesktopShellTokens.albumCover,
-            radius: DesktopShellTokens.albumCoverRadius,
-            requestSize: DesktopShellTokens.albumCoverRequest,
-          );
-          final blocks = AlbumHeroMetaBlocks(albumId: album.id, albumName: name, coverUrl: coverUrl, stacked: stacked);
-          if (stacked) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                cover,
-                const SizedBox(height: DesktopShellTokens.albumHeroGap),
-                blocks,
-              ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              cover,
-              const SizedBox(width: DesktopShellTokens.albumHeroRowGap),
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: DesktopShellTokens.albumBlocksMaxWidth),
-                  child: blocks,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
 /// The scrapbook's own room beside the list: it scrolls on its own and closes with its button.
 class _ScrapbookRoom extends StatelessWidget {
   const _ScrapbookRoom({
@@ -378,7 +332,7 @@ class _ScrapbookRoom extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              AlbumScrapbookPage(album: album, coverUrl: coverUrl, page: page, focus: focus),
+              AlbumScrapbookPage(album: album, coverUrl: coverUrl, page: page, focus: focus, closeKeyAtTop: true),
               PositionedDirectional(
                 top: DesktopShellTokens.scrapbookCloseInset,
                 end: DesktopShellTokens.scrapbookCloseInset,

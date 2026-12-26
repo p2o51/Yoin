@@ -1,8 +1,13 @@
 import { audio } from '@kit.AudioKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { describe } from './ErrorText';
 import { clampGain, QueueItem } from './QueueItem';
 import { AvEnginePlayer, DecodedFormat, EnginePlayer, EnginePlayerEvents, EnginePlayers } from './EnginePlayer';
+import { singPlayers, SingPlayer, SingPlayerEvents, SingPlayerFactory } from '../sing/SingEngine';
+import { SingHost, SingOwnEvents, SingSession } from '../sing/SingSession';
+
+export { describe } from './ErrorText';
 
 const DOMAIN = 0x5901;
 const TAG = 'YoinPlayback';
@@ -159,30 +164,117 @@ export class PlaybackEngine {
   private released: boolean = false;
   /** Another app asked us to duck (shared focus); every volume set meanwhile is ducked too. */
   private ducked: boolean = false;
+  private outputVolume: number = 1;
   /** While a seek is in flight, hold [lastPositionMs] until onSeekDone so emit() never reports stale currentTime(). */
   private seekingUntilMs: number = 0;
   private readonly onQaSilent = (): void => this.reapplyVolume();
+  /** Turns a song's vocals down on a player of its own, in turn with the current one. Does nothing until it is on. */
+  readonly sing: SingSession = new SingSession(this.singHost());
+  /** Where the current player was started or last sent. */
+  private sentTo: number = 0;
+  /** Where a Sing player keeps a stream while it plays. */
+  private cacheDir: string = '';
 
   constructor() {
     qaSilentListeners.push(this.onQaSilent);
   }
 
   /**
-   * The volume [item] plays at: its volume-leveling gain (ReplayGain, from Dart), ducked while another app asks,
-   * 0 in QA silent mode. Each AVPlayer holds one item, so setting this before it plays (load, gapless swap) changes
-   * the level on the song's first sample (Android switches it in the audio sink at the period boundary).
+   * The volume [item] plays at: its volume-leveling gain (ReplayGain, from Dart), at Yoin's own output volume,
+   * ducked while another app asks, 0 in QA silent mode. Each AVPlayer holds one item, so setting this before it plays
+   * (load, gapless swap) changes the level on the song's first sample (Android switches it in the audio sink at the
+   * period boundary).
    */
   private volumeFor(item: QueueItem | null): number {
     const gain = item !== null ? clampGain(item.gain) : 1;
-    return outVolume(gain * (this.ducked ? DUCK_VOLUME : 1.0));
+    return outVolume(gain * this.outputVolume * (this.ducked ? DUCK_VOLUME : 1.0));
+  }
+
+  /** The PC playback bar's slider and mute key, 0–1 (Dart OutputVolume): Yoin's own output, whatever plays. */
+  setOutputVolume(volume: number): void {
+    const next = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
+    if (next === this.outputVolume) {
+      return;
+    }
+    this.outputVolume = next;
+    this.reapplyVolume();
   }
 
   /** The QA flag, the duck or the item's gain changed: the current source plays at the volume that now applies. */
   private reapplyVolume(): void {
     const p = this.player;
-    if (p !== null && this.isSourceCurrent() && this.phase === 'ready') {
+    // Ended too: a seek back out of it plays on in this same player.
+    if (p !== null && this.isSourceCurrent() && (this.phase === 'ready' || this.phase === 'ended')) {
       p.setVolume(this.volumeFor(this.currentItem()));
     }
+  }
+
+  /** Whether this device can turn vocals down; [sing] works from then on. Loads what that takes, the first time. */
+  async equipSing(cacheDir: string): Promise<boolean> {
+    this.cacheDir = cacheDir;
+    const factory: SingPlayerFactory | null = await singPlayers();
+    if (factory === null) {
+      return false;
+    }
+    this.sing.equip(factory);
+    return true;
+  }
+
+  private singHost(): SingHost {
+    const host: SingHost = {
+      generation: () => this.generation,
+      item: () => this.currentItem(),
+      foreign: (item: QueueItem) => EnginePlayers.kindOf(item.uri) !== '',
+      over: () => this.phase === 'ended' || this.phase === 'error',
+      player: () => this.phase === 'ready' && this.isSourceCurrent() ? this.player : null,
+      playing: () => this.playing,
+      wantsPlay: () => this.playWhenReady,
+      position: () => this.readPosition(),
+      duration: () => this.durationMs,
+      volume: () => this.volumeFor(this.currentItem()),
+      origin: () => this.sentTo,
+      make: (factory: SingPlayerFactory, own: SingOwnEvents) => {
+        const holder = new PlayerHolder();
+        const events = this.eventsFor(holder);
+        const all: SingPlayerEvents = {
+          onState: events.onState,
+          onError: events.onError,
+          onTime: events.onTime,
+          onSeekDone: events.onSeekDone,
+          onDuration: events.onDuration,
+          onInterrupt: events.onInterrupt,
+          onDeviceGone: events.onDeviceGone,
+          onBuffering: events.onBuffering,
+          onVocals: (available: boolean) => own.onVocals(p, available),
+          onJoined: (ms: number) => own.onJoined(p, ms),
+          onSkew: (ms: number, skew: number) => own.onSkew(p, ms, skew)
+        };
+        const p: SingPlayer = factory(all, this.cacheDir);
+        holder.player = p;
+        return p;
+      },
+      adopt: (p: EnginePlayer, volume: number, origin: number) => {
+        this.player = p;
+        this.sentTo = origin;
+        this.seekingUntilMs = 0;
+        p.setVolume(volume);
+        if (p instanceof AvEnginePlayer) {
+          this.reportFormat(p, this.currentItem());
+        }
+        this.emit();
+      },
+      normal: () => this.ensurePlayer(this.items[this.index]),
+      dress: (p: EnginePlayer) => {
+        if (p instanceof AvEnginePlayer) {
+          (p as AvEnginePlayer).setAudioEffectNone(SpatialChoice.downmix && this.decodedChannels > 2);
+        }
+      },
+      exactTime: (p: EnginePlayer) => p instanceof AvEnginePlayer ? (p as AvEnginePlayer).exactTime() : p.currentTime(),
+      run: (op: () => Promise<void>) => this.enqueue(op),
+      reload: (positionMs: number) => this.load(this.index, Math.max(0, Math.floor(positionMs))),
+      note: (line: string, detail: string | null) => this.note(line, detail)
+    };
+    return host;
   }
 
   addListener(listener: EngineListener): void {
@@ -508,7 +600,9 @@ export class PlaybackEngine {
         this.phase = 'ready';
       }
       this.seekingUntilMs = Date.now() + 1200;
+      this.sentTo = target;
       p.seek(target);
+      this.sing.onSeek(target);
       if (wasEnded && this.playWhenReady && canPlay(p.state())) {
         resumed = true;
         p.play().catch((e: BusinessError) => this.onCommandFailed('play', e));
@@ -594,6 +688,7 @@ export class PlaybackEngine {
       qaSilentListeners.splice(idx, 1);
     }
     this.stop();
+    this.sing.release();
     this.released = true;
     this.enqueue(async (): Promise<void> => {
       const all = Array.from(this.players.values());
@@ -768,6 +863,7 @@ export class PlaybackEngine {
     this.durationMs = spare.duration() > 0 ? spare.duration() : (item.durationMs !== undefined ? item.durationMs : null);
     this.lastPositionMs = 0;
     this.pendingStartMs = 0;
+    this.sentTo = 0;
     this.errorMessage = null;
     this.errorCode = null;
     this.stopTicker();
@@ -832,7 +928,11 @@ export class PlaybackEngine {
 
   /** The spare's own events while it prepares the next item (never the current player's). */
   private onSpareState(p: EnginePlayer, state: string): void {
-    if (p !== this.spare || this.preloadItem === null) {
+    if (p !== this.spare) {
+      this.sing.onState(p, state);
+      return;
+    }
+    if (this.preloadItem === null) {
       return;
     }
     const token = this.preloadToken;
@@ -854,6 +954,10 @@ export class PlaybackEngine {
   }
 
   private onSpareError(p: EnginePlayer, e: BusinessError): void {
+    if (p !== this.spare) {
+      this.sing.onError(p, e);
+      return;
+    }
     if (p === this.spare && this.preloadItem !== null) {
       hilog.warn(DOMAIN, TAG, 'preload error: %{public}s', describe(e));
       this.note('preload error', describe(e));
@@ -870,6 +974,8 @@ export class PlaybackEngine {
     this.repeatPlays++;
     this.lastPositionMs = 0;
     const gen = this.generation;
+    this.sentTo = 0;
+    this.sing.onSeek(0);
     // From 'completed', play() starts over from the beginning.
     p.play().catch((e: BusinessError) => {
       hilog.warn(DOMAIN, TAG, 'replay failed, reloading: %{public}s', describe(e));
@@ -939,6 +1045,8 @@ export class PlaybackEngine {
           this.seekingUntilMs = 0;
           this.lastPositionMs = time;
           this.emit();
+        } else if (current() === null && holder.player !== null) {
+          this.sing.onSeekDone(holder.player);
         }
       },
       onDuration: (duration: number) => {
@@ -989,6 +1097,7 @@ export class PlaybackEngine {
         if (p.duration() > 0) {
           this.durationMs = p.duration();
         }
+        this.sentTo = this.pendingStartMs;
         if (this.pendingStartMs > 0) {
           p.seek(this.pendingStartMs);
         }
@@ -1135,6 +1244,9 @@ export class PlaybackEngine {
   private fail(e: BusinessError): void {
     const item = this.currentItem();
     const p = this.player;
+    if (p !== null && this.sing.takeFailure(p, e)) {
+      return;
+    }
     if (item !== null && p instanceof AvEnginePlayer && p.openedViaCache()) {
       // The stream cache failed (its server gone with the Flutter engine, or it could not reach the server):
       // the same item again from the server, where it was (Android FLAG_IGNORE_CACHE_ON_ERROR).
@@ -1187,6 +1299,9 @@ export class PlaybackEngine {
         hilog.error(DOMAIN, TAG, 'listener threw: %{public}s', describe(e as BusinessError));
       }
     });
+    if (tick !== true) {
+      this.sing.sync();
+    }
   }
 }
 
@@ -1280,13 +1395,4 @@ function hintName(hint: audio.InterruptHint): string {
     default:
       return `hint ${hint}`;
   }
-}
-
-/** Code and message for logs; any URL in the text is masked (it would carry the token). */
-export function describe(e: BusinessError): string {
-  if (e === undefined || e === null) {
-    return 'unknown error';
-  }
-  const text = e.code !== undefined ? `${e.code}: ${e.message}` : `${e.message}`;
-  return text.replace(new RegExp('https?://\\S+', 'g'), '<url>');
 }

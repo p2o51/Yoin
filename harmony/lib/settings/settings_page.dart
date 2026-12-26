@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../detail/detail_page.dart' show DetailBackButton;
 import '../shell/bar_suppression.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import 'settings_colors.dart';
 import 'settings_components.dart';
 import 'settings_metrics.dart';
@@ -72,7 +73,7 @@ class _SettingsSubPageState extends State<SettingsSubPage> {
     );
     if (widget.inPane) return SafeArea(top: false, bottom: false, child: list);
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         appBar: SettingsBar(
           title: widget.title,
@@ -81,7 +82,7 @@ class _SettingsSubPageState extends State<SettingsSubPage> {
           titleHeight: SettingsBar.lineHeight(context, Theme.of(context).textTheme.displaySmall!),
         ),
         body: SafeArea(top: false, bottom: false, child: SettingsSeam(controller: _scroll, child: list)),
-      ),
+      ),),
     );
   }
 }

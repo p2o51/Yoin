@@ -16,6 +16,7 @@ import '../settings/settings_components.dart' show SpringReveal;
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/ai_service_scope.dart';
+import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import 'about_logic.dart';
@@ -72,6 +73,7 @@ class AskGeminiBar extends StatefulWidget {
   final double? focusedHeight;
 
   final AskBarState state;
+
   /// The question and what the listener attached to it with @.
   final void Function(String question, Set<AskAttachment> attached) onSubmit;
   final VoidCallback onFocus;
@@ -235,13 +237,25 @@ class _AskGeminiBarState extends State<AskGeminiBar> with TickerProviderStateMix
           child: ClipRect(child: child),
         ),
       ),
-      child: switch (widget.state) {
-        AskIdle() || AskFailed() => _idle(context),
-        AskFocused() => _focused(context),
-        AskLoading(:final title) => _loading(context, title),
-      },
+      // The layouts cross-fade, each held to the card's top while its height springs.
+      child: SpringCrossFade(
+        childKey: widget.state.runtimeType,
+        child: switch (widget.state) {
+          AskIdle() || AskFailed() => _pill(_idle(context)),
+          AskFocused() => _focused(context),
+          AskLoading(:final title) => _pill(_loading(context, title)),
+        },
+      ),
     );
   }
+
+  /// A one-line layout at the resting height, wherever the card's own height is.
+  Widget _pill(Widget child) => OverflowBox(
+    alignment: Alignment.topCenter,
+    minHeight: NowPlayingAboutTokens.askIdleHeight,
+    maxHeight: NowPlayingAboutTokens.askIdleHeight,
+    child: child,
+  );
 
   Widget _indicator(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, shape: BoxShape.circle),

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.memories.decks
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,10 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
@@ -22,11 +25,13 @@ import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.memories.ledger.MemoryLedgerState
 import com.gpo.yoin.ui.memories.showcase.MemoryPalette
 import com.gpo.yoin.ui.memories.showcase.rememberMemoryCoverColors
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinSerifTitle
 
 /**
  * All Memories (YOI-96): the ledger's cards as month decks. [state] null is still loading (the page's own
- * colour, nothing else, so the decks don't pop in over a placeholder); no memories yet says so.
+ * colour, nothing else, so the decks don't pop in over a placeholder), and what comes then fades in, once; no
+ * memories yet says so.
  */
 @Composable
 internal fun MemoryDecksScreen(
@@ -35,8 +40,18 @@ internal fun MemoryDecksScreen(
     onOpenCard: (MemoryCard) -> Unit,
     modifier: Modifier = Modifier,
     focusKey: String? = null,
+    hands: MemoryDecksHands? = null,
 ) {
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    // Loaded before the page was first drawn: nothing to fade.
+    val shown = remember { Animatable(if (state == null) 0f else 1f) }
+    val fade = YoinMotion.defaultEffectsSpec<Float>()
+    LaunchedEffect(state != null) { if (state != null) shown.animateTo(1f, fade) }
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .graphicsLayer { alpha = shown.value },
+    ) {
         when {
             state == null -> Unit
             state.isEmpty -> EmptyDecks(onBack)
@@ -51,6 +66,7 @@ internal fun MemoryDecksScreen(
                         onOpenCard = onOpenCard,
                         focusKey = focusKey,
                         topInset = WindowInsets.topBars.asPaddingValues().calculateTopPadding(),
+                        hands = hands,
                     )
                 }
             }

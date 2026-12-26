@@ -16,6 +16,7 @@ import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.shared.home.HomePersistAction
 import com.gpo.yoin.shared.home.homePersistAction
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.component.StagedRevealLatch
 import com.gpo.yoin.ui.library.PlaylistDeletions
 import com.gpo.yoin.ui.memories.ResolvedMemoryTitle
 import kotlinx.coroutines.CancellationException
@@ -72,6 +73,9 @@ class HomeViewModel(
 
     private val playlistMutations = HomePlaylistMutationTracker(playlistDeletions.value.lastSeq)
     private val perfTracker = HomePerfTracker()
+
+    /** Home's first reveal has played: here, because Home itself is gone while Library shows. */
+    val revealLatch = StagedRevealLatch()
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()

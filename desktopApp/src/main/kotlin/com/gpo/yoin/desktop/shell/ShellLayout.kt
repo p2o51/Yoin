@@ -56,6 +56,12 @@ object ShellLayout {
     /** The album page shows its scrapbook beside the list only from this main width. */
     const val ALBUM_SIDE_BY_SIDE = 820f
 
+    /**
+     * Search puts Best match (360) beside Songs only from this main width: there a song's title still has about 190 —
+     * some 13 Chinese characters or 25 letters — after its cover, time and the paddings. Narrower, it goes above them.
+     */
+    const val SEARCH_SIDE_BY_SIDE = 720f
+
     enum class Search { FIELD, COMPACT, ICON }
 
     data class Metrics(

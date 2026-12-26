@@ -35,7 +35,9 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,7 +73,7 @@ class DesktopLyrics(
     private val prefetchSettleMs: Long = 2_000L,
 ) {
     private val cache = java.util.concurrent.ConcurrentHashMap<String, TrackLyrics>()
-    private val inFlight = HashMap<String, Deferred<TrackLyrics>>()
+    private val inFlight = HashMap<String, Deferred<TrackLyrics?>>()
     private val _lyrics = MutableStateFlow<Pair<String, TrackLyrics?>?>(null)
 
     /** (track key, lyrics or null while loading) for the playing song. */
@@ -155,37 +157,50 @@ class DesktopLyrics(
     /** The lyrics kept or being fetched for [key] (tests). */
     fun cached(key: String): TrackLyrics? = cache[key]
 
-    /** One lookup per song: later callers join the one running. */
+    /** One lookup per song: later callers join the one running. One that couldn't be made isn't kept: it runs again next time. */
     private suspend fun fetch(item: TrackItem): TrackLyrics {
         cache[item.key]?.let { return it }
         val running = synchronized(inFlight) {
             inFlight.getOrPut(item.key) {
                 scope.async {
                     try {
-                        lookUp(item).also { cache[item.key] = it }
+                        lookUp(item)?.also { cache[item.key] = it }
                     } finally {
                         synchronized(inFlight) { inFlight.remove(item.key) }
                     }
                 }
             }
         }
-        return running.await()
+        return running.await() ?: cache[item.key] ?: TrackLyrics(null, null)
     }
 
-    /** Your pick first, then the server's own lyrics, then the providers (Android `LyricsRepository.getLoadedLyrics`). */
-    private suspend fun lookUp(item: TrackItem): TrackLyrics {
+    /**
+     * Your pick first, then the server's own lyrics, then the providers (Android `LyricsRepository.getLoadedLyrics`);
+     * null when none were found and someone couldn't be asked (no network), so nobody knows yet whether there are any.
+     */
+    private suspend fun lookUp(item: TrackItem): TrackLyrics? {
+        var unanswered = false
         store.data.value.lyricsPicks[item.key]?.let { pick ->
             return TrackLyrics(LrcParser.parse(pick.lrc), pick.provider, pick.providerSongId)
         }
-        val own = runCatching { serverLyrics(item) }.getOrNull()?.takeIf { it.lines.isNotEmpty() }
+        val own = try {
+            serverLyrics(item)?.takeIf { it.lines.isNotEmpty() }
+        } catch (_: Exception) {
+            // A connection closed by an account switch also ends in a CancellationException: the providers are still asked.
+            currentCoroutineContext().ensureActive()
+            unanswered = true
+            null
+        }
         if (own != null) return TrackLyrics(own, "server")
         val hit = try {
             withContext(io) { providers().autoFetch(item.track.title, item.track.artist, item.track.durationMs) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            unanswered = true
             null
         }
+        if (hit == null && unanswered) return null
         return TrackLyrics(hit?.lyrics, hit?.providerName, hit?.providerSongId)
     }
 

@@ -52,7 +52,7 @@ import com.gpo.yoin.desktop.pages.SearchPage
 import com.gpo.yoin.desktop.pages.SettingsPage
 import com.gpo.yoin.desktop.pages.SignInPage
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 
 /** The main page's width, for pages that lay out by it. */
 val LocalMainWidth = compositionLocalOf { 800f }
@@ -167,6 +167,7 @@ private fun Page(app: YoinApp, route: Route, m: ShellLayout.Metrics) {
         Route.MemoryLedger -> com.gpo.yoin.desktop.pages.MemoryLedgerPage(app)
         Route.Settings -> SettingsPage(app)
         Route.SignIn -> SignInPage(app)
+        is Route.SignInAgain -> SignInPage(app, route.accountId)
     }
 }
 
@@ -235,7 +236,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
             // ⌘T: the lyrics' Translate (fetch, then show / hide).
-            VK.VK_T -> if (current != null) done { app.translateLyrics() } else false
+            VK.VK_T -> if (current != null && app.translatesLyrics) done { app.translateLyrics() } else false
             // ⌘C: the picked lyric lines (Android's Copy in the selection bar); otherwise the focused text keeps it.
             VK.VK_C -> if (!app.typing && app.lyricTools.selecting && app.lyricTools.selected.isNotEmpty()) done { app.lyricTools.copy() } else false
             // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).
@@ -285,9 +286,19 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
 /**
  * Keys in the About and licenses windows: the window chords (⌘W closes that window, ⌘M, ⌘0 the main window, ⌘, Settings)
  * and the playback ones (⌘← ⌘→ ⌘↑ ⌘↓ ⌘D). Everything else — ⌘C / ⌘A in a selected license text, Tab — stays with the window.
+ * On Windows Esc closes them too, as it closes such windows there (YOI-167); a Mac window stays open.
  */
-fun handleSideWindowShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
-    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)) return false
+fun handleSideWindowShortcut(
+    app: YoinApp,
+    e: java.awt.event.KeyEvent,
+    escCloses: Boolean = com.gpo.yoin.desktop.DesktopOs.isWindows,
+): Boolean {
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED) return false
+    if (escCloses && e.keyCode == VK.VK_ESCAPE && e.modifiersEx == 0) {
+        app.windows.closeKeyWindow()
+        return true
+    }
+    if (!com.gpo.yoin.desktop.DesktopOs.isShortcutDown(e)) return false
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
     return when (e.keyCode) {

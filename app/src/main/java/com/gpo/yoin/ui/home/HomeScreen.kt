@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import androidx.compose.animation.EnterTransition
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.launch.LaunchSplash
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
@@ -20,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.gpo.yoin.ui.component.StagedRevealLatch
 import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.echoes.HomeEchoes
 import androidx.compose.runtime.CompositionLocalProvider
@@ -60,7 +63,9 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressivePageBackground
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.detail.TrackMenuHost
 import com.gpo.yoin.ui.detail.awaitNextFrameCommit
 import com.gpo.yoin.ui.experience.ReportMotionPressure
 import com.gpo.yoin.ui.experience.RevealState
@@ -92,6 +97,7 @@ private val NoticeAlreadySeen = MutableStateFlow(true)
 private val NoSpotifyElsewhere = MutableStateFlow<SpotifyElsewhere?>(null)
 private val NoLyricIntro = MutableStateFlow<LyricHighlightIntro?>(null)
 private val NoLyricHighlights = MutableStateFlow<List<HomeLyricHighlight>>(emptyList())
+private val NoLyricSongs = MutableStateFlow(0)
 private val NoLyricHighlightDevice = MutableStateFlow(false)
 private val NoNanoTestLog = MutableStateFlow<List<String>>(emptyList())
 private val NoMemoryLedger = MutableStateFlow<MemoryLedgerState?>(null)
@@ -144,6 +150,8 @@ fun HomeScreen(
     madeForYou: MadeForYouViewModel? = null,
     // 回响 / Echoes (null = no section). Read only while the section is on.
     echoes: EchoesViewModel? = null,
+    // The shell's song sheet: a card's long press opens its menu (null = it edits Home).
+    cardMenus: TrackMenuHost? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val memoryLedgerState by (memoryLedger?.state ?: NoMemoryLedger).collectAsState()
@@ -200,7 +208,7 @@ fun HomeScreen(
             }
         }
     }
-    confirmingItem?.let { item ->
+    SheetPresence(confirmingItem) { item ->
         OtherProfileSwitchSheet(
             item = item,
             onConfirm = {
@@ -217,71 +225,83 @@ fun HomeScreen(
         onNavigateToSettings = onNavigateToSettings,
         onEditHome = { editController?.enter(null, lifted = false) },
     ) { account ->
-        HomeContent(
-            uiState = uiState,
-            loadingReportsPressure = loadingReportsPressure,
-            sections = homeLayout.sections,
-            homeLayout = homeLayout,
-            editController = editController,
-            footerNewBadge = unseenNewSections.isNotEmpty(),
-            isPlaying = isPlaying,
-            activeSongId = activeSongId,
-            onNavigateToSettings = onNavigateToSettings,
-            activeAccount = account.account,
-            onOpenAccounts = account.onOpen,
-            accountButtonHidden = account.windowUp,
-            onAccountAnchor = account.onAnchor,
-            accountSwitchPending = account.switchPending,
-            accountAnchor = account.anchor,
-            accountHandedUp = account.landed,
-            accountNeedsReconnect = account.needsReconnect,
-            accountQuickSwitch = account.quickSwitch,
-            onNavigateToMemories = onNavigateToMemories,
-            onOpenMemoryFocus = onOpenMemoryFocus,
-            memoriesRevealState = memoriesRevealState,
-            onCommitMemoriesReveal = onCommitMemoriesReveal,
-            onAlbumClick = onAlbumClick,
-            onArtistClick = onArtistClick,
-            onPlaylistClick = onPlaylistClick,
-            onSongClick = onSongClick,
-            homeCovered = homeCovered,
-            onRetry = viewModel::refresh,
-            buildCoverArtUrl = buildCoverArtUrl,
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            modifier = modifier,
-            onActivityArtistsShown = viewModel::onActivityArtistsShown,
-            onFeedAtRestChanged = viewModel::onFeedAtRestChanged,
-            onHideJbiCard = viewModel::hideJbiCard,
-            spotifyElsewhere = spotifyElsewhere,
-            spotifyElsewhereUp = spotifyElsewhereUp,
-            onSpotifyElsewhereClick = { elsewhere ->
-                // Nothing plays in Yoin while the pill is up, so the switch
-                // stops nothing: no notice. Spotify's own playback is picked
-                // up by the account once it is in use.
-                otherProfiles?.dismissSpotifyElsewhere()
-                accountSwitcher?.switchTo(elsewhere.profileId)
+        val lyricSongs by (lyricHighlights?.songs ?: NoLyricSongs).collectAsState()
+        val lyricsShown = homeLayout.rowsOf(HomeSection.LyricHighlight).lyricCards.coerceAtMost(lyricHighlightCards.size)
+        HomeCardMenuHost(
+            host = cardMenus,
+            onHide = viewModel::hideJbiCard,
+            onAnotherLyric = lyricHighlights?.takeIf { lyricSongs > lyricsShown }?.let { lyrics ->
+                { card -> lyrics.another(card, lyricsShown) }
             },
-            otherProfileItems = otherProfileItems,
-            madeForYou = madeForYouItems,
-            echoes = echoesDay,
-            onOtherProfileItemClick = { item ->
-                if (otherProfilesNoticeSeen) {
-                    switchAndPlay(item)
-                } else {
-                    confirmingItem = item
-                }
-            },
-            lyricHighlights = lyricHighlightCards,
-            lyricHighlightAvailable = lyricHighlightAvailable,
-            nanoTestLog = nanoTestLog,
-            onLyricHighlightPlay = { card -> lyricHighlights?.play(card) },
-            lyricIntro = lyricIntro,
-            onLyricIntroOptIn = { lyricHighlights?.optIn() },
-            onLyricIntroDismiss = { lyricHighlights?.dismissIntro() },
-            memoryLedger = memoryLedgerState,
-            onOpenMemoryLedger = { context.startActivity(MemoryLedgerActivity.intent(context)) },
-        )
+            lyricCoverUrl = { it.coverUrl(buildCoverArtUrl) },
+        ) {
+            HomeContent(
+                uiState = uiState,
+                loadingReportsPressure = loadingReportsPressure,
+                sections = homeLayout.sections,
+                homeLayout = homeLayout,
+                revealLatch = viewModel.revealLatch,
+                editController = editController,
+                footerNewBadge = unseenNewSections.isNotEmpty(),
+                isPlaying = isPlaying,
+                activeSongId = activeSongId,
+                onNavigateToSettings = onNavigateToSettings,
+                activeAccount = account.account,
+                onOpenAccounts = account.onOpen,
+                accountButtonHidden = account.windowUp,
+                onAccountAnchor = account.onAnchor,
+                accountSwitchPending = account.switchPending,
+                accountAnchor = account.anchor,
+                accountHandedUp = account.landed,
+                accountNeedsReconnect = account.needsReconnect,
+                accountQuickSwitch = account.quickSwitch,
+                onNavigateToMemories = onNavigateToMemories,
+                onOpenMemoryFocus = onOpenMemoryFocus,
+                memoriesRevealState = memoriesRevealState,
+                onCommitMemoriesReveal = onCommitMemoriesReveal,
+                onAlbumClick = onAlbumClick,
+                onArtistClick = onArtistClick,
+                onPlaylistClick = onPlaylistClick,
+                onSongClick = onSongClick,
+                homeCovered = homeCovered,
+                onRetry = viewModel::refresh,
+                buildCoverArtUrl = buildCoverArtUrl,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope,
+                modifier = modifier,
+                onActivityArtistsShown = viewModel::onActivityArtistsShown,
+                onFeedAtRestChanged = viewModel::onFeedAtRestChanged,
+                onHideJbiCard = viewModel::hideJbiCard,
+                spotifyElsewhere = spotifyElsewhere,
+                spotifyElsewhereUp = spotifyElsewhereUp,
+                onSpotifyElsewhereClick = { elsewhere ->
+                    // Nothing plays in Yoin while the pill is up, so the switch
+                    // stops nothing: no notice. Spotify's own playback is picked
+                    // up by the account once it is in use.
+                    otherProfiles?.dismissSpotifyElsewhere()
+                    accountSwitcher?.switchTo(elsewhere.profileId)
+                },
+                otherProfileItems = otherProfileItems,
+                madeForYou = madeForYouItems,
+                echoes = echoesDay,
+                onOtherProfileItemClick = { item ->
+                    if (otherProfilesNoticeSeen) {
+                        switchAndPlay(item)
+                    } else {
+                        confirmingItem = item
+                    }
+                },
+                lyricHighlights = lyricHighlightCards,
+                lyricHighlightAvailable = lyricHighlightAvailable,
+                nanoTestLog = nanoTestLog,
+                onLyricHighlightPlay = { card -> lyricHighlights?.play(card) },
+                lyricIntro = lyricIntro,
+                onLyricIntroOptIn = { lyricHighlights?.optIn() },
+                onLyricIntroDismiss = { lyricHighlights?.dismissIntro() },
+                memoryLedger = memoryLedgerState,
+                onOpenMemoryLedger = { context.startActivity(MemoryLedgerActivity.intent(context)) },
+            )
+        }
     }
 }
 
@@ -291,6 +311,8 @@ fun HomeContent(
     uiState: HomeUiState,
     sections: List<HomeSectionState> = HomeLayout.Default.sections,
     homeLayout: HomeLayout? = null,
+    // That the feed's first reveal has played, over visits (null: it plays each time Home is composed).
+    revealLatch: StagedRevealLatch? = null,
     // Home edit mode's shell controller; null = a standalone one (previews, tests).
     editController: HomeEditController? = null,
     // The feed's "Edit Home" footer is badged "New" (D5).
@@ -580,6 +602,7 @@ fun HomeContent(
                                 homeCovered = homeCovered,
                                 sections = sections,
                                 homeLayout = homeLayout,
+                                revealLatch = revealLatch,
                                 onNavigateToSettings = onNavigateToSettings,
                                 activeAccount = activeAccount,
                                 onOpenAccounts = onOpenAccounts,
@@ -610,17 +633,31 @@ fun HomeContent(
                     }
                 }
 
-                uiState is HomeUiState.Error -> {
+                else -> Unit
+            }
+
+            // The error page fades in and, on Retry, out. Never beside a feed: that one is solid from its first
+            // frame, and the message would lie over its covers. Under the launch splash it is simply there.
+            val error = uiState as? HomeUiState.Error
+            var lastError by remember { mutableStateOf(error) }
+            if (error != null && lastError != error) lastError = error
+            AnimatedVisibility(
+                visible = error != null,
+                enter = if (LaunchSplash.coversHome) EnterTransition.None else YoinMotion.fadeIn(YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+            ) {
+                val shown = lastError
+                if (feed == null && shown != null) {
                     // The cut cable over the message, where there is room for it.
                     EmptyDoodleColumn(
                         doodle = EmptyDoodle.Offline,
                         reserve = 140.dp,
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                        modifier = Modifier.leaving(error == null).fillMaxSize().padding(horizontal = 24.dp),
                     ) {
-                        SideEffect { LaunchSplash.onHomeReady() }
+                        if (error != null) SideEffect { LaunchSplash.onHomeReady() }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = uiState.messageText?.asString() ?: uiState.message,
+                                text = shown.messageText?.asString() ?: shown.message,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -637,8 +674,6 @@ fun HomeContent(
                         }
                     }
                 }
-
-                else -> Unit
             }
 
             // Loading's indicator, past its delay: springs in, and out again when

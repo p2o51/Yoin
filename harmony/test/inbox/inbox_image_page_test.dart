@@ -27,6 +27,8 @@ import 'package:yoin/data/inbox/inbox_models.dart';
 import 'package:yoin/data/inbox/inbox_providers.dart';
 import 'package:yoin/data/inbox/inbox_repository.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/data/source/music_source.dart';
+import 'package:yoin/home/widgets/spring_height.dart';
 import 'package:yoin/inbox/image/inbox_image_page.dart';
 import 'package:yoin/inbox/inbox_pane.dart';
 import 'package:yoin/library/library_search.dart';
@@ -173,19 +175,25 @@ Future<(InboxRepository, String)> _fill(Directory dir) async {
   return (repository, found);
 }
 
-List<Override> _overrides(InboxRepository repository) => [
+List<Override> _overrides(InboxRepository repository, InboxFakeSource? account) => [
   activeSourceProvider.overrideWith((ref) async => LibraryFakeSource()),
   keyValueStoreProvider.overrideWithValue(InMemoryStore()),
   secretStoreProvider.overrideWithValue(InMemoryStore()),
   activityLogProvider.overrideWith((ref) async => null),
   playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
   inboxRepositoryProvider.overrideWithValue(repository),
-  inboxAccountsProvider.overrideWithValue(FakeInboxAccounts({'p1': InboxFakeSource()})),
+  inboxAccountsProvider.overrideWithValue(FakeInboxAccounts({'p1': account ?? InboxFakeSource()})),
 ];
 
-Widget _app(InboxRepository repository, Widget home, {Brightness brightness = Brightness.light, String lang = 'en'}) =>
+Widget _app(
+  InboxRepository repository,
+  Widget home, {
+  Brightness brightness = Brightness.light,
+  String lang = 'en',
+  InboxFakeSource? account,
+}) =>
     ProviderScope(
-      overrides: _overrides(repository),
+      overrides: _overrides(repository, account),
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: yoinTheme(brightness).copyWith(splashFactory: NoSplash.splashFactory),
@@ -250,6 +258,27 @@ void main() {
     expect(google.onPressed, isNull, reason: 'nothing picked yet');
   });
 
+  testWidgets('should_springThePickerOpen_when_pickWordsIsTapped', (tester) async {
+    final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(repository, InboxImagePage(entryId: found), lang: 'zh'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('选词'), 200, scrollable: find.byType(Scrollable).first);
+    await settle(tester, 5);
+    final surface = find.ancestor(of: find.text('选词'), matching: find.byType(SpringHeight)).first;
+    expect(tester.getSize(surface).height, 56);
+    await tester.tap(find.text('选词'));
+    await tester.pump();
+    expect(tester.getSize(surface).height, closeTo(56, 0.5));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 48));
+    final between = tester.getSize(surface).height;
+    await settle(tester);
+    expect(between, inExclusiveRange(56, tester.getSize(surface).height));
+  });
+
   testWidgets('should_confirmALikelySong_onToTheWall', (tester) async {
     final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
     tester.view.physicalSize = _phone * 2;
@@ -264,6 +293,34 @@ void main() {
     await settle(tester, 5);
     expect(repository.image(found)!.songList.where((s) => s.state == ImageSong.found), hasLength(2));
     expect(find.text('Check these'), findsNothing);
+  });
+
+  testWidgets('should_sayItCouldNotConnect_when_fixingOffline', (tester) async {
+    final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final account = InboxFakeSource(results: SearchResults(tracks: [song('x', 'Right one', 'Someone')]))
+      ..failSearch = const SourceNetworkException('down');
+    await tester.pumpWidget(_app(repository, InboxImagePage(entryId: found), account: account));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('Fix').first, 200, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await settle(tester, 3);
+    await tester.tap(find.text('Fix').first);
+    await settle(tester);
+    expect(find.text('Pick the right song'), findsOneWidget);
+    expect(find.text('Nothing found for these words.'), findsNothing);
+    account.failSearch = null;
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    expect(find.text('Right one'), findsOneWidget);
+    await tester.tap(find.byTooltip('Clear search'));
+    await settle(tester, 5);
+    expect(find.byTooltip('Clear search'), findsNothing);
+    // And the sheet is as it was before a search: none of the last one's songs to pick.
+    await settle(tester);
+    expect(find.text('Right one'), findsNothing);
   });
 
   group("Yoin's one search", () {

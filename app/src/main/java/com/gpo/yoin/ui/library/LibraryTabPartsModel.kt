@@ -1,13 +1,17 @@
 package com.gpo.yoin.ui.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.stringResource
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.releaseKindFilterLabel
+import com.gpo.yoin.ui.inbox.InboxLanding
 
 /**
  * The views' sub-views for the chip row's split pills (YOI-92): Playlists' All | By You (while the playlists are
@@ -73,6 +77,17 @@ internal fun rememberLibraryTabParts(
 internal fun inboxKindsOffered(kinds: Collection<InboxKind>): List<InboxKind> {
     val held = InboxKind.entries.filter { it in kinds }
     return if (held.size >= 2) held else emptyList()
+}
+
+/**
+ * The kind picked in the Inbox chip's split pill (YOI-92), kept for the session; null is every kind. What was just added
+ * ([landing]) being of another kind takes it back to every kind, or the new piece would land nowhere.
+ */
+@Composable
+internal fun rememberInboxKind(landing: InboxLanding?): MutableState<InboxKind?> {
+    val kind = rememberSaveable { mutableStateOf<InboxKind?>(null) }
+    LaunchedEffect(landing?.entryId) { if (landing != null && landing.hit.kind != kind.value) kind.value = null }
+    return kind
 }
 
 /** The Inbox chip's split pill: All, then each kind [offered] ([inboxKindsOffered]); [kind] the one picked. */

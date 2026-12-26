@@ -27,6 +27,7 @@ class DesktopStrings {
   String get exitFocus => _zh ? '退出聚焦' : 'Exit Focus'; // desktop_exit_focus
   String get closeScrapbook => _zh ? '关闭剪贴簿' : 'Close scrapbook'; // desktop_close_scrapbook
   String get volume => _zh ? '音量' : 'Volume'; // desktop_volume (HarmonyOS first; not in Android yet)
+  String get volumeKeys => _zh ? '增大 / 减小音量' : 'Volume up / down'; // sc_volume (desktopApp)
   String get mute => _zh ? '静音' : 'Mute'; // desktop_mute (HarmonyOS first)
   String get unmute => _zh ? '取消静音' : 'Unmute'; // desktop_unmute (HarmonyOS first)
   // The playback bar, bar v3f (owner 2026-12-05, YOI-43): the ring rates on a long-press; the heart likes on a
@@ -58,6 +59,7 @@ class DesktopStrings {
   String get libraryExpand => _zh ? '展开资料库' : 'Expand Library'; // rail_expand
   String get libraryResize => _zh ? '调整资料库宽度' : 'Resize the library'; // library_resize
   String get libraryEmpty => _zh ? '暂无内容' : 'Nothing here yet'; // library_empty
+  String get libraryNoMatch => _zh ? '未找到结果' : 'No results found'; // library_empty_search
   String get libraryToggle => _zh ? '收起 / 展开资料库' : 'Collapse / expand the library'; // sc_rail
   String get filterAll => _zh ? '全部' : 'All'; // filter_all
   String get filterPlaylists => _zh ? '播放列表' : 'Playlists'; // filter_playlists
@@ -66,6 +68,11 @@ class DesktopStrings {
   String get kindAlbum => _zh ? '专辑' : 'Album'; // kind_album
   String get kindPlaylist => _zh ? '播放列表' : 'Playlist'; // kind_playlist
   String get kindArtist => _zh ? '艺术家' : 'Artist'; // kind_artist
+
+  // A lyric line's menu (the Mac app's strings, desktopApp composeResources).
+  String get lyricsPlayFromHere => _zh ? '从这句开始播放' : 'Play from here'; // lyrics_play_from_here
+  String get lyricsCopyLine => _zh ? '复制这句' : 'Copy line'; // lyrics_copy_line
+  String get lyricsShareImage => _zh ? '分享为图片…' : 'Share as image…'; // lyrics_share_image
 
   // ── shared strings the shell reuses ─────────────────────────────────
   String get back => _zh ? '返回' : 'Back'; // shortcut_back

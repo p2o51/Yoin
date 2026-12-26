@@ -959,15 +959,8 @@ struct BarTransportKeys: View {
                 .overlay(alignment: .bottomTrailing) {
                     if one { Text(verbatim: "1").font(.gsf(9, .bold)).offset(x: 3, y: 2) }
                 }
-                .overlay {
-                    // Android `repeatOffSlash`.
-                    Capsule()
-                        .frame(width: 1.75, height: 26)
-                        .rotationEffect(.degrees(-45))
-                        .scaleEffect(y: off ? 1 : 0.001)
-                        .opacity(off ? 1 : 0)
-                }
                 .contentTransition(.symbolEffect(.replace))
+                .repeatOffSlash(off, side: 24)
                 .frame(width: 34, height: 34)
                 .background(ink.opacity(lit ? 0.14 : 0), in: .circle)
                 .frame(width: Self.pitch, height: 60)

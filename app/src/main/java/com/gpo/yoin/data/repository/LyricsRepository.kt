@@ -394,7 +394,7 @@ internal class LyricsRepository(
         val a = artist?.trim().orEmpty()
         val sourceLines = lines.map(String::trim).filter(String::isNotEmpty)
         if (sourceLines.isEmpty()) {
-            return YoinRepository.LyricsTranslationResult.Error("No lyrics to translate")
+            return YoinRepository.LyricsTranslationResult.NothingToTranslate
         }
         val config = aiSettings.currentConfig()
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)

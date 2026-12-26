@@ -146,6 +146,7 @@ import com.gpo.yoin.ui.settings.serviceIdentity
 import com.gpo.yoin.ui.settings.serviceLineGroups
 import com.gpo.yoin.ui.settings.tone
 import com.gpo.yoin.ui.theme.LocalYoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -1158,6 +1159,8 @@ internal fun HomeAccountSwitcherDialog(
     selection: HomeAccountSelection = remember { HomeAccountSelection() },
     // A picker's card (YOI-146, the @ and Blend pickers): the accounts alone, nothing that leaves the picker.
     pickOnly: Boolean = false,
+    // The Tips demo's: the card drawn in place, over the page it is composed in, instead of in a window of its own.
+    inPlace: Boolean = false,
 ) {
     // The card closes the way it opened: the profile it opened under holds
     // until the window goes. It can flip while the card is up — Home's
@@ -1171,6 +1174,15 @@ internal fun HomeAccountSwitcherDialog(
     val effects = YoinMotion.defaultEffectsSpec<Float>()
     // Where things are, in this window's px.
     var origin by remember { mutableStateOf(Offset.Zero) }
+    // In place, what the card is drawn in: its px, not the window's (the demo phone's screen is scaled).
+    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    fun toHere(rect: Rect): Rect {
+        val own = place?.takeIf { it.isAttached } ?: return rect.translate(-origin.x, -origin.y)
+        return Rect(own.windowToLocal(rect.topLeft), own.windowToLocal(rect.bottomRight))
+    }
+    fun boundsHere(coordinates: LayoutCoordinates): Rect =
+        place?.takeIf { it.isAttached }?.localBoundingBoxOf(coordinates, clipBounds = false)
+            ?: coordinates.boundsInWindow().translate(-origin.x, -origin.y)
     var cardBounds by remember { mutableStateOf(Rect.Zero) }
     var bigAvatarBounds by remember { mutableStateOf(Rect.Zero) }
     val dismissed by rememberUpdatedState(onDismissed)
@@ -1183,7 +1195,7 @@ internal fun HomeAccountSwitcherDialog(
 
     // The header avatar's bounds in this window's px (the card's centre until it is known).
     fun from(): Rect {
-        val a = currentAnchor?.translate(-origin.x, -origin.y)
+        val a = currentAnchor?.let(::toHere)
         return a ?: Rect(cardBounds.center, cardBounds.center)
     }
     // Closing, the card keeps the accounts it closed on: a switch that lands
@@ -1239,7 +1251,7 @@ internal fun HomeAccountSwitcherDialog(
                 val into = switchInto
                 val from = switchFrom
                 if (stillSwitching() && into != null && from != null && !reduced) {
-                    takeOff = from.translate(-origin.x, -origin.y)
+                    takeOff = toHere(from)
                     landing.snapTo(from().center)
                     flightRow = into.id
                 }
@@ -1284,6 +1296,9 @@ internal fun HomeAccountSwitcherDialog(
     val cardCorner = with(density) { HomeAccountCardCorner.toPx() }
     val bigAvatarPx = with(density) { HomeAccountBigAvatar.toPx() }
     val flying by remember { derivedStateOf { progress.value < 1f || progress.isRunning } }
+    // Decided with the twin, in one composition: read as it is drawn, the big avatar left a frame before its twin
+    // was there. With reduced motion there is no twin, and it fades with the card.
+    val twinFlies = flying && flightRow == null && active != null && !reduced
 
     // System back previews the card in the AOSP pose (scale toward 0.9, toward the
     // swipe's edge, following the finger) — snapped per event, the morph is not
@@ -1298,16 +1313,9 @@ internal fun HomeAccountSwitcherDialog(
     }
     val pageView = LocalView.current
     val pageWindow = pageView.context.findActivityOrNull()?.window
-    Dialog(
-        onDismissRequest = onRequestClose,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = false,
-        ),
-    ) {
+    HomeAccountSwitcherWindow(inPlace = inPlace, onDismissRequest = onRequestClose) {
         DialogWindowPredictiveBack(
-            enabled = visible,
+            enabled = visible && !inPlace,
             onProgress = { event ->
                 if (backStartY.isNaN()) backStartY = event.touchY
                 backPreview.swipeEdge = event.swipeEdge
@@ -1341,7 +1349,10 @@ internal fun HomeAccountSwitcherDialog(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .onGloballyPositioned { origin = it.positionInWindow() }
+                .onGloballyPositioned {
+                    origin = it.positionInWindow()
+                    if (inPlace) place = it
+                }
                 .drawBehind {
                     drawRect(scrim, alpha = HomeAccountScrimAlpha * progress.value.coerceIn(0f, 1f))
                 }
@@ -1398,13 +1409,13 @@ internal fun HomeAccountSwitcherDialog(
                     // The big avatar stays hidden while its twin flies in, and reports where it is.
                     // A switch's flight is the picked row's: the big one (the old account) goes with the contents.
                     avatarModifier = Modifier
-                        .onGloballyPositioned { bigAvatarBounds = it.boundsInWindow().translate(-origin.x, -origin.y) }
-                        .graphicsLayer { alpha = if (flying && flightRow == null) 0f else 1f },
+                        .onGloballyPositioned { bigAvatarBounds = boundsHere(it) }
+                        .graphicsLayer { alpha = if (twinFlies) 0f else 1f },
                     modifier = Modifier
                         .systemBarsPadding()
                         .width(cardWidth)
                         .heightIn(max = cardMaxHeight)
-                        .onGloballyPositioned { cardBounds = it.boundsInWindow().translate(-origin.x, -origin.y) }
+                        .onGloballyPositioned { cardBounds = boundsHere(it) }
                         .graphicsLayer {
                             // The contents come in late, inside the growing surface.
                             val p = progress.value
@@ -1472,6 +1483,24 @@ internal fun HomeAccountSwitcherDialog(
             }
         }
     }
+}
+
+/** The switcher's window, over everything and with no looks of its own; [inPlace]: none, [content] is simply there. */
+@Composable
+private fun HomeAccountSwitcherWindow(inPlace: Boolean, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    if (inPlace) {
+        content()
+        return
+    }
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = false,
+        ),
+        content = content,
+    )
 }
 
 /** A rounded rect at [rect] inside the layer (the clip of a growing card). */
@@ -1694,6 +1723,7 @@ private fun AccountRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(homeAccountRowTag(card.id))
+            .demoTarget(homeAccountRowTag(card.id))
             .semantics { homeAccountRowColor = segmentColor }
             .handPointer(enabled = enabled)
             .clickable(enabled = enabled, role = Role.Button) {

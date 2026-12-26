@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.component
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -204,6 +205,8 @@ internal fun ExpressiveMediaArtwork(
     // A playlist's (or Blend's) name: with no artwork, or under a failed one, its letter cover (LetterCover.kt)
     // stands in for [fallbackIcon], which is then drawn only for a name with no letter. Null: the icon alone.
     fallbackName: String? = null,
+    // One cover giving way to another crossfades even when the new one is in memory ([ArtworkSwap]).
+    fadeCached: Boolean = false,
 ) {
     val artworkModifier = if (interactionSource != null) {
         modifier.elasticPress(interactionSource)
@@ -284,6 +287,7 @@ internal fun ExpressiveMediaArtwork(
                     onError = { error -> retry = retry.failed(error) },
                     revealFirstLoad = retry.fallbackUnder,
                     onRevealed = { if (retry.fallbackUnder) retry = retry.revealed() },
+                    fadeCached = fadeCached,
                 )
             } else if (artworkModel != null) {
                 // Bytes that made no image are already gone from the disk cache:
@@ -435,9 +439,9 @@ internal fun <T> ExpressiveSegmentedTabs(
 internal fun ExpressiveSegmentRow(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable RowScope.() -> Unit
 ) {
-    val scrollState = rememberScrollState()
     Row(
         modifier = modifier
             .fillMaxWidth()

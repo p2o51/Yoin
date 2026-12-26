@@ -2,7 +2,6 @@ package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
-import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.repository.LibraryRecents
 import com.gpo.yoin.ui.component.FastScrollSection
 import java.util.Locale
@@ -22,6 +21,9 @@ interface LibraryScrollIndex {
     /** Sections over a list in Recents' order, one last-seen time per item ([LibraryIndex.recents]). */
     fun recents(lastSeenMs: List<Long?>, nowMs: Long): List<FastScrollSection>
 
+    /** Gets the alphabet ready ahead of the first [alphabetical]; slow, so off the main thread. */
+    fun prepare() = Unit
+
     companion object {
         /** The platform's ICU in the app's language: the process locale, as [libraryNameOrder] reads it. */
         fun icu(locale: Locale = Locale.getDefault()): LibraryScrollIndex = IcuLibraryScrollIndex(locale)
@@ -39,6 +41,8 @@ private class IcuLibraryScrollIndex(private val locale: Locale) : LibraryScrollI
         ignoredArticles = ignoredArticles,
         locale = locale
     )
+
+    override fun prepare() = LibraryIndex.prepare(locale)
 
     override fun timeline(datesMs: List<Long?>): List<FastScrollSection> = LibraryIndex.timeline(datesMs, locale)
 
@@ -98,14 +102,9 @@ internal class LibraryScrollIndexer(
         lastSeenMs = { recents.albums[it.id.rawId] }
     )
 
-    fun playlists(sorted: List<Playlist>, sort: LibrarySort): LibraryIndex.Sorted<Playlist> = indexed(
-        sorted = sorted,
-        sort = sort,
-        name = Playlist::name,
-        creator = Playlist::owner,
-        addedAtMs = { parseLibraryDate(it.libraryAddedAt) },
-        lastSeenMs = { recents.playlists[it.id.rawId] }
-    )
+    /** Playlists with the Blends among them, or Blends alone. */
+    fun playlistItems(sorted: List<LibraryItem>, sort: LibrarySort): LibraryIndex.Sorted<LibraryItem> =
+        all(sorted, sort, albums = emptyList())
 
     /**
      * All, with [albums] the list [LibrarySorter.all] was given: an artist's
@@ -127,6 +126,7 @@ internal class LibraryScrollIndexer(
                     is LibraryItem.ArtistItem -> artistAddedAt(item.artist)
                     is LibraryItem.AlbumItem -> parseLibraryDate(item.album.libraryAddedAt)
                     is LibraryItem.PlaylistItem -> parseLibraryDate(item.playlist.libraryAddedAt)
+                    is LibraryItem.BlendItem -> item.blend.createdAt
                 }
             },
             lastSeenMs = { item ->
@@ -134,6 +134,7 @@ internal class LibraryScrollIndexer(
                     is LibraryItem.ArtistItem -> recents.artists[item.artist.id.rawId]
                     is LibraryItem.AlbumItem -> recents.albums[item.album.id.rawId]
                     is LibraryItem.PlaylistItem -> recents.playlists[item.playlist.id.rawId]
+                    is LibraryItem.BlendItem -> recents.blends[item.blend.id]
                 }
             }
         )
@@ -171,6 +172,7 @@ private val LibraryItem.sortName: String
         is LibraryItem.ArtistItem -> artist.name
         is LibraryItem.AlbumItem -> album.name
         is LibraryItem.PlaylistItem -> playlist.name
+        is LibraryItem.BlendItem -> blend.title
     }
 
 /** What [LibrarySort.Creator] orders by: an artist is its own. */
@@ -179,4 +181,5 @@ private val LibraryItem.creator: String?
         is LibraryItem.ArtistItem -> artist.name
         is LibraryItem.AlbumItem -> album.artist
         is LibraryItem.PlaylistItem -> playlist.owner
+        is LibraryItem.BlendItem -> owner
     }

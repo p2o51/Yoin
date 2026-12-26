@@ -31,6 +31,7 @@ import '../ui/component/component_strings.dart';
 import '../ui/component/explicit_badge.dart';
 import '../ui/component/highlighter_ink.dart';
 import '../ui/component/seam/seam.dart';
+import '../ui/component/spring_placement.dart';
 import '../ui/shapes/cookie_unit.dart';
 import 'library_search_memories.dart';
 import 'library_strings.dart';
@@ -90,7 +91,6 @@ class SearchAllTiles extends StatefulWidget {
     required this.actions,
     required this.controller,
     required this.columns,
-    this.providerName,
     this.bottom = SearchTokens.resultsBottomReserve,
   });
 
@@ -100,8 +100,6 @@ class SearchAllTiles extends StatefulWidget {
   final ScrollController controller;
   final int columns;
 
-  /// The service's name for "N less relevant from Spotify"; null hides that line.
-  final String? providerName;
   final double bottom;
 
   @override
@@ -109,8 +107,6 @@ class SearchAllTiles extends StatefulWidget {
 }
 
 class _SearchAllTilesState extends State<SearchAllTiles> {
-  /// Rows already shown once: only a row new to the page fades in (not one scrolled back into view).
-  final _seen = <String>{};
   late SearchQuery _query = SearchQuery(widget.query);
 
   @override
@@ -123,44 +119,183 @@ class _SearchAllTilesState extends State<SearchAllTiles> {
   Widget build(BuildContext context) {
     final strings = LibraryStrings.of(context);
     final page = widget.page;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cell = searchTileCell(constraints.maxWidth, widget.columns);
-        Widget entering(String key, Widget child) =>
-            _Entrance(key: ValueKey(key), animate: _seen.add(key), child: child);
-        final children = <Widget>[
-          if (page.best case final best?)
-            entering('best:${best.key}', _BestMatchCard(tile: best, query: _query, actions: widget.actions)),
-          for (final section in page.sections)
-            if (section.rows.isNotEmpty) ...[
-              _SectionHeader(
-                key: ValueKey('head-${section.section.name}'),
-                title: _sectionTitle(strings, section.section),
-                showAll: section.hasMore,
-                onShowAll: () => widget.actions.onShowAll(section.section),
-              ),
-              for (final row in section.rows)
-                entering(
-                  'row-${section.section.name}-${row.key}',
-                  _TileRow(row: row, cell: cell, query: _query, actions: widget.actions),
-                ),
-              if (section.folded > 0 && widget.providerName != null)
-                entering(
-                  'folded-${section.section.name}',
-                  _FoldedNote(
-                    text: strings.searchFolded(section.folded, widget.providerName!),
-                    showAll: strings.searchShowAll,
-                    onTap: () => widget.actions.onShowAll(section.section),
+    final query = _query;
+    final actions = widget.actions;
+    final columns = widget.columns;
+    final bottom = widget.bottom;
+    return _PageRows(
+      page: page,
+      keys: {
+        if (page.best case final best?) 'best:${best.key}',
+        for (final section in page.sections)
+          if (section.rows.isNotEmpty) ...{
+            'head-${section.section.name}',
+            for (final row in section.rows)
+              for (final tile in row.tiles) tile.key,
+          },
+      },
+      controller: widget.controller,
+      builder: (controller, entering) => LayoutBuilder(
+        builder: (context, constraints) {
+          final cell = searchTileCell(constraints.maxWidth, columns);
+          return ListView(
+            controller: controller,
+            padding: EdgeInsets.only(top: SearchTokens.tilePageTop, bottom: bottom),
+            children: [
+              if (page.best case final best?)
+                entering('best:${best.key}', _BestMatchCard(tile: best, query: query, actions: actions)),
+              for (final section in page.sections)
+                if (section.rows.isNotEmpty) ...[
+                  entering(
+                    'head-${section.section.name}',
+                    _SectionHeader(
+                      title: _sectionTitle(strings, section.section),
+                      showAll: section.hasMore,
+                      onShowAll: () => actions.onShowAll(section.section),
+                    ),
+                  ),
+                  // A row is its place: the tiles that stay in it keep theirs whatever joins or leaves them.
+                  for (final (i, row) in section.rows.indexed)
+                    _TileRow(
+                      key: ValueKey('row-${section.section.name}-$i'),
+                      row: row,
+                      cell: cell,
+                      query: query,
+                      actions: actions,
+                      entering: entering,
+                    ),
+                ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Wraps a piece of a page under its key: [_Entrance] on the page in view, hidden where it stays on the page leaving.
+typedef _Entering = Widget Function(String key, Widget child);
+
+/// A page of keyed pieces that changes under the reader as they type: what
+/// stays travels to its new place, neither faded nor blanked, what is new
+/// fades in, and what went fades out where it was, under the new page
+/// (Android animateItem).
+/// [builder] lays a page out on the controller it is handed.
+class _PageRows extends StatefulWidget {
+  const _PageRows({required this.page, required this.keys, required this.controller, required this.builder});
+
+  /// The page's identity.
+  final Object page;
+
+  /// Every piece on it.
+  final Set<String> keys;
+  final ScrollController controller;
+  final Widget Function(ScrollController controller, _Entering entering) builder;
+
+  @override
+  State<_PageRows> createState() => _PageRowsState();
+}
+
+class _PageRowsState extends State<_PageRows> with SingleTickerProviderStateMixin {
+  /// Pieces of this page already shown once: only one new to it fades in (not one scrolled back into view).
+  final _seen = <String>{};
+
+  /// The page leaving, with what is on it only, and its fade.
+  ({_PageRows page, Set<String> gone, ScrollController controller})? _leaving;
+  late final SpringValue _alpha = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+
+  /// Where the page was drawn last (a new query sends the list to its top before the new page is built).
+  double _drawnAt = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _alpha.animation.addStatusListener(_onLeft);
+    widget.controller.addListener(_onScroll);
+    // It can come back scrolled (a chip left and chosen again).
+    _onScroll();
+  }
+
+  void _onScroll() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted && widget.controller.positions.length == 1) _drawnAt = widget.controller.offset;
+  });
+
+  @override
+  void didUpdateWidget(_PageRows old) {
+    super.didUpdateWidget(old);
+    if (old.controller != widget.controller) {
+      old.controller.removeListener(_onScroll);
+      widget.controller.addListener(_onScroll);
+    }
+    if (identical(old.page, widget.page)) return;
+    // Back after leaving: new again.
+    _seen.retainAll(widget.keys);
+    _dropLeaving();
+    final gone = old.keys.difference(widget.keys);
+    if (gone.isEmpty || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) return;
+    _leaving = (page: old, gone: gone, controller: ScrollController(initialScrollOffset: _drawnAt));
+    _alpha.snapTo(1);
+    _alpha.animateTo(0);
+  }
+
+  void _dropLeaving() {
+    final controller = _leaving?.controller;
+    _leaving = null;
+    // Its list lets go of it as this frame builds.
+    if (controller != null) WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
+  }
+
+  void _onLeft(AnimationStatus status) {
+    if (_leaving == null || status.isAnimating || _alpha.value > 0.01) return;
+    setState(_dropLeaving);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onScroll);
+    _dropLeaving();
+    _alpha.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final leaving = _leaving;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (leaving != null)
+          KeyedSubtree(
+            key: ObjectKey(leaving.controller),
+            child: ExcludeSemantics(
+              child: IgnorePointer(
+                child: FadeTransition(
+                  opacity: _alpha.animation,
+                  child: leaving.page.builder(
+                    leaving.controller,
+                    (key, child) =>
+                        Opacity(key: ValueKey(key), opacity: leaving.gone.contains(key) ? 1 : 0, child: child),
                   ),
                 ),
-            ],
-        ];
-        return ListView(
-          controller: widget.controller,
-          padding: EdgeInsets.only(top: SearchTokens.tilePageTop, bottom: widget.bottom),
-          children: children,
-        );
-      },
+              ),
+            ),
+          ),
+        KeyedSubtree(
+          key: const ValueKey('page'),
+          child: SpringPlacement(
+            // Its pieces in order: the page built anew with the same ones moves nothing.
+            orderKey: widget.keys.join('\n'),
+            acrossParents: true,
+            child: widget.builder(
+              widget.controller,
+              (key, child) => SpringPlaced(
+                key: ValueKey(key),
+                child: _Entrance(animate: _seen.add(key), child: child),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -187,7 +322,6 @@ class SearchMemoriesList extends StatefulWidget {
 }
 
 class _SearchMemoriesListState extends State<SearchMemoriesList> {
-  final _seen = <String>{};
   late SearchQuery _query = SearchQuery(widget.query);
 
   @override
@@ -213,37 +347,44 @@ class _SearchMemoriesListState extends State<SearchMemoriesList> {
         ),
       );
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cell = searchTileCell(constraints.maxWidth, SearchTokens.tileMinColumns);
-        final rowWidth = constraints.maxWidth - 2 * SearchTokens.tilePageSide;
-        return ListView.separated(
-          controller: widget.controller,
-          padding: EdgeInsets.fromLTRB(
-            SearchTokens.tilePageSide,
-            SearchTokens.tilePageTop,
-            SearchTokens.tilePageSide,
-            widget.bottom,
-          ),
-          itemCount: memories.length,
-          separatorBuilder: (_, _) => const SizedBox(height: SearchTokens.tileRowGap),
-          itemBuilder: (context, i) {
-            final tile = memories[i];
-            return _Entrance(
-              key: ValueKey(tile.key),
-              animate: _seen.add(tile.key),
-              child: _Tile(
-                tile: tile,
-                cell: cell,
-                width: rowWidth,
-                query: _query,
-                actions: widget.actions,
-                textLines: SearchTokens.memoriesTextLines,
-              ),
-            );
-          },
-        );
-      },
+    final query = _query;
+    final actions = widget.actions;
+    final bottom = widget.bottom;
+    return _PageRows(
+      page: widget.page,
+      keys: {for (final tile in memories) tile.key},
+      controller: widget.controller,
+      builder: (controller, entering) => LayoutBuilder(
+        builder: (context, constraints) {
+          final cell = searchTileCell(constraints.maxWidth, SearchTokens.tileMinColumns);
+          final rowWidth = constraints.maxWidth - 2 * SearchTokens.tilePageSide;
+          return ListView.separated(
+            controller: controller,
+            padding: EdgeInsets.fromLTRB(
+              SearchTokens.tilePageSide,
+              SearchTokens.tilePageTop,
+              SearchTokens.tilePageSide,
+              bottom,
+            ),
+            itemCount: memories.length,
+            separatorBuilder: (_, _) => const SizedBox(height: SearchTokens.tileRowGap),
+            itemBuilder: (context, i) {
+              final tile = memories[i];
+              return entering(
+                tile.key,
+                _Tile(
+                  tile: tile,
+                  cell: cell,
+                  width: rowWidth,
+                  query: query,
+                  actions: actions,
+                  textLines: SearchTokens.memoriesTextLines,
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -257,7 +398,7 @@ String _sectionTitle(LibraryStrings s, SearchSection section) => switch (section
 
 /// A row or card new to the page fades in on the effects spring; reduced motion shows it at once.
 class _Entrance extends StatefulWidget {
-  const _Entrance({super.key, required this.animate, required this.child});
+  const _Entrance({required this.animate, required this.child});
 
   final bool animate;
   final Widget child;
@@ -294,7 +435,7 @@ class _EntranceState extends State<_Entrance> with SingleTickerProviderStateMixi
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({super.key, required this.title, required this.showAll, required this.onShowAll});
+  const _SectionHeader({required this.title, required this.showAll, required this.onShowAll});
 
   final String title;
   final bool showAll;
@@ -346,55 +487,18 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-/// "7 less relevant from Spotify": the service's rows the query doesn't appear in, behind the section's chip.
-class _FoldedNote extends StatelessWidget {
-  const _FoldedNote({required this.text, required this.showAll, required this.onTap});
-
-  final String text;
-  final String showAll;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.only(
-        start: SearchTokens.tilePageSide,
-        end: SearchTokens.tilePageSide,
-        top: SearchTokens.foldedTop,
-      ),
-      child: Material(
-        color: theme.colorScheme.surfaceContainer,
-        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(SearchTokens.foldedCorner)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: SearchTokens.foldedPaddingH,
-              vertical: SearchTokens.foldedPaddingV,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    text,
-                    style: theme.textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                ),
-                Text(showAll, style: theme.textTheme.labelLarge!.copyWith(color: theme.colorScheme.primary)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// One packed row: its 1×2 first, or after the singles when the row alternates.
 class _TileRow extends StatelessWidget {
-  const _TileRow({required this.row, required this.cell, required this.query, required this.actions});
+  const _TileRow({
+    super.key,
+    required this.row,
+    required this.cell,
+    required this.query,
+    required this.actions,
+    required this.entering,
+  });
+
+  final _Entering entering;
 
   final LibrarySearchTileRow row;
   final double cell;
@@ -423,13 +527,15 @@ class _TileRow extends StatelessWidget {
         spacing: SearchTokens.tileGap,
         children: [
           for (final tile in ordered)
-            _Tile(
-              key: ValueKey(tile.key),
-              tile: tile,
-              cell: cell,
-              width: tile.wide ? cell * 2 + SearchTokens.tileGap : cell,
-              query: query,
-              actions: actions,
+            entering(
+              tile.key,
+              _Tile(
+                tile: tile,
+                cell: cell,
+                width: tile.wide ? cell * 2 + SearchTokens.tileGap : cell,
+                query: query,
+                actions: actions,
+              ),
             ),
         ],
       ),
@@ -463,7 +569,6 @@ String _noteTime(int positionMs) {
 
 class _Tile extends StatelessWidget {
   const _Tile({
-    super.key,
     required this.tile,
     required this.cell,
     required this.width,

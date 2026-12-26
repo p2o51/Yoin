@@ -79,9 +79,9 @@ import com.gpo.yoin.desktop.ported.component.ScoreCookie
 import com.gpo.yoin.desktop.ported.component.ScrapbookColors
 import com.gpo.yoin.desktop.ported.component.scrapTilt
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.album_edit_comment
 import com.gpo.yoin.desktop.res.album_rate_and_comment
@@ -188,6 +188,7 @@ private fun rememberBloom(score: AlbumScore): () -> Float {
         seen = score
         if (before == null || before == score) return@LaunchedEffect
         scale.snapTo(1f)
+        if (YoinMotion.reduced) return@LaunchedEffect
         scale.animateTo(1.12f, YoinMotion.fastSpatialSpring())
         scale.animateTo(1f, YoinMotion.spatialSpring())
     }
@@ -313,7 +314,7 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
     val lift by animateFloatAsState(if (dragging) 1f else 0f, YoinMotion.spatialSpring(), label = "rateEmblemLift")
     val stamp = remember { Animatable(1f) }
     LaunchedEffect(stamps) {
-        if (stamps == 0) return@LaunchedEffect
+        if (stamps == 0 || YoinMotion.reduced) return@LaunchedEffect
         stamp.snapTo(0.9f)
         stamp.animateTo(1f, YoinMotion.spatialSpring())
     }
@@ -328,7 +329,7 @@ fun AlbumRatePopover(app: YoinApp, p: Popover.RateAlbum, anchor: Rect, visible: 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     p.album.title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold),
                     color = c.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )

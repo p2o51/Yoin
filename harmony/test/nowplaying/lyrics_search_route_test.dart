@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +16,11 @@ void main() {
   const key = Rect.fromLTWH(40, 500, 52, 52);
   final applied = <LyricsSearchHit>[];
 
-  Future<void> pump(WidgetTester tester, {List<LyricProvider>? providers}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    List<LyricProvider>? providers,
+    Future<String?> Function()? onRestoreOriginal,
+  }) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -40,6 +46,7 @@ void main() {
                     context,
                     from: key,
                     initialQuery: 'Song Artist',
+                    onRestoreOriginal: onRestoreOriginal,
                     onApply: (hit) async {
                       applied.add(hit);
                       return true;
@@ -94,6 +101,52 @@ void main() {
     expect(find.byType(LyricsSearchSurface), findsNothing);
   });
 
+  testWidgets('should_offerTheAutomaticLyricsFirst_only_when_theShownOnesAreAPick', (tester) async {
+    await pump(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Use automatic lyrics'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    final answer = Completer<String?>();
+    var asked = 0;
+    await pump(
+      tester,
+      onRestoreOriginal: () {
+        asked++;
+        return answer.future;
+      },
+    );
+    await tester.pumpAndSettle();
+    final row = find.text('Use automatic lyrics');
+    expect(tester.getTopLeft(row).dy, lessThan(tester.getTopLeft(find.text('QQ Music')).dy));
+    await tester.tap(row);
+    await tester.pump();
+    await tester.tap(row);
+    await tester.tap(find.text('Song'));
+    expect(asked, 1);
+    expect(applied, isEmpty, reason: 'one at a time');
+    answer.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.byType(LyricsSearchSurface), findsNothing);
+  });
+
+  testWidgets('should_stayOpenAndShowWhatWentWrong_when_noAutomaticLyrics', (tester) async {
+    await pump(
+      tester,
+      providers: [_Provider('qq', const SongMatch(songId: '1', title: 'Song', artist: 'Artist'), copies: 30)],
+      onRestoreOriginal: () async => 'No lyrics found.',
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('QQ Music'), const Offset(0, -30));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use automatic lyrics'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LyricsSearchSurface), findsOneWidget);
+    expect(tester.getTopLeft(find.text('No lyrics found.')).dy, greaterThanOrEqualTo(72), reason: 'scrolled into view');
+    expect(find.text('Use automatic lyrics'), findsOneWidget);
+  });
+
   testWidgets('should_sayProviderFailed_when_itCouldNotAnswer', (tester) async {
     await pump(tester, providers: [_Provider('qq', null, fails: true), _Provider('lrclib', null)]);
     await tester.pumpAndSettle();
@@ -103,12 +156,13 @@ void main() {
 }
 
 class _Provider extends LyricProvider {
-  _Provider(this.name, this.match, {this.fails = false});
+  _Provider(this.name, this.match, {this.fails = false, this.copies = 1});
 
   @override
   final String name;
   final SongMatch? match;
   final bool fails;
+  final int copies;
 
   @override
   Future<SongMatch?> search(String title, String artist, {int? durationMs}) async => match;
@@ -116,7 +170,7 @@ class _Provider extends LyricProvider {
   @override
   Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async {
     if (fails) throw const _Unavailable();
-    return [?match];
+    return [for (var i = 0; i < copies; i++) ?match];
   }
 
   @override

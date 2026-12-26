@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FocusInkGlyphTest {
 
-    private val fontDir = File("src/main/res/font")
+    private val fontDir = File("../ui/core/src/sharedRes/font")
     private val size = 25.6f * 2.625f
 
     /** The current-line cut: GoogleSansFlexRounded SemiBold (wght 600, ROND 100). */

@@ -24,6 +24,7 @@ import '../ui/component/yoin_dialog.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'account_identity.dart';
 import 'account_switch_overlay.dart';
@@ -273,7 +274,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           childKey: state is SettingsContent,
           fit: StackFit.loose,
           child: switch (state) {
-            SettingsLoading() => const Center(child: YoinLoadingIndicator()),
+            // Read from the device in a frame or two: the indicator only shows when that takes long.
+            SettingsLoading() => TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 600),
+              curve: const Interval(0.6, 1),
+              builder: (context, alpha, child) => Opacity(opacity: alpha, child: child),
+              child: const Center(child: YoinLoadingIndicator()),
+            ),
             SettingsContent() => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -291,7 +299,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ],
     );
     final page = ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: wide ? settingsListPaneColor(colors) : settingsPageColor(colors), child: Scaffold(
         backgroundColor: wide ? settingsListPaneColor(colors) : settingsPageColor(colors),
         appBar: SettingsBar(
           title: strings.title,
@@ -312,7 +320,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 )
               : SettingsSeam(controller: _scroll, child: list),
         ),
-      ),
+      ),),
     );
     // The account switch's blocking overlay covers the whole page, both panes too.
     return Stack(fit: StackFit.expand, children: [page, const AccountSwitchOverlay()]);

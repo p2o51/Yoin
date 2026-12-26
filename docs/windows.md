@@ -117,13 +117,13 @@ shows "You can close this tab and go back to Yoin." and stops (5 minutes at most
   Spotify launches the app through `spotify:`.
 - **Menus**: none (51, YOI-75: Windows apps don't have a menu bar). Every command is a shortcut, a control in the
   window, or in Settings (About, licenses, Show Error Log at the bottom). Shortcuts use Ctrl instead of ⌘. Closing the
-  main window quits (there is no Dock icon or app menu to come back from).
+  main window quits, by its button or Ctrl+W (there is no Dock icon or app menu to come back from).
 - **Title bar**: one row, as on the Mac (YOI-75): JBR's custom title bar (the MSI bundles the JetBrains Runtime) puts
   Back / Forward, Home + search, Settings and the avatar on the same line as Windows' own minimise / maximise / close.
   The row's empty space is the caption (drag, double-click maximise, Snap); its keys keep their presses
-  (`TitleBar.kt` `titleKeys`). No icon or title is drawn. CI checks it with real mouse input
+  (`TitleBar.kt` `titleKeys`), and so do Focus's top-right keys, which stay left of the caption buttons. No icon or title is drawn. CI checks it with real mouse input
   (`scripts/windows/ui-checks.ps1`: drag, a press-drag on search, a click on Settings, double-click maximise, the
-  narrowest window, covers; then the media session with the real player: the shortcut's AppUserModelID, its name in
+  narrowest window, Focus's leave key, Esc in About, covers; then the media session with the real player: the shortcut's AppUserModelID, its name in
   the Start menu's apps, the session's id and title, its timeline running, a seek through Windows), next to the light
   / dark screenshots (`ui-shots.ps1`). Without ffmpeg (the runner) the mock server streams a WAV tone it writes itself.
 - **Secrets**: DPAPI-encrypted files in `%APPDATA%\Yoin\secrets` (`DpapiSecretStore`) instead of the Keychain.

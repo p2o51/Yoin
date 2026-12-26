@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.settings.sync
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -62,9 +63,11 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.leaving
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.settings.SettingsFold
 import com.gpo.yoin.ui.settings.SettingsGroup
 import com.gpo.yoin.ui.settings.SettingsItem
 import com.gpo.yoin.ui.settings.SettingsRowIcon
@@ -80,6 +83,7 @@ import com.gpo.yoin.ui.settings.settingsSegmentShape
 import com.gpo.yoin.ui.settings.tone
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.tips.demoTarget
 
 /** What the flow's pages call back into ([TransferViewModel]). */
 data class TransferActions(
@@ -323,7 +327,12 @@ private fun SourceStep(state: TransferUiState, actions: TransferActions) {
     SettingsGroup(title = stringResource(R.string.settings_xfer_source_group)) {
         state.sources.forEach { account ->
             item(key = account.key, paintsOwnSegment = true) {
-                AccountPick(account = account, selected = state.sourceKey == account.key, onClick = { actions.pickSource(account.key) })
+                AccountPick(
+                    account = account,
+                    selected = state.sourceKey == account.key,
+                    onClick = { actions.pickSource(account.key) },
+                    modifier = Modifier.demoTarget("xferSource-${account.key}"),
+                )
             }
         }
     }
@@ -365,6 +374,7 @@ private fun TargetStep(state: TransferUiState, actions: TransferActions) {
                             account = account,
                             selected = state.targetKey == account.key,
                             onClick = { actions.pickTarget(account.key) },
+                            modifier = Modifier.demoTarget("xferTarget-${account.key}"),
                             badge = transferKindOf(source.account, account.account),
                         )
                     }
@@ -386,7 +396,13 @@ private fun TargetStep(state: TransferUiState, actions: TransferActions) {
 
 /** A radio row for an account: glyph, name (仅在云端), service line, counts, and the pair's badge. */
 @Composable
-private fun AccountPick(account: TransferAccountUi, selected: Boolean, onClick: () -> Unit, badge: TransferKind? = null) {
+private fun AccountPick(
+    account: TransferAccountUi,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: TransferKind? = null,
+) {
     val haptics = rememberYoinHaptics()
     val container by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else com.gpo.yoin.ui.settings.settingsSurfaces().row,
@@ -400,7 +416,7 @@ private fun AccountPick(account: TransferAccountUi, selected: Boolean, onClick: 
         },
         shape = com.gpo.yoin.ui.settings.LocalSettingsRowShape.current,
         color = container,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .semantics { role = Role.RadioButton }
             .handPointer(),
@@ -506,11 +522,27 @@ private fun SummaryStep(state: TransferUiState) {
     val source = state.source ?: return
     val target = state.target ?: return
     SyncHeadline(crumb = null, headline = stringResource(R.string.settings_xfer_summary_title), lead = null, small = true)
-    val draft = state.draft
-    if (draft == null) {
-        ProgressHero(progress = null)
-        return
+    AnimatedContent(
+        targetState = state,
+        contentKey = { it.draft != null },
+        transitionSpec = { YoinMotion.stateSwap(heightAtOnce = true, clip = false) },
+        label = "transferSummary",
+        modifier = Modifier.fillMaxWidth(),
+    ) { shown ->
+        Box(modifier = Modifier.fillMaxWidth().leaving(transition.targetState == EnterExitState.PostExit)) {
+            val draft = shown.draft
+            if (draft == null) ProgressHero(progress = null) else SummaryCards(shown, draft, source, target)
+        }
     }
+}
+
+@Composable
+private fun SummaryCards(
+    state: TransferUiState,
+    draft: TransferPlan,
+    source: TransferAccountUi,
+    target: TransferAccountUi,
+) {
     val items = draft.items
     val kind = when {
         !state.needsMatching -> TransferKind.Direct
@@ -915,37 +947,36 @@ private fun DoneStep(state: TransferUiState, actions: TransferActions, onClean: 
                 }
             },
         )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column {
             val local = source.account.localProfileId != null
             val cleanable = state.cloudSyncOn && !state.cleaned && !state.cleaning && BackupFormat.isSyncScope(source.account.scope)
-            if (local || cleanable) {
-                SettingsSegments {
-                    if (local) {
-                        item(key = "card") {
-                            SettingsItem(
-                                icon = YoinSymbols.Person,
-                                title = stringResource(R.string.settings_xfer_remove_card),
-                                summary = stringResource(R.string.settings_xfer_remove_card_summary),
-                                onClick = { actions.setRemoveCard(!state.removeCard) },
-                                trailing = {
-                                    Switch(checked = state.removeCard, onCheckedChange = { actions.setRemoveCard(it) }, modifier = Modifier.handPointer())
-                                },
-                            )
-                        }
+            SettingsSegments {
+                if (local) {
+                    item(key = "card") {
+                        SettingsItem(
+                            icon = YoinSymbols.Person,
+                            title = stringResource(R.string.settings_xfer_remove_card),
+                            summary = stringResource(R.string.settings_xfer_remove_card_summary),
+                            onClick = { actions.setRemoveCard(!state.removeCard) },
+                            trailing = {
+                                Switch(checked = state.removeCard, onCheckedChange = { actions.setRemoveCard(it) }, modifier = Modifier.handPointer())
+                            },
+                        )
                     }
-                    if (cleanable) {
-                        item(key = "clean") {
-                            SettingsItem(
-                                icon = YoinSymbols.DeleteSweep,
-                                title = stringResource(R.string.settings_xfer_clean),
-                                summary = stringResource(R.string.settings_xfer_clean_summary, target.account.displayName, source.account.displayName),
-                                onClick = onClean,
-                                trailing = { Chevron() },
-                            )
-                        }
+                }
+                if (cleanable) {
+                    item(key = "clean") {
+                        SettingsItem(
+                            icon = YoinSymbols.DeleteSweep,
+                            title = stringResource(R.string.settings_xfer_clean),
+                            summary = stringResource(R.string.settings_xfer_clean_summary, target.account.displayName, source.account.displayName),
+                            onClick = onClean,
+                            trailing = { Chevron() },
+                        )
                     }
                 }
             }
+            SettingsFold(visible = local || cleanable) { Spacer(Modifier.height(8.dp)) }
             SyncNote(YoinSymbols.Info, stringResource(R.string.settings_xfer_neodb_note))
         }
     }

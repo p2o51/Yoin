@@ -60,7 +60,7 @@
     <string name="landing_apple_own_body">Needs an Apple Developer Program membership</string>
     <string name="landing_apple_need">Needs an Apple Music subscription</string>
 
-    <string name="landing_home_rows_note">To change how many rows a section shows, long-press Home later.</string>
+    <string name="landing_home_rows_note">To change how many rows a section shows, long-press a title or empty space on Home later.</string>
     <string name="landing_home_drag">Reorder %1$s</string>
 
     <string name="landing_edge_tide_short">Content sinks under two soft waves.</string>

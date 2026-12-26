@@ -182,6 +182,25 @@ void main() {
     }
   });
 
+  test('should_matchAsLibrarySearchDoes_when_pickerSearched', () {
+    const candidate = AlbumLinkCandidate(
+      ref: AlbumRef('subsonic', '2'),
+      copy: AlbumCopy(name: '葉惠美', artist: '周杰倫'),
+      records: 1,
+    );
+    int found(String query) => AlbumLinks.pickerRows(
+      current: const AlbumRef('subsonic', '1'),
+      currentCopy: const AlbumCopy(name: 'Other'),
+      currentTitles: const [],
+      candidates: const [candidate],
+      edges: const [],
+      query: query,
+    ).length;
+    expect(found('叶惠美 周杰伦'), 1);
+    expect(found(''), 1);
+    expect(found('zzz'), 0);
+  });
+
   test('mapTracks vectors match golden', () {
     for (final raw in root['mapTracks'] as List) {
       final v = raw as _Json;

@@ -52,7 +52,7 @@ import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
 import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.ui.component.doodle.doodleInkMasks
 import com.gpo.yoin.ui.component.doodle.marks
-import com.gpo.yoin.symbols.R as SymbolsR
+import com.gpo.yoin.ui.core.R as SymbolsR
 import kotlin.math.min
 import kotlinx.coroutines.withTimeoutOrNull
 

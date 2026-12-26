@@ -23,11 +23,18 @@ float hash12(vec2 p) {
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+// The noise's value at a lattice point. A point is a corner of four cells, and the GPU rounds the hash a little
+// differently from each: where it lands on fract's wrap, one cell read 1 and its neighbour 0, and that cell stood
+// on the picture as a square. The value runs back down before the wrap instead of falling off it.
+float lat(vec2 i) {
+  float h = hash12(i);
+  return min(h / .9, (1. - h) * 10.);
+}
 float vn(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3. - 2. * f);
-  return mix(mix(hash12(i), hash12(i + vec2(1., 0.)), u.x), mix(hash12(i + vec2(0., 1.)), hash12(i + vec2(1., 1.)), u.x), u.y);
+  return mix(mix(lat(i), lat(i + vec2(1., 0.)), u.x), mix(lat(i + vec2(0., 1.)), lat(i + vec2(1., 1.)), u.x), u.y);
 }
 float grain(vec2 fc) {
   vec2 g = floor(fc);
@@ -90,6 +97,7 @@ uniform float uPatS;
 uniform vec3 uAcc;
 uniform vec3 uAccL;
 uniform vec4 uBleed;
+uniform float uBleedEnd;  // px: where the spill ends at the right (two columns: at their lyrics)
 uniform vec3 uBleedK;     // the cover-colour spill: its front's wobble ×, reach ×, how far the flow swirls its colours ×
 uniform shader uSmall;
 uniform shader uBand;
@@ -105,7 +113,8 @@ uniform vec4 uImpC[6];    // carry x, y (dp/s), relax rate (1/s), seed
 vec3 hash33(vec3 p) {
   p = fract(p * vec3(.1031, .1030, .0973));
   p += dot(p, p.yxz + 33.33);
-  return -1. + 2. * fract((p.xxy + p.yxx) * p.zyx);
+  p = fract((p.xxy + p.yxx) * p.zyx);
+  return -1. + 2. * min(p / .9, (1. - p) * 10.);
 }
 float gn(vec3 p) {
   vec3 i = floor(p);
@@ -292,7 +301,13 @@ half4 main(float2 fc) {
   vec3 dye = mix(uAccLB, uAccL, gPal);
   float bloom = smoothstep(.08, .9, accM + .38 * r.x + .1 * stirRing);
   vec3 tint = mix(c, dye, bloom * uAcc.x * (.15 + .16 * uSolid));
-  vec3 col = mix(l2s(lab2lin(tint)), border, (1. - reach) * (1. - uSolid) * uSpill);
+  vec3 paper = l2s(lab2lin(tint));
+  // The lyrics beside a cover stand on the paper: a spill far from it in lightness (a dark foot under dark type)
+  // thins out before their first letters, here sooner, there later. One close to the paper runs on as it likes.
+  float off = smoothstep(.12, .34, abs(dot(paper - border, vec3(.299, .587, .114))));
+  float early = 80. * (.65 * vn(dp / 74. + uSeed) + .35 * vn(dp / 27. + uSeed.yx));
+  reach = max(reach, off * smoothstep(-84., 0., (P.x - uBleedEnd) / uPx + early));
+  vec3 col = mix(paper, border, (1. - reach) * (1. - uSolid) * uSpill);
   col += (hash12(P) - .5) / 255.;
   if (uAdv.x > .5) {
     vec2 iv;
@@ -343,14 +358,23 @@ uniform vec4 uImpB[6];
 uniform vec4 uDens;
 uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, square in focus), melt 0..1
 uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
-uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
-uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
 uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
+uniform vec2 uSideT;      // dp: how deep the left and right sides fade while the cover travels (0: settled)
+uniform vec4 uSung;       // px: the line being sung (left, top, right, bottom), its share (sungGround)
+uniform float uSungK;
+uniform vec3 uGround;
+uniform vec4 uText;
+uniform float uTextK;
+uniform float uTextW;     // how fast it thins sideways: slowly under a cover (its foot is as wide), sharply beside one
+uniform vec4 uTextG;
+uniform vec4 uTextB;
+uniform float uTextBK;
+uniform vec4 uBed;        // px: the ink's bed under the lyrics (inkBed): starts, whole, how much, its edge's wander
 uniform vec2 uSubj;       // YOI-65: the right edge's place (share of the cover's width), its band's width ×
 uniform vec2 uScr;
 uniform float uPx;
@@ -363,6 +387,10 @@ uniform float uCovOn;
 uniform vec4 uCovR;
 uniform vec2 uCovSizeA;
 uniform vec2 uCovSizeB;
+uniform vec4 uCovMapA;    // the cover inside its white / black bars (FocusCoverMatte): uv offset and scale, and
+uniform vec4 uCovClipA;   // the uv it keeps inside; the whole cover without bars
+uniform vec4 uCovMapB;
+uniform vec4 uCovClipB;
 uniform float uFB;
 uniform float uFBLyr;
 uniform vec4 uEdgeV;
@@ -391,18 +419,83 @@ uniform vec4 uLB[16];
 uniform vec4 uLC[16];
 """
 
+    /** What the lyrics sit on ([focusInkBed], [focusSungBox]). */
+    private const val FN_GROUND = """
+float groundLum(vec3 c) { return dot(c * c, vec3(.2126, .7152, .0722)); }
+// Where the lyrics run over the cover's foot, the ink carries on up under them: past uBed.x (none) to uBed.y
+// (whole) the cover gives way, but only where its colour fights the lyrics' (dark under dark type, light under
+// light): the rest of the picture stays.
+float inkBed(vec2 P, vec3 c) {
+  if (uBed.z <= .001 || P.y < uBed.x - uBed.w) return 1.;
+  float n = (vn(P / uPx / 70. + vec2(3.)) - .5) * 2.;
+  float b = smoothstep(uBed.x, uBed.y, P.y + n * uBed.w * (1. - smoothstep(uBed.x, uBed.y, P.y)));
+  float lu = groundLum(c);
+  return 1. - uBed.z * b * mix(1. - smoothstep(.2, .34, lu), smoothstep(.07, .16, lu), uDark);
+}
+// The line being sung reads at 4.5:1 or better: round it the paper's own ink (uGround: the paper, thinned for
+// dark type, deepened for light) comes up through whatever is there, as far as that takes and no further. A
+// ground that already carries the line is untouched. Its reach is wide and uneven: ink, never a box.
+vec3 sungGround(vec3 c, vec2 P) {
+  if (uSungK <= .001) return c;
+  vec2 q = max(max(uSung.xy - P, P - uSung.zw), vec2(0.)) / uPx;
+  // (a line starts at its left: a cover beside it stays as printed, no smudge on its picture)
+  if (P.x < uSung.x) q.x *= 2.2;
+  if (max(q.x, q.y) > 220.) return c;
+  float n = vn(P / uPx / 95. + vec2(11.)) * .7 + vn(P / uPx / 37. + vec2(4., 9.)) * .3 - .5;
+  float w = uSungK * (1. - smoothstep(4., 84. + 110. * n, length(q * vec2(.62, 1.))));
+  if (w <= 0.) return c;
+  c = clamp(c, 0., 1.);
+  float lu = groundLum(c);
+  float lg = groundLum(uGround);
+  float t = uDark > .5 ? (lu - .125) / max(lu - lg, .001) : (.285 - lu) / max(lg - lu, .001);
+  return sqrt(mix(c * c, uGround * uGround, w * clamp(t, 0., 1.)));
+}
+// The same under the title and what stands with it, where dark type would sink into a dark foot or light type into a
+// bright one: the paper's ink comes up through it to the luminance the type needs (uTextG.a). What was a little
+// lighter ends a little lighter still, so the ink keeps its shading; a ground that carries the type is untouched.
+vec3 textGround(vec3 c, vec2 P) {
+  if (uTextK + uTextBK <= .001) return c;
+  vec2 q = max(max(uText.xy - P, P - uText.zw), vec2(0.)) / uPx;
+  q.x *= uTextW;
+  // (the fact that stands beside a cover: a soft patch about its own letters, no strip down the cover's side)
+  vec2 qb = max(max(uTextB.xy - P, P - uTextB.zw), vec2(0.)) / uPx;
+  if (max(q.x, q.y) > 152. && max(qb.x, qb.y) > 200.) return c;
+  float n = vn(P / uPx / 80. + vec2(23., 5.)) * .7 + vn(P / uPx / 31. + vec2(8., 17.)) * .3 - .5;
+  float w = 1. - smoothstep(4., 104. + 92. * n, length(q));
+  float wb = 1. - smoothstep(0., 150. + 100. * n, length(qb));
+  w = max(w * w * uTextK, wb * wb * uTextBK);
+  if (w <= 0.) return c;
+  c = clamp(c, 0., 1.);
+  float lu = groundLum(c);
+  if (uDark > .5) {
+    float low = uTextG.a * .7;
+    if (lu <= low) return c;
+    float d = (lu - uTextG.a * (1. - .3 * pow(low / lu, 2.33))) / max(lu - groundLum(uTextG.rgb), .001);
+    return sqrt(mix(c * c, uTextG.rgb * uTextG.rgb, w * clamp(d, 0., 1.)));
+  }
+  float top = uTextG.a * 1.3;
+  if (lu >= top) return c;
+  float t = (uTextG.a * (1. + .3 * pow(lu / top, 4.33)) - lu) / max(groundLum(uTextG.rgb) - lu, .001);
+  return sqrt(mix(c * c, uTextG.rgb * uTextG.rgb, w * clamp(t, 0., 1.)));
+}
+"""
+
     private const val FN_COVER_SHARP = """
+vec2 coverUv(float b, vec2 uv) {
+  return b < .5 ? clamp(uCovMapA.xy + uv * uCovMapA.zw, uCovClipA.xy, uCovClipA.zw) : clamp(uCovMapB.xy + uv * uCovMapB.zw, uCovClipB.xy, uCovClipB.zw);
+}
 vec3 coverSharp(float b, vec2 uv) {
-  return b < .5 ? uCovA.eval(clamp(uv, 0., 1.) * uCovSizeA).rgb : uCovB.eval(clamp(uv, 0., 1.) * uCovSizeB).rgb;
+  vec2 c = coverUv(b, uv);
+  return b < .5 ? uCovA.eval(c * uCovSizeA).rgb : uCovB.eval(c * uCovSizeB).rgb;
 }
 // a cover blurred by a mip level 0..5.2 (pre-shrunk copies at 128 and 32 px instead of mipmaps)
 """
 
     private const val FN_COVER = """
 vec3 coverLod(float b, vec2 uv, float lod) {
-  vec2 c = clamp(uv, 0., 1.);
-  vec3 s = coverSharp(b, c);
+  vec3 s = coverSharp(b, uv);
   if (lod < .01) return s;
+  vec2 c = coverUv(b, uv);
   vec3 m1 = b < .5 ? uCovA1.eval(c * 128.).rgb : uCovB1.eval(c * 128.).rgb;
   vec3 m2 = b < .5 ? uCovA2.eval(c * 32.).rgb : uCovB2.eval(c * 32.).rgb;
   vec3 x = mix(s, m1, clamp(lod / 3., 0., 1.));
@@ -470,9 +563,11 @@ vec4 coverPass(vec2 P, float gr) {
   // (each edge's share, 0..1, scales its dissolve: YOI-47's centred cover eases every edge in, no switch)
   bool sideOnly = (L.y < 0. && uEdgeM.y < .001) || (L.x < 0. && uEdgeM.x < .001) || (L.x > W && uEdgeM.z < .001) || (L.y > H && uEdgeM.w < .001);
   if (outside > .5 && (sideOnly || melt < .002)) {
-    if (ra < .002) return vec4(0.);
+    // without the dissolving side's widening: it drew the cover's top row on past its melted corner as a line
+    float ro = 1. - smoothstep(-(aa + 22. * fr), aa + 8. * fr, sdc + fib * fr);
+    if (ro < .002) return vec4(0.);
     vec3 ce = covC(clamp(uv, 0., 1.));
-    return vec4((ce + gr * uGrain * melt) * ra * (1. - .14 * uEntC.y), ra * (1. - .14 * uEntC.y));
+    return vec4((ce + gr * uGrain * melt) * ro * (1. - .14 * uEntC.y), ro * (1. - .14 * uEntC.y));
   }
   float sh0 = 1. - smoothstep(0., uScrim.z, L.y);
   sh0 = sh0 * sh0 * (3. - 2. * sh0) * uScrim.x * melt;
@@ -492,9 +587,10 @@ vec4 coverPass(vec2 P, float gr) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     float printAlpha = printedInk(c0, melt);
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
-    float ta = ra * printAlpha * (1. - .14 * uEntC.y);
+    // melted, the card's edge (widened toward a dissolving side) no longer cuts into the far sides
+    float ta = mix(ra, 1., melt) * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
     // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
-    return vec4((c0 + gr * uGrain * melt) * ta, ta);
+    return vec4((textGround(sungGround(c0, P), P) + gr * uGrain * melt) * ta, ta);
   }
   // ink in water: three octaves of warp, each riding the last, drifting on the pool's clock
   float et = uEdgeT.x * uEdgeT.y;
@@ -517,7 +613,11 @@ vec4 coverPass(vec2 P, float gr) {
     Lw += tear * uFlowK * melt;
   }
   // a narrowed band wanders as much less (YOI-65: the wide layouts' narrow band stays at the cover's edge)
-  Lw = L + (Lw - L) * min(uSubj.y, 1.);
+  // (the far edges, drawn in off a cover's bars, keep all of it: straight there, the picture read as a box)
+  float free = max(min(1., uEdgeM.x * 4.) * (1. - smoothstep(W * .3, W * .5, L.x)), min(1., uEdgeM.y * 4.) * (1. - smoothstep(H * .3, H * .5, L.y)));
+  Lw = L + (Lw - L) * mix(min(uSubj.y, 1.), 1., free);
+  // (a small cover's edges are near everywhere: past their dissolve the picture is whole, no wander opens a hole in it)
+  Lw = L + (Lw - L) * (1. - smoothstep(.75, 1.15, eB0));
   float eB = 1e3;
   if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
   if (uEdgeM.z > .001) eB = min(eB, (Wd - Lw.x) / (sDR * uEdgeM.z));
@@ -573,12 +673,29 @@ vec4 coverPass(vec2 P, float gr) {
   float wash = smoothstep(.1, .95, fb) * (.22 + .14 * tend);
   c = mix(c, fieldAt(P), wash);
   c *= 1. - .055 * tide * (1. - uSolid);
+  a *= inkBed(P, c);
+  c = textGround(sungGround(c, P), P);
   // Keep pigment in the irregular front only. A second contour at a fixed depth
   // traced the printed rectangle through low-contrast skies.
   float sh = 1. - smoothstep(0., uScrim.z, L.y);
   sh = sh * sh * (3. - 2. * sh) * uScrim.x;
   c = uScrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, vec3(1.), .85), sh * melt);
   return vec4((c + gr * uGrain * melt) * a, a);
+}
+// a side still on its way to the screen's edge fades over a few dp inside the picture, in a wandering line
+vec4 coverDraw(vec2 P, float gr) {
+  vec4 o = coverPass(P, gr);
+  if (uSideT.x + uSideT.y < .01) return o;
+  vec2 L = (P - uCovR.xy) / uPx;
+  float n = .5 * vn(L / 23. + 5.);
+  // over and under the picture its dye runs far out, pale: there the side goes much deeper, from the first of it
+  float out1 = smoothstep(0., 36., max(-L.y, L.y - uCovR.w / uPx));
+  vec2 far = min(uSideT / max(uCovShape.y, .05), vec2(40.)) * 2.;
+  vec2 deep = mix(uSideT, far, out1);
+  float a = 1.;
+  if (uSideT.x > .01) a *= smoothstep(n * deep.x, (n + 1.) * deep.x, L.x);
+  if (uSideT.y > .01) a *= smoothstep(n * deep.y, (n + 1.) * deep.y, uCovR.z / uPx - L.x);
+  return o * mix(1., a, max(out1, smoothstep(0., .25, uCovShape.y)));
 }
 """
 
@@ -628,8 +745,6 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
   float exitOn = B4.y;
   float seedL = B4.w;
   float lineOp = B4.z;
-  // the two-column window's top edge: the crisp core gives way there; the ink cloud lets go later, softly
-  float topK = uLyrTop.y > 0. ? smoothstep(uLyrTop.x, uLyrTop.x + uLyrTop.y, P.y) : 1.;
   vec2 adv = C4.xy;
   float sc = C4.z;
   vec2 lp = (P - box.xy) / box.zw;
@@ -727,22 +842,17 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
     float wn = smoothstep(0., 12. * uPx, min(min(P.x - quad.x, quad.x + quad.z - P.x), min(P.y - quad.y, quad.y + quad.w - P.y)));
     a1 *= gone1 * wn * lineOp;
     a2 *= gone2 * wn * lineOp;
-    if (topK < .999) {
-      a1 = clamp((a1 - (1. - topK)) / max(topK, .001), 0., 1.) * smoothstep(0., .25, topK);
-      a2 *= smoothstep(0., .7, topK);
-    }
     float aa = a1 + a2 * (1. - a1);
     if (aa < .002) return vec4(0.);
     vec3 resw = mix(mix(dstw, c2, a2), c1, a1);
     return covA > .001 ? vec4(c1 * a1 + c2 * a2 * (1. - a1), aa) : vec4(resw - dstw * (1. - aa), aa);
   }
   a *= lineOp;
-  if (topK < .999) a = clamp((a - (1. - topK)) / max(topK, .001), 0., 1.) * smoothstep(0., .25, topK);
   vec3 col = mix(adaptCol(mix(uColR, uColA, cur), fld, cur), dstw, tone);
   if (rimInk > .002) {
     float lum = dot(fld, vec3(.299, .587, .114));
     float low = uDark < .5 ? 1. - smoothstep(.08, .44, lum) : smoothstep(.56, .92, lum);
-    float rimAlpha = rimInk * low * (1. - a) * lineOp * topK * .85;
+    float rimAlpha = rimInk * low * (1. - a) * lineOp * .85;
     return vec4(col * a + uColInv * rimAlpha, a + rimAlpha);
   }
   return vec4(col * a, a);
@@ -774,15 +884,21 @@ vec3 entMask(vec2 P) {
   q = mix(q, max(q, qr), .65);
   float t = uEntR2.z;
   float grow = clamp(uEntA.w / 420., .35, 1.6);
+  vec2 fcc = uEntF.xy + uEntF.zw * .5;
+  vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
+  float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
+  // the lobes swing by half of grow at most: where the ink is all there or not there yet whatever they do, and
+  // where the damp hasn't come near, their noise (the dearest part of the entry) needn't be worked out
+  float swing = .5 * grow;
+  bool dry = q - swing * 230. >= uEntA.w + 60.;
+  if (dry && q - swing * 190. >= uEntA.z + 110.) return vec3(0.);
+  if (q + swing * 230. <= uEntA.w - 150. && (uEntR2.y > .5 || uEntR2.w >= .95 || sdF >= swing * 40.)) return vec3(1., 0., 0.);
   float wd = (vn(Pd / 170. + vec2(t * .03, 1.7)) * .65 + vn(Pd / 66. + 3.) * .27 + vn(Pd / 24. + 11.) * .08 - .5) * grow;
-  float wi = (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
+  float wi = dry ? 0. : (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
   float qd = q + wd * 190.;
   float qi = q + wi * 230.;
   float damp = 1. - smoothstep(uEntA.z - 70., uEntA.z + 30., qd);
   float ink = 1. - smoothstep(uEntA.w - 150., uEntA.w + 60., qi);
-  vec2 fcc = uEntF.xy + uEntF.zw * .5;
-  vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
-  float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
   // continuous with the sinking (round 7c: held to geo .9–1 it filled all at once at the end, and opened a
   // rectangular hole at the start of the exit)
   // (leaving, the pool stays under the shrinking cover and drains with the front: no hole, no straight edge)
@@ -935,8 +1051,26 @@ uniform vec4 uDampC;
 uniform vec4 uImpA[6];
 uniform vec4 uImpB[6];
 uniform vec4 uDens;
-""" + FN_ENTRY + FN_DENS + FN_LIKE + """
+uniform vec4 uBed;
+uniform vec4 uSung;
+uniform float uSungK;
+uniform vec3 uGround;
+uniform vec4 uText;
+uniform float uTextK;
+uniform float uTextW;     // how fast it thins sideways: slowly under a cover (its foot is as wide), sharply beside one
+uniform vec4 uTextG;
+uniform vec4 uTextB;
+uniform float uTextBK;
+uniform float uDark;
+""" + FN_GROUND + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
+  // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
+  // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
+  vec3 em = entMask(fc);
+  vec4 wet = uDampC * em.y;
+  wet += vec4(0., 0., 0., .055 * em.z) * (1. - wet.a);
+  // no ink here yet: its colour would count for nothing, and working it out is most of this pass
+  if (em.x <= 0.) return half4(wet);
   vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec3 col = fld + gr * uGrain;
@@ -950,13 +1084,9 @@ half4 main(float2 fc) {
   vec2 dq = fc / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
+  col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, fc);
   col = likeInk(col, fc);
-  // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
-  // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
-  vec3 em = entMask(fc);
-  vec4 wet = uDampC * em.y;
-  wet += vec4(0., 0., 0., .055 * em.z) * (1. - wet.a);
   return half4(col * em.x + wet.rgb * (1. - em.x), em.x + wet.a * (1. - em.x));
 }
 """
@@ -975,6 +1105,10 @@ uniform float uGrain;
 uniform vec4 uCovR;
 uniform vec2 uCovSizeA;
 uniform vec2 uCovSizeB;
+uniform vec4 uCovMapA;    // the cover inside its white / black bars (FocusCoverMatte): uv offset and scale, and
+uniform vec4 uCovClipA;   // the uv it keeps inside; the whole cover without bars
+uniform vec4 uCovMapB;
+uniform vec4 uCovClipB;
 uniform float uFB;
 uniform vec4 uEdgeV;
 uniform vec2 uEdgeT;
@@ -985,16 +1119,28 @@ uniform vec3 uScrim;
 uniform float uBleedSoft;
 uniform vec4 uEdgeM;
 uniform float uSideK;
+uniform vec2 uSideT;      // dp: how deep the left and right sides fade while the cover travels (0: settled)
 uniform vec2 uSubj;
+uniform vec4 uBed;
+uniform vec4 uSung;
+uniform float uSungK;
+uniform vec3 uGround;
+uniform vec4 uText;
+uniform float uTextK;
+uniform float uTextW;     // how fast it thins sideways: slowly under a cover (its foot is as wide), sharply beside one
+uniform vec4 uTextG;
+uniform vec4 uTextB;
+uniform float uTextBK;
+uniform float uDark;
 uniform vec4 uCovX;
 uniform float uFlowK;
 uniform vec2 uCovShape;
 uniform vec3 uEntC;
 uniform float uT;
-""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
+""" + FIELD_TEXTURE + FN_GROUND + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
-  vec4 o = coverPass(fc, gr);
+  vec4 o = coverDraw(fc, gr);
   // the like's heart and ring over the cover where it shows (the base draws them where it doesn't)
   if (uLike.z >= 0. && o.a > .002) o.rgb = likeInk(o.rgb / o.a, fc) * o.a;
   return half4(o);
@@ -1016,6 +1162,10 @@ uniform float uCovOn;
 uniform vec4 uCovR;
 uniform vec2 uCovSizeA;
 uniform vec2 uCovSizeB;
+uniform vec4 uCovMapA;    // the cover inside its white / black bars (FocusCoverMatte): uv offset and scale, and
+uniform vec4 uCovClipA;   // the uv it keeps inside; the whole cover without bars
+uniform vec4 uCovMapB;
+uniform vec4 uCovClipB;
 uniform float uFBLyr;
 uniform float uUnderB;
 uniform vec3 uColA;
@@ -1026,10 +1176,8 @@ uniform float uPale;
 uniform float uZoneT;
 uniform float uQuality;
 uniform float uLyrAlpha;
-uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
-uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEntA;
 uniform vec4 uEntR;
 uniform vec4 uEntR2;
@@ -1045,8 +1193,7 @@ uniform vec4 uLC4;
 half4 main(float2 fc) {
   vec4 o = linePass(fc, uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4);
   if (o.a <= 0.) return half4(0.);
-  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y)) *
-    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, fc.y));
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y));
   // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
   return half4(giveWay(o, cut) * (uLyrAlpha * max(smoothstep(.2, .75, entMask(fc).x), uLyrInk)));
 }
@@ -1068,7 +1215,7 @@ half4 main(float2 fc) {
 uniform shader uField;
 """ + COMPOSITE_HEAD + """
 vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
-""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + FN_LIKE + """
+""" + FN_GROUND + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
   vec2 P = fc;
   vec3 fld = fieldAt(fc);
@@ -1082,6 +1229,7 @@ half4 main(float2 fc) {
   vec2 dq = P / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
+  col = textGround(sungGround(col - gr * uGrain, fc), fc) + gr * uGrain;
   col = applyDens(col, P);
   vec3 em = entMask(P);
   float rev = em.x;
@@ -1090,14 +1238,13 @@ half4 main(float2 fc) {
   col = col * rev + wet.rgb * (1. - rev);
   float alpha = rev + wet.a * (1. - rev);
   if (uCovOn > .5 && P.x >= uCovX.x && P.x <= uCovX.x + uCovX.z && P.y >= uCovX.y && P.y <= uCovX.y + uCovX.w) {
-    vec4 cv = coverPass(P, gr);
+    vec4 cv = coverDraw(P, gr);
     col = cv.rgb + col * (1. - cv.a);
     alpha = cv.a + alpha * (1. - cv.a);
   }
   // the like's heart and ring over the pool and the cover alike (YOI-47; under the lyrics)
   if (uLike.z >= 0. && alpha > .002) col = likeInk(col / alpha, P) * alpha;
-  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y)) *
-    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, P.y));
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y));
   if (uLyrAlpha > .002 && P.y >= uLyrY.x && P.y <= uLyrY.y) {
     for (int i = 0; i < 16; i++) {
       if (float(i) >= uLineCount) break;

@@ -30,8 +30,5 @@ internal fun defaultSeedArgb(context: Context): Int {
 internal fun pickDefaultSeed(systemSeed: Int?): Int =
     systemSeed?.takeIf { Hct.fromInt(it).chroma >= MinSeedChroma } ?: YoinSeedArgb
 
-/** The icon's violet arm. */
-internal const val YoinSeedArgb: Int = 0xFF7B3FE4.toInt()
-
 /** Below this the wallpaper reads as grey (same line as the service colours' harmonising). */
 private const val MinSeedChroma = 6.0

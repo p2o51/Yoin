@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,16 +77,13 @@ import com.gpo.yoin.desktop.data.memories.memoryLedgerStats
 import com.gpo.yoin.desktop.data.memories.memoryTimelineRows
 import com.gpo.yoin.desktop.data.memories.sortedFor
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.image.rememberCoverSeed
 import com.gpo.yoin.desktop.ported.component.ScoreCookie
-import com.gpo.yoin.desktop.ported.component.backdropColorsFrom
-import com.gpo.yoin.desktop.ported.component.hslToArgb
-import com.gpo.yoin.desktop.ported.component.ratingLabel
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
-import com.gpo.yoin.desktop.ported.theme.googleSansFlexRoundedDisplay
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.component.ratingLabel
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.ui.theme.GoogleSansFlexRoundedDisplay
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.mem_switch_body_album
@@ -116,9 +114,11 @@ import com.gpo.yoin.desktop.shell.Chip
 import com.gpo.yoin.desktop.shell.LoadingState
 import com.gpo.yoin.desktop.shell.RoundKey
 import com.gpo.yoin.desktop.shell.focusRing
+import com.gpo.yoin.ui.component.hslToArgb
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.LocalYoinCoverColors
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.WeekFields
@@ -152,8 +152,9 @@ fun MemoryLedgerPage(app: YoinApp) {
         value = withContext(Dispatchers.IO) { MacMemoryLedger.entries(store, app.echoAlbums()) }
     }
     val view = runCatching { MemoryLedgerView.valueOf(store.settings.memoryLedgerView) }.getOrDefault(MemoryLedgerView.Timeline)
-    var sort by remember { mutableStateOf(MemoryLedgerSort.Recent) }
-    var picked by remember { mutableStateOf<Int?>(null) }
+    var sort by rememberSaveable { mutableStateOf(MemoryLedgerSort.Recent) }
+    // The picked cell by its scale and first day: the page can come back to a wall whose cells moved.
+    var pickedCell by rememberSaveable { mutableStateOf<String?>(null) }
     val today = MemoryDates.localDate(app.clock(), app.zone)
     val all = entries
     Column(Modifier.fillMaxSize().testTag(LedgerTags.PAGE)) {
@@ -165,6 +166,8 @@ fun MemoryLedgerPage(app: YoinApp) {
             return@Column
         }
         val grid = remember(all, today) { buildMemoryGrid(all, today, app.zone, WeekFields.of(Locale.getDefault()).firstDayOfWeek) }
+        fun id(c: MemoryGridCell) = "${grid.scale.name}:${c.start}"
+        val picked = pickedCell?.let { p -> grid.cells.indexOfFirst { id(it) == p } }?.takeIf { it >= 0 }
         val cell = picked?.let { grid.cells.getOrNull(it) }?.takeIf { !it.isEmpty }
         val shown = remember(all, cell) { if (cell == null) all else all.filter { e -> MemoryDates.localDate(e.at, app.zone).let { it >= cell.start && it <= cell.end } } }
         val accountsWithEntries = remember(all) { all.mapTo(HashSet()) { it.profileId }.size }
@@ -177,7 +180,7 @@ fun MemoryLedgerPage(app: YoinApp) {
             item(key = "head") {
                 Text(
                     stringResource(Res.string.memory_ledger_title), color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.displaySmall.copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
             }
@@ -188,14 +191,14 @@ fun MemoryLedgerPage(app: YoinApp) {
                 return@LazyColumn
             }
             item(key = "stats") { LedgerStats(all) }
-            item(key = "wall") { MemoryWall(app, grid, picked, Modifier.padding(top = 24.dp, bottom = 20.dp)) { i -> picked = if (picked == i) null else i } }
+            item(key = "wall") { MemoryWall(app, grid, picked, Modifier.padding(top = 24.dp, bottom = 20.dp)) { i -> pickedCell = if (picked == i) null else id(grid.cells[i]) } }
             item(key = "bar") {
                 Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (cell != null) {
                         Row(
                             Modifier.height(32.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.secondaryContainer)
                                 .testTag(LedgerTags.CLEAR).pointerHoverIcon(PointerIcon.Hand)
-                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.memory_ledger_clear_range)) { picked = null }
+                                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.memory_ledger_clear_range)) { pickedCell = null }
                                 .padding(start = 14.dp, end = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -256,7 +259,7 @@ private fun LedgerStats(entries: List<MemoryLedgerEntry>) {
             s.ratedTracks to Res.string.memory_ledger_stat_rated,
         ).forEach { (n, label) ->
             Column {
-                Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                Text("%,d".format(n), style = MaterialTheme.typography.headlineMedium.withTabularFigures().copy(fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
                 Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -290,14 +293,12 @@ fun monthTitle(month: YearMonth, today: LocalDate, alwaysYear: Boolean = false):
 @Composable
 private fun wallColors(app: YoinApp, album: MemoryLedgerAlbum): Pair<Color, Color> {
     val url = ledgerCover(app, album, 120)
-    val seed = rememberCoverSeed(url)
-    return remember(seed, album.key) {
-        if (seed != null) backdropColorsFrom(seed).let { it.base to it.accent }
-        else {
-            val h = ((album.key.hashCode() % 360) + 360) % 360f
-            Color(hslToArgb(floatArrayOf(h, 0.32f, 0.42f))) to Color(hslToArgb(floatArrayOf((h + 24f) % 360f, 0.42f, 0.66f)))
-        }
+    val (base, accent) = remember(album.key) {
+        val h = ((album.key.hashCode() % 360) + 360) % 360f
+        Color(hslToArgb(floatArrayOf(h, 0.32f, 0.42f))) to Color(hslToArgb(floatArrayOf((h + 24f) % 360f, 0.42f, 0.66f)))
     }
+    val colors = LocalYoinCoverColors.current.backdrop(url, base, accent, enabled = true)
+    return colors.baseColor to colors.accentColor
 }
 
 /** A ledger album's cover: the account in use's library builds it; another's only when it is already a URL. */
@@ -500,7 +501,7 @@ private fun TimelineAlbum(app: YoinApp, store: StoreData, item: MemoryLedgerItem
             item.score?.let { s ->
                 Text(
                     ratingLabel(s).orEmpty(),
-                    style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = googleSansFlexRoundedDisplay(), fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.displaySmall.withTabularFigures().copy(fontSize = 34.sp, fontFamily = GoogleSansFlexRoundedDisplay, fontWeight = FontWeight.SemiBold),
                     color = c.primary,
                     modifier = Modifier.padding(top = 10.dp),
                 )

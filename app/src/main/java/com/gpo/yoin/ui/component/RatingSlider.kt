@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.component
 
 import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -19,14 +22,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +79,7 @@ import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
 import kotlin.math.roundToInt
+import kotlinx.coroutines.channels.Channel
 
 /**
  * Rating slider. Vertical (default): drag up to increase. Horizontal: drag
@@ -146,12 +155,15 @@ fun RatingSlider(
     val latestOnClear by rememberUpdatedState(onClear)
     val latestGestureKey by rememberUpdatedState(gestureKey)
     val latestClearTarget by rememberUpdatedState(clearTarget)
-    // A State, read in draw: the fill's spring redraws the bar without recomposing it.
-    val animatedFraction = animateFloatAsState(
-        targetValue = ratingFillFraction(shownRating),
-        animationSpec = YoinMotion.spatialSpring(),
-        label = "ratingFill",
-    )
+    // Read in draw: the finger and the fill's spring redraw the bar without recomposing it.
+    val ratedFraction = ratingFillFraction(shownRating)
+    val fill = remember { RatingFill(ratedFraction) }
+    // The fill is a share of the bar: at the default threshold the last 1 % (several pixels) would drop at once.
+    val fillSpec = YoinMotion.spatialSpring(visibilityThreshold = 0.001f)
+    // While a finger holds the fill, the rating it sets doesn't move it.
+    val handHeld = fill.held
+    SideEffect { if (!handHeld) fill.rest(ratedFraction) }
+    LaunchedEffect(fill, fillSpec) { fill.settle(fillSpec) }
 
     // The track's length along its fill axis (height when vertical, width when
     // horizontal). One holder; the axis is selected at the gesture/measure sites.
@@ -171,6 +183,8 @@ fun RatingSlider(
             trackDimensionPx <= 1 || with(density) { ratingLabelFits(trackDimensionPx.toDp(), isVertical) }
         }
     }
+    // Read here, not in draw: whether this composition knew the bar's length.
+    val measured = remember { derivedStateOf { trackDimensionPx > 1 } }.value
 
     fun snap(fraction: Float): Float = (fraction * 100).roundToInt().coerceIn(0, 100) / 10f
 
@@ -214,7 +228,9 @@ fun RatingSlider(
                     // step the drag crosses afterwards ticks.
                     var lastSnapped = Float.NaN
                     fun applyAt(rawPos: Float) {
-                        val snapped = snap(ratingFractionFrom(rawPos, trackDimensionPx, orientation))
+                        val raw = ratingFractionFrom(rawPos, trackDimensionPx, orientation)
+                        fill.follow(raw.coerceIn(0f, 1f))
+                        val snapped = snap(raw)
                         if (!lastSnapped.isNaN() && snapped != lastSnapped) {
                             haptics.performTick()
                         }
@@ -260,6 +276,7 @@ fun RatingSlider(
                                     applyAt(along(up))
                                 } finally {
                                     held = false
+                                    fill.release()
                                     latestOnInteractionChange(false)
                                 }
                             }
@@ -315,11 +332,12 @@ fun RatingSlider(
                                 break
                             }
                             // Over the button the value holds; the bar previews empty.
-                            if (!over) applyAt(along(change))
+                            if (over) fill.release() else applyAt(along(change))
                             change.consume()
                         }
                     } finally {
                         held = false
+                        fill.release()
                         target?.reset()
                         // A replaced item's pointer coroutine is cancelled after
                         // recomposition: the latest callback already belongs to
@@ -330,18 +348,21 @@ fun RatingSlider(
             },
         contentAlignment = if (isVertical) Alignment.BottomCenter else Alignment.CenterStart,
     ) {
-        val fraction = { animatedFraction.value }
+        val fraction = { fill.fraction }
         ColumnBarFill(fraction = fraction, isVertical = isVertical, color = MaterialTheme.colorScheme.primary)
 
         // Unrated: no number. The last one fades out (and a first score fades
         // in) on the effects spring instead of popping.
         val lastLabel = remember { mutableStateOf("") }
         SideEffect { if (label != null) lastLabel.value = label }
-        val labelAlpha by animateFloatAsState(
-            targetValue = if (label != null && (labelRoom || held)) 1f else 0f,
-            animationSpec = YoinMotion.defaultEffectsSpec(),
-            label = "ratingLabelAlpha",
-        )
+        val labelAlpha by key(measured) {
+            // Anew once the bar has its length: a short bar comes up without its number, it doesn't fade out.
+            animateFloatAsState(
+                targetValue = if (label != null && (labelRoom || held)) 1f else 0f,
+                animationSpec = YoinMotion.defaultEffectsSpec(),
+                label = "ratingLabelAlpha",
+            )
+        }
         // Horizontal and unrated: a hint at the start, so the empty track reads as something to set.
         if (unratedHint != null && !isVertical) {
             Text(
@@ -393,9 +414,95 @@ fun RatingSlider(
                 maxLines = 1,
                 softWrap = false,
                 textAlign = if (labelEndPadding != null) TextAlign.End else TextAlign.Unspecified,
-                modifier = Modifier.widthIn(min = 36.dp),
+                modifier = Modifier
+                    .widthIn(min = 36.dp)
+                    // The first frame is composed before the bar has its length and drawn after: ask again.
+                    .drawWithContent { if (measured || labelRoom) drawContent() },
             )
         }
+    }
+}
+
+/**
+ * How full the rating bar is drawn. Held by a finger, the fill moves exactly as far as the finger does; the distance
+ * left over from before (the press landing away from the fill, the 0.1 step a lift snaps to, a rating set elsewhere)
+ * closes on a spring.
+ *
+ * The spring's clock runs on through a new target. One started anew for each stands still for its first frame, and so
+ * for as long as a target moves every frame: what held the fill back in the clear-rating tip (#724).
+ */
+@Stable
+internal class RatingFill(initial: Float) {
+    private var target by mutableFloatStateOf(initial)
+    private var gap by mutableFloatStateOf(0f)
+
+    /** The spring closing [gap]: from where and how fast it set off, and when (none: the next frame). */
+    private var fromGap = 0f
+    private var fromVelocity = 0f
+    private var fromNanos = UNSET
+    private var velocity = 0f
+    private var frameNanos = UNSET
+    private val moved = Channel<Unit>(Channel.CONFLATED)
+
+    val fraction: Float get() = target + gap
+
+    var held by mutableStateOf(false)
+        private set
+
+    /** The finger is at [position]. The first call only takes hold: what is between them closes on the spring. */
+    fun follow(position: Float) {
+        if (held) {
+            target = position
+        } else {
+            rest(position)
+            held = true
+        }
+    }
+
+    fun release() {
+        held = false
+    }
+
+    /** Moves the target without moving the fill. */
+    fun rest(position: Float) {
+        if (position == target) return
+        gap = fraction - position
+        target = position
+        fromGap = gap
+        fromVelocity = velocity
+        fromNanos = frameNanos
+        moved.trySend(Unit)
+    }
+
+    /** Runs the spring whenever there is a [gap] to close, for as long as it is collected. */
+    suspend fun settle(spec: FiniteAnimationSpec<Float>) {
+        val spring = spec.vectorize(Float.VectorConverter)
+        val zero = AnimationVector1D(0f)
+        // Left mid-way by a new spec: goes on.
+        moved.trySend(Unit)
+        for (signal in moved) {
+            while (gap != 0f) {
+                withFrameNanos { now ->
+                    if (fromNanos == UNSET) fromNanos = now
+                    frameNanos = now
+                    val from = AnimationVector1D(fromGap)
+                    val speed = AnimationVector1D(fromVelocity)
+                    val played = now - fromNanos
+                    if (played >= spring.getDurationNanos(from, zero, speed)) {
+                        gap = 0f
+                        velocity = 0f
+                    } else {
+                        gap = spring.getValueFromNanos(played, from, zero, speed).value
+                        velocity = spring.getVelocityFromNanos(played, from, zero, speed).value
+                    }
+                }
+            }
+            frameNanos = UNSET
+        }
+    }
+
+    private companion object {
+        const val UNSET = Long.MIN_VALUE
     }
 }
 

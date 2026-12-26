@@ -7,23 +7,16 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.net.Uri
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -57,7 +50,6 @@ import com.gpo.yoin.ui.openin.OpenInCard
 import com.gpo.yoin.ui.openin.OpenInCardInbox
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -90,7 +82,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetTyped, SheetTextReading, SheetTextFound, SheetTextNone, SheetTextFailed, SheetPicture, SheetPasteField, SheetPasted, SheetBarcode, SheetBarcodeFailed, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeQuiet, RecognizeGatherEarly, RecognizeGatherLate, RecognizeFound, RecognizeNoMatch }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, CapacityDebug }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -105,19 +97,10 @@ class InboxRenders {
     @Test fun tabletDark() = render("tablet", "dark", 800, 1280, TabletScreens)
 
     @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-xhdpi")
-    @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.SheetIdentify, Screen.Capacity))
-
-    @Config(qualifiers = "en-rUS-w412dp-h915dp-night-xxhdpi")
-    @Test fun phoneEnglishDark() = render("phone-en", "dark", 412, 915, listOf(Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted))
-
-    @Config(qualifiers = "en-rUS-w800dp-h1280dp-notnight-xhdpi")
-    @Test fun tabletEnglishLight() = render("tablet-en", "light", 800, 1280, listOf(Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted))
-
-    @Config(qualifiers = "en-rUS-w800dp-h1280dp-night-xhdpi")
-    @Test fun tabletEnglishDark() = render("tablet-en", "dark", 800, 1280, listOf(Screen.SheetIdentify, Screen.SheetPasteField, Screen.SheetPasted))
+    @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.Capacity))
 
     @Config(qualifiers = "en-rUS-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SheetPasteField, Screen.SheetPasted, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote, Screen.SheetIdentify, Screen.RecognizeRationale, Screen.RecognizeListening, Screen.RecognizeFound, Screen.RecognizeNoMatch))
+    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote))
 
     private fun render(frame: String, theme: String, width: Int, height: Int, screens: List<Screen>) {
         val dir = out
@@ -187,11 +170,13 @@ class InboxRenders {
                     Screen.ArchiveNote -> InboxUiState(rows(cover).drop(1), loaded = true, archiveNote = true)
                     else -> InboxUiState(rows(cover), loaded = true)
                 }
-                val grid = remember { LazyStaggeredGridState() }
+                val scroll = remember { ScrollState(0) }
+                val stage = rememberInboxStage()
                 if (shown == Screen.Full || shown == Screen.ListEnd || shown == Screen.Archived) {
-                    androidx.compose.runtime.LaunchedEffect(Unit) { grid.scrollToItem(state.rows.size + 4) }
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        androidx.compose.runtime.snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) }
+                    }
                 }
-                val swipes = rememberInboxSwipeStates()
                 val pull = when (shown) {
                     Screen.SwipeArchivePull -> 0.25f
                     Screen.SwipeArchiveArmed -> 0.6f
@@ -200,40 +185,17 @@ class InboxRenders {
                 }
                 if (pull != null) {
                     androidx.compose.runtime.LaunchedEffect(Unit) {
-                        val swipe = swipes["e3"]
-                        androidx.compose.runtime.snapshotFlow { swipe.widthPx > 1f }.first { it }
-                        swipe.offset.snapTo(swipe.widthPx * pull)
+                        while (stage.wall["e3"] == null) androidx.compose.runtime.withFrameNanos { }
+                        stage.pullOnWall?.invoke("e3", pull)
                     }
                 }
                 Library(
                     state = state,
                     cover = cover,
-                    grid = grid,
-                    swipes = swipes,
+                    scroll = scroll,
+                    stage = stage,
                     expanded = if (shown == Screen.List) "e2" else null,
                     archiveOpen = shown == Screen.Archived,
-                    overlay = when (shown) {
-                        Screen.Sheet -> { { Sheet(InboxSheetState(open = true)) } }
-                        Screen.SheetPasteField -> { { Sheet(InboxSheetState(open = true, canRecognize = true, pasteField = true, pasteProblem = InboxPasteProblem.ClipboardEmpty)) } }
-                        Screen.SheetTyped -> { { Sheet(InboxSheetState(open = true, canRecognize = true), initialText = "米津玄師 さよーならまたいつか") } }
-                        Screen.SheetTextReading -> { { Sheet(textSheet(InboxTextState.Reading(TYPED))) } }
-                        Screen.SheetTextFound -> { { Sheet(textSheet(InboxTextState.Found(TYPED, textHits(cover)))) } }
-                        Screen.SheetTextNone -> { { Sheet(textSheet(InboxTextState.None("周末的歌"))) } }
-                        Screen.SheetTextFailed -> { { Sheet(textSheet(InboxTextState.Failed(TYPED))) } }
-                        Screen.SheetPicture -> { { Sheet(InboxSheetState(open = true, canRecognize = true, mode = InboxSheetMode.Picture)) } }
-                        Screen.SheetPasted -> { { Sheet(pastedSheet(cover)) } }
-                        Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
-                        Screen.SheetBarcodeFailed -> { { Sheet(barcodeSheet(cover).copy(barcode = InboxBarcodeState.Failed("0880882472926"), barcodeOrigin = InboxOrigin.Picked)) } }
-                        Screen.SheetIdentify -> { { Sheet(InboxSheetState(open = true, canRecognize = true)) } }
-                        Screen.RecognizeRationale -> { { Sheet(recognizeSheet(InboxRecognizeState.Rationale)) } }
-                        Screen.RecognizeListening -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening), level = .45f) } }
-                        Screen.RecognizeQuiet -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.Listening).copy(quietHint = true), level = .01f) } }
-                        Screen.RecognizeGatherEarly -> { { RecognizeSheet(recognizeSheet(foundState(cover)), gather = .42f, emerge = .25f, mark = .35f) } }
-                        Screen.RecognizeGatherLate -> { { RecognizeSheet(recognizeSheet(foundState(cover)), gather = .74f, emerge = .6f, mark = 0f) } }
-                        Screen.RecognizeFound -> { { RecognizeSheet(recognizeSheet(foundState(cover))) } }
-                        Screen.RecognizeNoMatch -> { { RecognizeSheet(recognizeSheet(InboxRecognizeState.NoMatch)) } }
-                        else -> null
-                    },
                 )
             }
         }
@@ -243,8 +205,8 @@ class InboxRenders {
     private fun Library(
         state: InboxUiState,
         cover: (String, Int) -> String,
-        grid: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
-        swipes: InboxSwipeStates = rememberInboxSwipeStates(),
+        scroll: ScrollState = remember { ScrollState(0) },
+        stage: InboxStage = rememberInboxStage(),
         expanded: String? = null,
         archiveOpen: Boolean = false,
         overlay: (@Composable () -> Unit)? = null,
@@ -275,6 +237,7 @@ class InboxRenders {
                 coverArtUrlBuilder = null,
                 inbox = LibraryInboxSlot(
                     chip = LibraryInboxChip(selected = true, full = state.full, onSelectedChange = {}, onFullClick = {}),
+                    stage = stage,
                 ) { modifier ->
                     InboxPane(
                         state = state,
@@ -284,91 +247,13 @@ class InboxRenders {
                         onCapacityClick = {},
                         modifier = modifier,
                         now = NOW,
-                        gridState = grid,
-                        swipeStates = swipes,
+                        scrollState = scroll,
                         initiallyExpanded = expanded,
                         initiallyArchiveOpen = archiveOpen,
                     )
                 },
             )
             overlay?.invoke()
-        }
-    }
-
-    /** The ModalBottomSheet's look, drawn in place (a dialog window can't be captured with the page). */
-    @Composable
-    private fun Sheet(state: InboxSheetState, initialText: String = "") {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
-            ) {
-                Box(Modifier.padding(top = 36.dp, bottom = 24.dp)) {
-                    InboxAddSheetContent(
-                        state,
-                        onPaste = {},
-                        onPasteText = {},
-                        onAdd = {},
-                        onModeChange = {},
-                        autoFocus = false,
-                        onTakePhoto = {},
-                        onPickImages = {},
-                        onPickAudio = {},
-                        initialText = initialText,
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * The recognizing sheet as it draws in the app (its tint, the field over all of it, the stage), frozen: the final
-     * state of [state] (reduced motion's snap), or a moment of the found cover gathering ([gather], [emerge], [mark]).
-     */
-    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-    @Composable
-    private fun RecognizeSheet(state: InboxSheetState, level: Float? = null, gather: Float? = null, emerge: Float? = null, mark: Float? = null) {
-        val visuals = rememberRecognizeVisuals()
-        val hit = (state.recognize as? InboxRecognizeState.Found)?.hit
-        DriveRecognizeVisuals(visuals, state.recognize, kotlinx.coroutines.flow.flowOf(level), hit?.coverUrl, reduced = true)
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(100)
-            visuals.time = 1.1f
-            visuals.breath.snapTo(if (state.recognize == InboxRecognizeState.Listening) 1f else 0f)
-            level?.let { visuals.haloLevel.snapTo(it); visuals.barLevel.snapTo(it) }
-            gather?.let { visuals.gather.snapTo(it) }
-            emerge?.let { visuals.emerge.snapTo(it) }
-            mark?.let { visuals.mark.snapTo(it) }
-        }
-        val cover = Color(0xFF6E3A3C)
-        val found = if (hit != null) 1f else 0f
-        val sheetColor = recognizeSheetColor(MaterialTheme.colorScheme.surfaceContainerLow, 1f, cover, found)
-        val colors = recognizeColors(sheetColor, cover, found)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = sheetColor,
-                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
-            ) {
-                // As in the app: the handle and the navigation bar's strip (24dp here) inside the field.
-                InboxAddSheetContent(
-                    state,
-                    onPaste = {},
-                    onPasteText = {},
-                    onAdd = {},
-                    onModeChange = {},
-                    autoFocus = false,
-                    visuals = visuals,
-                    colors = { colors },
-                    contentModifier = Modifier.padding(bottom = 24.dp),
-                    dragHandle = {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.BottomSheetDefaults.DragHandle()
-                        }
-                    },
-                )
-            }
         }
     }
 
@@ -400,7 +285,7 @@ class InboxRenders {
     }
 
     internal companion object {
-        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.SheetIdentify, Screen.SheetTyped, Screen.SheetTextFound, Screen.SheetPasteField, Screen.SheetPasted, Screen.Archived, Screen.SwipeArchiveArmed, Screen.RecognizeListening, Screen.RecognizeFound)
+        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Archived, Screen.SwipeArchiveArmed)
         const val NOW = 1_764_806_400_000L
         const val MIN = 60_000L
 
@@ -485,54 +370,13 @@ class InboxRenders {
             draft = InboxDraft(kind, title, line, origin = InboxOrigin.Searched),
         )
 
-        /** A Spotify playlist link pasted and read: one entry, the share sheet's receipt. */
-        fun pastedSheet(cover: (String, Int) -> String) = InboxSheetState(
-            open = true,
-            mode = InboxSheetMode.Link,
-            shared = com.gpo.yoin.data.inbox.ShareToInboxState.Kept(
-                entryId = "p1",
-                link = YoinMusicLink(
-                    YoinMusicLinkService.Spotify,
-                    YoinMusicLinkKind.Playlist,
-                    "37i9dQZF1DXdbXrPNafg9d",
-                    storefront = null,
-                    url = "https://open.spotify.com/playlist/37i9dQZF1DXdbXrPNafg9d",
-                ),
-                kind = InboxKind.Playlist,
-                title = "City Pop Essentials",
-                artist = "Spotify",
-                artworkUrl = cover("al14", 1),
-                resolving = false,
-            ),
-        )
-
-        fun recognizeSheet(recognize: InboxRecognizeState) = InboxSheetState(
-            open = true,
-            mode = InboxSheetMode.Recognize,
-            canRecognize = true,
-            recognize = recognize,
-        )
-
         fun foundState(cover: (String, Int) -> String) = InboxRecognizeState.Found(
             hit("r", InboxKind.Song, "Ajala", "Ezra Collective · Where I'm Meant to Be", cover("al0", 3)),
         )
 
-        const val TYPED = "米津玄師 さよーならまたいつか"
-
-        fun textSheet(text: InboxTextState) = InboxSheetState(open = true, canRecognize = true, mode = InboxSheetMode.Text, text = text)
-
         fun textHits(cover: (String, Int) -> String) = listOf(
             hit("t1", InboxKind.Song, "さよーならまたいつか！", "米津玄師", cover("al1", 21)),
             hit("t2", InboxKind.Song, "さよーならまたいつか！ (Instrumental)", "米津玄師", cover("al1", 21)),
-        )
-
-        fun barcodeSheet(cover: (String, Int) -> String) = InboxSheetState(
-            open = true,
-            mode = InboxSheetMode.Barcode,
-            barcode = InboxBarcodeState.Found(
-                "0880882472926",
-                hit("b", InboxKind.Album, "Blue Rev", "Alvvays · 2022", cover("al9", 12)),
-            ),
         )
 
         fun prompt(cover: String) = OpenInPrompt(

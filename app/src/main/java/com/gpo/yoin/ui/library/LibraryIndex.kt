@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.library
 
 import android.icu.text.AlphabeticIndex
 import android.icu.text.CollationKey
+import android.icu.text.Collator
 import android.icu.text.DateFormat
 import android.icu.text.Transliterator
 import android.os.Build
@@ -87,12 +88,10 @@ object LibraryIndex {
         } else {
             locale
         }
-        val alphabet = AlphabeticIndex<Any>(primary)
-            .addLabels(*ExtraLabelLocales)
-            .setMaxLabelCount(MAX_LABEL_COUNT)
+        val alphabet = alphabetOf(primary)
         val collator = alphabet.collator
-        val index = alphabet.buildImmutableIndex()
-        val groups = bucketGroups(index)
+        val index = alphabet.index
+        val groups = alphabet.groups
 
         val entries = items.mapIndexed { position, item ->
             val raw = sortName(item)?.takeIf { it.isNotBlank() } ?: name(item)
@@ -288,6 +287,33 @@ object LibraryIndex {
 
     // ── Alphabetical internals ──────────────────────────────────────────
 
+    /** A language's buckets: slow to make, the same for every list, and safe to read from any thread. */
+    private class Alphabet(
+        val locale: Locale,
+        val collator: Collator,
+        val index: AlphabeticIndex.ImmutableIndex<Any>,
+        val groups: Array<Group>
+    )
+
+    /** The last one made: the app has one language at a time. */
+    @Volatile
+    private var lastAlphabet: Alphabet? = null
+
+    private fun alphabetOf(locale: Locale): Alphabet {
+        lastAlphabet?.takeIf { it.locale == locale }?.let { return it }
+        val alphabet = AlphabeticIndex<Any>(locale)
+            .addLabels(*ExtraLabelLocales)
+            .setMaxLabelCount(MAX_LABEL_COUNT)
+        val index = alphabet.buildImmutableIndex()
+        // Frozen, a collator may be used by several threads at once.
+        return Alphabet(locale, alphabet.collator.freeze(), index, bucketGroups(index)).also { lastAlphabet = it }
+    }
+
+    /** Makes what [alphabetical] needs once, off the main thread, so that the first A–Z does not wait for it. */
+    fun prepare(locale: Locale = Locale.getDefault()) {
+        alphabetical(items = listOf("A", "\u4E2D"), name = { it }, locale = locale)
+    }
+
     /**
      * One display section: ICU buckets that share a label merge (the zh
      * collator can keep a Latin "A" bucket apart from the Han pinyin "A"
@@ -354,8 +380,8 @@ object LibraryIndex {
 }
 
 /**
- * The Recents sections a [FastScrollSection] names by key ([LibraryIndex.recents]):
- * the scroller draws them in the app's language ([LibraryGridFastScroller]).
+ * The sections a [FastScrollSection] names by key, Recents' ([LibraryIndex.recents]) and the pinned items' at the
+ * top of any order ([pinnedFirst]): the scroller draws them in the app's language ([LibraryGridFastScroller]).
  */
 enum class RecentsLabel {
     Today,
@@ -363,7 +389,10 @@ enum class RecentsLabel {
     ThisMonth,
 
     /** Never opened or played in Yoin: the last section. */
-    NotOpened;
+    NotOpened,
+
+    /** What is pinned: before every other section. */
+    Pinned;
 
     /** What a section carries until it is drawn: no name a list item could have. */
     val key: String get() = KEY_PREFIX + name

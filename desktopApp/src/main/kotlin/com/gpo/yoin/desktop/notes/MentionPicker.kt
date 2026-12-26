@@ -53,15 +53,17 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryContents
+import com.gpo.yoin.desktop.data.LibraryException
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.data.StoreData
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.image.ArtworkUrls
 import com.gpo.yoin.desktop.image.CoverImage
+import com.gpo.yoin.desktop.pages.SearchFailedLine
 import com.gpo.yoin.desktop.pages.localSearch
 import com.gpo.yoin.desktop.player.DesktopSource
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_artists
@@ -73,6 +75,7 @@ import com.gpo.yoin.desktop.shell.AnchoredSurface
 import com.gpo.yoin.desktop.shell.KeyLayerEffect
 import com.gpo.yoin.desktop.shell.PopAlign
 import com.gpo.yoin.desktop.shell.PopSide
+import com.gpo.yoin.desktop.shell.revealRow
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMention
 import com.gpo.yoin.shared.notes.YoinMentionRankRow
@@ -80,8 +83,10 @@ import com.gpo.yoin.shared.notes.YoinMentionRanking
 import com.gpo.yoin.shared.notes.YoinMentionRomanizer
 import com.gpo.yoin.shared.notes.YoinMentionSource
 import com.gpo.yoin.symbols.YoinSymbols
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import org.jetbrains.compose.resources.stringResource
 
 /*
@@ -276,14 +281,27 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
     val local = remember(query, known, if (inUse) feed.contents else null) { localMentionRows(query, known, if (inUse) feed.contents else null) }
     var remote by remember { mutableStateOf<Pair<String, MentionRows>?>(null) }
     var searching by remember { mutableStateOf(false) }
-    LaunchedEffect(query, account?.id) {
+    var failure by remember { mutableStateOf<Throwable?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(query, account?.id, attempt) {
         remote = null
         searching = false
+        failure = null
         val lib = app.library.value
         if (!inUse || query.isEmpty() || lib == null) return@LaunchedEffect
         searching = true
         delay(MENTION_SEARCH_DEBOUNCE_MS)
-        val hits = withTimeoutOrNull(10_000) { runCatching { lib.search(query) }.getOrNull() }
+        val hits = try {
+            withTimeout(10_000) { lib.search(query) }
+        } catch (e: TimeoutCancellationException) {
+            failure = LibraryException(LibraryException.Reason.UNREACHABLE, "No answer", e)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failure = e
+            null
+        }
         remote = query to rankMentionRows(query, (hits ?: SearchHits()).mentionRows().merge(local))
         searching = false
     }
@@ -291,6 +309,8 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
     val all = rows.all
     var highlight by remember { mutableIntStateOf(0) }
     LaunchedEffect(query, account?.id) { highlight = 0 }
+    // Bumped by ↑ ↓: only the keys bring a row into view, never the pointer.
+    var keyMoves by remember { mutableIntStateOf(0) }
     if (highlight > all.lastIndex) highlight = all.lastIndex.coerceAtLeast(0)
     val latest by rememberUpdatedState(s)
     fun pick(row: MentionRow) {
@@ -299,8 +319,8 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
     }
     KeyLayerEffect(app) { k ->
         when (k.key) {
-            PopKey.UP -> { if (all.isNotEmpty()) highlight = (highlight - 1 + all.size) % all.size; all.isNotEmpty() }
-            PopKey.DOWN -> { if (all.isNotEmpty()) highlight = (highlight + 1) % all.size; all.isNotEmpty() }
+            PopKey.UP -> { if (all.isNotEmpty()) highlight = (highlight - 1 + all.size) % all.size; keyMoves++; all.isNotEmpty() }
+            PopKey.DOWN -> { if (all.isNotEmpty()) highlight = (highlight + 1) % all.size; keyMoves++; all.isNotEmpty() }
             PopKey.ENTER, PopKey.TAB -> all.getOrNull(highlight)?.let { pick(it); true } ?: false
             PopKey.ESCAPE -> { latest.onDismiss(); true }
             else -> false
@@ -347,10 +367,14 @@ private fun MentionPicker(app: YoinApp, s: PickerSession) {
             when {
                 all.isEmpty() && query.isEmpty() -> Unit
                 all.isEmpty() && searching -> Hint(stringResource(Res.string.mention_searching))
+                all.isEmpty() && failure != null -> SearchFailedLine(failure!!, { attempt++ }, Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                 all.isEmpty() -> Hint(stringResource(Res.string.mention_none, account?.label.orEmpty(), query))
                 else -> {
                     val list = rememberLazyListState()
-                    LaunchedEffect(highlight) { list.animateScrollToItem(rowsIndexWithHeaders(rows, highlight)) }
+                    LaunchedEffect(query, account?.id, keyMoves) {
+                        // The first row with its header.
+                        list.revealRow(if (highlight == 0) 0 else rowsIndexWithHeaders(rows, highlight), all.size + rows.order.count { rows.of(it).isNotEmpty() })
+                    }
                     LazyColumn(Modifier.heightIn(max = 340.dp), state = list) {
                         var at = 0
                         rows.order.forEach { kind ->

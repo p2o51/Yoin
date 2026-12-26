@@ -55,7 +55,7 @@ import com.gpo.yoin.desktop.pages.linkedCopies
 import com.gpo.yoin.desktop.image.CoverImages
 import com.gpo.yoin.desktop.ported.component.albumCreditLabels
 import com.gpo.yoin.desktop.theme.LocalYoinDark
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.about_arranger
 import com.gpo.yoin.desktop.res.about_composer

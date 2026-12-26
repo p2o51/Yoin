@@ -248,6 +248,9 @@ class YoinRepository(
         data class ProviderSwitchAvailable(val offer: LyricsTranslationProviderSwitchOffer) : LyricsTranslationResult
         data class AlreadyTargetLanguage(val targetLanguage: String) : LyricsTranslationResult
         data object ApiKeyMissing : LyricsTranslationResult
+        data object NothingToTranslate : LyricsTranslationResult
+
+        /** The AI didn't answer; [message] is for developers, not for the screen. */
         data class Error(val message: String) : LyricsTranslationResult
     }
 
@@ -339,6 +342,7 @@ class YoinRepository(
 
     suspend fun getArtists(): List<ArtistIndex> = libraryCatalog.getArtists()
     suspend fun readCachedFollowedArtists(): List<ArtistIndex>? = libraryCatalog.readCachedFollowedArtists()
+    suspend fun isInLibrary(kind: WebLinkKind, id: MediaId): Boolean = libraryCatalog.isInLibrary(kind, id)
     suspend fun getArtist(id: MediaId): ArtistDetail? =
         detailCache.getArtist(id) { libraryCatalog.requireSource().library().getArtist(id) }
 

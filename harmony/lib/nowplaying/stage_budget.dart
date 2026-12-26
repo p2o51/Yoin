@@ -167,12 +167,73 @@ double minLyricWindow(StageMetrics m, {int cleanLines = NowPlayingTokens.phoneCl
       (1 - NowPlayingTokens.lyricsAnchorFraction);
 }
 
+/// The transport's slot in a phone column whose lyrics rest on one line, at rest and in Focus.
+NpGap shortControlsGap(StageMetrics m, {required bool labelsUnder}) {
+  final least = _T.controlSize * 2 + _T.controlRowGap + (labelsUnder ? m.timeLabelLine : 0) + _T.controlsAirMin;
+  return NpGap(math.max(_T.controlsSlotNominal, least), least);
+}
+
+/// The widest cover that leaves the spine its band beside it in a short phone window [width] wide: a
+/// Fold 8 outer screen's share of the width (312 of 475), less where that is still too wide for the
+/// band. A window too narrow for both ([NowPlayingTokens.shortCoverFloor]) has no spine, and no limit.
+double shortCoverCap(double width, {double ratingColumn = NowPlayingTokens.phoneRatingColumn}) {
+  const band = NowPlayingEffectTokens.spineMinWidth + NowPlayingEffectTokens.spineAir;
+  final besideBand = width - 2 * _T.columnPadding - ratingColumn - band;
+  if (besideBand < _T.shortCoverFloor) return double.infinity;
+  return math.min(width * _T.shortCoverShare, besideBand);
+}
+
+/// A phone column whose lyrics rest on one line (a Fold's outer screen, 16:9, a phone-shaped PC
+/// window). Its gaps are solved anew for the one line, not left as the list squeezed them
+/// (NowPlayingBudget.kt), and the cover gives way to the spine: [shortCoverCap]. That is the owner's
+/// rule for the PC's 434-wide window (2026-12-24); Android keeps 312 at every width, so the two are
+/// the same from a Fold 8's 475 up. The cover takes this size where the list folds, as the gaps do
+/// (as on Android): a smaller cover never stands beside an empty band.
+({double topBar, double cover, double coverGap, double controls, double hero, double accessory}) _oneLineColumn({
+  required double width,
+  required double height,
+  required double coverCap,
+  required double ratingColumn,
+  required StageMetrics metrics,
+  required double devicePixelRatio,
+}) {
+  const topBar = NpGap(_T.topBarNominal, _T.topBarMin);
+  const coverGap = NpGap(_T.coverGapNominal, _T.coverGapMin);
+  final lineContent = metrics.activeLyricLine + _T.lyricLinePads;
+  final line = NpGap(
+    math.max(_T.oneLineRowNominal, lineContent + 3 * _T.oneLineAirMin),
+    lineContent + _T.oneLineAirMin,
+  );
+  final controls = shortControlsGap(metrics, labelsUnder: true);
+  final hero = NpGap(metrics.heroTitleLine + _T.heroOneLineAir, metrics.heroTitleLine + _T.heroAirMin);
+  const accessory = NpGap(_T.accessorySlotNominal, _T.pillHeight + _T.accessoryAirMin);
+  final lower = [controls, hero, accessory];
+  final upper = [topBar, coverGap, line];
+  final gaps = [...lower, ...upper];
+  final least = gaps.fold(0.0, (a, g) => a + g.min);
+  final nominal = gaps.fold(0.0, (a, g) => a + g.nominal);
+
+  final wanted = math.min(coverCap, shortCoverCap(width, ratingColumn: ratingColumn));
+  // Rounded down: a pixel more would take the spine's band under its least width.
+  var cover = (math.min(wanted, height - least) * devicePixelRatio + 1e-3).floorToDouble() / devicePixelRatio;
+  if (cover < _T.coverFloor) cover = 0;
+  final s = squeezeGaps(math.max(0, nominal + cover - height), lower, upper);
+  return (
+    topBar: topBar.at(s.upper),
+    cover: cover,
+    coverGap: cover > 0 ? coverGap.at(s.upper) : 0,
+    controls: controls.at(s.lower),
+    hero: hero.at(s.lower),
+    accessory: accessory.at(s.lower),
+  );
+}
+
 /// Solves the phone column for a [width] × [height] content box (after the
 /// system bars; bottom = max(nav inset, 16)). When the slots do not fit, the
 /// ladder squeezes, in order: lower gaps (controls, hero, accessory) → upper
 /// gaps (top bar, cover gap) → hero to one row → lyrics to one line (8 dp
 /// hysteresis against [previousFrame]) → cover down to its 96 floor →
-/// cover hidden. Never yields: two transport rows, the pill row, one title
+/// cover hidden. A phone's one-line form gives way by its own rule ([_oneLineColumn]). Never yields: two transport rows, the pill row, one title
 /// line, 48 dp touch targets. Each slot rounds to device pixels on its own,
 /// so the lyric list sees identical constraints every frame.
 StageColumnBudget resolveStageColumnBudget({
@@ -269,7 +330,22 @@ StageColumnBudget resolveStageColumnBudget({
   }
 
   // (5) cover shrinks to its floor, then hides.
-  if (deficit(need) > 0) {
+  if (frame == LyricFrame.oneLine && enlarged == null) {
+    final line = _oneLineColumn(
+      width: width,
+      height: height,
+      coverCap: cover,
+      ratingColumn: ratingColumn,
+      metrics: metrics,
+      devicePixelRatio: devicePixelRatio,
+    );
+    topBar = line.topBar;
+    cover = line.cover;
+    coverGap = line.coverGap;
+    controls = line.controls;
+    hero = line.hero;
+    accessory = line.accessory;
+  } else if (deficit(need) > 0) {
     final shrunk = cover - deficit(need);
     if (shrunk >= _T.coverFloor) {
       cover = shrunk;

@@ -184,8 +184,10 @@ struct AlbumReviewRoute: View {
     var scheme: CoverScheme
 
     var body: some View {
-        let count = text.unicodeScalars.count
-        let short = isNeoDBShortComment(text)
+        // Counted as NeoDB gets it: a mention is its name, not its link.
+        let words = neoDBShortCommentText(text)
+        let count = words.unicodeScalars.count
+        let short = isNeoDBShortComment(words)
         HStack {
             Text(short ? String(localized: "Short comment") : String(localized: "Review"))
             Spacer()

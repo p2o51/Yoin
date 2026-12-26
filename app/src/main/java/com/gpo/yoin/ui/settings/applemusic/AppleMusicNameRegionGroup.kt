@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -135,9 +136,12 @@ fun AppleMusicNameRegionContent(
         )
     }
 
-    if (showRegionPicker) {
+    // The tick stays where it was as the sheet goes down: the pick shows on the row behind it.
+    val ticked = remember { arrayOf(chosenStorefront) }
+    if (showRegionPicker) ticked[0] = chosenStorefront
+    SheetPresence(showRegionPicker) {
         StorefrontPickerSheet(
-            selected = chosenStorefront,
+            selected = ticked[0],
             locale = locale,
             onPick = { storefront ->
                 showRegionPicker = false

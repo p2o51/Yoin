@@ -19,6 +19,7 @@ import '../../ui/component/spring_cross_fade.dart';
 import '../../ui/component/yoin_dialog.dart';
 import '../../ui/component/yoin_dropdown_menu.dart';
 import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/shapes/shape_path.dart';
 import '../account_identity.dart' show ServiceGlyphIcon;
 import '../settings_colors.dart';
@@ -143,7 +144,7 @@ class _PlaylistBackupScreenState extends ConsumerState<PlaylistBackupScreen> {
     );
     if (widget.inPane) return SafeArea(top: false, bottom: false, child: body);
     return ChromeBarSuppression(
-      child: Scaffold(
+      child: PushedPageGround(color: settingsPageColor(colors), child: Scaffold(
         backgroundColor: settingsPageColor(colors),
         appBar: SettingsBar(
           title: title,
@@ -157,7 +158,7 @@ class _PlaylistBackupScreenState extends ConsumerState<PlaylistBackupScreen> {
           bottom: false,
           child: SettingsSeam(controller: _scroll, child: body),
         ),
-      ),
+      ),),
     );
   }
 }

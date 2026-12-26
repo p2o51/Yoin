@@ -40,13 +40,13 @@ class TipCloudSyncSceneTest {
         rule.setContent { YoinTheme { CloudExportTransferDemo(playing = true) } }
         rule.mainClock.advanceTimeByFrame()
 
-        // Past the tap on "download all": the finished download's page.
-        rule.mainClock.advanceTimeBy(2_400)
+        // Past the tap on "download all" and the system's save sheet: the finished download's page.
+        rule.mainClock.advanceTimeBy(5_200)
         rule.onNodeWithText(resources.getString(R.string.settings_sync_export_done_bar), useUnmergedTree = true)
             .assertExists()
 
-        // Back on the rows, then past the tap on Transfer Memories: the step that asks for the account.
-        rule.mainClock.advanceTimeBy(4_200)
+        // Back on the rows, then past Transfer Memories and its first step: the one that asks for the other account.
+        rule.mainClock.advanceTimeBy(6_000)
         rule.onNodeWithText(resources.getString(R.string.settings_xfer_head_target), useUnmergedTree = true)
             .assertExists()
     }

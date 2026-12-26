@@ -10,6 +10,8 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -115,6 +117,7 @@ class BlendPickerController(
                     it.copy(
                         accounts = accounts,
                         selectedProfileId = nextProfileId,
+                        isLoading = it.isLoading || (nextProfileId != null && nextProfileId != previous),
                     )
                 }
                 if (nextProfileId != null && nextProfileId != previous) {
@@ -133,6 +136,8 @@ class BlendPickerController(
                 selectedProfileId = profileId,
                 playlists = emptyList(),
                 songs = emptyList(),
+                // Said here, not once the load has started: in between, the state would be "nothing found".
+                isLoading = true,
                 loadError = false,
             )
         }
@@ -141,7 +146,7 @@ class BlendPickerController(
 
     fun selectTab(tab: BlendPickerTab) {
         if (_state.value.selectedTab == tab) return
-        _state.update { it.copy(selectedTab = tab, loadError = false) }
+        _state.update { it.copy(selectedTab = tab, loadError = false, isLoading = it.selectedProfileId != null) }
         reloadCurrentTab()
     }
 
@@ -302,12 +307,9 @@ internal fun filterPickerPlaylists(
     playlists: List<BlendPickerPlaylistItem>,
     query: String,
 ): List<BlendPickerPlaylistItem> {
-    val q = query.trim()
-    if (q.isEmpty()) return playlists
-    return playlists.filter { item ->
-        item.playlist.name.contains(q, ignoreCase = true) ||
-            item.playlist.owner?.contains(q, ignoreCase = true) == true
-    }
+    if (query.isBlank()) return playlists
+    val typed = SearchQuery(query)
+    return playlists.filter { item -> typed.holds(item.playlist.name, item.playlist.owner) }
 }
 
 private suspend fun fetchPickerSongs(source: MusicSource, query: String): List<Track> {
@@ -315,7 +317,8 @@ private suspend fun fetchPickerSongs(source: MusicSource, query: String): List<T
     if (query.isNotEmpty()) {
         val libraryHits = runSuspendCatching { library.searchLibrary(query).tracks }.getOrNull().orEmpty()
         if (libraryHits.isNotEmpty()) return libraryHits
-        return runSuspendCatching { library.search(query).tracks }.getOrNull().orEmpty()
+        // A failure reaches the picker, which says so and offers a retry.
+        return library.search(query).tracks
     }
     if (Capability.LIBRARY_SONGS in source.capabilities) {
         val librarySongs = runSuspendCatching { library.getLibrarySongs(size = 80, offset = 0) }

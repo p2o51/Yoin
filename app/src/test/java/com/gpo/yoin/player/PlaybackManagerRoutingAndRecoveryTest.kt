@@ -213,6 +213,66 @@ class PlaybackManagerRoutingAndRecoveryTest {
     }
 
     @Test
+    fun should_removeTheEntryAskedFor_when_itsIndexIsStale() = runTest {
+        val manager = buildManager()
+        fun entry(id: String, song: String) = MediaItem.Builder().setMediaId("subsonic:$song")
+            .setMediaMetadata(
+                MediaMetadata.Builder().setExtras(Bundle().apply { putString("yoin_queue_entry", id) }).build(),
+            )
+            .build()
+        val items = listOf(entry("e0", "now"), entry("e1", "a"), entry("e2", "b"), entry("e3", "a"))
+        every { controller.mediaItemCount } returns items.size
+        every { controller.currentMediaItemIndex } returns 0
+        items.forEachIndexed { i, item -> every { controller.getMediaItemAt(i) } returns item }
+
+        // The sheet last saw it at 1: it is at 3 by now (and another copy of the song is at 1).
+        manager.removeQueueItem(1, entryId = "e3", songId = "subsonic:a")
+        verify(exactly = 1) { controller.removeMediaItem(3) }
+
+        // Gone already, or playing: nothing goes in its place.
+        manager.removeQueueItem(2, entryId = "gone", songId = "subsonic:b")
+        manager.removeQueueItem(1, entryId = "e0", songId = "subsonic:now")
+        verify(exactly = 1) { controller.removeMediaItem(any()) }
+    }
+
+    @Test
+    fun should_playTheEntryPicked_when_itsIndexIsStale() = runTest {
+        val manager = buildManager()
+        fun entry(id: String, song: String) = MediaItem.Builder().setMediaId("subsonic:$song")
+            .setMediaMetadata(
+                MediaMetadata.Builder().setExtras(Bundle().apply { putString("yoin_queue_entry", id) }).build(),
+            )
+            .build()
+        // "b" was picked at 2; "a", above it, has been taken out since.
+        val items = listOf(entry("e0", "now"), entry("e2", "b"), entry("e3", "c"))
+        every { controller.mediaItemCount } returns items.size
+        every { controller.currentMediaItemIndex } returns 0
+        items.forEachIndexed { i, item -> every { controller.getMediaItemAt(i) } returns item }
+
+        manager.skipToQueueItem(2, entryId = "e2", songId = "subsonic:b")
+        verify(exactly = 1) { controller.seekToDefaultPosition(1) }
+
+        // Not in the queue at all: nothing plays in its place.
+        manager.skipToQueueItem(1, entryId = "gone", songId = "subsonic:b")
+        verify(exactly = 1) { controller.seekToDefaultPosition(any()) }
+    }
+
+    @Test
+    fun should_leaveTheNeighbourAlone_when_entriesHaveNoIdOfTheirOwn() = runTest {
+        val manager = buildManager()
+        val items = listOf("now", "a", "b").map { MediaItem.Builder().setMediaId("subsonic:$it").build() }
+        every { controller.mediaItemCount } returns items.size
+        every { controller.currentMediaItemIndex } returns 0
+        items.forEachIndexed { i, item -> every { controller.getMediaItemAt(i) } returns item }
+
+        manager.removeQueueItem(1, entryId = "i1", songId = "subsonic:b")
+        verify(exactly = 0) { controller.removeMediaItem(any()) }
+
+        manager.removeQueueItem(2, entryId = "i2", songId = "subsonic:b")
+        verify(exactly = 1) { controller.removeMediaItem(2) }
+    }
+
+    @Test
     fun should_emitTypedSpotifyConnectErrorEventsAndDeduplicate_when_errorStateChanges() = runTest {
         activeProviderId.value = MediaId.PROVIDER_SPOTIFY
         val manager = buildManager(attachController = false)

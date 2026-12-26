@@ -138,6 +138,38 @@ void main() {
     expect(shownLines(), ['server line']);
   });
 
+  group('restoreOriginalLyrics', () {
+    NowPlayingViewModel vm() => c.read(nowPlayingViewModelProvider.notifier);
+
+    test('should_goBackToTheServersLyrics_when_thePickIsDropped', () async {
+      c = make();
+      await c.read(activeSourceProvider.future);
+      await settle();
+      expect(vm().showsPickedLyrics, isFalse);
+      await vm().applyLyrics('[00:00.00]mine');
+      expect(vm().showsPickedLyrics, isTrue);
+      expect(await vm().translateLyrics(), isA<LyricsTranslateDone>());
+      expect(vm().showsPickedLyrics, isTrue, reason: 'translated, they are still the pick');
+
+      expect(await vm().restoreOriginalLyrics(), LyricsRestoreOutcome.restored);
+      expect(shownLines(), ['server line']);
+      expect(vm().showsPickedLyrics, isFalse);
+      expect((c.read(nowPlayingViewModelProvider) as NowPlayingContent).showTranslation, isFalse);
+      final key = (c.read(nowPlayingViewModelProvider) as NowPlayingContent).songKey;
+      expect(await LyricsCacheStore(store).get(key), isNull);
+    });
+
+    test('should_keepThePick_when_theServerHasNone', () async {
+      c = make(serverLines: const []);
+      await c.read(activeSourceProvider.future);
+      await settle();
+      await vm().applyLyrics('[00:00.00]mine');
+      expect(await vm().restoreOriginalLyrics(), LyricsRestoreOutcome.noneFound);
+      expect(shownLines(), ['mine']);
+      expect(vm().showsPickedLyrics, isTrue);
+    });
+  });
+
   group('translateLyrics', () {
     NowPlayingContent shown() => c.read(nowPlayingViewModelProvider) as NowPlayingContent;
 

@@ -27,9 +27,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
@@ -54,19 +51,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -83,12 +84,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import androidx.media3.common.Player
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
@@ -98,6 +101,7 @@ import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
 import com.gpo.yoin.ui.component.WaveProgressBar
 import com.gpo.yoin.ui.component.formatTrackDurationMs
+import com.gpo.yoin.ui.component.repeatOffSlash
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
@@ -107,6 +111,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.ui.tips.LocalTipReadStore
 import com.gpo.yoin.ui.tips.SharedPrefsTipReadStore
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -144,7 +149,7 @@ internal fun PlaybackControls(
     prevToTopRow: Float = 0f,
     // Focus at ease, 0..1: both rows and the progress bar fade together, in
     // place (layout v4); nothing around them moves.
-    atEase: Float = 0f,
+    atEase: () -> Float = { 0f },
     // The two-column forms (DualPane, landscape, tabletop): the times on the
     // wave's two sides. The single column: under it.
     labelsBesideWave: Boolean = false,
@@ -152,7 +157,6 @@ internal fun PlaybackControls(
     // ABOVE the row of keys, right under the title.
     progressFirst: Boolean = false,
 ) {
-    val away = atEase.coerceIn(0f, 1f)
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         val haptics = rememberYoinHaptics()
         // Publish the PLAY/PAUSE press to the reactive background so it can gather
@@ -218,7 +222,14 @@ internal fun PlaybackControls(
         // first gives up its side padding, then every control steps 56 → 48.
         // The play-mode button is measured before the transport group, so it is
         // never the one that gets cut.
-        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = 1f - away }) {
+        // In Focus the keys are the pool's ink: one hue, the strongest the darkest (or, on dark paper, the lightest)
+        val scheme = MaterialTheme.colorScheme
+        val playInk = rememberFocusKeyColors(KeyColors(scheme.primary, scheme.onPrimary)) { it.strong }
+        val nextInk = rememberFocusKeyColors(KeyColors(scheme.primary, scheme.onPrimary)) { it.middle }
+        val previousInk = rememberFocusKeyColors(KeyColors(scheme.secondary, scheme.onSecondary)) { it.middle }
+        val trackInk = rememberFocusTextColor(scheme.surfaceContainerHighest, dim = false)
+        val bubbleInk = rememberFocusKeyColors(KeyColors(scheme.secondaryContainer, scheme.onSecondaryContainer)) { it.middle }
+        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = focusKeysAlpha(atEase().coerceIn(0f, 1f)) }) {
             val fit = rememberPlaybackControlsFit(
                 maxWidth = maxWidth,
                 controlSize = controlSize,
@@ -271,8 +282,8 @@ internal fun PlaybackControls(
                             keyBounds[KeyPrevious] = bounds
                         }.handPointer(),
                     colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary,
+                        containerColor = previousInk.fill,
+                        contentColor = previousInk.glyph,
                     ),
                 ) {
                     Icon(
@@ -313,8 +324,8 @@ internal fun PlaybackControls(
                         interactionSource = playInteractionSource,
                         contentPadding = PaddingValues(horizontal = playHorizontalPadding),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = playInk.fill,
+                            contentColor = playInk.glyph,
                         ),
                         elevation = null,
                     ) {
@@ -334,7 +345,7 @@ internal fun PlaybackControls(
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier
-                                        .wrapContentWidth(unbounded = true)
+                                        .setWithinWidth()
                                         .graphicsLayer {
                                             scaleX = textStretchScale
                                             transformOrigin = TransformOrigin(0f, 0.5f)
@@ -378,8 +389,8 @@ internal fun PlaybackControls(
                             }.handPointer(),
                         interactionSource = nextInteractionSource,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = nextInk.fill,
+                            contentColor = nextInk.glyph,
                         ),
                     ) {
                         Icon(
@@ -398,7 +409,8 @@ internal fun PlaybackControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f, fill = false),
+                            // (the gap [fitPlaybackControls] counts before the play mode, kept where nothing fits)
+                            modifier = Modifier.weight(1f, fill = false).padding(end = TransportGap),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // PREVIOUS's place in this row, opening as it arrives.
@@ -438,8 +450,18 @@ internal fun PlaybackControls(
                     }
 
                 }
+                val inkHost = LocalFocusInkHost.current
+                // Both times are one row over the room: they keep one colour.
+                val timesSpot = rememberInkSpot()
+                val timesInk = rememberRestingInk(timesSpot, MaterialTheme.colorScheme.onSurfaceVariant)
+                val restingInk = LocalRestingInk.current
                 val progressRow: @Composable () -> Unit = {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // Focus: the times get the title's ground where the cover's foot is dark
+                            .onGloballyPositioned { c -> inkHost?.timesRect = c.boundsInRoot() },
+                    ) {
                         // Where the times sit is the layout's call, never a width threshold
                         // (owner 2026-11-27: a 393 and a 412 phone looked like two players):
                         // the single column puts them under the wave, the two-column forms
@@ -451,6 +473,7 @@ internal fun PlaybackControls(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(if (labelsInline) Modifier.inkSpot(timesSpot, restingInk) else Modifier)
                                     // Short focus: the row shrinks to the progress bar's own height.
                                     .height(lerp(controlSize, ShortFocusProgressRowHeight, prevToTopRow)),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -463,6 +486,7 @@ internal fun PlaybackControls(
                                 if (labelsInline) {
                                     PlaybackTimeLabel(
                                         text = formatTrackDurationMs(positionMs),
+                                        ink = timesInk,
                                         modifier = Modifier
                                             // minWidth (not fixed width): fontScale>1 grows
                                             // instead of clipping; tabular figures keep the
@@ -483,9 +507,13 @@ internal fun PlaybackControls(
                                         onSeek(fraction)
                                     },
                                     isPlaying = isPlaying,
+                                    trackColor = trackInk,
+                                    progressColor = playInk.fill,
+                                    bubbleColors = bubbleInk.fill to bubbleInk.glyph,
+                                    noteColors = playInk.fill to playInk.glyph,
                                     noteAnchorsMs = noteAnchorsMs,
                                     animating = live,
-                                    actedScrub = actedScrub,
+                                    actedScrub = actedScrub ?: transportSignal?.readActedScrub,
                                     onScrubPreview = { fraction ->
                                         waveGlow.scrub(fraction)
                                         // YOI-70: the lyrics and times follow the finger (null: lifted, or on the ×)
@@ -496,12 +524,14 @@ internal fun PlaybackControls(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .demoTarget("wave")
                                         .trackGlowBounds(waveGlow.bounds),
                                 )
                                 if (labelsInline) {
                                     Spacer(modifier = Modifier.width(8.dp))
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                        ink = timesInk,
                                         modifier = Modifier
                                             .defaultMinSize(minWidth = 52.dp)
                                             .offset(y = 6.dp),
@@ -513,12 +543,14 @@ internal fun PlaybackControls(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .inkSpot(timesSpot, restingInk)
                                         .padding(start = (controlSize + 8.dp) * (1f - prevToTopRow)),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    PlaybackTimeLabel(text = formatTrackDurationMs(positionMs))
+                                    PlaybackTimeLabel(text = formatTrackDurationMs(positionMs), ink = timesInk)
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
+                                        ink = timesInk,
                                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
                                     )
                                 }
@@ -563,13 +595,14 @@ internal fun PlaybackControls(
 @Composable
 private fun PlaybackTimeLabel(
     text: String,
+    ink: Color,
     modifier: Modifier = Modifier,
     textAlign: androidx.compose.ui.text.style.TextAlign = androidx.compose.ui.text.style.TextAlign.Start,
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-        color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
+        color = rememberFocusTextColor(ink, dim = true),
         textAlign = textAlign,
         maxLines = 1,
         softWrap = false,
@@ -659,9 +692,6 @@ internal fun PlayModeButton(
     val width = lerp(height, splitWidth, f)
     val gap = PlayModeSegmentGap * f
     val segment = (width - gap) / 2
-    val outer = height / 2
-    // Square inner edges at rest, so the two halves close into one circle.
-    val inner = height * PlayModeInnerCornerRatio * f
     val glyphSplit = minOf(iconSize, (splitWidth - PlayModeSegmentGap) / 2 - PlayModeGlyphInset)
     val glyph = lerp(iconSize, glyphSplit, f)
 
@@ -691,8 +721,9 @@ internal fun PlayModeButton(
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "playModeRepeatOff",
     )
-    val leftShape = RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
-    val rightShape = RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
+    // In one piece, the button's own clip rounds the ends.
+    val leftShape = PlayModePartShape(height, f, outerStart = split, outerEnd = false)
+    val rightShape = PlayModePartShape(height, f, outerStart = false, outerEnd = split)
     val merge = {
         haptics.performLongPress()
         split = false
@@ -708,7 +739,8 @@ internal fun PlayModeButton(
                     Modifier
                 } else {
                     Modifier
-                        .clip(CircleShape)
+                        // The circle; merging, the pill's own ends on their way back to it.
+                        .clip(PlayModePartShape(height, f, outerStart = true, outerEnd = true))
                         .handPointer()
                         .combinedClickable(
                             role = Role.Button,
@@ -740,10 +772,12 @@ internal fun PlayModeButton(
             ),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxHeight()) {
+            // Closing, the halves share out the whole width: each rounded on its own, they left the end cut flat.
+            val halfWidth = if (split) Modifier.width(segment) else Modifier.weight(1f)
             PlayModeHalf(
                 color = leftColors.first,
                 shape = leftShape,
-                width = segment,
+                modifier = halfWidth,
                 split = split,
                 label = shuffleLabel,
                 on = playMode.shuffle,
@@ -759,7 +793,7 @@ internal fun PlayModeButton(
             PlayModeHalf(
                 color = rightColors.first,
                 shape = rightShape,
-                width = segment,
+                modifier = halfWidth,
                 split = split,
                 label = repeatLabel,
                 on = !playMode.repeatOff,
@@ -789,7 +823,7 @@ internal fun PlayModeButton(
                 .offset { IntOffset(with(density) { (leftCentre - glyph / 2).roundToPx() }, 0) }
                 .size(glyph)
                 // Merged, the one symbol carries repeat off; split, the repeat segment's does.
-                .repeatOffSlash(slash * (1f - f), leftColors.second, leftColors.first),
+                .repeatOffSlash(slash * (1f - f), leftColors.second),
         )
         if (f > PlayModeSplitShownFrom || split) {
             Icon(
@@ -800,26 +834,38 @@ internal fun PlayModeButton(
                     .align(Alignment.CenterStart)
                     .offset { IntOffset(with(density) { (rightCentre - glyph / 2).roundToPx() }, 0) }
                     .size(glyph)
-                    .repeatOffSlash(slash * f, rightColors.second, rightColors.first),
+                    .repeatOffSlash(slash * f, rightColors.second),
             )
         }
     }
 }
 
 /**
- * A diagonal stroke across a play-mode symbol for repeat off, [progress] of it drawn from the
- * top-left, with a [gap] coloured halo so it reads over the strands it crosses.
+ * The outline of the play-mode button, [height] tall, [split] of the way from the circle to the pill: the ends
+ * ([outerStart], [outerEnd]) go from the circle's arc to the split segments' own corners, the inner edges from
+ * straight, so the two halves close into one circle, to a small corner. RoundedCornerShape can't draw it: it caps a
+ * corner at half the shorter side, which squares off a half circle.
  */
-internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color): Modifier = drawWithContent {
-    drawContent()
-    if (progress <= 0f) return@drawWithContent
-    val inset = size.minDimension * 0.08f
-    val start = Offset(inset, inset)
-    val end = Offset(size.width - inset, size.height - inset)
-    val tip = start + (end - start) * progress.coerceAtMost(1f)
-    val stroke = size.minDimension * 0.09f
-    drawLine(gap, start, tip, strokeWidth = stroke * 2.2f, cap = StrokeCap.Round)
-    drawLine(color, start, tip, strokeWidth = stroke, cap = StrokeCap.Round)
+internal data class PlayModePartShape(
+    val height: Dp,
+    val split: Float,
+    val outerStart: Boolean,
+    val outerEnd: Boolean,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val f = split.coerceIn(0f, 1f)
+        // The whole button, or one of its two segments: a segment at rest is narrower than it is tall.
+        val segment = if (outerStart && outerEnd) size.width / 2 else size.width
+        val full = with(density) { height.toPx() }
+        val outer = lerp(size.height / 2, minOf(segment, size.height, full) / 2, f)
+        val inner = full * PlayModeInnerCornerRatio * f
+        val start = CornerRadius(if (outerStart) outer else inner)
+        val end = CornerRadius(if (outerEnd) outer else inner)
+        val (left, right) = if (layoutDirection == LayoutDirection.Ltr) start to end else end to start
+        return Outline.Rounded(
+            RoundRect(size.toRect(), topLeft = left, bottomLeft = left, topRight = right, bottomRight = right),
+        )
+    }
 }
 
 /**
@@ -831,17 +877,16 @@ internal fun Modifier.repeatOffSlash(progress: Float, color: Color, gap: Color):
 private fun PlayModeHalf(
     color: Color,
     shape: Shape,
-    width: Dp,
     split: Boolean,
     label: String,
     on: Boolean,
     onToggle: () -> Unit,
     onMerge: () -> Unit,
+    modifier: Modifier = Modifier,
     state: String? = null,
 ) {
     Box(
-        modifier = Modifier
-            .width(width)
+        modifier = modifier
             .fillMaxHeight()
             .background(color, shape)
             .then(
@@ -867,8 +912,12 @@ private fun PlayModeHalf(
     )
 }
 
+/** A key's container and the symbol on it. */
+internal class KeyColors(val fill: Color, val glyph: Color)
+
 /**
- * Container and symbol colours for a lit (`primary`) or resting (`tertiaryContainer`) part.
+ * Container and symbol colours for a lit (`primary`) or resting (`tertiaryContainer`) part; in Focus the pool's ink at
+ * its strongest and at a mere tint.
  */
 @Composable
 private fun playModeColors(lit: Boolean): Pair<Color, Color> {
@@ -882,7 +931,8 @@ private fun playModeColors(lit: Boolean): Pair<Color, Color> {
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "playModeContent",
     )
-    return container to content
+    val ink = rememberFocusKeyColors(KeyColors(container, content)) { if (lit) it.strong else it.quiet }
+    return ink.fill to ink.glyph
 }
 
 private fun PlayMode.toSymbol(): SymbolPlayMode = when (this) {
@@ -913,6 +963,30 @@ internal data class PlaybackControlsFit(
 
 /** The play-mode pill when split: two segments of 0.8 × the control size. */
 internal fun playModeNaturalWidth(controlSize: Dp): Dp = controlSize * 1.6f + PlayModeSegmentGap
+
+/** Its content at its own width, centred; smaller, whole, where the key has less for it (a large system type). */
+private fun Modifier.setWithinWidth(): Modifier = layout { measurable, constraints ->
+    val content = measurable.measure(Constraints())
+    val scale = wordFitScale(content.width, constraints.maxWidth)
+    val width = content.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = content.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(width, height) {
+        val x = (width - content.width) / 2
+        val y = (height - content.height) / 2
+        if (scale == 1f) {
+            content.place(x, y)
+        } else {
+            content.placeWithLayer(x, y) {
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+    }
+}
+
+/** How much smaller a key's word is set so that all of it is within the key's [room]; 1 where it fits. */
+internal fun wordFitScale(word: Int, room: Int): Float =
+    if (room == Constraints.Infinity || word <= room || word <= 0) 1f else room.coerceAtLeast(0) / word.toFloat()
 
 /** The narrowest the play-mode pill may get before it would stop reading as two segments. */
 internal fun playModeMinWidth(controlSize: Dp): Dp = controlSize * 1.1f

@@ -4,6 +4,7 @@ import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +29,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +45,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -56,23 +64,27 @@ import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.YoinSnackbarHost
+import com.gpo.yoin.ui.component.takesNoTaps
 import com.gpo.yoin.ui.component.yoinPageContentWidth
 import com.gpo.yoin.ui.detail.AlbumNeoDbSync
 import com.gpo.yoin.ui.detail.NeoDbVoicesActivity
 import com.gpo.yoin.ui.experience.EdgeAdvanceDirection
 import com.gpo.yoin.ui.experience.MemoriesSessionState
 import com.gpo.yoin.ui.experience.RevealState
-import com.gpo.yoin.ui.experience.rememberDeckIndicatorTransitionState
 import com.gpo.yoin.ui.experience.rememberEdgeAdvanceState
+import com.gpo.yoin.ui.experience.rememberEdgeHintShiftPx
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.voteHighFrameRate
+import com.gpo.yoin.ui.experience.withSteadyFrames
 import com.gpo.yoin.ui.memories.award.MemoriesAwardLifecycle
 import com.gpo.yoin.ui.memories.award.rememberMemoriesAwardLifecycle
 import com.gpo.yoin.ui.memories.emblem.rememberGrooveReducedMotion
+import com.gpo.yoin.ui.memories.showcase.MemoriesDeckWashLayer
 import com.gpo.yoin.ui.memories.showcase.MemoriesDiaryHost
 import com.gpo.yoin.ui.memories.showcase.MemoriesDiaryState
 import com.gpo.yoin.ui.memories.showcase.MemoriesGestureRouter
 import com.gpo.yoin.ui.memories.showcase.MemoriesShowcase
+import com.gpo.yoin.ui.memories.showcase.MemoriesShowcaseFixtures
 import com.gpo.yoin.ui.memories.showcase.MemoryTitleEditor
 import com.gpo.yoin.ui.memories.showcase.memoriesGestures
 import com.gpo.yoin.ui.memories.showcase.rememberMemoriesDiaryState
@@ -87,12 +99,16 @@ import com.gpo.yoin.ui.nowplaying.backPreviewTransform
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 private val MemoriesAdjacentDeckTrigger = 72.dp
-private val MemoriesDeckEnterOffset = 44.dp
+
+/** How far the card gives under a pull past the deck's end, at the trigger: it follows, but holds back. */
+private val MemoriesEdgePullTravel = 24.dp
 
 /**
  * Letting go past the deck's last (or first) card also turns the deck when the pull is at least this far to
@@ -101,6 +117,9 @@ private val MemoriesDeckEnterOffset = 44.dp
  */
 private const val MemoriesAdjacentDeckReleaseFraction = 0.5f
 private val MemoriesAdjacentDeckFlingVelocity = 600.dp
+
+/** No award starts while its deck is still further than this from the page (in page widths). */
+private const val AwardBlockedPastTurn = 0.05f
 
 /**
  * Memories (ShellOverlayUp). The host translates this page by its reveal q; here live the page's two
@@ -408,7 +427,8 @@ fun rememberMemoriesHostPose(reveal: RevealState): Modifier {
 
 /**
  * Home behind Memories (prototype `.ts-home`): it waits at scale 0.94 / alpha 0.5 under the open deck and
- * comes up to 1 / 1 as Memories retreats (q 0 → 1), scaled from its top centre; reduced motion keeps the
+ * comes up to 1 / 1 as Memories retreats (q 0 → 1), scaled from its bottom centre (its foot stays on the screen's edge,
+ * the gap over it is under Memories); reduced motion keeps the
  * alpha only. Identity once Memories is closed. Read only in the layer.
  */
 @Composable
@@ -422,7 +442,7 @@ fun rememberMemoriesHomeBehind(reveal: RevealState): Modifier {
                 val scale = HomeBehindScale + (1f - HomeBehindScale) * q
                 scaleX = scale
                 scaleY = scale
-                transformOrigin = TransformOrigin(0.5f, 0f)
+                transformOrigin = TransformOrigin(0.5f, 1f)
             }
             alpha = HomeBehindAlpha + (1f - HomeBehindAlpha) * q
         }
@@ -481,8 +501,9 @@ private fun MemoriesErrorState(
     }
 }
 
+/** [fixtures]: drawn covers and fixed palettes for tests. */
 @Composable
-private fun MemoriesContent(
+internal fun MemoriesContent(
     contentState: MemoriesUiState.Content,
     sessionState: MemoriesSessionState,
     revealState: RevealState,
@@ -498,6 +519,7 @@ private fun MemoriesContent(
     bottomInset: Dp,
     titleEditor: MemoryTitleEditor,
     diaryBackPreview: StageBackPreview,
+    fixtures: MemoriesShowcaseFixtures? = null,
 ) {
     // Derived: the deck's pull frames flip this once, not per frame.
     val auroraVisible by remember(revealState) { derivedStateOf { revealState.fraction < 0.999f } }
@@ -505,11 +527,39 @@ private fun MemoriesContent(
     val haptics = rememberYoinHaptics()
     val adjacentDeckTriggerPx = with(density) { MemoriesAdjacentDeckTrigger.toPx() }
     val adjacentDeckFlingPx = with(density) { MemoriesAdjacentDeckFlingVelocity.toPx() }
-    val deckEnterOffsetPx = with(density) { MemoriesDeckEnterOffset.toPx() }
     val edgeAdvanceState = rememberEdgeAdvanceState(triggerPx = adjacentDeckTriggerPx)
+    val dotsShiftPx = rememberEdgeHintShiftPx()
+    val edgePullTravelPx = with(density) { MemoriesEdgePullTravel.toPx() }
+    var pageWidthPx by remember { mutableFloatStateOf(0f) }
+    val slideSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
+
+    val strip = remember { MemoriesDeckStrip(contentState) }
+    strip.show(contentState)
+    // an alpha-only turn under reduced motion rides the effects spring
+    val turnSpec = if (reducedMotion) {
+        YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Expressive)
+    } else {
+        slideSpec
+    }
+    val turnScope = rememberCoroutineScope()
+    val leadSlot = strip.lead.slot
+    LaunchedEffect(leadSlot) {
+        // Outside this effect: restarted by the next turn it would stop the strip first and lose its speed.
+        turnScope.launch { strip.settle(leadSlot, turnSpec) }
+    }
 
     LaunchedEffect(contentState.deckRevision) {
         edgeAdvanceState.reset()
+    }
+    // Let go: the drawn pull springs home from where it is. With a deck asked for it holds until that one is
+    // here, so the card goes on the way it was pulled instead of home first and out again.
+    val awaitingDeck by rememberUpdatedState(contentState.isLoadingAdjacentDeck)
+    LaunchedEffect(edgeAdvanceState, slideSpec) {
+        snapshotFlow { edgeAdvanceState.isHintLoose && !awaitingDeck }
+            .collectLatest { loose ->
+                // on the turn's own steady frames: the two moves are one
+                if (loose) withSteadyFrames(MemoriesDeckStrip.MaxStepNanos) { edgeAdvanceState.settleHint(slideSpec) }
+            }
     }
     // Only the content state has a top bar and a card face; without them the
     // whole page is card body and a pull-down has nothing to rubber-band.
@@ -518,144 +568,170 @@ private fun MemoriesContent(
         onDispose { router.onContentGone() }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Deck switches animate as ONE AnimatedContent transition (slide + fade
-        // in, symmetric slide + fade out) — it is the sole owner of the pane's
-        // offset/alpha. Keyed on the revision so Content-to-Content updates
-        // within a deck (e.g. isLoadingAdjacentDeck) just recompose in place.
-        // targetState is the whole Content so the EXITING pane keeps rendering
-        // its own memories snapshot instead of the new deck's.
-        AnimatedContent(
-            targetState = contentState,
-            contentKey = { it.deckRevision },
-            transitionSpec = {
-                // The new deck enters from the pulled edge; the old one
-                // retreats out the opposite side along the same axis.
-                val enterFrom = when (targetState.deckDirection) {
-                    MemoryDeckDirection.Backward -> -1
-                    MemoryDeckDirection.Forward -> 1
-                }
-                val enter = YoinMotion.slideInHorizontally(role = YoinMotionRole.Expressive) {
-                    enterFrom * deckEnterOffsetPx.roundToInt()
-                } + YoinMotion.fadeIn(role = YoinMotionRole.Expressive)
-                val exit = YoinMotion.slideOutHorizontally(role = YoinMotionRole.Expressive) {
-                    -enterFrom * deckEnterOffsetPx.roundToInt()
-                } + YoinMotion.fadeOut(role = YoinMotionRole.Expressive)
-                enter togetherWith exit
-            },
-            label = "memoriesDeck",
-            modifier = Modifier.fillMaxSize(),
-        ) { deckState ->
-            val memories = deckState.memories
-            val pagerState = rememberPagerState(
-                initialPage = sessionState.currentPage.coerceIn(0, memories.lastIndex.coerceAtLeast(0)),
-                pageCount = { memories.size },
-            )
-            val adjacentDeckDirection = edgeAdvanceState.direction?.toMemoryDeckDirection()
-
-            LaunchedEffect(pagerState, memories) {
-                snapshotFlow { pagerState.currentPage to pagerState.currentPageOffsetFraction }
-                    .collect { (page, offsetFraction) ->
-                        if (offsetFraction == 0f) {
-                            onCurrentPageChange(page)
-                        }
-                    }
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { pageWidthPx = it.width.toFloat() }) {
+        // A deck turn slides whole decks past each other on one strip ([MemoriesDeckStrip]), as a page swipe
+        // moves pages; what the decks share (the Home pill, the dots' place, the wash) stays put. Each pane
+        // shows its own deck's snapshot, so the leaving one never shows the new deck's memories. Reduced
+        // motion: the panes fade in place on the same value.
+        // The washes first, all of them: one drawn with its own deck would tint the other deck's cards.
+        strip.panes.forEach { pane ->
+            key(pane.content.deckRevision) {
+                val slot = pane.slot
+                MemoriesDeckWashLayer(
+                    wash = pane.pages.wash,
+                    visible = auroraVisible,
+                    turn = { if (reducedMotion) 0f else strip.turn(slot) },
+                    modifier = Modifier
+                        .backPreviewTransform(diaryBackPreview)
+                        .then(if (reducedMotion) Modifier.deckFade { strip.turn(slot) } else Modifier),
+                )
             }
-            val pagerEdgeConnection = remember(
-                pagerState,
-                memories,
-                deckState.isLoadingAdjacentDeck,
-                onAdvanceDeck,
-            ) {
-                object : NestedScrollConnection {
-                    override fun onPostScroll(
-                        consumed: Offset,
-                        available: Offset,
-                        source: NestedScrollSource,
-                    ): Offset {
-                        if (source != NestedScrollSource.UserInput || deckState.isLoadingAdjacentDeck) {
-                            return Offset.Zero
+        }
+        strip.panes.forEach { pane ->
+            key(pane.content.deckRevision) {
+                val deckState = pane.content
+                val slot = pane.slot
+                val leads = slot == strip.lead.slot
+                val turn = remember(strip, slot, reducedMotion) {
+                    { if (reducedMotion) 0f else strip.turn(slot) }
+                }
+                // The edge pull rides on the strip's own offset: a turn sets off from wherever the pull has the card.
+                val pageShift = remember(strip, slot, edgeAdvanceState, edgePullTravelPx, reducedMotion) {
+                    {
+                        when {
+                            reducedMotion -> 0f
+                            pageWidthPx <= 0f -> strip.offset(slot)
+                            else -> strip.offset(slot) + edgeAdvanceState.hint * edgePullTravelPx / pageWidthPx
                         }
-                        val direction = when {
-                            available.x > 0f && pagerState.currentPage == 0 -> EdgeAdvanceDirection.Backward
-                            available.x < 0f && pagerState.currentPage == memories.lastIndex -> EdgeAdvanceDirection.Forward
-                            else -> null
-                        } ?: return Offset.Zero
-
-                        edgeAdvanceState.registerPull(
-                            direction = direction,
-                            deltaPx = abs(available.x),
-                            onTriggered = { triggeredDirection ->
-                                haptics.performTick()
-                                onAdvanceDeck(triggeredDirection.toMemoryDeckDirection())
-                            },
-                        )
-                        return Offset(available.x, 0f)
-                    }
-
-                    override suspend fun onPreFling(available: Velocity): Velocity {
-                        // the finger let go after pulling past an end of the deck: a release far enough along,
-                        // or flung on outward, turns the deck (the pager still settles back on its own)
-                        val direction = edgeAdvanceState.direction
-                        if (direction != null && !deckState.isLoadingAdjacentDeck) {
-                            val outward = when (direction) {
-                                EdgeAdvanceDirection.Forward -> -available.x
-                                EdgeAdvanceDirection.Backward -> available.x
-                            }
-                            if (
-                                shouldAdvanceDeckOnRelease(
-                                    pullProgress = edgeAdvanceState.progress,
-                                    outwardVelocity = outward,
-                                    flingVelocity = adjacentDeckFlingPx,
-                                )
-                            ) {
-                                edgeAdvanceState.reset()
-                                haptics.performTick()
-                                onAdvanceDeck(direction.toMemoryDeckDirection())
-                            }
-                        }
-                        return Velocity.Zero
-                    }
-
-                    override suspend fun onPostFling(
-                        consumed: Velocity,
-                        available: Velocity,
-                    ): Velocity {
-                        edgeAdvanceState.reset()
-                        return Velocity.Zero
                     }
                 }
-            }
-            // Deck-switch motion is owned by the AnimatedContent pane (the dots
-            // ride it); the indicator only adds the live edge-pull hint, so the
-            // deck transition inputs are pinned to their resting values.
-            val edgeHint = rememberDeckIndicatorTransitionState(
-                deckTransitionProgress = 1f,
-                deckTransitionDirection = EdgeAdvanceDirection.Forward,
-                adjacentProgress = edgeAdvanceState.progress,
-                adjacentDirection = adjacentDeckDirection?.toEdgeAdvanceDirection(),
-            )
+                val memories = deckState.memories
+                val pagerState = rememberPagerState(
+                    initialPage = sessionState.currentPage.coerceIn(0, memories.lastIndex.coerceAtLeast(0)),
+                    pageCount = { memories.size },
+                )
+                SideEffect { pane.pages.attach(pagerState) }
+                // A deck leaving in the middle of a swipe goes as it stands: the next one lies against its edge,
+                // and a pager snapping on would pull the two apart. (Reduced motion: nothing slides, let it snap.)
+                LaunchedEffect(pagerState, leads, reducedMotion) {
+                    val swiping = pagerState.isScrollInProgress || pagerState.currentPageOffsetFraction != 0f
+                    if (!leads && !reducedMotion && swiping) {
+                        pagerState.scroll(MutatePriority.PreventUserInput) { awaitCancellation() }
+                    }
+                }
 
-            MemoriesShowcase(
-                memories = memories,
-                pagerState = pagerState,
-                reveal = revealState,
-                diary = diaryState,
-                awards = awards,
-                onHome = onHome,
-                onOpenAlbum = onOpenAlbum,
-                onBarPlaced = router::onBarPlaced,
-                pagerConnection = pagerEdgeConnection,
-                edgeHint = edgeHint,
-                auroraVisible = auroraVisible,
-                reducedMotion = reducedMotion,
-                diaryHost = diaryHost,
-                router = router,
-                awardBlocked = { router.backBusy },
-                bottomInset = bottomInset,
-                titleEditor = titleEditor,
-                modifier = Modifier.backPreviewTransform(diaryBackPreview),
-            )
+                LaunchedEffect(pagerState, memories, leads) {
+                    // the page kept for the session is the deck's in view
+                    if (!leads) return@LaunchedEffect
+                    snapshotFlow { pagerState.currentPage to pagerState.currentPageOffsetFraction }
+                        .collect { (page, offsetFraction) ->
+                            if (offsetFraction == 0f) {
+                                onCurrentPageChange(page)
+                            }
+                        }
+                }
+                // This drag has asked for the next deck: what is left of it pulls no more. Kept outside the
+                // connection, which is a new one each time the loading flag flips under the finger.
+                var spent by remember(pagerState) { mutableStateOf(false) }
+                val pagerEdgeConnection = remember(
+                    pagerState,
+                    memories,
+                    deckState.isLoadingAdjacentDeck,
+                    onAdvanceDeck,
+                ) {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource,
+                        ): Offset {
+                            if (source != NestedScrollSource.UserInput || deckState.isLoadingAdjacentDeck) {
+                                return Offset.Zero
+                            }
+                            edgeAdvanceState.relaxHint(consumed.x)
+                            val direction = when {
+                                available.x > 0f && pagerState.currentPage == 0 -> EdgeAdvanceDirection.Backward
+                                available.x < 0f && pagerState.currentPage == memories.lastIndex -> EdgeAdvanceDirection.Forward
+                                else -> null
+                            } ?: return Offset.Zero
+                            if (spent) return Offset(available.x, 0f)
+
+                            edgeAdvanceState.registerPull(
+                                direction = direction,
+                                deltaPx = abs(available.x),
+                                onTriggered = { triggeredDirection ->
+                                    spent = true
+                                    haptics.performTick()
+                                    onAdvanceDeck(triggeredDirection.toMemoryDeckDirection())
+                                },
+                            )
+                            return Offset(available.x, 0f)
+                        }
+
+                        override suspend fun onPreFling(available: Velocity): Velocity {
+                            // here, not after the fling: the next drag may cut that short
+                            spent = false
+                            // the finger let go after pulling past an end of the deck: a release far enough along,
+                            // or flung on outward, turns the deck (the pager still settles back on its own)
+                            val direction = edgeAdvanceState.direction
+                            if (direction != null && !deckState.isLoadingAdjacentDeck && strip.lead.slot == slot) {
+                                val outward = when (direction) {
+                                    EdgeAdvanceDirection.Forward -> -available.x
+                                    EdgeAdvanceDirection.Backward -> available.x
+                                }
+                                if (
+                                    shouldAdvanceDeckOnRelease(
+                                        pullProgress = edgeAdvanceState.progress,
+                                        outwardVelocity = outward,
+                                        flingVelocity = adjacentDeckFlingPx,
+                                    )
+                                ) {
+                                    edgeAdvanceState.reset()
+                                    haptics.performTick()
+                                    onAdvanceDeck(direction.toMemoryDeckDirection())
+                                }
+                            }
+                            return Velocity.Zero
+                        }
+
+                        override suspend fun onPostFling(
+                            consumed: Velocity,
+                            available: Velocity,
+                        ): Velocity {
+                            edgeAdvanceState.reset()
+                            return Velocity.Zero
+                        }
+                    }
+                }
+                MemoriesShowcase(
+                    memories = memories,
+                    pagerState = pagerState,
+                    reveal = revealState,
+                    diary = diaryState,
+                    awards = awards,
+                    onHome = onHome,
+                    onOpenAlbum = onOpenAlbum,
+                    onBarPlaced = router::onBarPlaced,
+                    pagerConnection = pagerEdgeConnection,
+                    dotsShiftPx = { edgeAdvanceState.hint * dotsShiftPx },
+                    auroraVisible = auroraVisible,
+                    wash = pane.pages.wash,
+                    reducedMotion = reducedMotion,
+                    diaryHost = diaryHost,
+                    router = router,
+                    awardBlocked = { router.backBusy || abs(strip.turn(slot)) > AwardBlockedPastTurn },
+                    bottomInset = bottomInset,
+                    titleEditor = titleEditor,
+                    fixtures = fixtures,
+                    turn = turn,
+                    pageShift = pageShift,
+                    leads = leads,
+                    modifier = Modifier
+                        .backPreviewTransform(diaryBackPreview)
+                        .then(if (reducedMotion) Modifier.deckFade { strip.turn(slot) } else Modifier)
+                        .then(if (leads) Modifier else Modifier.clearAndSetSemantics { }.takesNoTaps()),
+                )
+            }
         }
 
         // Edge-pull deck fetch can take a beat or two — float a small quiet
@@ -685,7 +761,7 @@ private fun EdgeAdvanceDirection.toMemoryDeckDirection(): MemoryDeckDirection = 
     EdgeAdvanceDirection.Forward -> MemoryDeckDirection.Forward
 }
 
-private fun MemoryDeckDirection.toEdgeAdvanceDirection(): EdgeAdvanceDirection = when (this) {
-    MemoryDeckDirection.Backward -> EdgeAdvanceDirection.Backward
-    MemoryDeckDirection.Forward -> EdgeAdvanceDirection.Forward
+/** Reduced motion: the deck fades in place as it turns; [turn] is how far it is through it. */
+private fun Modifier.deckFade(turn: () -> Float): Modifier = graphicsLayer {
+    alpha = (1f - abs(turn())).coerceIn(0f, 1f)
 }

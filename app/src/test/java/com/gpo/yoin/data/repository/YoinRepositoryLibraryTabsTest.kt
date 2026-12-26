@@ -2,8 +2,10 @@ package com.gpo.yoin.data.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.data.local.SpotifyLibraryAlbumCache
 import com.gpo.yoin.data.local.SpotifyLibraryArtistCache
 import com.gpo.yoin.data.local.SpotifyLibraryCacheDao
+import com.gpo.yoin.data.local.SpotifyLibraryPlaylistCache
 import com.gpo.yoin.data.local.SpotifyLibrarySyncMeta
 import com.gpo.yoin.data.local.SpotifyLibraryTrackCache
 import com.gpo.yoin.data.local.YoinDatabase
@@ -15,6 +17,11 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.echoes.LibraryAlbumDateBackfill
+import com.gpo.yoin.data.source.applemusic.AppleMusicCatalogMapper
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import com.gpo.yoin.data.source.WebLinkKind
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
@@ -39,6 +46,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -334,6 +342,55 @@ class YoinRepositoryLibraryTabsTest {
         // Its lists aren't a cache to re-read: those reads have nothing.
         assertNull(repository.readCachedLikedSongs())
         assertNull(repository.readCachedFollowedArtists())
+    }
+
+    @Test
+    fun should_knowWhatLibraryLists_when_askedAboutAnItem() = runTest {
+        dao.insertArtists(listOf(artistRow("followed", "A", isFollowed = true), artistRow("saved-album", "B", isFollowed = false)))
+        dao.insertAlbums(listOf(SpotifyLibraryAlbumCache(profileId, "al", "Album", null, null, null, 1, null, true, null, now)))
+        dao.insertPlaylists(listOf(SpotifyLibraryPlaylistCache(profileId, "pl", "Mix", null, null, 1, null, true, null, now)))
+        val repository = repository()
+
+        assertTrue(repository.isInLibrary(WebLinkKind.Album, MediaId.spotify("al")))
+        assertFalse(repository.isInLibrary(WebLinkKind.Album, MediaId.spotify("catalog")))
+        assertTrue(repository.isInLibrary(WebLinkKind.Artist, MediaId.spotify("followed")))
+        // Library lists the followed ones only.
+        assertFalse(repository.isInLibrary(WebLinkKind.Artist, MediaId.spotify("saved-album")))
+        assertTrue(repository.isInLibrary(WebLinkKind.Playlist, MediaId.spotify("pl")))
+        assertFalse(repository.isInLibrary(WebLinkKind.Playlist, MediaId.spotify("made-for-you")))
+        // Another service's than the one in use.
+        assertFalse(repository.isInLibrary(WebLinkKind.Album, MediaId.subsonic("al")))
+
+        activeSource.value = mockk<MusicSource> { every { id } returns MediaId.PROVIDER_SUBSONIC }
+        assertTrue(repository.isInLibrary(WebLinkKind.Album, MediaId.subsonic("any")))
+        activeSource.value = mockk<MusicSource> { every { id } returns MediaId.PROVIDER_APPLE_MUSIC }
+        assertTrue(repository.isInLibrary(WebLinkKind.Album, MediaId(MediaId.PROVIDER_APPLE_MUSIC, "library:l.1")))
+        assertFalse(repository.isInLibrary(WebLinkKind.Album, MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1440")))
+    }
+
+    @Test
+    fun should_knowALibraryAlbumByItsCatalogId_when_appleMusicListsItSo() = runTest {
+        val apple = MediaId.PROVIDER_APPLE_MUSIC
+        // As Library reads it: its album resource names the catalog's, whose id it is listed (and pinned) under.
+        val listed = AppleMusicCatalogMapper.album(
+            Json.parseToJsonElement(
+                """{"id":"l.1","type":"library-albums","attributes":{"name":"Dune","releaseDate":"2019"},""" +
+                    """"relationships":{"catalog":{"data":[{"id":"1440","type":"albums"}]}}}""",
+            ).jsonObject,
+        )
+        assertEquals(MediaId(apple, "1440"), listed.id)
+        LibraryAlbumDateBackfill(database.libraryAlbumDateDao()).recordLibrary(profileId, apple, listOf(listed))
+        activeSource.value = mockk<MusicSource> { every { id } returns apple }
+        val repository = repository()
+
+        assertTrue(repository.isInLibrary(WebLinkKind.Album, MediaId(apple, "1440")))
+        assertFalse(repository.isInLibrary(WebLinkKind.Album, MediaId(apple, "1441")))
+        // The same number names something else among artists.
+        assertFalse(repository.isInLibrary(WebLinkKind.Artist, MediaId(apple, "1440")))
+        // Another account's library says nothing about this one's.
+        LibraryAlbumDateBackfill(database.libraryAlbumDateDao())
+            .recordLibrary("other-profile", apple, listOf(listed.copy(id = MediaId(apple, "1442"))))
+        assertFalse(repository.isInLibrary(WebLinkKind.Album, MediaId(apple, "1442")))
     }
 
     private fun TestScope.repository() = testYoinRepository(

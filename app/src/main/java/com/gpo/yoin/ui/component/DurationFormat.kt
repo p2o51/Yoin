@@ -14,14 +14,6 @@ internal fun formatTrackDuration(seconds: Int): String {
     return "%d:%02d".format(mins, secs)
 }
 
-/** Playback position in milliseconds → "m:ss" (e.g. "3:45", "0:00"); negatives clamp to "0:00". */
-internal fun formatTrackDurationMs(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "$minutes:${seconds.toString().padStart(2, '0')}"
-}
-
 /** Total runtime in whole seconds → "38m" / "1h 12m" (album header + playlist pill format). */
 internal fun formatTotalDuration(seconds: Int, resources: android.content.res.Resources? = null): String {
     val totalMin = seconds / 60

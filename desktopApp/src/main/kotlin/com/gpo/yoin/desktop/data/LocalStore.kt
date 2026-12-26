@@ -141,6 +141,8 @@ data class Settings(
      */
     val windowFrames: Map<String, com.gpo.yoin.desktop.app.WindowFrame> = emptyMap(),
     val windowScreen: String? = null,
+    /** The window was left maximised: it opens maximised over its [windowFrames] frame (never set by full screen). */
+    val windowMaximized: Boolean = false,
     /** All Memories' view (Android's `yoin_memory_ledger` / `view`): Timeline, Cards or List; Timeline by default. */
     val memoryLedgerView: String = "Timeline",
     /** Library's layout (Android `yoin_library_layout`): "Grid" or "List", one for every view and account. */

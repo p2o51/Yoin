@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.home
 
 import androidx.compose.foundation.layout.IntrinsicSize
+import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
@@ -84,11 +85,13 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
+import com.gpo.yoin.ui.home.edit.homeEditCardFace
 import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.home.edit.homeEditShelfClip
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -187,6 +190,11 @@ class LyricHighlightViewModel internal constructor(
     /** Up to [MAX_CARDS] different songs' lines; Home shows as many as the section's setting asks for. */
     val cards: StateFlow<List<HomeLyricHighlight>> = _cards.asStateFlow()
 
+    private val _songs = MutableStateFlow(0)
+
+    /** How many songs of the account in use have a line: Another line needs more than Home shows. */
+    val songs: StateFlow<Int> = _songs.asStateFlow()
+
     init {
         // A new set for each visit to Home (this ViewModel's life) or a new account; a highlight arriving
         // only fills an empty place, so no line is swapped out from under the reader.
@@ -194,7 +202,9 @@ class LyricHighlightViewModel internal constructor(
             profiles.activeProfileId.collect { draw(keep = emptyList()) }
         }
         viewModelScope.launch {
-            processor.revision.collect { if (_cards.value.size < MAX_CARDS) draw(keep = _cards.value) }
+            processor.revision.collect {
+                if (_cards.value.size < MAX_CARDS) draw(keep = _cards.value) else countSongs()
+            }
         }
     }
 
@@ -211,8 +221,28 @@ class LyricHighlightViewModel internal constructor(
         _cards.value = picked
     }
 
-    /** [keep] plus new songs up to [MAX_CARDS]; null when nothing changed. */
-    private suspend fun pick(keep: List<HomeLyricHighlight>): List<HomeLyricHighlight>? {
+    private suspend fun countSongs() {
+        val profileId = profiles.activeProfileId.value ?: return
+        val provider = profiles.activeSource.value?.id ?: return
+        _songs.value = withContext(ioDispatcher) { dao.usableCount(profileId, provider) }
+    }
+
+    /**
+     * Another song's line in [card]'s place; the other cards stay. [shown] is how many of [cards] Home shows: one
+     * past them may come forward, and [card] then waits in its place. Nothing when every song's line is on show.
+     */
+    fun another(card: HomeLyricHighlight, shown: Int) {
+        viewModelScope.launch {
+            val next = withContext(ioDispatcher) { pick(keep = _cards.value.take(shown), count = shown + 1) }?.getOrNull(shown)
+            val now = _cards.value
+            val at = now.indexOfFirst { it.songId == card.songId }
+            if (next == null || at < 0 || now.take(shown).any { it.songId == next.songId }) return@launch
+            _cards.value = now.map { if (it.songId == next.songId) card else it }.toMutableList().also { it[at] = next }
+        }
+    }
+
+    /** [keep] plus new songs up to [count]; null when nothing changed. */
+    private suspend fun pick(keep: List<HomeLyricHighlight>, count: Int = MAX_CARDS): List<HomeLyricHighlight>? {
         val profileId = profiles.activeProfileId.value ?: return emptyList()
         val source = profiles.activeSource.value ?: withTimeoutOrNull(SOURCE_WAIT_MS) {
             profiles.activeSource.first { it != null }
@@ -220,6 +250,7 @@ class LyricHighlightViewModel internal constructor(
         val provider = source.id
         val kept = keep.filter { it.songId.provider == provider }
         val rows = dao.usable(profileId, provider)
+        _songs.value = rows.size
         val now = clock()
         val history = LyricHighlightSignals.load(dao, profileId, provider, now)
         val userPicks = rows.filter { it.model == LyricHighlightProcessor.USER_PICK }.mapTo(HashSet()) { it.songId }
@@ -229,7 +260,7 @@ class LyricHighlightViewModel internal constructor(
         val playing = playback.playbackState.value.currentTrack?.id?.rawId
         val taken = kept.mapTo(HashSet()) { it.songId.rawId }
         val added = mutableListOf<HomeLyricHighlight>()
-        while (kept.size + added.size < MAX_CARDS) {
+        while (kept.size + added.size < count) {
             val pool = rows.filter { it.songId !in taken }
             if (pool.isEmpty()) break
             // Not the song playing now while there are others.
@@ -392,25 +423,20 @@ internal fun LyricHighlightSection(
             pageSpacing = LyricCardGap,
             verticalAlignment = Alignment.Top,
             userScrollEnabled = shelfScrollEnabled && !single,
-            key = { index -> shown.getOrNull(index)?.songId?.rawId ?: index },
         ) { index ->
-            val card = shown.getOrNull(index) ?: return@HorizontalPager
-            LyricHighlightCard(
-                card = card,
-                coverArtUrl = remember(card.coverKey, buildCoverArtUrl) {
-                    when (val ref = CoverRef.fromStorageKey(card.coverKey)) {
-                        null -> null
-                        is CoverRef.Url -> ref.url
-                        is CoverRef.SourceRelative -> buildCoverArtUrl(ref.coverArtId)
-                    }
-                },
-                extractBackdropColors = extractBackdropColors,
-                onPlay = { onPlay(card) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(LyricCardHeight)
-                    .homeEditCard(index),
-            )
+            // No key: a card that takes another line stays in its place and fades to it.
+            LyricCardPlace(
+                card = shown.getOrNull(index) ?: return@HorizontalPager,
+                modifier = { Modifier.fillMaxWidth().height(LyricCardHeight).homeEditCard(index, it.cardMenu()) },
+            ) { card ->
+                LyricHighlightCard(
+                    card = card,
+                    coverArtUrl = remember(card.coverKey, buildCoverArtUrl) { card.coverUrl(buildCoverArtUrl) },
+                    extractBackdropColors = extractBackdropColors,
+                    onPlay = { onPlay(card) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         if (!single) {
             val current by remember(state) {
@@ -428,6 +454,30 @@ internal fun LyricHighlightSection(
         if (testLog.isNotEmpty()) NanoTestLog(lines = testLog, withTitle = false, modifier = Modifier.fillMaxWidth())
     }
 }
+
+/** A lyric card's place on its shelf: the next one ("Another line") fades in over it, the card opaque throughout. */
+@Composable
+private fun LyricCardPlace(
+    card: HomeLyricHighlight,
+    modifier: (HomeLyricHighlight) -> Modifier,
+    content: @Composable (HomeLyricHighlight) -> Unit,
+) {
+    // Fast: the old words still show through the new ones on the way.
+    FadeOver(
+        target = card,
+        modifier = modifier(card),
+        speed = YoinMotionSpeed.Fast,
+        content = content,
+    )
+}
+
+/** The card's cover, through [buildCoverArtUrl] for a server's own id. */
+internal fun HomeLyricHighlight.coverUrl(buildCoverArtUrl: (String) -> String): String? =
+    when (val ref = CoverRef.fromStorageKey(coverKey)) {
+        null -> null
+        is CoverRef.Url -> ref.url
+        is CoverRef.SourceRelative -> buildCoverArtUrl(ref.coverArtId)
+    }
 
 /** A card's width: the whole content column for one card, else [LyricCardWidth] leaving the next one peeking. */
 private class LyricPageSize(private val contentPx: () -> Int, private val single: Boolean) : PageSize {
@@ -605,6 +655,7 @@ private fun LyricHighlightCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
@@ -817,25 +868,21 @@ private fun LyricUnitSection(
         modifier = modifier,
     ) { pageWidth ->
         val width = homeShelfCardWidth(pageWidth ?: 0.dp, perPage)
-        items(count = cards.size, key = { cards[it].songId.rawId + ":" + cards[it].startMs }) { index ->
-            val card = cards[index]
-            LyricBackdropCard(
-                card = card,
-                units = units,
-                coverArtUrl = remember(card.coverKey, buildCoverArtUrl) {
-                    when (val ref = CoverRef.fromStorageKey(card.coverKey)) {
-                        null -> null
-                        is CoverRef.Url -> ref.url
-                        is CoverRef.SourceRelative -> buildCoverArtUrl(ref.coverArtId)
-                    }
-                },
-                extractBackdropColors = extractBackdropColors,
-                onPlay = { onPlay(card) },
-                modifier = Modifier
-                    .width(width)
-                    .height(height)
-                    .homeEditCard(index),
-            )
+        // By place, as the phone's pager.
+        items(count = cards.size) { index ->
+            LyricCardPlace(
+                card = cards[index],
+                modifier = { Modifier.width(width).height(height).homeEditCard(index, it.cardMenu()) },
+            ) { card ->
+                LyricBackdropCard(
+                    card = card,
+                    units = units,
+                    coverArtUrl = remember(card.coverKey, buildCoverArtUrl) { card.coverUrl(buildCoverArtUrl) },
+                    extractBackdropColors = extractBackdropColors,
+                    onPlay = { onPlay(card) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -871,6 +918,7 @@ internal fun LyricBackdropCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),

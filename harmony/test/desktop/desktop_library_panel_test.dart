@@ -14,6 +14,7 @@ import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
 import 'package:yoin/detail/detail_routes.dart';
 import 'package:yoin/home/home_edit.dart';
+import 'package:yoin/library/library_screen.dart';
 import 'package:yoin/library/library_search.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/shell/shell_screen.dart';
@@ -142,6 +143,47 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_nameACoverBesideIt_and_onlyInTheRail', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    Finder tips(Finder area) => find.descendant(of: area, matching: find.byType(Tooltip));
+    bool shows(Finder tip) => TooltipVisibility.of(tester.element(tip));
+    final inRail = tips(_rail).evaluate().map((e) => e.widget as Tooltip).where((t) => t.positionDelegate != null);
+    expect(inRail, isNotEmpty);
+    // A cover 44 wide centred at (38, 60): the name starts right of it, level with its middle.
+    const place = TooltipPositionContext(
+      target: Offset(38, 60),
+      targetSize: Size(44, 44),
+      tooltipSize: Size(90, 24),
+      verticalOffset: 24,
+      overlaySize: Size(1280, 800),
+    );
+    expect(inRail.first.positionDelegate!(place), const Offset(68, 48));
+    final cover = find.byWidgetPredicate((w) => w is Tooltip && w.positionDelegate != null);
+    expect(shows(cover.first), isTrue);
+    await _openPanel(tester);
+    expect(shows(cover.first), isFalse, reason: 'the open Library has the name written beside the cover');
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_takeATooltipAlong_when_theSectionSwitchesUnderThePointer', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.library);
+    await desktopFrames(tester, 60);
+    final page = find.byType(LibraryScreen);
+    final tip = find.descendant(of: page, matching: find.byType(Tooltip)).hitTestable().first;
+    final message = tester.widget<Tooltip>(tip).message!;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: tester.getCenter(tip));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(message), findsOneWidget);
+    app.container.read(shellSectionProvider.notifier).select(YoinSection.home);
+    await desktopFrames(tester, 60);
+    expect(find.text(message), findsNothing);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_glide_when_panelUnfolds', (tester) async {
     final app = await pumpDesktopApp(tester);
     await tester.tap(find.byKey(const ValueKey('desktop-rail-expand')));
@@ -196,6 +238,63 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  testWidgets('should_makeRoomForTheLibrary_when_theWindowFitsOnlyOneSide', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1045, 697));
+    final controls = _controls(tester);
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    expect(_libraryWidth(tester), DesktopShellTokens.railWidth);
+    // The rail's handle always opens it: the Now Playing panel gives way.
+    await _openPanel(tester);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isFalse);
+    // Opening that one again folds the Library; Ctrl+B brings it back, with one press.
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    expect(_libraryWidth(tester), DesktopShellTokens.railWidth);
+    controls.toggleLibrary();
+    await desktopFrames(tester, 40);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isFalse);
+    // So does dragging the gutter open, as wide as the pointer goes.
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    await _dragGutter(tester, 260);
+    expect(_libraryWidth(tester), closeTo(DesktopShellTokens.railWidth + 260, 24));
+    expect(controls.panelOpen, isFalse);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_keepTheWordsBeingWritten_when_thePanelGivesWay', (tester) async {
+    final app = await pumpDesktopApp(tester, size: const Size(1045, 697));
+    final controls = _controls(tester);
+    controls.writeNote();
+    await desktopFrames(tester, 40);
+    tester.testTextInput.enterText('night train');
+    await desktopFrames(tester, 10);
+    await _openPanel(tester);
+    expect(controls.panelOpen, isFalse);
+    expect(find.text('night train'), findsNothing);
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    expect(
+      find.byWidgetPredicate((w) => w is EditableText && w.controller.text == 'night train'),
+      findsOneWidget,
+    );
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_keepBothSides_when_theWindowHasRoom', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    final controls = _controls(tester);
+    controls.openPanel();
+    await desktopFrames(tester, 40);
+    await _openPanel(tester);
+    expect(_libraryWidth(tester), greaterThanOrEqualTo(DesktopShellTokens.libraryMinOpen));
+    expect(controls.panelOpen, isTrue);
+    await finishDesktopApp(tester, app);
+  });
+
   testWidgets('should_showAPageBesideThePanel_and_bringFullScreenBackOnBack', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _openPanel(tester);
@@ -230,6 +329,21 @@ void main() {
     await finishDesktopApp(tester, app);
   });
 
+  test('should_matchAsLibrarySearchDoes_when_panelSearched', () {
+    final items = desktopLibraryPanelRest(
+      albums: [
+        Album(id: MediaId.subsonic('1'), name: 'Halo', artist: 'Beyoncé'),
+        Album(id: MediaId.subsonic('2'), name: '葉惠美', artist: '周杰倫'),
+      ],
+    );
+    List<String> found(String q) => [for (final i in desktopPanelItems(items, DesktopPanelFilter.all, q)) i.title];
+    expect(found('beyonce'), ['Halo']);
+    expect(found('halo beyonce'), ['Halo']);
+    expect(found('周杰伦'), ['葉惠美']);
+    expect(found('  '), hasLength(2));
+    expect(found('zzz'), isEmpty);
+  });
+
   testWidgets('should_filterOnlyTheLibrary_when_panelSearched', (tester) async {
     final app = await pumpDesktopApp(tester);
     await _openPanel(tester);
@@ -256,12 +370,76 @@ void main() {
     await tester.enterText(field, 'zzz');
     await desktopFrames(tester, 10);
     expect(_rows(), findsNothing);
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('No results found'), findsOneWidget);
+    expect(find.text('Nothing here yet'), findsNothing);
     // The key again clears it and puts the field away.
     await tester.tap(find.byKey(const ValueKey('desktop-library-search')));
     await desktopFrames(tester, 10);
     expect(field, findsNothing);
     expect(tester.widgetList(_rows()).length, playlists);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_unfoldTheSearchFieldAndMoveTheRowsWithIt_when_searchToggled', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await _openPanel(tester);
+    final key = find.byKey(const ValueKey('desktop-library-search'));
+    final chip = find.byKey(const ValueKey(('desktop-library-chip', DesktopPanelFilter.all)));
+    final shut = tester.getTopLeft(chip).dy;
+    await tester.tap(key);
+    final down = [shut];
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      down.add(tester.getTopLeft(chip).dy);
+    }
+    final open = down.last;
+    expect(open, greaterThan(shut + 20));
+    for (var i = 1; i < down.length; i++) {
+      expect(down[i] - down[i - 1], lessThan((open - shut) / 2), reason: 'frame $i');
+    }
+    final field = find.byKey(const ValueKey('desktop-library-search-field'));
+    expect(field, findsOneWidget);
+    // Put away: it folds, and holds the keys no longer.
+    await tester.tap(key);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(tester.getTopLeft(chip).dy, inExclusiveRange(shut, open));
+    expect(FocusManager.instance.primaryFocus?.debugLabel, isNot('library panel search'));
+    await desktopFrames(tester, 60);
+    expect(field, findsNothing);
+    expect(tester.getTopLeft(chip).dy, shut);
+    await finishDesktopApp(tester, app);
+  });
+
+  testWidgets('should_growTheChipAndFadeInNewRows_when_filterPicked', (tester) async {
+    final app = await pumpDesktopApp(tester);
+    await _openPanel(tester);
+    Finder chip(DesktopPanelFilter f) => find.byKey(ValueKey(('desktop-library-chip', f)));
+    final all = tester.widgetList(_rows()).length;
+    final plain = tester.getSize(chip(DesktopPanelFilter.playlists)).width;
+    await tester.tap(chip(DesktopPanelFilter.playlists));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    final under = tester.getSize(chip(DesktopPanelFilter.playlists)).width;
+    await desktopFrames(tester, 60);
+    final picked = tester.getSize(chip(DesktopPanelFilter.playlists)).width;
+    expect(picked, greaterThan(plain + 10));
+    expect(under, inExclusiveRange(plain, picked));
+    final kept = tester.widgetList(_rows()).map((w) => w.key).toSet();
+    await tester.tap(chip(DesktopPanelFilter.all));
+    await tester.pump();
+    double shown(Key key) => tester
+        .widget<FadeTransition>(find.ancestor(of: find.byKey(key), matching: find.byType(FadeTransition)).first)
+        .opacity
+        .value;
+    for (final row in tester.widgetList(_rows())) {
+      expect(shown(row.key!), kept.contains(row.key) ? 1 : lessThan(0.5), reason: '${row.key}');
+    }
+    await desktopFrames(tester, 60);
+    expect(tester.widgetList(_rows()).length, all);
+    for (final row in tester.widgetList(_rows())) {
+      expect(shown(row.key!), closeTo(1, 0.01));
+    }
     await finishDesktopApp(tester, app);
   });
 }

@@ -2,10 +2,10 @@
 
 package com.gpo.yoin.ui.library
 
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.annotation.StringRes
+import com.gpo.yoin.ui.blend.BlendCoverResolver
 import com.gpo.yoin.ui.newname.NewNameKind
-import com.gpo.yoin.ui.newname.NewNameSheet
+import com.gpo.yoin.ui.newname.NewNamePanel
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -33,8 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,10 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -53,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
@@ -63,21 +62,21 @@ import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.data.model.isUnplayableAppleImport
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberEqualizerSymbolPainter
+import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MetaOverflow
+import com.gpo.yoin.ui.component.NoteMarker
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.RowEndBadges
 import com.gpo.yoin.ui.component.UnavailableTrackAlpha
-import com.gpo.yoin.ui.component.YoinExtendedFloatingActionButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.formatTrackDuration
-import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
@@ -91,6 +90,8 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
+import com.gpo.yoin.ui.tips.LocalDemoTargets
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.launch
@@ -153,12 +154,16 @@ internal fun LibraryCollection(
     onCreatePlaylist: ((name: String) -> Unit)?,
     coverArtUrlBuilder: ((String) -> String)?,
     modifier: Modifier = Modifier,
+    // The listener's Blends, listed as playlists (YOI-162); null while Labs' Blend is off.
+    blend: LibraryBlendSlot? = null,
     // Albums' kind and Favorites' group, picked in the chip row's split pill (YOI-92).
     kindFilter: ReleaseKindFilter = ReleaseKindFilter.All,
     favoritesSection: LibraryFavoritesSection? = null,
 ) {
     val tab = state.selectedTab
     val entityLongClick = LocalLibraryEntityLongClick.current
+    // The tip page's phone (null in the app).
+    val demo = LocalDemoTargets.current
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
@@ -168,12 +173,23 @@ internal fun LibraryCollection(
         state.albums?.let { albums -> ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }.orEmpty()
     }
     val model = remember(
-        tab, state.allItems, state.playlists, state.playlistsByYou, state.artists, state.albums,
+        tab, state.allItems, state.playlists, state.playlistItems, state.playlistsByYou, state.blends, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
-        kindFilters, kindFilter, favoritesSection,
+        kindFilters, kindFilter, favoritesSection, state.pins,
     ) { libraryCollection(state, kindFilters, kindFilter, favoritesSection) }
 
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
+    KeepPlaceAsPinsMove(
+        pins = state.pins,
+        // Not the first of visibleItemsInfo: a row still in the top padding is listed before the one the place hangs on.
+        firstShownKey = {
+            gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == gridState.firstVisibleItemIndex }?.key
+        },
+        holdPlace = {
+            gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+        },
+    )
+    val movedPins = rememberMovedPins(state.pins)
     LoadMoreSongsEffect(
         gridState = gridState,
         more = if (tab == LibraryTab.Songs) state.songsMore else LibrarySongsMore.None,
@@ -190,31 +206,26 @@ internal fun LibraryCollection(
         if (reducedMotion) morph.snapTo(target) else morph.animateTo(target, morphSpec)
     }
     val metrics = remember { LibraryMorphMetrics() }
+    LibrarySwitching(metrics, view = listOf(tab, kindFilter, favoritesSection), cells = model.cells)
     val progress: () -> Float = remember(morph) { { morph.value } }
+    // The titles turn into the list's (cut) or the grid's (scrolling) while they are hidden mid-morph:
+    // on the tap itself a scrolled title jumped back to its start. Read inside the title only.
+    val titlesAsList = remember(morph) { derivedStateOf { morph.value >= TitleSwap } }
 
     val readColors = libraryColorGate(gridState)
     val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
     val bottomPadding = floatingBottomGroupContentPadding()
 
-    // Playlists' New playlist: its label folds away while the grid scrolls down (M3's extended FAB).
-    var fabExpanded by remember { mutableStateOf(true) }
-    val fabScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                when {
-                    available.y < -1f -> fabExpanded = false
-                    available.y > 1f -> fabExpanded = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    var showCreateSheet by remember { mutableStateOf(false) }
+    // What the button makes: Blends too while Labs' Blend is on, and only them on a service that takes no playlists.
+    val newKinds = listOfNotNull(
+        NewNameKind.Playlist.takeIf { onCreatePlaylist != null },
+        NewNameKind.Blend.takeIf { blend != null },
+    )
+    val newLabel = stringResource(if (blend != null) R.string.library_new_fab else R.string.library_playlist_fab)
+    // The kind the 新建 panel stands on; null while it is closed.
+    var newKind by remember { mutableStateOf<NewNameKind?>(null) }
 
-    // Where focus goes back to when New playlist's sheet closes (a keyboard's Enter or Esc), not Library search.
-    val newPlaylistFocus = remember { FocusRequester() }
-
-    BoxWithConstraints(modifier = modifier.fillMaxSize().nestedScroll(fabScroll)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val windowInfo = LocalYoinWindowInfo.current
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - bottomPadding else Dp.Unspecified
         // One decode size for a cover in either layout (a grid cell's, about): the switch then finds every
@@ -229,12 +240,15 @@ internal fun LibraryCollection(
         } else {
             320.dp
         }
-        val effects = YoinMotion.effectsSpring<Float>()
+        val effects = YoinMotion.fastEffectsSpec<Float>()
         val placement = YoinMotion.spatialSpring<IntOffset>()
         // One layout's grid: [shown] laid out over [state], its cells at [cellProgress] (0 grid, 1 list).
         val collectionGrid: @Composable (shown: LibraryLayout, lazyState: LazyGridState, cellProgress: () -> Float) -> Unit =
             { shown, lazyState, cellProgress ->
             val shownList = shown == LibraryLayout.List
+            val titleMarquee: () -> Boolean = remember(shownList, titlesAsList) {
+                { !(if (LibraryLayoutMorph) titlesAsList.value else shownList) }
+            }
             val columns = if (shownList) {
                 libraryListCells(compact = windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight)
             } else {
@@ -261,152 +275,186 @@ internal fun LibraryCollection(
                     span = { cell -> if (cell is LibraryCell.Wide) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
                     contentType = { it.contentType },
                 ) { cell ->
-                    val itemModifier = Modifier.animateItem(
+                    val itemModifier = Modifier.zIndex(if (cell.key in movedPins) 1f else 0f).animateItem(
                         // A cell coming in (the first page, the next page as the grid scrolls on, a
                         // filter) is simply there: fading in, its cover and colours came up see-through
-                        // (YOI-74). Moving and leaving keep their springs.
+                        // (YOI-74). Moving and leaving keep their springs, the leaving one the faster,
+                        // so its name stands under the new one for a few frames only.
                         fadeInSpec = null,
                         placementSpec = if (reducedMotion) null else placement,
                         fadeOutSpec = effects,
                     )
-                    when (cell) {
-                        LibraryCell.Head -> LibraryCollectionHead(
-                            sort = state.sorts[tab],
-                            options = state.sortOptions[tab].orEmpty(),
-                            onSortSelected = { picked -> onSortSelected(tab, picked) },
-                            layout = layout,
-                            onLayoutChange = onLayoutChange,
-                            modifier = itemModifier,
-                            onReshuffle = if (tab == LibraryTab.Songs && state.canReshuffleSongs && state.songs != null) {
-                                {
-                                    onReshuffleSongs()
-                                    // A fresh sample shares nothing with the old one.
-                                    scope.launch { lazyState.scrollToItem(0) }
-                                }
-                            } else {
-                                null
-                            },
-                        )
-                        is LibraryCell.Section -> SectionHeader(
-                            title = stringResource(
-                                when (cell.section) {
-                                    LibraryFavoritesSection.Artists -> R.string.library_favorites_section_artists
-                                    LibraryFavoritesSection.Albums -> R.string.library_favorites_section_albums
-                                    LibraryFavoritesSection.Songs -> R.string.library_favorites_section_songs
-                                },
-                            ),
-                            // The grid's own margin is the page's: no second 16dp.
-                            horizontalPadding = 0.dp,
-                            modifier = itemModifier,
-                        )
-                        is LibraryCell.Status -> Box(
-                            modifier = itemModifier.fillMaxWidth().height(statusHeight),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (cell.loading) {
-                                YoinLoadingIndicator()
-                            } else {
-                                EmptyState(message = stringResource(cell.tab.emptyMessageRes()), horizontalPadding = 0.dp)
-                            }
-                        }
-                        is LibraryCell.Foot -> LibrarySongsFoot(
-                            failed = cell.more == LibrarySongsMore.Failed,
-                            onRetry = onLoadMoreSongs,
-                            modifier = itemModifier,
-                        )
-                        is LibraryCell.ArtistCell -> ArtistCell(
-                            artist = cell.artist,
-                            inAll = tab == LibraryTab.All,
-                            coverArtUrl = libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
-                            requestSizePx = requestSizePx,
-                            progress = cellProgress,
-                            list = shownList,
-                            metrics = metrics,
-                            onClick = { onArtistClick(cell.artist.id.toString()) },
-                            onLongClick = entityLongClick?.let { open ->
-                                {
-                                    open(
-                                        LibraryEntityMenuTarget.ArtistTarget(
-                                            cell.artist,
-                                            libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
-                                        ),
-                                    )
-                                }
-                            },
-                            modifier = itemModifier,
-                        )
-                        is LibraryCell.AlbumCell -> AlbumCell(
-                            album = cell.album,
-                            inAll = tab == LibraryTab.All,
-                            coverArtUrl = libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
-                                ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                    ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                            requestSizePx = requestSizePx,
-                            extractColors = readColors.value,
-                            progress = cellProgress,
-                            list = shownList,
-                            metrics = metrics,
-                            onClick = { onAlbumClick(cell.album.id.toString()) },
-                            onLongClick = entityLongClick?.let { open ->
-                                {
-                                    open(
-                                        LibraryEntityMenuTarget.AlbumTarget(
-                                            cell.album,
-                                            libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
-                                                ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                                    ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                                        ),
-                                    )
-                                }
-                            },
-                            modifier = itemModifier,
-                        )
-                        is LibraryCell.PlaylistCell -> PlaylistCell(
-                            playlist = cell.playlist,
-                            inAll = tab == LibraryTab.All,
-                            coverArtUrl = playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
-                            requestSizePx = requestSizePx,
-                            extractColors = readColors.value,
-                            progress = cellProgress,
-                            list = shownList,
-                            metrics = metrics,
-                            onClick = { onPlaylistClick(cell.playlist.id.toString()) },
-                            onLongClick = entityLongClick?.let { open ->
-                                {
-                                    open(
-                                        LibraryEntityMenuTarget.PlaylistTarget(
-                                            cell.playlist,
-                                            playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
-                                        ),
-                                    )
-                                }
-                            },
-                            modifier = itemModifier,
-                        )
-                        is LibraryCell.SongCell -> SongCell(
-                            song = cell.track,
-                            coverArtUrl = libraryCoverArtUrl(cell.track.coverArt, coverArtUrlBuilder),
-                            requestSizePx = requestSizePx,
-                            extractColors = readColors.value,
-                            isCurrent = cell.track.id.toString() == activeSongId,
-                            isPlaying = isPlaying,
-                            hasNote = cell.track.id.toString() in notedSongIds,
-                            progress = cellProgress,
-                            list = shownList,
-                            metrics = metrics,
-                            onClick = {
-                                if (cell.favorite) {
-                                    onFavoriteSongClick(cell.track, state.favorites?.tracks.orEmpty(), cell.index)
+                    // On the tip page's phone a cell has a name for the demo touch, and dips under it.
+                    val demoCell = if (demo == null) Modifier else Modifier.demoTarget("libraryCell-${cell.key}")
+                    val cellSource = remember(demo, cell.key) {
+                        demo?.pressSource("libraryCell-${cell.key}") ?: MutableInteractionSource()
+                    }
+                    CompositionLocalProvider(LocalLibraryCellKey provides cell.key) {
+                        when (cell) {
+                            LibraryCell.Head -> LibraryCollectionHead(
+                                sort = state.sorts[tab],
+                                options = state.sortOptions[tab].orEmpty(),
+                                onSortSelected = { picked -> onSortSelected(tab, picked) },
+                                layout = layout,
+                                onLayoutChange = onLayoutChange,
+                                modifier = itemModifier,
+                                onReshuffle = if (tab == LibraryTab.Songs && state.canReshuffleSongs && state.songs != null) {
+                                    {
+                                        onReshuffleSongs()
+                                        // A fresh sample shares nothing with the old one.
+                                        scope.launch { lazyState.scrollToItem(0) }
+                                    }
                                 } else {
-                                    // Known limit (Subsonic, read a page at a time): the queue is the rows read
-                                    // so far, around this one (startWindowQueue's 100); pages read later don't
-                                    // join it. Spotify plays its Liked Songs context; Apple Music's list is whole.
-                                    onSongsListClick(cell.track, state.songs.orEmpty(), cell.index)
+                                    null
+                                },
+                            )
+                            is LibraryCell.Section -> SectionHeader(
+                                title = stringResource(
+                                    when (cell.section) {
+                                        LibraryFavoritesSection.Artists -> R.string.library_favorites_section_artists
+                                        LibraryFavoritesSection.Albums -> R.string.library_favorites_section_albums
+                                        LibraryFavoritesSection.Songs -> R.string.library_favorites_section_songs
+                                    },
+                                ),
+                                // The grid's own margin is the page's: no second 16dp.
+                                horizontalPadding = 0.dp,
+                                modifier = itemModifier,
+                            )
+                            is LibraryCell.Status -> Box(
+                                modifier = itemModifier.fillMaxWidth().height(statusHeight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (cell.loading) {
+                                    YoinLoadingIndicator()
+                                } else {
+                                    EmptyState(message = stringResource(cell.tab.emptyMessageRes()), horizontalPadding = 0.dp)
                                 }
-                            },
-                            onLongClick = onSongLongClick?.let { open -> { open(cell.track) } },
-                            modifier = itemModifier,
-                        )
+                            }
+                            is LibraryCell.Foot -> LibrarySongsFoot(
+                                failed = cell.more == LibrarySongsMore.Failed,
+                                onRetry = onLoadMoreSongs,
+                                modifier = itemModifier,
+                            )
+                            is LibraryCell.ArtistCell -> ArtistCell(
+                                artist = cell.artist,
+                                pinned = cell.key in state.pins,
+                                inAll = tab == LibraryTab.All,
+                                coverArtUrl = libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
+                                requestSizePx = requestSizePx,
+                                progress = cellProgress,
+                                list = shownList,
+                                metrics = metrics,
+                                titleMarquee = titleMarquee,
+                                onClick = { onArtistClick(cell.artist.id.toString()) },
+                                onLongClick = entityLongClick?.let { open ->
+                                    {
+                                        open(
+                                            LibraryEntityMenuTarget.ArtistTarget(
+                                                cell.artist,
+                                                libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
+                                            ),
+                                        )
+                                    }
+                                },
+                                modifier = itemModifier.then(demoCell),
+                                interactionSource = cellSource,
+                            )
+                            is LibraryCell.AlbumCell -> AlbumCell(
+                                album = cell.album,
+                                pinned = cell.key in state.pins,
+                                inAll = tab == LibraryTab.All,
+                                coverArtUrl = libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
+                                    ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
+                                        ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
+                                requestSizePx = requestSizePx,
+                                extractColors = readColors.value,
+                                progress = cellProgress,
+                                list = shownList,
+                                metrics = metrics,
+                                titleMarquee = titleMarquee,
+                                onClick = { onAlbumClick(cell.album.id.toString()) },
+                                onLongClick = entityLongClick?.let { open ->
+                                    {
+                                        open(
+                                            LibraryEntityMenuTarget.AlbumTarget(
+                                                cell.album,
+                                                libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
+                                                    ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
+                                                        ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
+                                            ),
+                                        )
+                                    }
+                                },
+                                modifier = itemModifier.then(demoCell),
+                                interactionSource = cellSource,
+                            )
+                            is LibraryCell.PlaylistCell -> PlaylistCell(
+                                playlist = cell.playlist,
+                                pinned = cell.key in state.pins,
+                                inAll = tab == LibraryTab.All,
+                                coverArtUrl = playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
+                                requestSizePx = requestSizePx,
+                                extractColors = readColors.value,
+                                progress = cellProgress,
+                                list = shownList,
+                                metrics = metrics,
+                                titleMarquee = titleMarquee,
+                                onClick = { onPlaylistClick(cell.playlist.id.toString()) },
+                                onLongClick = entityLongClick?.let { open ->
+                                    {
+                                        open(
+                                            LibraryEntityMenuTarget.PlaylistTarget(
+                                                cell.playlist,
+                                                playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
+                                            ),
+                                        )
+                                    }
+                                },
+                                modifier = itemModifier.then(demoCell),
+                                interactionSource = cellSource,
+                            )
+                            is LibraryCell.BlendCell -> BlendCell(
+                                blend = cell.blend,
+                                pinned = cell.key in state.pins,
+                                inAll = tab == LibraryTab.All,
+                                covers = blend?.covers ?: BlendCoverResolver.DirectOnly,
+                                requestSizePx = requestSizePx,
+                                extractColors = readColors.value,
+                                progress = cellProgress,
+                                list = shownList,
+                                metrics = metrics,
+                                onClick = { blend?.onOpen?.invoke(cell.blend.id) },
+                                onLongClick = entityLongClick?.takeIf { blend != null }?.let { open ->
+                                    { blend?.let { open(LibraryEntityMenuTarget.BlendTarget(cell.blend, it)) } }
+                                },
+                                title = { CellTitle(cell.blend.title, marquee = titleMarquee()) },
+                                modifier = itemModifier,
+                            )
+                            is LibraryCell.SongCell -> SongCell(
+                                song = cell.track,
+                                coverArtUrl = libraryCoverArtUrl(cell.track.coverArt, coverArtUrlBuilder),
+                                requestSizePx = requestSizePx,
+                                extractColors = readColors.value,
+                                isCurrent = cell.track.id.toString() == activeSongId,
+                                isPlaying = isPlaying,
+                                hasNote = cell.track.id.toString() in notedSongIds,
+                                progress = cellProgress,
+                                list = shownList,
+                                metrics = metrics,
+                                onClick = {
+                                    if (cell.favorite) {
+                                        onFavoriteSongClick(cell.track, state.favorites?.tracks.orEmpty(), cell.index)
+                                    } else {
+                                        // Known limit (Subsonic, read a page at a time): the queue is the rows read
+                                        // so far, around this one (startWindowQueue's 100); pages read later don't
+                                        // join it. Spotify plays its Liked Songs context; Apple Music's list is whole.
+                                        onSongsListClick(cell.track, state.songs.orEmpty(), cell.index)
+                                    }
+                                },
+                                onLongClick = onSongLongClick?.let { open -> { open(cell.track) } },
+                                modifier = itemModifier,
+                            )
+                        }
                     }
                 }
             }
@@ -420,7 +468,7 @@ internal fun LibraryCollection(
         }
         // The views read by name or by when they were opened, and Playlists (owner 2026-12-02); not
         // Songs (a service's own order) nor Favorites (three short groups).
-        if (tab == LibraryTab.All || tab == LibraryTab.Artists || tab == LibraryTab.Albums || tab == LibraryTab.Playlists) {
+        if (tab != LibraryTab.Songs && tab != LibraryTab.Favorites) {
             LibraryGridFastScroller(
             state = gridState,
             sections = model.sections,
@@ -431,7 +479,8 @@ internal fun LibraryCollection(
             modifier = Modifier.matchParentSize(),
             )
         }
-        val canCreate = tab == LibraryTab.Playlists && onCreatePlaylist != null && state.playlists != null
+        val canCreate = newKinds.isNotEmpty() &&
+            ((tab == LibraryTab.Playlists && state.playlists != null) || (tab == LibraryTab.Blends && state.blends != null))
         AnimatedVisibility(
             visible = canCreate,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
@@ -442,35 +491,33 @@ internal fun LibraryCollection(
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = bottomPadding),
         ) {
-            YoinExtendedFloatingActionButton(
+            // 新建: the button is the whole panel (Inbox v3): the cover the name makes and a field for it; a playlist or
+            // a Blend, chosen in it where both can be made (YOI-162).
+            AddPanelButton(
+                open = newKind != null && newKind in newKinds,
+                label = newLabel,
                 onClick = {
                     haptics.performTick()
-                    showCreateSheet = true
+                    // The view's own kind first; the panel's choice changes it.
+                    newKind = NewNameKind.Blend.takeIf { tab == LibraryTab.Blends } ?: newKinds.first()
                 },
-                // An empty list has nothing to scroll: a drag over it (a pull to refresh) doesn't fold the label.
-                expanded = fabExpanded || state.playlists.isNullOrEmpty(),
-                // The label row is hidden from accessibility (M3 keeps the name steady whether it is
-                // expanded or not): the icon names the button, in both states.
-                icon = { Icon(imageVector = YoinSymbols.Add, contentDescription = stringResource(R.string.library_playlist_fab)) },
-                text = { Text(stringResource(R.string.library_playlist_fab)) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.handPointer().focusRequester(newPlaylistFocus),
-            )
+            ) { panel ->
+                NewNamePanel(
+                    state = panel,
+                    kind = newKind?.takeIf { it in newKinds },
+                    choices = newKinds,
+                    onKindChange = { newKind = it },
+                    onDismiss = { newKind = null },
+                    onCreate = { kind, name ->
+                        newKind = null
+                        when (kind) {
+                            NewNameKind.Playlist -> onCreatePlaylist?.invoke(name)
+                            NewNameKind.Blend -> blend?.onCreate?.invoke(name)
+                        }
+                    },
+                )
+            }
         }
-    }
-
-    // New playlist (YOI-146, 51 picked A): the name in large type on a sheet, with the cover it makes.
-    if (showCreateSheet && onCreatePlaylist != null) {
-        NewNameSheet(
-            kind = NewNameKind.Playlist,
-            onDismiss = { showCreateSheet = false },
-            onCreate = { name ->
-                showCreateSheet = false
-                onCreatePlaylist(name)
-            },
-            returnFocus = newPlaylistFocus,
-        )
     }
 }
 
@@ -546,6 +593,7 @@ private fun LibraryTab.emptyMessageRes(): Int = when (this) {
     LibraryTab.Albums -> R.string.library_empty_albums
     LibraryTab.Songs -> R.string.library_empty_songs
     LibraryTab.Favorites -> R.string.library_empty_favorites
+    LibraryTab.Blends -> R.string.library_empty_blends
 }
 
 // ── Cells ───────────────────────────────────────────────────────────────
@@ -555,7 +603,7 @@ private fun LibraryTab.emptyMessageRes(): Int = when (this) {
  * list rows, many to a screen, keep the cut.
  */
 @Composable
-private fun CellTitle(text: String, marquee: Boolean = false, modifier: Modifier = Modifier) {
+private fun CellTitle(text: String, marquee: Boolean = false, fillWidth: Boolean = true, modifier: Modifier = Modifier) {
     if (marquee) {
         MarqueeText(
             text = text,
@@ -563,6 +611,7 @@ private fun CellTitle(text: String, marquee: Boolean = false, modifier: Modifier
             color = MaterialTheme.colorScheme.onSurface,
             modifier = modifier.seamFade(),
             running = LocalMotionProfile.current != MotionProfile.AdaptiveReduced,
+            fillWidth = fillWidth,
         )
         return
     }
@@ -588,6 +637,16 @@ private fun CellSubtitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** A cell's subtitle [line], with the pin before it while [pinned]; without a line, the [kind] stands in for the pin's. */
+@Composable
+private fun CellPinnedLine(pinned: Boolean, @StringRes kind: Int, line: (@Composable () -> Unit)?) {
+    if (line != null) {
+        LibraryPinnedLine(pinned, line = line)
+    } else {
+        LibraryPinnedOnlyLine(pinned) { CellSubtitle(stringResource(kind)) }
+    }
+}
+
 /** "Kind · creator" — a row's line in All, where the kinds mix (Spotify's). */
 @Composable
 private fun KindLine(kind: String, creator: String?) {
@@ -605,17 +664,19 @@ private fun KindLine(kind: String, creator: String?) {
 @Composable
 private fun ArtistCell(
     artist: Artist,
+    pinned: Boolean,
     inAll: Boolean,
     coverArtUrl: String?,
     requestSizePx: Int,
     progress: () -> Float,
     list: Boolean,
     metrics: LibraryMorphMetrics,
+    titleMarquee: () -> Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val albumCount = artist.albumCount
     LibraryMorphCell(
         progress = progress,
@@ -635,24 +696,37 @@ private fun ArtistCell(
                 requestSizePx = requestSizePx,
             )
         },
-        title = { CellTitle(artist.name, marquee = !list) },
-        gridSubtitle = albumCount?.let { count ->
-            {
-                Text(
-                    text = pluralStringResource(R.plurals.library_artist_grid_album_count, count, count),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.seamFade(),
-                )
-            }
+        // Its own width only: the card centres it over its line.
+        title = { CellTitle(artist.name, marquee = titleMarquee(), fillWidth = false) },
+        gridSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_artist,
+                line = albumCount?.let { count ->
+                    {
+                        Text(
+                            text = pluralStringResource(R.plurals.library_artist_grid_album_count, count, count),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier.seamFade(),
+                        )
+                    }
+                },
+            )
         },
-        listSubtitle = when {
-            inAll -> { { CellSubtitle(stringResource(R.string.library_kind_artist)) } }
-            albumCount != null -> {
-                { CellSubtitle(pluralStringResource(R.plurals.library_artist_row_album_count, albumCount, albumCount)) }
-            }
-            else -> null
+        listSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_artist,
+                line = when {
+                    inAll -> { { CellSubtitle(stringResource(R.string.library_kind_artist)) } }
+                    albumCount != null -> {
+                        { CellSubtitle(pluralStringResource(R.plurals.library_artist_row_album_count, albumCount, albumCount)) }
+                    }
+                    else -> null
+                },
+            )
         },
         modifier = modifier,
     )
@@ -665,6 +739,7 @@ private fun ArtistCell(
 @Composable
 private fun AlbumCell(
     album: Album,
+    pinned: Boolean,
     inAll: Boolean,
     coverArtUrl: String?,
     requestSizePx: Int,
@@ -672,11 +747,12 @@ private fun AlbumCell(
     progress: () -> Float,
     list: Boolean,
     metrics: LibraryMorphMetrics,
+    titleMarquee: () -> Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val kindTag = coverKindTag(album.releaseType)
     val hasEndMarks = album.version != null || album.isExplicit || (kindTag != null && !inAll)
     LibraryMorphCell(
@@ -702,12 +778,24 @@ private fun AlbumCell(
             )
         },
         // The name alone: the kind, the version and the "E" are marks of their own.
-        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = !list) },
-        gridSubtitle = album.artist?.let { artist -> { CellSubtitle(artist) } },
-        listSubtitle = if (inAll) {
-            { KindLine(kind = kindTag ?: stringResource(R.string.library_kind_album), creator = album.artist) }
-        } else {
-            album.artist?.let { artist -> { CellSubtitle(artist) } }
+        title = { CellTitle(nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType), marquee = titleMarquee()) },
+        gridSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_album,
+                line = album.artist?.let { artist -> { CellSubtitle(artist) } },
+            )
+        },
+        listSubtitle = {
+            CellPinnedLine(
+                pinned = pinned,
+                kind = R.string.library_kind_album,
+                line = if (inAll) {
+                    { KindLine(kind = kindTag ?: stringResource(R.string.library_kind_album), creator = album.artist) }
+                } else {
+                    album.artist?.let { artist -> { CellSubtitle(artist) } }
+                },
+            )
         },
         trailing = if (hasEndMarks) {
             {
@@ -729,6 +817,7 @@ private fun AlbumCell(
 @Composable
 private fun PlaylistCell(
     playlist: Playlist,
+    pinned: Boolean,
     inAll: Boolean,
     coverArtUrl: String?,
     requestSizePx: Int,
@@ -736,11 +825,12 @@ private fun PlaylistCell(
     progress: () -> Float,
     list: Boolean,
     metrics: LibraryMorphMetrics,
+    titleMarquee: () -> Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val fallback = stringResource(R.string.library_playlist_fallback)
     val owner = playlist.owner?.takeIf { it.isNotBlank() }
     LibraryMorphCell(
@@ -761,12 +851,16 @@ private fun PlaylistCell(
                 pressMorph = false,
             )
         },
-        title = { CellTitle(playlist.name, marquee = !list) },
-        gridSubtitle = { CellSubtitle(owner ?: fallback) },
-        listSubtitle = if (inAll) {
-            { KindLine(kind = fallback, creator = owner) }
-        } else {
-            { PlaylistMeta(playlist, modifier = Modifier.seamFade()) }
+        title = { CellTitle(playlist.name, marquee = titleMarquee()) },
+        gridSubtitle = { LibraryPinnedLine(pinned) { CellSubtitle(owner ?: fallback) } },
+        listSubtitle = {
+            LibraryPinnedLine(pinned) {
+                if (inAll) {
+                    KindLine(kind = fallback, creator = owner)
+                } else {
+                    PlaylistMeta(playlist, modifier = Modifier.seamFade())
+                }
+            }
         },
         modifier = modifier,
     )
@@ -798,6 +892,7 @@ private fun SongCell(
     val haptics = rememberYoinHaptics()
     val unavailable = song.isUnplayableAppleImport
     var showReason by remember { mutableStateOf(false) }
+    val noteTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     val titleColor by animateColorAsState(
         targetValue = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         animationSpec = YoinMotion.effectsSpring(),
@@ -862,14 +957,11 @@ private fun SongCell(
                         modifier = Modifier.padding(start = ExplicitBadgeGap),
                     )
                 }
-                if (hasNote) {
-                    Icon(
-                        imageVector = YoinSymbols.Note,
-                        contentDescription = stringResource(R.string.cmp_song_cd_has_note),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                        modifier = Modifier.padding(start = 6.dp).size(12.dp),
-                    )
-                }
+                NoteMarker(
+                    visible = hasNote,
+                    description = stringResource(R.string.cmp_song_cd_has_note),
+                    tint = { noteTint },
+                )
             }
         },
         gridSubtitle = { CellSubtitle(if (showReason) reason else artist) },

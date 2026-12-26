@@ -50,22 +50,31 @@ internal enum class HomeBubbleTip(
     @StringRes val oneColumnText: Int? = null,
 ) {
     // 2026-12-04: the Inbox, Library's first chip (copy: Rebecca). Android first.
-    Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 4), { YoinSymbols.WatchLater }),
-    // 2026-12-17 (D8): the desktop layout's album page, the one-time hint's words (owner's copy). After the Inbox:
-    // a phone's bubble shouldn't lead with a desktop-only tip.
-    DesktopAlbumClicks(R.string.desktop_album_hint_tip_title, R.string.desktop_album_hint, day(2026, 12, 17), { YoinSymbols.Computer }),
+    // 2026-12-25: its demo shows the wall of covers and the new add panel.
+    Inbox(R.string.home_tip_inbox_title, R.string.home_tip_inbox, day(2026, 12, 25), { YoinSymbols.WatchLater }),
+    // 2026-12-23: Library's search and long-press (copy: a draft, waiting for its final wording).
+    SearchOtherAccount(R.string.home_tip_search_other_account_title, R.string.home_tip_search_other_account, day(2026, 12, 23), { YoinSymbols.Search }),
+    LibraryLongPress(R.string.home_tip_library_long_press_title, R.string.home_tip_library_long_press, day(2026, 12, 23), { YoinSymbols.Library }),
+    // 2026-12-23: Now Playing's gestures no tip told of.
+    CancelSeek(R.string.home_tip_cancel_seek_title, R.string.home_tip_cancel_seek, day(2026, 12, 23), { YoinSymbols.Undo }),
+    FocusGestures(R.string.home_tip_focus_gestures_title, R.string.home_tip_focus_gestures, day(2026, 12, 23), { YoinSymbols.FavoriteFilled }),
+    HeartToPlaylist(R.string.home_tip_heart_to_playlist_title, R.string.home_tip_heart_to_playlist, day(2026, 12, 23), { YoinSymbols.Playlist }),
+    // 2026-12-23: the Ask card's @ (YOI-94).
+    AskAttach(R.string.home_tip_ask_attach_title, R.string.home_tip_ask_attach, day(2026, 12, 23), { YoinSymbols.At }),
+    // 2026-12-23: how to turn the desktop layout on, and its album page's clicks (D8's own tip until then). Last of
+    // the new ones: a phone's bubble shouldn't lead with a tip for large windows.
+    DesktopLayout(R.string.home_tip_desktop_layout_title, R.string.home_tip_desktop_layout, day(2026, 12, 23), { YoinSymbols.Computer }),
     // 2026-12-03: the Library redo (#436) and Magic sharing (#438); their copy is a draft pending review.
     MagicSharing(R.string.home_tip_magic_sharing_title, R.string.home_tip_magic_sharing, day(2026, 12, 3), { YoinSymbols.Share }),
     LibraryCollection(R.string.home_tip_library_collection_title, R.string.home_tip_library_collection, day(2026, 12, 3), { YoinSymbols.Library }),
     SearchByLink(R.string.home_tip_search_by_link_title, R.string.home_tip_search_by_link, day(2026, 11, 29), { YoinSymbols.Search }),
-    OpenInYoin(R.string.home_tip_open_in_yoin_title, R.string.home_tip_open_in_yoin, day(2026, 11, 29), { YoinSymbols.Link }),
+    OpenInYoin(R.string.home_tip_open_in_yoin_title, R.string.home_tip_open_in_yoin, day(2026, 12, 23), { YoinSymbols.Link }),
     AlbumLinks(R.string.home_tip_album_links_title, R.string.home_tip_album_links, day(2026, 11, 29), { YoinSymbols.Link }),
     ShareCards(R.string.home_tip_share_cards_title, R.string.home_tip_share_cards, day(2026, 11, 29), { YoinSymbols.Share }),
     LongPressNote(R.string.home_tip_long_press_note_title, R.string.home_tip_long_press_note, day(2026, 11, 29), { YoinSymbols.EditNote }),
     AlbumArtistLink(R.string.home_tip_album_artist_link_title, R.string.home_tip_album_artist_link, day(2026, 11, 29), { YoinSymbols.Artist }),
     SingMode(R.string.home_tip_sing_mode_title, R.string.home_tip_sing_mode, day(2026, 11, 29), { YoinSymbols.Mic }),
     AlbumAbout(R.string.home_tip_album_about_title, R.string.home_tip_album_about, day(2026, 11, 29), { YoinSymbols.Sparkle }),
-    LibraryKindFilter(R.string.home_tip_library_kind_filter_title, R.string.home_tip_library_kind_filter, day(2026, 11, 29), { YoinSymbols.Album }),
     ClearRating(R.string.home_tip_clear_rating_title, R.string.home_tip_clear_rating, day(2026, 11, 29), { YoinSymbols.Delete }),
     AppleMusicSongNames(R.string.home_tip_apple_music_names_title, R.string.home_tip_apple_music_names, day(2026, 11, 23), { YoinSymbols.Translate }),
     NoteMentions(R.string.home_tip_note_mentions_title, R.string.home_tip_note_mentions, day(2026, 11, 23), { YoinSymbols.At }),
@@ -80,21 +89,20 @@ internal enum class HomeBubbleTip(
     MemorySearch(R.string.home_tip_memory_search_title, R.string.home_tip_memory_search, day(2026, 11, 20), { YoinSymbols.Search }),
     KeyboardShortcuts(R.string.home_tip_keyboard_shortcuts_title, R.string.home_tip_keyboard_shortcuts, day(2026, 11, 13), { YoinSymbols.Keyboard }),
     VolumeLeveling(R.string.home_tip_volume_leveling_title, R.string.home_tip_volume_leveling, day(2026, 11, 13), { YoinSymbols.VolumeUp }),
-    HomeScreenWidgets(R.string.home_tip_widgets_title, R.string.home_tip_widgets, day(2026, 11, 13), { YoinSymbols.Library }),
+    HomeScreenWidgets(R.string.home_tip_widgets_title, R.string.home_tip_widgets, day(2026, 12, 23), { YoinSymbols.Library }),
     LibraryRefresh(R.string.home_tip_library_refresh_title, R.string.home_tip_library_refresh, day(2026, 11, 13), { YoinSymbols.Refresh }),
-    MemoryLedger(R.string.home_tip_memory_ledger_title, R.string.home_tip_memory_ledger, day(2026, 11, 12), { YoinSymbols.Memory }),
+    MemoryLedger(R.string.home_tip_memory_ledger_title, R.string.home_tip_memory_ledger, day(2026, 12, 23), { YoinSymbols.Memory }),
     AiServices(R.string.home_tip_ai_services_title, R.string.home_tip_ai_services, day(2026, 11, 13), { YoinSymbols.Sparkle }),
-    Labs(R.string.home_tip_labs_title, R.string.home_tip_labs, day(2026, 11, 24), { YoinSymbols.Insights }),
+    Labs(R.string.home_tip_labs_title, R.string.home_tip_labs, day(2026, 12, 23), { YoinSymbols.Insights }),
     SpotifyElsewhere(R.string.home_tip_spotify_elsewhere_title, R.string.home_tip_spotify_elsewhere, day(2026, 11, 10), { YoinSymbols.MusicNote }),
-    SettingsRegrouped(R.string.home_tip_settings_regrouped_title, R.string.home_tip_settings_regrouped, day(2026, 11, 24), { YoinSymbols.Settings }),
-    ContinueOn(R.string.home_tip_continue_on_title, R.string.home_tip_continue_on, day(2026, 11, 8), { YoinSymbols.Tablet }, minSdk = ContinueOnWindows.API),
+    ContinueOn(R.string.home_tip_continue_on_title, R.string.home_tip_continue_on, day(2026, 12, 24), { YoinSymbols.Tablet }, minSdk = ContinueOnWindows.API),
     LyricHighlight(R.string.home_tip_lyric_highlight_title, R.string.home_tip_lyric_highlight, day(2026, 11, 24), { YoinSymbols.MusicNote }),
     ScreenCorners(R.string.home_tip_screen_corners_title, R.string.home_tip_screen_corners, day(2026, 11, 8), { YoinSymbols.Smartphone }),
     MemoriesAllAccounts(R.string.home_tip_memories_all_accounts_title, R.string.home_tip_memories_all_accounts, day(2026, 11, 8), { YoinSymbols.Memory }),
     SpotifySpeakers(R.string.home_tip_spotify_speakers_title, R.string.home_tip_spotify_speakers, day(2026, 11, 8), { YoinSymbols.Speaker }),
     AccountQuickSwitch(R.string.home_tip_account_quick_switch_title, R.string.home_tip_account_quick_switch, day(2026, 11, 6), { YoinSymbols.Person }),
     MiniPlayerMenu(R.string.home_tip_mini_player_menu_title, R.string.home_tip_mini_player_menu, day(2026, 11, 4), { YoinSymbols.PlayCircle }),
-    FocusCover(R.string.home_tip_focus_cover_title, R.string.home_tip_focus_cover, day(2026, 11, 3), { YoinSymbols.OpenInFull }),
+    FocusCover(R.string.home_tip_focus_cover_title, R.string.home_tip_focus_cover, day(2026, 12, 24), { YoinSymbols.OpenInFull }),
     Downloads(R.string.home_tip_downloads_title, R.string.home_tip_downloads, day(2026, 11, 4), { YoinSymbols.Download }),
     EditHome(
         R.string.home_tip_edit_home_title,
@@ -104,12 +112,11 @@ internal enum class HomeBubbleTip(
         oneColumnText = R.string.home_tip_edit_home_one_column,
     ),
     PullForMemories(R.string.home_tip_pull_memories_title, R.string.home_tip_pull_memories, day(2026, 10, 17), { YoinSymbols.Memory }),
-    CoverMenu(R.string.home_tip_cover_menu_title, R.string.home_tip_cover_menu, day(2026, 11, 4), { YoinSymbols.Album }),
+    CoverMenu(R.string.home_tip_cover_menu_title, R.string.home_tip_cover_menu, day(2026, 12, 23), { YoinSymbols.Album }),
     SongMenu(R.string.home_tip_song_menu_title, R.string.home_tip_song_menu, day(2026, 12, 3), { YoinSymbols.Queue }),
     PlayModes(R.string.home_tip_play_modes_title, R.string.home_tip_play_modes, day(2026, 10, 21), { YoinSymbols.Shuffle }),
     NoteMoments(R.string.home_tip_note_moments_title, R.string.home_tip_note_moments, day(2026, 10, 17), { YoinSymbols.EditNote }),
     LibrarySearch(R.string.home_tip_library_search_title, R.string.home_tip_library_search, day(2026, 10, 17), { YoinSymbols.Search }),
-    KeepScreenOn(R.string.home_tip_keep_screen_on_title, R.string.home_tip_keep_screen_on, day(2026, 10, 17), { YoinSymbols.LightMode }),
     ScrollEdge(R.string.home_tip_scroll_edge_title, R.string.home_tip_scroll_edge, day(2026, 10, 17), { YoinSymbols.Settings }),
     Name(R.string.home_tip_name_title, R.string.home_tip_name, day(2026, 10, 17), { YoinSymbols.Sparkle }),
     ;

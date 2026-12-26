@@ -5,6 +5,8 @@
   语义分层：
     - 备份：`yoin-database.db`（评分 / 专辑评分 / 笔记 / 播放历史 /
       Memory 候选池 / external_mappings / profile 元数据）
+    - 备份：`yoin_library_pins.xml`（资料库置顶，SharedPrefsLibraryPinStore）：用户
+      自己摆的，键里的 profile id 跟着数据库一起恢复
     - 不备份：所有凭据 —— 走 `noBackupFilesDir`（Android 自动排除）
         * profile_credentials/*.bin — Subsonic / Spotify 凭据
         * neodb/token.bin — NeoDB access token（v12 后从 Room 迁出）
@@ -37,6 +39,7 @@
 
         <!-- 当前账号 id（yoin_profiles.xml，ProfileActiveIdStore）随 Profile 行一起保留，作为重连引导的线索；凭据文件不会被打进 -->
         <include domain="sharedpref" path="yoin_profiles.xml" />
+        <include domain="sharedpref" path="yoin_library_pins.xml" />
         <exclude domain="database" path="yoin-database-journal" />
     </cloud-backup>
 
@@ -45,6 +48,7 @@
         <include domain="database" path="yoin-database-shm" />
         <include domain="database" path="yoin-database-wal" />
         <include domain="sharedpref" path="yoin_profiles.xml" />
+        <include domain="sharedpref" path="yoin_library_pins.xml" />
         <exclude domain="database" path="yoin-database-journal" />
     </device-transfer>
 </data-extraction-rules>

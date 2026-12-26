@@ -28,7 +28,8 @@
 | `Widget` | **`微件`** | 产品与 Android 标准词；说明 HarmonyOS 桌面入口时可注明「服务卡片」，iOS/macOS 可注明「小组件」 |
 | `Continue playing`（微件） | **`继续播放`** | 桌面微件名（原「播放」，方案里一度叫「接着听」，2026-11-29 owner 改）；副标题「从「专辑或歌单」继续播放」。首页区段 `Jump Back In` 仍是「接着听」 |
 | `See what others say` / `What others say` | **`看看别人怎么说`** / **`别人怎么说`** | 专辑页、Memories 查看 NeoDB 众人评价的入口叫「看看别人怎么说」（Android 2026-12-19 owner 改）；页面标题为 `NeoDB 上别人怎么说` |
-| `Explicit`（歌曲 / 专辑的 E 标） | **`含不雅内容`** | 只用于 E 标的读屏文字（`cmp_explicit_badge_cd`）；标本身就是字母 E，不翻译。2026-11-25 Claude 暂拟，2026-11-26 owner 认可 |
+| `Explicit`（歌曲 / 专辑的 E 标） | **`含不雅内容`** | 只用于 E 标的读屏文字（`explicit_badge_cd`，在 `ui/components/src/sharedRes`）；标本身就是字母 E，不翻译。2026-11-25 Claude 暂拟，2026-11-26 owner 认可 |
+| `Blend`（Yoin 自己的混合列表） | **`拼配`** | 跨音源拼成的列表（YOI-137；2026-12-23 owner 定名，原来中文里也写 Blend）：资料库 chip、新建里的选项、「加入拼配」「新建拼配」「播放自拼配」，实验室里叫「Yoin 拼配」。前后不加空格。Spotify 自己的 Blend 歌单是专有名词，保留英文 |
 | `Made For You` | **`为你推荐`** | Spotify（daylist / Daily Mix / Blend 等）与 Apple Music 个人混合歌单首页区段 |
 | `Online AI` | **`在线 AI`** | `设置 › 功能 › 在线 AI`（涵盖 Gemini、DeepSeek、千问、自定义服务与外部搜索） |
 | `China Direct` | **`中国直连`** | 在中国大陆无需代理即可使用的服务（自建服务器、QQ/网易云歌词、DeepSeek、千问、HarmonyOS 等） |

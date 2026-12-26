@@ -162,6 +162,8 @@ data class LyricsSearchState(
     val applyingCandidateKey: String? = null,
     val providers: List<LyricsSearchProviderUi> = emptyList(),
     val errorMessage: UiText? = null,
+    /** [errorMessage] is the search's own, which can be tried again. */
+    val searchFailed: Boolean = false,
     /** The lyrics on screen are the user's own pick, so the list offers the way back to the original. */
     val canRestoreOriginal: Boolean = false,
     /** Where the lyrics on screen come from; not always one of [providers] (a server's own lyrics). */
@@ -179,7 +181,7 @@ data class LyricsSearchState(
 data class LyricsSearchProviderUi(
     val providerName: String,
     val results: List<LyricsSearchResultUi> = emptyList(),
-    val errorMessage: String? = null,
+    val errorMessage: UiText? = null,
 )
 
 data class LyricsSearchResultUi(

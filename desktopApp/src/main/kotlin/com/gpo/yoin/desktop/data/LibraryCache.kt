@@ -85,6 +85,12 @@ class LibraryCache(private val dir: Path?, private val clock: () -> Long = Syste
         }.also { albumsCache[accountId] = it }
     }
 
+    /** Drops [accountId]'s list from memory (signed in again: its URLs are the last sign-in's); the snapshot has none. */
+    fun dropMemory(accountId: String) {
+        memory.remove(accountId)
+        albumsCache.remove(accountId)
+    }
+
     /** Forgets [accountId]'s list (sign-out). */
     fun forget(accountId: String) {
         memory.remove(accountId)

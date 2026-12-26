@@ -15,7 +15,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -52,7 +54,7 @@ import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
 import com.gpo.yoin.desktop.player.PlayMode
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import com.gpo.yoin.shared.data.TrackRatingScale
@@ -71,6 +73,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -603,6 +606,39 @@ class BottomBarUiTest {
             onNodeWithTag(BarTags.REPEAT).assertContentDescriptionContains("Repeat off")
             assertEquals("REPEAT_OFF", sc.app.store.data.value.settings.playMode, "kept in settings")
         }
+    }
+
+    /** Repeat off draws the phone's line through the loop, in the resting colour; all and one have none. */
+    @Test
+    fun repeatOffStrikesTheRepeatKeyThrough() {
+        for (dark in listOf(true, false)) {
+            val sc = scene(rating = 9.2f)
+            run(1000) {
+                setContent { Harness(sc.app, 1000, dark) }
+                frames(1200)
+                assertFalse(struck(), "repeat all: no line")
+                onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+                frames(600)
+                assertFalse(struck(), "repeat one: no line")
+                onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+                onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(Offset(1f, 1f)) }
+                frames(600)
+                assertEquals(PlayMode.REPEAT_OFF, sc.app.playback.value.playMode)
+                assertTrue(struck(), "repeat off: struck through")
+                onNodeWithTag(BarTags.REPEAT).assertContentDescriptionContains("Repeat off")
+                shoot("bar-repeat-off-${if (dark) "dark" else "light"}-1000")
+                onNodeWithTag(BarTags.REPEAT).performMouseInput { click(center) }
+                frames(600)
+                assertFalse(struck(), "back to repeat all: the line is gone")
+            }
+        }
+    }
+
+    /** Ink 3 dp down and right of the repeat key's centre: inside the loop, only the line is there. */
+    private fun DesktopComposeUiTest.struck(): Boolean {
+        val px = onNodeWithTag(BarTags.REPEAT).captureToImage().toPixelMap()
+        val at = (px.width * (0.5f + 3f / 32f)).toInt()
+        return abs(px[at, at].luminance() - px[px.width / 2, 2].luminance()) > 0.1f
     }
 
     private companion object {

@@ -43,7 +43,7 @@ import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
 import com.gpo.yoin.desktop.ported.component.LyricsTags
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import com.gpo.yoin.shared.data.lyrics.LrcParser
@@ -66,6 +66,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.StandardTestDispatcher
 
 /**
  * The lyric tools in the real composables with the mouse, light and dark, PNGs to -Pyoin.shots: the tool pill at the
@@ -405,9 +406,13 @@ class LyricToolsUiTest {
         }
     }
 
-    /** Runs [content] in the theme with the popup layer over it, then [steps]; one window per call. */
+    /**
+     * Runs [content] in the theme with the popup layer over it, then [steps]; one window per call. Compose's coroutines
+     * run on the test's thread, as they do on the app's UI thread: unconfined, a provider's answer wrote its state from
+     * Dispatchers.IO in the middle of a frame, and Find lyrics stayed on "No lyrics found.".
+     */
     private fun run(app: com.gpo.yoin.desktop.app.YoinApp, dark: Boolean, padded: Boolean = true, content: @Composable () -> Unit, steps: (Ui) -> Unit) =
-        runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+        runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt(), effectContext = StandardTestDispatcher()) {
             mainClock.autoAdvance = false
             setContent { Harness(app, dark, padded, content) }
             val ui = Ui(this, shots).also { it.app = app }

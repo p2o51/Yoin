@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 /**
  * Single-line text that scrolls when it doesn't fit, with soft fades at its clip edges.
  * [running] = false holds an overflowing line at its start until its page has settled.
+ * [fillWidth] = false takes only the width of a line that fits, for a caller that centres it.
  */
 @Composable
 internal fun MarqueeText(
@@ -44,7 +45,8 @@ internal fun MarqueeText(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
-    running: Boolean = true
+    running: Boolean = true,
+    fillWidth: Boolean = true,
 ) {
     // Keep the fade's initial phase and basicMarquee's offset together, including replacements
     // with the same measured width. Color changes alone must not restart a playing title.
@@ -58,7 +60,7 @@ internal fun MarqueeText(
             softWrap = false,
             overflow = TextOverflow.Clip,
             modifier = modifier
-                .fillMaxWidth()
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .fadingMarquee(
                     iterations = if (running) Int.MAX_VALUE else 0,
                     repeatDelayMillis = 1800,

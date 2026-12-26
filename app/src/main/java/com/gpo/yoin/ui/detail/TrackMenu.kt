@@ -10,8 +10,10 @@ import androidx.compose.ui.platform.testTag
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.RatingSlider
+import com.gpo.yoin.ui.component.hidePaced
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.nowplaying.PlayingFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -126,6 +128,13 @@ class TrackMenuHost(
      * there the row opens the album ([onGoToAlbum]) with a [ScrapbookFocusRequest].
      */
     val onViewInScrapbook: ((songId: String) -> Unit)? = null,
+    /**
+     * The song is of an account that isn't in use (an Inbox entry's version there): only what needs no account in use
+     * is offered, sharing it and opening it in its own app.
+     */
+    val otherAccount: Boolean = false,
+    /** The song is an Inbox entry already: no row to put it there. */
+    val inInbox: Boolean = false,
 ) {
     /** This host on an album page whose Scrapbook can show [songId] in place. */
     fun withViewInScrapbook(view: (songId: String) -> Unit): TrackMenuHost = TrackMenuHost(
@@ -136,6 +145,21 @@ class TrackMenuHost(
         onGoToAlbum = onGoToAlbum,
         onGoToArtist = onGoToArtist,
         onViewInScrapbook = view,
+        otherAccount = otherAccount,
+        inInbox = inInbox,
+    )
+
+    /** This host for [track] alone: a card that has the song itself (Home's). */
+    fun withTrack(track: Track): TrackMenuHost = TrackMenuHost(
+        container = container,
+        trackFor = { id -> track.takeIf { it.id.toString() == id } },
+        onMessage = onMessage,
+        onAddToPlaylist = onAddToPlaylist,
+        onGoToAlbum = onGoToAlbum,
+        onGoToArtist = onGoToArtist,
+        onViewInScrapbook = onViewInScrapbook,
+        otherAccount = otherAccount,
+        inInbox = inInbox,
     )
 }
 
@@ -199,9 +223,14 @@ internal fun TrackMenuSheet(
     onDismissRequest: () -> Unit,
     host: TrackMenuHost,
     nowPlaying: Boolean = false,
+    // The Now Playing cover's: the format as it plays, in place of the file's own.
+    playing: PlayingFormat? = null,
     // The playlist page's own: takes this row's entry out of its playlist. Null leaves the row out.
     onRemoveFromPlaylist: (() -> Unit)? = null,
     playerSection: (@Composable () -> Unit)? = null,
+    // A Home card's own rows (YOI-163): a group right under the song, and one at the end.
+    firstRows: List<TrackMenuRow> = emptyList(),
+    lastRows: List<TrackMenuRow> = emptyList(),
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -213,7 +242,7 @@ internal fun TrackMenuSheet(
     // Its album and artist: the song's own, or asked of its service (Apple Music's playlist, library and
     // search songs come without them) so "Go to album / artist" are there for them too.
     val links by produceState(track?.let { SongLinks(it.albumId, it.artistId) }, track) {
-        if (track != null && (track.albumId == null || track.artistId == null)) value = repository.songLinks(track)
+        if (track != null && !host.otherAccount && (track.albumId == null || track.artistId == null)) value = repository.songLinks(track)
     }
     val albumId = links?.albumId
     val link = rememberDetailWebLink(host.container, WebLinkKind.Track, songId)
@@ -223,11 +252,11 @@ internal fun TrackMenuSheet(
         provider = MediaId.parseOrNull(songId)?.provider,
         tracks = { listOfNotNull(track) },
         onMessage = host.onMessage,
-        onAddToPlaylist = host.onAddToPlaylist,
-        queueAvailable = !nowPlaying && track != null && !track.isUnplayableAppleImport,
+        onAddToPlaylist = host.onAddToPlaylist.takeUnless { host.otherAccount },
+        queueAvailable = !nowPlaying && !host.otherAccount && track != null && !track.isUnplayableAppleImport,
     )
     val close: () -> Unit = {
-        scope.launch { sheetState.hide() }.invokeOnCompletion {
+        scope.launch { sheetState.hidePaced() }.invokeOnCompletion {
             if (!sheetState.isVisible) onDismissRequest()
         }
     }
@@ -255,7 +284,7 @@ internal fun TrackMenuSheet(
         tracks = { listOfNotNull(track) },
         onMessage = host.onMessage,
     )?.takeUnless { toggle ->
-        toggle.status == OfflineStatus.None && offlineLibrary.isDownloaded(songId)
+        host.otherAccount || toggle.status == OfflineStatus.None && offlineLibrary.isDownloaded(songId)
     }
 
     // Favorite: the heart as Yoin resolves it (a write in flight, what the
@@ -263,7 +292,7 @@ internal fun TrackMenuSheet(
     // read with), as Now Playing reads it. A tap shows its state at once
     // ([pendingFavorite]) until the resolved state catches up, and drops it if
     // the service refuses. The write outlives the sheet.
-    val canFavorite = track != null && track.id.rawId.isNotBlank() &&
+    val canFavorite = track != null && !host.otherAccount && track.id.rawId.isNotBlank() &&
         Capability.FAVORITES in repository.currentCapabilities()
     val resolvedFavorite by remember(track) {
         track?.let { song -> repository.observeFavoriteState(song).map { it.isStarred } } ?: flowOf(false)
@@ -293,8 +322,8 @@ internal fun TrackMenuSheet(
     // The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live. It
     // starts at nothing so the row is there as the sheet rises; the counts and the fill arrive on their springs.
     val record by remember(track) {
-        track?.takeIf { it.id.rawId.isNotBlank() }?.let { song -> trackMenuRecordCounts(host.container, song) } ?: flowOf(null)
-    }.collectAsState(initial = track?.takeIf { it.id.rawId.isNotBlank() }?.let { TrackMenuRecordCounts() })
+        track?.takeIf { !host.otherAccount && it.id.rawId.isNotBlank() }?.let { song -> trackMenuRecordCounts(host.container, song) } ?: flowOf(null)
+    }.collectAsState(initial = track?.takeIf { !host.otherAccount && it.id.rawId.isNotBlank() }?.let { TrackMenuRecordCounts() })
     // The song's cards on its album's second page: in place on the album page, or the album opened at page 2
     // from anywhere else. Was the "View in Scrapbook" row; now the note button at the record row's end.
     val viewInScrapbook = host.onViewInScrapbook
@@ -392,7 +421,8 @@ internal fun TrackMenuSheet(
     }
     val blendEnabled by host.container.blendLabsStore.enabled.collectAsState()
     val addToBlendRow = track?.takeIf {
-        !it.title.isNullOrBlank() &&
+        !host.otherAccount &&
+            !it.title.isNullOrBlank() &&
             it.id.rawId.isNotBlank() &&
             canAddToBlend(blendEnabled, it.id.provider)
     }?.let { song ->
@@ -410,19 +440,19 @@ internal fun TrackMenuSheet(
         addToBlendRow,
         offline?.let { TrackMenuRow(it.label, it.icon, onClick = it.onClick) },
         // 加入收件箱 (YOI-63): the song as the sheet has it, into the Inbox (a notice says so, with Undo).
-        track?.takeIf { !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->
+        track?.takeIf { !host.inInbox && !it.title.isNullOrBlank() && it.id.rawId.isNotBlank() }?.let { song ->
             TrackMenuRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) { host.container.inboxQuickAdd.song(song) }
         },
     )
     val goRows = listOfNotNull(
-        host.onGoToAlbum?.let { go ->
+        host.onGoToAlbum?.takeUnless { host.otherAccount }?.let { go ->
             albumId?.let { id ->
                 TrackMenuRow(stringResource(R.string.track_menu_go_to_album), YoinSymbols.Album) { go(id.toString()) }
             }
         },
         *goToArtistRows(
             track?.let { song -> if (song.artistId == null) song.copy(artistId = links?.artistId) else song },
-            host.onGoToArtist,
+            host.onGoToArtist.takeUnless { host.otherAccount },
         ).toTypedArray(),
         menu.onOpenIn?.let { open -> menu.openInLabel?.let { TrackMenuRow(it, YoinSymbols.Launch, onClick = open) } },
     )
@@ -446,6 +476,7 @@ internal fun TrackMenuSheet(
         TrackMenuSheetBody(
             track = track,
             coverUrl = coverUrl,
+            playing = playing,
             record = recordRow,
             quickActions = quickActions,
             onQuickActionClick = { action ->
@@ -458,7 +489,8 @@ internal fun TrackMenuSheet(
                     close()
                 }
             },
-            groups = listOf(folded + playlistRows, goRows, editRows),
+            firstRows = firstRows,
+            groups = listOf(folded + playlistRows, goRows, editRows, lastRows),
             onRowClick = { row ->
                 haptics.performContextClick()
                 row.onClick()
@@ -490,23 +522,12 @@ internal fun TrackMenuSheetBody(
     // Tips' demo phone names a row for its touch dot; the app passes none.
     rowModifier: (TrackMenuRow) -> Modifier = { Modifier },
     record: TrackMenuRecord? = null,
+    playing: PlayingFormat? = null,
+    // Above the record and the quick row: what the sheet was opened for (a lyric card's line).
+    firstRows: List<TrackMenuRow> = emptyList(),
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            // The sheets' one top edge (SheetScrollEdge.kt): rows sink under the tide line, never cut flat.
-            .sheetScrollEdge(scrollState)
-            .verticalScroll(scrollState)
-            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(TrackMenuGroupGap),
-    ) {
-        TrackMenuHeader(track = track, coverUrl = coverUrl)
-        record?.let { TrackMenuRecordRow(it) }
-        if (quickActions.isNotEmpty()) {
-            TrackMenuQuickRow(actions = quickActions, onClick = onQuickActionClick)
-        }
-        for (rows in groups) {
-            if (rows.isEmpty()) continue
+    val group: @Composable (List<TrackMenuRow>) -> Unit = { rows ->
+        if (rows.isNotEmpty()) {
             TrackMenuGroup(count = rows.size) { index, shape ->
                 val row = rows[index]
                 TrackMenuRowItem(
@@ -518,13 +539,30 @@ internal fun TrackMenuSheetBody(
                 )
             }
         }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            // The sheets' one top edge (SheetScrollEdge.kt): rows sink under the tide line, never cut flat.
+            .sheetScrollEdge(scrollState)
+            .verticalScroll(scrollState)
+            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(TrackMenuGroupGap),
+    ) {
+        TrackMenuHeader(track = track, coverUrl = coverUrl, playing = playing)
+        group(firstRows)
+        record?.let { TrackMenuRecordRow(it) }
+        if (quickActions.isNotEmpty()) {
+            TrackMenuQuickRow(actions = quickActions, onClick = onQuickActionClick)
+        }
+        groups.forEach { rows -> group(rows) }
         playerSection?.invoke()
     }
 }
 
 /** The song the sheet is about: its cover, its title and artist. */
 @Composable
-private fun TrackMenuHeader(track: Track?, coverUrl: String?) {
+private fun TrackMenuHeader(track: Track?, coverUrl: String?, playing: PlayingFormat? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -557,9 +595,12 @@ private fun TrackMenuHeader(track: Track?, coverUrl: String?) {
                     running = running,
                 )
             }
-            // The file's own format (Subsonic); what is playing shows on Now Playing.
+            // The file's own format (Subsonic). From the Now Playing cover, the format as it plays instead (a
+            // transcode, Spatial): its tags beside the artist only stand for a moment after the player opens.
             AudioFormatTagRow(
-                tags = audioFormatTags(track?.audioFormat),
+                tags = playing?.tags ?: audioFormatTags(track?.audioFormat),
+                transcodedFrom = playing?.transcodedFrom,
+                accentTag = if (playing?.spatialized == true) stringResource(R.string.np_format_spatial) else null,
                 modifier = Modifier.padding(top = 4.dp),
             )
         }

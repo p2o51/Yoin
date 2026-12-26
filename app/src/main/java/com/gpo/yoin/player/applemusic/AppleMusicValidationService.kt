@@ -13,7 +13,7 @@ import com.gpo.yoin.MainActivity
 import com.gpo.yoin.R
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
-import com.gpo.yoin.symbols.R as SymbolsR
+import com.gpo.yoin.ui.core.R as SymbolsR
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

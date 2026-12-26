@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.first
 
 /** A way into the Inbox opened from outside the sheet: the Inbox widget's three keys (YOI-63, YOI-146). */
 enum class InboxLaunch {
-    /** 图像: the sheet open and the camera up (a photo read for a code, then kept). */
+    /** 图像: the panel open on its viewfinder. */
     Camera,
 
     /** 听歌识曲: the sheet straight into listening (or the microphone's rationale). */
@@ -65,8 +65,8 @@ class InboxLaunches {
 /**
  * Library's Inbox taking the widget's launch: the Inbox chip on ([onShowInbox]), then — with Yoin resumed and its
  * window focused, so the clipboard can be read (Android lets only the app in focus read it) — the sheet opened on
- * that way in. Text reads the clipboard here, once, as the sheet's own 粘贴 does on its tap; Camera opens the camera
- * app over the sheet ([onTakePhoto]).
+ * that way in. Text reads the clipboard here, once, as the sheet's own 粘贴 does on its tap; Camera opens the
+ * viewfinder in it ([onTakePhoto]).
  */
 @Composable
 internal fun TakeInboxLaunch(viewModel: InboxViewModel, onShowInbox: () -> Unit, onTakePhoto: () -> Unit) {

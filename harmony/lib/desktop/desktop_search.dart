@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../library/library_search.dart';
+import '../library/library_search_view.dart' show LibrarySearchFieldLoader;
 import '../theme/tokens.dart';
 import 'desktop_strings.dart';
 
@@ -128,6 +129,8 @@ class _DesktopSearchFieldState extends ConsumerState<DesktopSearchField> {
     ref.listen(librarySearchProvider.select((s) => s.linkRewrite), (previous, rewrite) {
       if (rewrite != null && rewrite.serial != previous?.serial) widget.focusNode.unfocus();
     });
+    // Null: nothing typed, so no room for it.
+    final searching = ref.watch(librarySearchProvider.select((s) => s.query.trim().isEmpty ? null : s.isSearching));
     final strings = DesktopStrings.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -179,6 +182,11 @@ class _DesktopSearchFieldState extends ConsumerState<DesktopSearchField> {
                       ),
                     ),
                   ),
+                  // The results under it are the last words' until these have theirs: the field says it is asking.
+                  if (searching != null) ...[
+                    const SizedBox(width: DesktopShellTokens.searchIconGap),
+                    LibrarySearchFieldLoader(searching: searching),
+                  ],
                   if (!focused && _text.text.isEmpty) ...[
                     const SizedBox(width: DesktopShellTokens.searchIconGap),
                     const DesktopKeyCap('Ctrl'),

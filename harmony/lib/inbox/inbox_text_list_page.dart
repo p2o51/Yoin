@@ -15,6 +15,7 @@ import '../data/inbox/inbox_models.dart';
 import '../data/inbox/inbox_providers.dart';
 import '../data/inbox/text_song_list.dart';
 import '../playback/playback_controller.dart';
+import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'inbox_strings.dart';
 
@@ -94,7 +95,7 @@ class _InboxTextListPageState extends ConsumerState<InboxTextListPage> {
     final strings = InboxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    return Scaffold(
+    return PushedPageGround(color: colors.surface, child: Scaffold(
       appBar: AppBar(
         title: Text(strings.textListTitle),
         actions: [
@@ -146,6 +147,6 @@ class _InboxTextListPageState extends ConsumerState<InboxTextListPage> {
         icon: const Icon(YoinSymbols.watchLater),
         label: Text(strings.textListSave(_count)),
       ),
-    );
+    ),);
   }
 }

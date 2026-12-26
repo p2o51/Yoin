@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.ui.graphics.Color
 import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
@@ -149,6 +150,10 @@ private val SpineCreditKeys = listOf(
     SongAboutEntry.CANON_PRODUCER,
 )
 
+/** The facts without the file's own (format, depth, rates): Focus leaves those out. */
+internal fun SpineSourceFacts.withoutQuality(): SpineSourceFacts =
+    copy(format = null, bitDepth = null, samplingRateHz = null, bitRateKbps = null)
+
 /** The labels the spine needs, so the item list stays a pure function. */
 internal interface SpineLabels {
     fun about(entryKey: String): String
@@ -294,6 +299,8 @@ internal fun NowPlayingSpine(
     DisposableEffect(Unit) { onDispose { report(null) } }
     var dragging by remember { mutableStateOf(false) }
     val drag = remember { Animatable(0f) }
+    val inkSpot = rememberInkSpot()
+    val restingInk = rememberRestingInk(inkSpot, MaterialTheme.colorScheme.onSurfaceVariant)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val stepPx = with(density) { SpineSwipeStep.toPx() }
@@ -308,6 +315,7 @@ internal fun NowPlayingSpine(
     }
     Box(
         modifier = modifier
+            .inkSpot(inkSpot, LocalRestingInk.current)
             .clipToBounds()
             .pointerInput(songKey, items.size) {
                 var travel = 0f
@@ -353,6 +361,7 @@ internal fun NowPlayingSpine(
         ) { frame ->
             SpineLine(
                 item = frame.item,
+                restingInk = restingInk,
                 length = length,
                 pan = !reduced,
                 bandLines = bandLines,
@@ -385,14 +394,16 @@ internal fun spineFit(
  * onto as many lines as the band holds ([bandLines]), else pans along its one line.
  */
 @Composable
-private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, bandLines: Int, onPanMs: (Long) -> Unit) {
+private fun SpineLine(item: SpineItem, restingInk: Color, length: Dp, pan: Boolean, bandLines: Int, onPanMs: (Long) -> Unit) {
     val density = LocalDensity.current
     val lengthPx = with(density) { (length - SpineFadeEdge * 2).toPx() }
     // over Focus's pool the pool's own tone, continuous with the stage like the title's (YOI-47)
-    val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+    val ink = rememberFocusTextColor(restingInk, dim = true)
+    // (over the pool the label takes the ink whole: a dark cover's foot leaves small type no room to stand back)
+    val quiet = 0.6f + 0.4f * focusTextShown()
     fun fact(separator: String) = buildAnnotatedString {
         if (item.label.isNotEmpty()) {
-            withStyle(SpanStyle(color = ink.copy(alpha = 0.6f), fontWeight = FontWeight.Normal)) {
+            withStyle(SpanStyle(color = ink.copy(alpha = quiet), fontWeight = FontWeight.Normal)) {
                 append(item.label)
             }
             append(separator)

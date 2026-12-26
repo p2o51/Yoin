@@ -50,13 +50,12 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true),
             )
         } + (0..10).flatMap { k ->
-            val sec = k * 0.05
-            val e = (1f - (sec / FocusExitSec).toFloat()).coerceAtLeast(0f)
+            val e = 1f - k / 10f
             listOf(
-                Scene("stvincent", true, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
-                Scene("stvincent", false, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
-                Scene("stvincent", true, owner, 11.2, "exit-square-%.2f".format(sec), e = e, w = 673f, h = 800f, outward = true),
-                Scene("stvincent", true, owner, 11.2, "exit-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-phone-%.1f".format(e), e = e, outward = true),
+                Scene("stvincent", false, owner, 11.2, "exit-phone-%.1f".format(e), e = e, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-square-%.1f".format(e), e = e, w = 673f, h = 800f, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-wide-%.1f".format(e), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
             )
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)
@@ -233,8 +232,8 @@ class FocusInkRenderDumpTest {
         return if (cjk) {
             Font(if (bold) "PingFang SC Semibold" else "PingFang SC", Font.PLAIN, 1).deriveFont(sizePx)
         } else {
-            val current = System.getenv("FOCUS_INK_FONT_CURRENT") ?: "src/main/res/font/google_sans_flex_600.ttf"
-            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) current else "src/main/res/font/google_sans_flex_400.ttf")).deriveFont(sizePx)
+            val current = System.getenv("FOCUS_INK_FONT_CURRENT") ?: "../ui/core/src/sharedRes/font/google_sans_flex_600.ttf"
+            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) current else "../ui/core/src/sharedRes/font/google_sans_flex_400.ttf")).deriveFont(sizePx)
         }
     }
 
@@ -411,10 +410,9 @@ class FocusInkRenderDumpTest {
                     base.take(2) + FocusStir(coverNow[0] + coverNow[2] / 2f, coverNow[1] + coverNow[3] * 0.97f, coverNow[2] * 0.45f, 74f, 1.2f * en.stir, sstep(0.35, 1.40, en.tau.toDouble()).toFloat(), 7.7f)
                 }
             },
-            poolMix = 1f, poolScale = poolPx / density, layout = layout,
+            poolMix = 1f, poolScale = poolPx / density, layout = layout, sides = focusTravellingSides(coverNow, rest, coverFull, s.w, en.melt),
             entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = coverFull,
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
-            controlsShown = s.controlsShown,
             interactions = ixx, advDt = 0.05f, flowK = fk,
             like = if (s.interact == "like" || s.interact == "likeStill") {
                 floatArrayOf(likeAt[0], likeAt[1], s.at.toFloat(), if (s.interact == "likeStill") 1f else 0f)

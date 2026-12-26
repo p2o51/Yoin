@@ -27,12 +27,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.desktop.ported.component.LetterCoverFace
-import com.gpo.yoin.desktop.ported.component.rememberLetterCoverColors
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.shared.library.YoinMonogram
 import com.gpo.yoin.shared.palette.Palette
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.CoverSeedColorCount
+import com.gpo.yoin.ui.component.ExpressiveBackdropColors
+import com.gpo.yoin.ui.component.LetterCoverFace
+import com.gpo.yoin.ui.component.coverSeedSwatch
+import com.gpo.yoin.ui.component.readBackdropColors
+import com.gpo.yoin.ui.component.rememberLetterCoverColors
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -61,8 +65,8 @@ import org.jetbrains.skia.Surface
 
 /**
  * Cover art for the desktop app: fetched over HTTP, decoded and scaled once per (url, size bucket) with Skia,
- * kept in an LRU bounded by pixel memory ([MAX_PIXEL_BYTES]), plus each cover's palette seed (the same Palette pass
- * and swatch order as Android's CoverSeedExtractor). The fetched bytes also go to a disk cache
+ * kept in an LRU bounded by pixel memory ([MAX_PIXEL_BYTES]), plus each cover's palette seed and backdrop colours
+ * (:ui:core's rules, as on Android). The fetched bytes also go to a disk cache
  * (`~/Library/Caches/Yoin Desktop/covers`, [useDiskCache]) so a large library's grid doesn't fetch every cover again
  * each launch; its files are named by a hash of the URL without Subsonic's auth parameters, and it is trimmed to
  * [MAX_DISK_BYTES], least recently used first.
@@ -118,11 +122,15 @@ object CoverImages {
     private val encoded = object : LinkedHashMap<String, ByteArray>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 160
     }
-    private val seeds = HashMap<String, Int?>()
+
+    /** What a cover's pixels said: its seed, and the colours of the surface behind it. Both null for a cover without a colour. */
+    private class CoverColors(val seed: Int?, val backdrop: ExpressiveBackdropColors?)
+
+    private val seeds = HashMap<String, CoverColors>()
 
     private val inFlightBytes = HashMap<String, Deferred<ByteArray?>>()
     private val inFlightDecode = HashMap<CacheKey, Deferred<ImageBitmap?>>()
-    private val inFlightSeed = HashMap<String, Deferred<Int?>>()
+    private val inFlightSeed = HashMap<String, Deferred<CoverColors>>()
 
     @Volatile
     private var diskDir: java.nio.file.Path? = null
@@ -201,7 +209,10 @@ object CoverImages {
     fun hasSeed(url: String): Boolean = synchronized(seeds) { seeds.containsKey(url) }
 
     /** The cached palette seed for [url], or null if not yet computed or absent. */
-    fun cachedSeed(url: String): Int? = synchronized(seeds) { seeds[url] }
+    fun cachedSeed(url: String): Int? = synchronized(seeds) { seeds[url]?.seed }
+
+    /** The backdrop colours already read off [url]'s cover, or null. */
+    fun cachedBackdrop(url: String): ExpressiveBackdropColors? = synchronized(seeds) { seeds[url]?.backdrop }
 
     private fun rememberBitmap(k: CacheKey, bmp: ImageBitmap) = synchronized(bitmaps) {
         bitmaps.put(k, bmp)?.let { pixelBytes -= it.width.toLong() * it.height * 4 }
@@ -245,21 +256,28 @@ object CoverImages {
     }
 
     /** The cover's colour (vivid, else dominant, else muted swatch), or null. */
-    suspend fun seed(url: String): Int? {
-        synchronized(seeds) { if (seeds.containsKey(url)) return seeds[url] }
+    suspend fun seed(url: String): Int? = colors(url).seed
+
+    /** The colours of the surface behind the cover, or null when it has none. */
+    suspend fun backdrop(url: String): ExpressiveBackdropColors? = colors(url).backdrop
+
+    private suspend fun colors(url: String): CoverColors {
+        synchronized(seeds) { seeds[url]?.let { return it } }
         val deferred = synchronized(inFlightSeed) {
-            synchronized(seeds) { if (seeds.containsKey(url)) return seeds[url] }
+            synchronized(seeds) { seeds[url]?.let { return it } }
             inFlightSeed[url]?.let { return@synchronized it }
             val d = cacheScope.async(Dispatchers.Default, start = CoroutineStart.LAZY) {
                 val small = load(url, 128)
-                val seed = small?.let { bmp ->
+                val read = small?.let { bmp ->
                     val px = IntArray(bmp.width * bmp.height)
                     bmp.readPixels(px, 0, 0, bmp.width, bmp.height)
-                    val p = Palette.generate(px, 16)
-                    (p.vibrantSwatch ?: p.dominantSwatch ?: p.mutedSwatch)?.rgb
-                }
-                synchronized(seeds) { seeds[url] = seed }
-                seed
+                    CoverColors(
+                        seed = coverSeedSwatch(Palette.generate(px, CoverSeedColorCount))?.rgb,
+                        backdrop = readBackdropColors { count, filters -> Palette.generate(px, count, filters) },
+                    )
+                } ?: CoverColors(null, null)
+                synchronized(seeds) { seeds[url] = read }
+                read
             }
             inFlightSeed[url] = d
             d.invokeOnCompletion { synchronized(inFlightSeed) { if (inFlightSeed[url] === d) inFlightSeed.remove(url) } }

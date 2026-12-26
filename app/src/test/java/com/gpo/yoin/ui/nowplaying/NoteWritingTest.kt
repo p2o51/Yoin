@@ -8,6 +8,7 @@ import com.gpo.yoin.ui.component.NoteDraft
 import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -160,6 +161,8 @@ class NoteWritingTest {
         val rows = noteRows(visible, NoteSortMode.Timeline, deleted = middle)
 
         assertEquals(listOf("early", "deleted:middle", "late", "legacy"), rows.keys())
+        // A row of its own, so that the list fades one out and the other in.
+        assertNotEquals(NoteRow.Line(middle).key, rows[1].key)
     }
 
     @Test

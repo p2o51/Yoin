@@ -296,5 +296,28 @@ void main() {
       expect(ledger.recency, isEmpty);
       expect(ledger.owner, ShellBackOwner.none);
     });
+
+    test('should_keepTheNewWindowsAnswers_when_theOldOneUnbindsAfterIt', () {
+      final before = Object(), after = Object();
+      final ledger = ShellBackLedger()
+        ..bindNowPlaying(by: before, open: () => false, isPanel: () => false)
+        ..bindNowPlaying(by: after, open: () => true, isPanel: () => false)
+        ..unbindNowPlaying(before);
+      expect(ledger.owner, ShellBackOwner.nowPlaying);
+      ledger.unbindNowPlaying(after);
+      expect(ledger.owner, ShellBackOwner.none);
+
+      ledger
+        ..bindShell(by: before, homeSelected: () => true, memoriesOpen: () => false, detailColumnOpen: () => false)
+        ..bindShell(by: after, homeSelected: () => true, memoriesOpen: () => true, detailColumnOpen: () => false)
+        ..unbindShell(before);
+      expect(ledger.owner, ShellBackOwner.memories);
+
+      ledger
+        ..bindHomeEdit(() => false, by: before)
+        ..bindHomeEdit(() => true, by: after)
+        ..unbindHomeEdit(before);
+      expect(ledger.owner, ShellBackOwner.homeEdit);
+    });
   });
 }

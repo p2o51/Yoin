@@ -52,13 +52,12 @@ import com.gpo.yoin.desktop.app.NotePlace
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.notes.NoteEditDraft
 import com.gpo.yoin.desktop.notes.NoteField
-import com.gpo.yoin.desktop.notes.NoteFieldState
 import com.gpo.yoin.desktop.notes.NoteFormatBar
 import com.gpo.yoin.desktop.ported.component.NoteInk
-import com.gpo.yoin.desktop.ported.component.formatTrackDuration
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.note_align
 import com.gpo.yoin.desktop.res.note_align_to
@@ -69,6 +68,7 @@ import com.gpo.yoin.desktop.res.note_edit
 import com.gpo.yoin.desktop.res.note_hint
 import com.gpo.yoin.desktop.res.note_hint_at
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.formatTrackDurationMs
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -98,11 +98,11 @@ object NoteEditTags {
  * One note open for editing — Android's `NoteEditCard`, the app's one note menu: the moment, the words in the note
  * field (mentions as "@Title" chips kept whole, list / to-do / heading shortcuts), a rule, then Delete (Cancel for a
  * new note), Align to now with the second it would move to (only where a playhead exists, [nowMs]) and Done.
- * ⌘↩ is Done; Esc puts it away unchanged (Android's card has no Cancel either: a back / swipe dismisses it). An emptied note saved with Done is the host's delete (with Undo).
+ * [draft] is the app's (YoinApp.noteEdit), so unsaved words outlive the card. ⌘↩ is Done; Esc puts it away unchanged (Android's card has no Cancel either: a back / swipe dismisses it). An emptied note saved with Done is the host's delete (with Undo).
  */
 @Composable
 fun NoteEditCard(
-    initial: String,
+    draft: NoteEditDraft,
     positionMs: Long?,
     colors: NoteEditColors,
     canDelete: Boolean,
@@ -115,10 +115,15 @@ fun NoteEditCard(
     onAlignToNow: ((text: String, atMs: Long) -> Unit)? = null,
     onTyping: (Boolean) -> Unit = {},
 ) {
-    val field = remember { NoteFieldState(initial) }
+    val field = draft.field
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    val at = positionMs?.let { formatTrackDuration(it) }
+    LaunchedEffect(draft) {
+        if (draft.takeFocus) {
+            draft.takeFocus = false
+            runCatching { focus.requestFocus() }
+        }
+    }
+    val at = positionMs?.let { formatTrackDurationMs(it, hours = true) }
     Column(
         modifier.fillMaxWidth().testTag(NoteEditTags.CARD).clip(RoundedCornerShape(16.dp)).background(colors.paper)
             .padding(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
@@ -197,7 +202,7 @@ private fun AlignToNow(nowMs: () -> Long, colors: NoteEditColors, onClick: (Long
         ) {
             Icon(YoinSymbols.History, stringResource(Res.string.note_align), Modifier.size(16.dp), tint = colors.onPaper)
             Spacer(Modifier.width(6.dp))
-            Text(formatTrackDuration(seconds * 1_000L), style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = colors.onPaper, maxLines = 1)
+            Text(formatTrackDurationMs(seconds * 1_000L, hours = true), style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = colors.onPaper, maxLines = 1)
         }
     }
 }
@@ -238,7 +243,7 @@ fun noteMenuLabels(): NoteMenuLabels {
  */
 fun noteMenu(app: YoinApp, l: NoteMenuLabels, at: Offset, ref: NoteRef, note: Note, playingHere: Boolean, place: NotePlace = NotePlace.PANEL): MenuSpec {
     val align = if (!ref.album && playingHere) {
-        MenuAction(YoinSymbols.History, l.alignTo(formatTrackDuration(app.positionNow() / 1_000L * 1_000L))) { app.alignNoteToNow(ref) }
+        MenuAction(YoinSymbols.History, l.alignTo(formatTrackDurationMs(app.positionNow() / 1_000L * 1_000L, hours = true))) { app.alignNoteToNow(ref) }
     } else {
         null
     }

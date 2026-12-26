@@ -2,14 +2,12 @@ package com.gpo.yoin.ui.library
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -17,6 +15,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
+import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.CoverRef
@@ -27,12 +26,10 @@ import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
-import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.ui.inbox.InboxInspection
 import com.gpo.yoin.ui.inbox.InboxPane
 import com.gpo.yoin.ui.inbox.InboxRenders
 import com.gpo.yoin.ui.inbox.InboxUiState
-import com.gpo.yoin.ui.inbox.rememberInboxSwipeStates
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -200,8 +197,6 @@ class LibraryTabRowRenders {
                         onCapacityClick = {},
                         modifier = modifier,
                         now = InboxRenders.NOW,
-                        gridState = remember { LazyStaggeredGridState() },
-                        swipeStates = rememberInboxSwipeStates(),
                         kindFilter = inboxKind,
                     )
                 },

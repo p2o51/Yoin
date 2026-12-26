@@ -6,6 +6,7 @@ import 'package:yoin/continueon/continue_on_cursor.dart';
 import 'package:yoin/data/about/song_about_store.dart';
 import 'package:yoin/data/activity/activity.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
+import 'package:yoin/data/albumlink/album_link_store.dart';
 import 'package:yoin/data/applemusic/apple_music_name_region.dart';
 import 'package:yoin/data/backup/device_backup_scope.dart';
 import 'package:yoin/data/highlight/lyric_highlight.dart';
@@ -59,7 +60,7 @@ void main() {
       expect(_etsString(scope, 'CACHE_FILE'), _etsString(plugin, 'CACHE_PREFS_NAME'));
     });
 
-    test('should_copyThePayloadAndThePlaylistBackupsOnly_when_backupConfigRead', () {
+    test('should_copyThePayloadPlaylistBackupsAndInboxListOnly_when_backupConfigRead', () {
       final config = jsonDecode(File('$_ohosMain/resources/base/profile/backup_config.json').readAsStringSync()) as Map;
       expect(config['allowToBackupRestore'], isTrue);
       expect(config['fullBackupOnly'], isFalse);
@@ -67,6 +68,7 @@ void main() {
       expect((config['includes'] as List).toSet(), {
         '$files/${_etsString(scope, 'PAYLOAD_DIR')}/',
         for (final dir in DeviceBackupScope.fileDirs) '$files/$dir/',
+        for (final file in DeviceBackupScope.files) '$files/$file',
       });
     });
 
@@ -109,6 +111,7 @@ void main() {
         HomeLayoutNotifier.updatedAtKeyFor('subsonic', profile),
         MemoryCopyCache.keyFor(profile),
         TrackAlbumLinkStore.keyFor(profile),
+        AlbumLinkStore.keyFor(profile),
         LyricHighlightStore.keyFor('subsonic', profile),
         LyricsCacheStore.legacyUserKey('song'),
       ];

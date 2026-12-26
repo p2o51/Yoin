@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -48,6 +54,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowSystemClock
 
 /**
@@ -155,7 +162,8 @@ class NowPlayingTwoColumnTest {
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
     fun should_turnTheSpinesFactsOverTheControlsOnOneLine_when_tabletLandscape() {
-        setPlayer(1280, 800, NowPlayingPresentation.DualPane)
+        // (no bar outside the window: the columns keep a tablet bar's air themselves)
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, bottom = 0.dp)
         val cover = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
         val shelf = rule.onNodeWithTag(TwoColumnShelfTag).getBoundsInRoot()
         val transport = assertTransportOnScreen()
@@ -179,6 +187,28 @@ class NowPlayingTwoColumnTest {
                 it.config.getOrNull(SemanticsActions.OnClick)?.label == res.getString(R.string.np_ticker_open_about)
             },
         )
+    }
+
+    /** A desktop window and the upper half of a split have no navigation bar: the title used to sit on their edge. */
+    @Config(qualifiers = "w921dp-h528dp-land")
+    @Test
+    fun should_keepTheTitleOffTheEdge_when_theWindowHasNoNavigationBar() {
+        for (stage in listOf(NowPlayingStageMode.Compact, NowPlayingStageMode.Immersive)) {
+            setPlayer(921, 528, NowPlayingPresentation.DualPane, stage = stage, top = 0.dp, bottom = 0.dp)
+            val title = rule.onAllNodesWithText(playing().songTitle, useUnmergedTree = true).fetchSemanticsNodes()
+                .maxOf { it.boundsInRoot.bottom / it.layoutInfo.density.density }
+            assertTrue("$stage: the title ends ${528 - title} dp over the window's edge", 528 - title >= 32f - 0.5f)
+        }
+    }
+
+    /** The air under the title is never bought by moving the title up into the bar. */
+    @Config(qualifiers = "w1200dp-h452dp-land")
+    @Test
+    fun should_keepTheTitleInItsStack_when_aShortWindowHasNoNavigationBar() {
+        setPlayer(1200, 452, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Immersive, top = 0.dp, bottom = 0.dp)
+        val title = rule.onAllNodesWithText(playing().songTitle, useUnmergedTree = true).fetchSemanticsNodes()
+            .maxOf { it.boundsInRoot.bottom / it.layoutInfo.density.density }
+        assertTrue("the title ends at $title of 452 dp", title in 400f..452f - 15.5f)
     }
 
     @Config(qualifiers = "w1280dp-h800dp-land")
@@ -280,6 +310,51 @@ class NowPlayingTwoColumnTest {
         credit.forEach { row ->
             assertTrue("$row over the tabs", row.top >= tabs.maxOf { it.bottom } - 0.5.dp)
             assertTrue("$row under the shelf $shelf", row.top <= shelf.bottom)
+        }
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_changeWhatStandsOnThePillAndKeepShare_when_noteFollowsAbout() {
+        var page by androidx.compose.runtime.mutableStateOf(NowPlayingDetailPage.About)
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = page, pageNow = { page })
+        val left = rule.onNodeWithTag(TwoColumnLeftPageTag).getBoundsInRoot()
+        fun asks() = rule.onAllNodesWithTag(PageAskTag, useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals(1, asks())
+        fun share() = rule.onNodeWithTag(PageShareTag, useUnmergedTree = true).getBoundsInRoot()
+        val shareAt = share()
+        page = NowPlayingDetailPage.Note
+        repeat(4) {
+            rule.mainClock.advanceTimeByFrame()
+            assertEquals("one Share, where it was", shareAt, share())
+        }
+        assertEquals("the Ask bar is still leaving", 1, asks())
+        assertTrue(rule.onNodeWithTag(PageAskTag, useUnmergedTree = true).getBoundsInRoot().bottom <= left.bottom + 0.5.dp)
+        rule.mainClock.advanceTimeBy(1_500)
+        assertEquals(0, asks())
+    }
+
+    @Config(qualifiers = "w1280dp-h800dp-land-notnight-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun should_neverShowTheWritePill_when_anEmptyOpenCardLeavesForAbout() {
+        var page by androidx.compose.runtime.mutableStateOf(NowPlayingDetailPage.Note)
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = page, pageNow = { page })
+        fun field() = rule.onNode(hasSetTextAction()).getBoundsInRoot()
+        val resting = field()
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.mainClock.advanceTimeBy(1_500)
+        val open = field()
+        assertTrue("the card did not open: $resting, $open", open.top < resting.top - 40.dp)
+        // Inside the card, clear of any words, the formatting row and Share.
+        val x = (open.left + open.right) / 2
+        val y = resting.top + 4.dp
+        page = NowPlayingDetailPage.About
+        repeat(14) { frame ->
+            rule.mainClock.advanceTimeByFrame()
+            val shot = rule.onRoot().captureToImage().toPixelMap()
+            val light = with(rule.density) { shot[x.roundToPx(), y.roundToPx()] }.luminance()
+            assertTrue("frame $frame is dark: $light", light > 0.5f)
         }
     }
 
@@ -562,6 +637,8 @@ class NowPlayingTwoColumnTest {
         settle: Boolean = true,
         about: Boolean = true,
         shelf: NowPlayingShelf? = null,
+        // The page as it changes in place, for its motion.
+        pageNow: () -> NowPlayingDetailPage = { page },
         onDetailPageChange: (NowPlayingDetailPage) -> Unit = {},
         onStageModeChange: (NowPlayingStageMode) -> Unit = {},
     ) {
@@ -598,7 +675,7 @@ class NowPlayingTwoColumnTest {
                             aboutUiState = if (about) AboutUiState.Ready(listOf(about())) else AboutUiState.Idle,
                             askState = ask,
                             stageMode = stage,
-                            detailPage = page,
+                            detailPage = pageNow(),
                             onDetailPageChange = onDetailPageChange,
                             onStageModeChange = onStageModeChange,
                             presentation = presentation,

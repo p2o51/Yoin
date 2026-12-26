@@ -18,6 +18,7 @@ import '../playback/playing_format.dart';
 import '../playback/spatial_audio.dart';
 import '../theme/motion.dart';
 import '../ui/component/audio_format_tags.dart';
+import 'focus_ink/focus_ink_host.dart';
 import 'nowplaying_strings.dart';
 
 /// What the tags say about the song playing.
@@ -141,8 +142,15 @@ class _NowPlayingFormatTagsState extends ConsumerState<NowPlayingFormatTags> wit
 
   @override
   Widget build(BuildContext context) {
+    final host = FocusInkScope.maybeOf(context);
+    if (host == null) return _tags(context, up: true);
+    return ValueListenableBuilder(valueListenable: host.formatShown, builder: (context, up, _) => _tags(context, up: up));
+  }
+
+  /// [up]: the player has just opened (they stand beside the artist only for a moment then).
+  Widget _tags(BuildContext context, {required bool up}) {
     final format = ref.watch(nowPlayingFormatProvider);
-    final visible = format.tags.isNotEmpty;
+    final visible = up && format.tags.isNotEmpty;
     if (visible) _shown = format;
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     if (!_started) {
@@ -164,7 +172,7 @@ class _NowPlayingFormatTagsState extends ConsumerState<NowPlayingFormatTags> wit
       animation: _alpha.animation,
       builder: (context, child) {
         final a = _alpha.value.clamp(0.0, 1.0);
-        if (a == 0 && !visible) return const SizedBox.shrink();
+        if (a <= 0.001 && !visible) return const SizedBox.shrink();
         return Opacity(opacity: a, child: child);
       },
       child: Padding(

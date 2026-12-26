@@ -1,20 +1,23 @@
 import SwiftUI
 
-/// Root sections. Switching uses a spatial spring and a short slide.
+/// Root sections. Switching uses a spatial spring and a short slide; under Reduce Motion they cross-fade in place.
 struct SectionContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func slide(_ edge: Edge) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
 
     var body: some View {
         ZStack {
             switch model.section {
             case .home:
                 HomeView()
-                    .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity),
-                                            removal: .move(edge: .leading).combined(with: .opacity)))
+                    .transition(slide(.leading))
             case .library:
                 LibraryView()
-                    .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                            removal: .move(edge: .trailing).combined(with: .opacity)))
+                    .transition(slide(.trailing))
             }
         }
         // The bar's safeAreaBar doesn't reach the root pages' scroll views
@@ -41,6 +44,7 @@ struct PhoneShell: View {
     @Namespace private var npNS
     @State private var searchResident = false
     @State private var npResident = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var phoneScrollHideEnabled: Bool {
         model.section == .home
@@ -106,8 +110,8 @@ struct PhoneShell: View {
                                 .ignoresSafeArea(edges: [.bottom, .horizontal])
                         }
                     }
-                    // Slides away under the keyboard while searching.
-                    .offset(y: model.searchActive ? 140 : 0)
+                    // Slides away under the keyboard while searching (Reduce Motion: only fades).
+                    .offset(y: model.searchActive && !reduceMotion ? 140 : 0)
                     .opacity(model.searchActive ? 0 : 1)
                     // Memories (pulled down over Home) takes the whole screen; scrolling Home hides it smoothly.
                     .modifier(MemoriesBarRetreat(presentation: model.memories,

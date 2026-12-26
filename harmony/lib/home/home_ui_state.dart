@@ -248,8 +248,13 @@ final class HomeContent extends HomeUiState {
   /// Bento entries (songs dropped), recomputed only when [activities] changes.
   late final List<HomeActivityEntry> activityEntries = buildActivityEntries(activities, provider: provider);
 
-  /// Recently Played minus albums already shown by Activities.
-  late final List<Album> recentlyPlayed = notShownIn(recentlyPlayedAll, activityAlbumIds(activityEntries));
+  /// Recently Played minus the albums Activities shows as cards, counted to the entries this width's bento
+  /// reads ([activityBentoEntries]): a phone's shows 8 at most, and dropping all 20 of the widest emptied the shelf.
+  List<Album> recentlyPlayedBeside(int bentoEntries) => _recentlyPlayed[bentoEntries] ??= notShownIn(
+    recentlyPlayedAll,
+    activityAlbumIds(activityEntries, limit: bentoEntries),
+  );
+  late final Map<int, List<Album>> _recentlyPlayed = {};
 
   /// Something for the staged reveal to show (homeFeedHasSomethingToReveal).
   bool get hasSomethingToReveal =>
@@ -257,7 +262,7 @@ final class HomeContent extends HomeUiState {
       grid.isNotEmpty ||
       recentlyAddedTracks.isNotEmpty ||
       recentlyAddedAlbums.isNotEmpty ||
-      recentlyPlayed.isNotEmpty ||
+      recentlyPlayedAll.isNotEmpty ||
       playlists.isNotEmpty;
 
   HomeContent copyWith({

@@ -44,7 +44,7 @@
     <string name="np_from_album">播放自专辑</string>
     <string name="np_from_playlist">播放自播放列表</string>
     <string name="np_from_artist">播放自艺术家</string>
-    <string name="np_from_blend">播放自 Blend</string>
+    <string name="np_from_blend">播放自拼配</string>
     <string name="np_from_now_playing">正在播放</string>
 
 
@@ -91,7 +91,6 @@
 
     <string name="np_lyrics_search_placeholder">歌曲或艺术家</string>
     <string name="np_cd_close_lyrics_search">关闭歌词搜索</string>
-    <string name="np_cd_clear">清除</string>
     <string name="np_lyrics_searching_providers">正在搜索歌词源…</string>
     <string name="np_lyrics_none_found">未找到歌词。</string>
     <string name="np_lyrics_searching">正在搜索…</string>

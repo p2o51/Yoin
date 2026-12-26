@@ -61,6 +61,14 @@ swipe-up page. Never scrub a whole transition 1:1 with the gesture.
 > is outside this doctrine: its back follows the finger 1:1 all the way. Do
 > not make an in-window detail stack the default again without the owner
 > signing off on its back motion against this file.
+>
+> A Blend is a page of the shell's own stack (`YoinRoute.Blend`), switch or
+> no switch. Its slide (`DetailNav3Transitions.stackPush` / `stackPop` /
+> `stackPredictivePop`) used to be skipped, because a scene's `entries` holds
+> only its top page; its depth is `previousEntries` + `entries`.
+> Every page of that stack sits in a `StackPage`: during a slide two pages are
+> in view, and only the top one takes taps. Under reduced motion the pages
+> change places without the slide (unless the switch asks for it).
 
 > **Doc precedence:** `AGENTS.md`'s back sections and the `AndroidManifest.xml`
 > detail-activity comment predate the current architecture (they still say
@@ -208,7 +216,7 @@ Anatomy (all infra, never re-implemented in feature screens):
    (`ui/detail/DetailBottomBar.kt`) — API 34+ `overrideActivityTransition`
    makes CLOSE an in-place 220ms dissolve (`res/anim/detail_bar_close_*.xml`):
    no translate/scale, so the window's bar dies pixel-aligned over the bar
-   beneath.
+   beneath. The page has left by then (step 6), so the bar is all it fades.
 3. **Launch**: `launchDetailFromShell(context, intent)` — stamps
    `DETAIL_EXTRA_FROM_SHELL` / `ORIGIN_SECTION` / `BAR_HANDOFF` and uses
    `makeCustomAnimation(detail_bar_handoff_enter, _exit)`: incoming window
@@ -252,7 +260,10 @@ Anatomy (all infra, never re-implemented in feature screens):
    the left under the detail bar.
 6. **Translucency dance** (all inside the infra): gesture start →
    `setTranslucent(true)` + phase `Gesture`; commit → phase `Committed`
-   (content exit fade ≈90ms, activity finishes into the close dissolve;
+   (the page SLIDES OUT by the right edge, opaque and full width, on
+   `YoinMotion.pageSlideOutSpring`, from the pose the finger left it in — a
+   button back from rest, unscaled; owner 2026-12-22: the old fade showed two
+   offset covers — then the activity finishes into the close dissolve;
    beneath, pose settles 450ms EMPHASIZED and bar morph rides the SAME spec
    the dying bar used, so the crossfade is one trajectory — this is the fix
    for the historical "pill flash"); cancel → settle spring to 0, restore
@@ -280,8 +291,8 @@ Anatomy (all infra, never re-implemented in feature screens):
    override does not replace it on a translucent-themed activity) — that was
    the "content jumps in right-to-left" on button-backs and on gestures
    whose setTranslucent silently failed. Button-backs therefore convert
-   first, play the SAME commit motion from rest (chased→1 + 140ms exit
-   fade), and wait `BUTTON_BACK_REVEAL_GRACE_MS` (90ms) so the just-woken
+   first, play the SAME commit motion from rest (chased→1 + the slide
+   out), and wait `BUTTON_BACK_REVEAL_GRACE_MS` (90ms) so the just-woken
    window beneath has a first frame up — finishing instantly revealed a
    floating bar over a black void.
 
@@ -340,11 +351,14 @@ Playing's handlers — so mount order cannot express "Now Playing wins";
 the dispatcher gate does:
 
 1. **Stacked entry → previous**: NavDisplay's own predictive pop
-   (`predictivePopTransitionSpec`): the leaving page scales toward
-   `PopPageScaleTarget` and dissolves while the previous page rides in from
-   `EnteringStartOffset` on `PostCommitDurationMs` EMPHASIZED — the AOSP
-   shape, seeked by the finger, never a layout scrub. Pushes are the mirror
-   (incoming from +96dp, beneath recedes −96dp).
+   (`predictivePopTransitionSpec`): the leaving page slides out whole
+   by the right edge, as the window pages do (Pattern B step 6; owner
+   2026-12-24) — a button back on `YoinMotion.pageSlideOutSpring`'s ride
+   (`columnPopTransform`), a finger 1:1 (`columnPredictivePopTransform`) —
+   while the previous page rides in from `EnteringStartOffset` on
+   `PostCommitDurationMs` EMPHASIZED. Never a layout scrub. Each page is cut
+   at its own edge with a soft shadow outside it (`pageEdgeDecorator`). Pushes
+   are the mirror beneath (incoming from +96dp, beneath recedes −96dp).
 2. **Last entry → column closed** (`DetailPaneCloseHandler`): the page
    scales toward 0.9 + 28dp corner under the finger 1:1 (`backGestureEasing`)
    AND heads for the window's end — `BackMotionTokens.ColumnClosePreviewTravel`
@@ -413,11 +427,16 @@ Layered back, all gated on `expanded` (+ layout mode):
   shares one visual channel with drag-to-dismiss via
   `dismissFraction = max(dragProgress, backProgress)` — one controller, per
   doctrine.
-- **Focus (the ink stage, YOI-47) → the resting player**: the gesture
-  holds Focus's own exit at `FocusBackScrubDepth` × eased progress
-  (`FocusInkHandoff.step(scrub = …)`); the depth is 0.2, the owner's 20%
-  rule (it shipped at 0.85 in 0.6.5 (43); fixed in YOI-65). Release runs the
-  rest of the exit; cancel settles back in.
+- **Focus (the ink stage, YOI-47) → the resting player**: the same stage
+  preview as Expanded → Compact (`StageBackPreview.follow`), applied to the
+  ink, the lyrics and the controls as one card with the screen's corners
+  over Now Playing's own room. The finger never scrubs the exit, so no
+  half-dissolved cover or double lyric shows. Release hands the finger's
+  speed to the preview's spring and runs the exit on
+  `YoinMotion.stageSettleSpring()` (`FocusInkHandoff`), the spring the other
+  stages collapse on; 3-button back and the cover tap use the same exit.
+  Cancel springs the card home. (It scrubbed the exit at 0.2 until 2026-12,
+  then ran on two clocks at about half the speed: "too sticky".)
 - Matching plain `BackHandler`s carry the same two-step semantics for
   button-back.
 
@@ -603,7 +622,7 @@ surface needs one of these, import the token.
 | Vertical follow | `getYOffset` | decelerate(min(&#124;Δy&#124;, h/2) / (h/2)) × slack-to-margin, signed | both back files |
 | Entering start offset | `cross_activity_back_entering_start_offset` | 96dp | `DetailBackEntering` + `DetailEnterIntro` (forward mirror) |
 | Post-commit settle | `POST_COMMIT_DURATION` + `Interpolators.EMPHASIZED` | 450ms, cubic-bezier(0.05, 0.7, 0.1, 1) | both back files |
-| Closing content fade | post-commit alpha | max(1 − 5t, 0) — gone in the first fifth | `detailBackCollapseTransform` + 140ms exit tween |
+| Closing page's exit | (ours — AOSP fades it out in the first fifth) | slide to past the right edge, never see-through; spring, no bounce, stiffness 420, shared with the Nav 3 pop | `detailBackCollapseTransform`, `YoinMotion.pageSlideOutSpring` |
 | Corner radius while shrinking | device window corner stand-in | 28dp | `BackMotionTokens.PopPageCornerRadius` |
 | Cancel settle | (ours — platform doesn't specify) | spring, low-bouncy, MediumLow × 1.3 | `YoinMotion.predictiveBackSettleSpring` |
 

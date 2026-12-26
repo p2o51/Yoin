@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.BindSearchFieldToQuery
 import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
+import com.gpo.yoin.ui.component.SearchFieldEnd
+import com.gpo.yoin.ui.component.SearchPlaceholder
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,14 +58,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.library.SearchFailureLine
 import kotlinx.coroutines.launch
 
 /**
@@ -102,8 +105,7 @@ internal fun LyricsSearchSheet(
     val scope = rememberCoroutineScope()
     val textFieldState = rememberTextFieldState(state.query)
 
-    // Field text → existing provider search (the VM debounces / fans out), and
-    // outside resets of the query → field.
+    // Field text → the live provider search, and outside resets of the query → field.
     BindSearchFieldToQuery(textFieldState, state.query, onQueryChange)
     // The lyrics "search" action toggles isOpen → expand/collapse the surface.
     LaunchedEffect(state.isOpen) {
@@ -121,6 +123,8 @@ internal fun LyricsSearchSheet(
     }
 
     val inputField: @Composable () -> Unit = {
+        // The search's own window has a keyboard of its own.
+        val keyboard = LocalSoftwareKeyboardController.current
         SearchBarDefaults.InputField(
             // FullScreenSearchBar also uses the anchor height to constrain its
             // input slot. Our 52 dp icon is shorter than a standard search
@@ -128,8 +132,11 @@ internal fun LyricsSearchSheet(
             modifier = Modifier.requiredHeight(SearchBarDefaults.InputFieldHeight),
             textFieldState = textFieldState,
             searchBarState = searchBarState,
-            onSearch = { onSearch(it) },
-            placeholder = { Text(stringResource(R.string.np_lyrics_search_placeholder)) },
+            onSearch = {
+                keyboard?.hide()
+                onSearch(it)
+            },
+            placeholder = { SearchPlaceholder(stringResource(R.string.np_lyrics_search_placeholder)) },
             leadingIcon = {
                 IconButton(onClick = { scope.launch { searchBarState.animateToCollapsed() } }, modifier = Modifier.handPointer()) {
                     Icon(
@@ -139,18 +146,11 @@ internal fun LyricsSearchSheet(
                 }
             },
             trailingIcon = {
-                if (state.loading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
+                if (textFieldState.text.isNotEmpty()) {
+                    SearchFieldEnd(
+                        searching = state.loading,
+                        onClear = { textFieldState.setTextAndPlaceCursorAtEnd("") },
                     )
-                } else if (textFieldState.text.isNotEmpty()) {
-                    IconButton(onClick = { textFieldState.setTextAndPlaceCursorAtEnd("") }, modifier = Modifier.handPointer()) {
-                        Icon(
-                            imageVector = YoinSymbols.Close,
-                            contentDescription = stringResource(R.string.np_cd_clear),
-                        )
-                    }
                 }
             },
         )
@@ -164,11 +164,12 @@ internal fun LyricsSearchSheet(
         ) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val resultsState = rememberLazyListState()
-            // The error goes in above the row the list is resting on, and the message behind this
-            // full-screen window can't be seen: bring it into view.
-            LaunchedEffect(state.errorMessage) {
-                if (state.errorMessage != null) resultsState.animateScrollToItem(0)
-            }
+            SearchFailureLine(
+                error = state.errorMessage,
+                onRetry = { onSearch(textFieldState.text.toString()) }.takeIf { state.searchFailed },
+                // In line with the rows.
+                modifier = Modifier.padding(start = 8.dp),
+            )
             var touched by remember { mutableStateOf(false) }
             val providers = heldWhile(touched, state.providers)
             val expanded = remember { mutableStateSetOf<String>() }
@@ -191,18 +192,6 @@ internal fun LyricsSearchSheet(
                 ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val searchError = state.errorMessage
-                if (searchError != null) {
-                    item(key = "error") {
-                        Text(
-                            text = searchError.asString(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
                 if (state.canRestoreOriginal) {
                     item(key = LyricsSearchState.RESTORE_ORIGINAL_KEY) {
                         LyricsSearchResultRow(
@@ -250,8 +239,7 @@ internal fun LyricsSearchSheet(
                                 provider.errorMessage != null -> {
                                     item(key = "error:${provider.providerName}") {
                                         LyricsProviderStatusRow(
-                                            text = provider.errorMessage,
-                                            error = true,
+                                            text = provider.errorMessage.asString(),
                                             modifier = Modifier.animateLyricsRow(this),
                                         )
                                     }
@@ -349,67 +337,6 @@ private fun Modifier.onTouchChange(onChange: (Boolean) -> Unit): Modifier = poin
     }
 }
 
-/**
- * Binds the search field to the model's [query], the FIELD being the source of
- * truth for what is typed: every edit goes up through [onQueryChange], and
- * [query] is written back only when it changed from outside (opening the
- * search seeds it, a song change resets it). The model's query trails the
- * field by a few frames — writing that echo back while typing fast dropped
- * the letters typed since ("Viva La Vida Coldplay" → "Viv L Vi Codpl").
- */
-@Composable
-internal fun BindSearchFieldToQuery(
-    textFieldState: TextFieldState,
-    query: String,
-    onQueryChange: (String) -> Unit,
-) {
-    val echoes = remember { SearchFieldEchoes() }
-    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }
-            .collect { text ->
-                echoes.sent(text)
-                latestOnQueryChange(text)
-            }
-    }
-    LaunchedEffect(query) {
-        if (echoes.isOutsideChange(query, textFieldState.text.toString())) {
-            textFieldState.setTextAndPlaceCursorAtEnd(query)
-        }
-    }
-}
-
-/**
- * The field texts sent to the model that it hasn't echoed back yet, oldest
- * first. A query the model reports that is one of them is the field's own
- * (possibly stale) echo; anything else came from outside.
- */
-internal class SearchFieldEchoes {
-    private val inFlight = ArrayDeque<String>()
-
-    fun sent(text: String) {
-        inFlight.addLast(text)
-        while (inFlight.size > MAX_IN_FLIGHT) inFlight.removeFirst()
-    }
-
-    /** True when [query] is an outside change the field (showing [fieldText]) must adopt. */
-    fun isOutsideChange(query: String, fieldText: String): Boolean {
-        val echo = inFlight.indexOf(query)
-        if (echo >= 0) {
-            // The model has caught up to this send; older ones are moot.
-            repeat(echo + 1) { inFlight.removeFirst() }
-            return false
-        }
-        inFlight.clear()
-        return query != fieldText
-    }
-
-    private companion object {
-        // Far beyond any typing burst between two frames; only bounds growth.
-        const val MAX_IN_FLIGHT = 64
-    }
-}
-
 @Composable
 private fun LyricsProviderHeader(
     providerName: String,
@@ -471,7 +398,6 @@ private fun LyricsMoreRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
 private fun LyricsProviderStatusRow(
     text: String,
     loading: Boolean = false,
-    error: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -490,11 +416,7 @@ private fun LyricsProviderStatusRow(
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (error) {
-                MaterialTheme.colorScheme.error
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

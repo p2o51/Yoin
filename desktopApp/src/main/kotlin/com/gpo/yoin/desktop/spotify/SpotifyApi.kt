@@ -65,8 +65,9 @@ class SpotifyApi(
     suspend fun playlistItems(id: String, first: SpotifyPage<SpotifyPlaylistItem>? = null) =
         pages(SpotifyPlaylistItem.serializer(), 1_000, first) { o -> url("playlists/$id/items", "limit" to PAGE, "additional_types" to "track", "offset" to o.nz()) }
 
-    suspend fun search(query: String, limit: Int = 10): SpotifySearch =
-        get("search", SpotifySearch.serializer(), "q" to query, "type" to "track,album,artist,playlist", "limit" to limit)
+    /** Spotify caps this page at 10 of each type in Development Mode. */
+    suspend fun search(query: String, limit: Int = 10, types: String = "track,album,artist,playlist", offset: Int? = null): SpotifySearch =
+        get("search", SpotifySearch.serializer(), "q" to query, "type" to types, "limit" to limit, "offset" to offset)
 
     suspend fun recentlyPlayed(limit: Int = 50): List<SpotifyPlayHistory> =
         get("me/player/recently-played", SpotifyCursorPage.serializer(SpotifyPlayHistory.serializer()), "limit" to limit).items

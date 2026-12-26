@@ -95,7 +95,7 @@ interface WindowCommands {
     /** Shows the main window (it may be closed while music plays) and brings it to the front. */
     fun showMain()
 
-    /** Closes the key window; the main one only hides, so the music keeps playing. */
+    /** Closes the key window; the main one by [closeMainWindow]'s rule. */
     fun closeKeyWindow()
     fun minimizeKeyWindow()
     fun zoomKeyWindow()
@@ -114,6 +114,20 @@ interface WindowCommands {
 
     /** Whether the main window is on screen. */
     val mainShown: Boolean
+}
+
+/**
+ * Closing the main window, by its button or ⌘W / Ctrl+W. The Mac hides it and the music keeps playing (as Music.app does;
+ * Quit is ⌘Q). Windows and Linux have no app menu or Dock icon to come back from: there it quits.
+ */
+fun closeMainWindow(app: YoinApp, hide: () -> Unit, exit: () -> Unit, mac: Boolean = com.gpo.yoin.desktop.DesktopOs.isMac) {
+    if (mac) {
+        hide()
+        app.store.flush()
+    } else {
+        app.shutdown()
+        exit()
+    }
 }
 
 /** Until Main.kt sets the real ones (tests, previews). */
@@ -206,7 +220,7 @@ object MacMenus {
                     MenuCommand("view.focus", Res.string.mb_focus, MenuKey(KeyEvent.VK_L), checked = app.focusMode, action = main { app.focusMode = !app.focusMode }),
                     MenuCommand(
                         "view.translate", Res.string.mb_translate_lyrics, MenuKey(KeyEvent.VK_T),
-                        enabled = app.canTranslate || app.lyricsTranslated, checked = app.showTranslation, action = app::translateLyrics,
+                        enabled = app.translatesLyrics && (app.canTranslate || app.lyricsTranslated), checked = app.showTranslation, action = app::translateLyrics,
                     ),
                     // The lyric tools' Find, Select and Edit (no chords: ⌘⇧L / ⌘E are not the lyrics' anywhere else).
                     MenuCommand("view.findLyrics", Res.string.mb_find_lyrics, enabled = current != null, action = main { app.findLyrics() }),

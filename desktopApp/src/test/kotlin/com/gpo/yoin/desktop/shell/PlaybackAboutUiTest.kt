@@ -48,7 +48,7 @@ import com.gpo.yoin.desktop.player.MacEngine
 import com.gpo.yoin.desktop.player.MacPlayerEvent
 import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.ported.component.AlbumAboutTags
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits

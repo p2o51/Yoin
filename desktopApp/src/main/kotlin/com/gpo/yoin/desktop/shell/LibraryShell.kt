@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.pages.LibraryPage
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.library_resize
 import org.jetbrains.compose.resources.stringResource

@@ -162,6 +162,7 @@ import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
+import com.gpo.yoin.ui.component.StagedRevealLatch
 import com.gpo.yoin.ui.component.rememberStagedReveal
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -227,6 +228,7 @@ import com.gpo.yoin.ui.home.edit.homeSectionItemKey
 import com.gpo.yoin.ui.home.edit.rememberHomeRowKeys
 import com.gpo.yoin.ui.home.edit.homeAllHiddenItem
 import com.gpo.yoin.ui.home.edit.homeEditCard
+import com.gpo.yoin.ui.home.edit.homeEditCardFace
 import com.gpo.yoin.ui.home.edit.homeEditExclusion
 import com.gpo.yoin.ui.home.edit.homeEditFooterEntry
 import com.gpo.yoin.ui.home.edit.homeEditGestures
@@ -286,6 +288,8 @@ private data class HomeMomentEntry(
     val timeAgo: String,
     val coverArtUrl: String?,
     val target: HomeEntryTarget,
+    /** Its long press's menu. */
+    val menu: HomeCardMenu? = null,
 )
 
 /**
@@ -323,6 +327,8 @@ internal fun HomeEditorialContent(
     activityHeroMinutes: Int? = null,
     activityHeroVersion: String? = null,
     activityHeroExplicit: Boolean = false,
+    // The first reveal plays once per app start, not on each return from Library (null: once per composition).
+    revealLatch: StagedRevealLatch? = null,
     recentlyAddedTracks: List<Track> = emptyList(),
     recentlyAddedAlbums: List<Album> = emptyList(),
     rediscover: List<HomeRediscoverItem> = emptyList(),
@@ -577,9 +583,9 @@ internal fun HomeEditorialContent(
     val shouldExtractBackdropColors = allowBackdropPalette && !listState.isScrollInProgress
 
     // Cold-start "启幕": one staged reveal for the above-the-fold sections
-    // (hero bento → widget grid → recently added). Once per process per key —
-    // rememberSaveable survives the covered-shell pause, so returning from a
-    // detail page never replays it (motion audit: no repeat-visit staggers).
+    // (hero bento → widget grid → recently added). Once per app start:
+    // rememberSaveable survives the covered-shell pause (a detail page), the
+    // latch survives Library, where Home leaves the composition.
     // Gated on content arrival: the feed loads async, and a reveal fired
     // against the loading spinner is a reveal nobody sees.
     val firstReveal = rememberStagedReveal(
@@ -594,6 +600,7 @@ internal fun HomeEditorialContent(
             playlists = playlists,
             memoryPill = memoryPill
         ),
+        latch = revealLatch,
     )
     // Rediscover's "Not played in Yoin for …" is read against the moment its
     // list arrived; day-scale copy doesn't need a ticking clock.
@@ -755,6 +762,7 @@ internal fun HomeEditorialContent(
             pairs = { feedRefs.pairs },
             columnGapPx = with(density) { HomeSpanTokens.ColumnGap.toPx() },
             rowKeys = { feedRefs.rowKeys },
+            hasCardMenu = { section, local -> motion.cardMenuAt(section, local) != null },
         )
     }
     val columnGapPx = with(density) { HomeSpanTokens.ColumnGap.toPx() }
@@ -2601,7 +2609,7 @@ private fun ActivityBentoRows(
     fun Card(entry: HomeMomentEntry, kind: SlotKind, editIndex: Int, modifier: Modifier) {
         val cardModifier = Modifier
             .homeRowsCard(entry.stableId, kind)
-            .homeEditCard(editIndex)
+            .homeEditCard(editIndex, entry.menu)
             .then(modifier)
         val onClick = { onEntryClick(entry.target) }
         when (kind) {
@@ -2721,7 +2729,7 @@ private fun ActivityUnitGrid(
                     // Edit-mode card order = placement order.
                     val editCard = Modifier
                         .homeRowsCard(entry.stableId, slot.kind)
-                        .homeEditCard(index)
+                        .homeEditCard(index, entry.menu)
                     when (slot.kind) {
                         SlotKind.Hero -> ActivityHeroCard(
                             entry = entry,
@@ -2894,6 +2902,7 @@ private fun ActivityHeroCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
@@ -3007,6 +3016,7 @@ private fun ActivitySmallCard(
     ) {
         Column(
             modifier = Modifier
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
@@ -3091,6 +3101,7 @@ private fun ActivityPosterCard(
     ) {
         Column(
             modifier = Modifier
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
@@ -3171,6 +3182,7 @@ private fun ActivityWideCard(
     ) {
         Row(
             modifier = Modifier
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
@@ -3242,6 +3254,7 @@ private fun ActivityStripCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .homeEditCardFace()
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
@@ -3445,6 +3458,7 @@ internal fun RecentlyAddedSection(
                         memoryMark = album.albumMemoryMark(memoryMarks),
                         modifier = Modifier.homeEditCard(
                             maxColumns * rows + stackIndex * albumStack + inStack,
+                            albumCardMenu(album, resolveHomeCoverArtUrl(album.coverArt, buildCoverArtUrl)),
                         ),
                     )
                     }
@@ -3485,7 +3499,7 @@ private fun RecentlyAddedTrackGrid(
                 onClick = { onTrackClick(track) },
                 buildCoverArtUrl = buildCoverArtUrl,
                 cover = rowHeight,
-                modifier = Modifier.homeEditCard(cell.index),
+                modifier = Modifier.homeEditCard(cell.index, HomeCardMenu.Song(track)),
             )
         }
         return
@@ -3510,7 +3524,7 @@ private fun RecentlyAddedTrackGrid(
                         buildCoverArtUrl = buildCoverArtUrl,
                         cover = RecentlyAddedTrackCover,
                         modifier = Modifier
-                            .homeEditCard(row * columns + column)
+                            .homeEditCard(row * columns + column, HomeCardMenu.Song(track))
                             .weight(1f),
                     )
                 }
@@ -3692,7 +3706,10 @@ private fun YourPlaylistsSection(
                 extractBackdropColors = extractBackdropColors,
                 onClick = { onPlaylistClick(playlist) },
                 buildCoverArtUrl = buildCoverArtUrl,
-                modifier = Modifier.homeEditCard(index),
+                modifier = Modifier.homeEditCard(
+                    index,
+                    playlistCardMenu(playlist, resolveHomeCoverArtUrl(playlist.coverArt, buildCoverArtUrl)),
+                ),
             )
         }
     }
@@ -3727,7 +3744,7 @@ private fun MadeForYouSection(
                 playlist = playlist,
                 extractBackdropColors = extractBackdropColors,
                 onClick = { onPlaylistClick(playlist) },
-                modifier = Modifier.homeEditCard(index),
+                modifier = Modifier.homeEditCard(index, playlist.cardMenu()),
             )
         }
     }
@@ -3808,6 +3825,7 @@ private fun OtherProfilesSection(
                 item = item,
                 extractBackdropColors = extractBackdropColors,
                 onClick = { onItemClick(item) },
+                // No menu: its rows act in the account in use, and this is another's (Library's rule too).
                 modifier = Modifier.homeEditCard(index),
             )
         }
@@ -3906,7 +3924,10 @@ private fun AlbumShelfSection(
                 onClick = { onAlbumClick(album) },
                 buildCoverArtUrl = buildCoverArtUrl,
                 memoryMark = album.albumMemoryMark(memoryMarks),
-                modifier = Modifier.homeEditCard(index),
+                modifier = Modifier.homeEditCard(
+                    index,
+                    albumCardMenu(album, resolveHomeCoverArtUrl(album.coverArt, buildCoverArtUrl)),
+                ),
             )
         }
     }
@@ -4139,15 +4160,17 @@ private fun buildActivityEntries(
         ActivityEntityType.PLAYLIST.name -> HomeEntryTarget.Playlist(entityMediaId)
         else -> HomeEntryTarget.SongTarget(activity.asSong())
     }
+    // An album's name without Apple Music's " - Single" / " - EP" (the row keeps no kind).
+    val title = if (activity.entityType == ActivityEntityType.ALBUM.name) {
+        albumDisplayName(activity.title, activity.provider)
+    } else {
+        activity.title
+    }
+    val coverArtUrl = buildActivityCoverArtUrl(activity, buildCoverArtUrl)
     HomeMomentEntry(
         stableId = stableId,
         entityType = activity.entityType,
-        // An album's name without Apple Music's " - Single" / " - EP" (the row keeps no kind).
-        title = if (activity.entityType == ActivityEntityType.ALBUM.name) {
-            albumDisplayName(activity.title, activity.provider)
-        } else {
-            activity.title
-        },
+        title = title,
         subtitle = activity.subtitle.ifBlank {
             when (activity.entityType) {
                 ActivityEntityType.ARTIST.name -> resources.getString(R.string.home_activity_fallback_artist)
@@ -4156,9 +4179,30 @@ private fun buildActivityEntries(
         },
         typeLabel = activityTypeLabel(activity.entityType, resources),
         timeAgo = formatTimeAgo(activity.timestamp, resources),
-        coverArtUrl = buildActivityCoverArtUrl(activity, buildCoverArtUrl),
+        coverArtUrl = coverArtUrl,
         target = target,
+        menu = activityCardMenu(activity, target, title, coverArtUrl),
     )
+}
+
+/** An activity card's menu: what it opens, named as the card names it. */
+private fun activityCardMenu(
+    activity: ActivityEvent,
+    target: HomeEntryTarget,
+    title: String,
+    coverUrl: String?,
+): HomeCardMenu? {
+    val cover = CoverRef.fromStorageKey(activityCoverKey(activity))
+    return when (target) {
+        is HomeEntryTarget.Album -> MediaId.parseOrNull(target.albumId)
+            ?.let { albumCardMenu(cardAlbum(it, title, activity.subtitle, cover), coverUrl) }
+        is HomeEntryTarget.Artist -> MediaId.parseOrNull(target.artistId)
+            ?.let { artistCardMenu(it, title, cover, coverUrl) }
+        // The row's stand-in owner ("Playlist") is not a name.
+        is HomeEntryTarget.Playlist -> MediaId.parseOrNull(target.playlistId)
+            ?.let { playlistCardMenu(cardPlaylist(it, title, playlistSubtitle(activity.subtitle).first, cover), coverUrl) }
+        is HomeEntryTarget.SongTarget -> HomeCardMenu.Song(target.song)
+    }
 }
 
 private fun ActivityEvent.asSong(): Track = Track(
@@ -4189,22 +4233,22 @@ internal fun buildActivityCoverArtUrl(
     activity: ActivityEvent,
     buildCoverArtUrl: (String) -> String,
 ): String? {
-    val key = activity.coverArtId
-        ?: activity.entityId.takeIf {
-            activity.entityType == ActivityEntityType.ALBUM.name &&
-                activity.provider == MediaId.PROVIDER_SUBSONIC
-        }
-        ?: activity.albumId?.takeIf {
-            it.isNotBlank() && activity.provider == MediaId.PROVIDER_SUBSONIC
-        }
-        ?: return null
-
+    val key = activityCoverKey(activity) ?: return null
     return when (val ref = CoverRef.fromStorageKey(key)) {
         is CoverRef.Url -> ref.url
         is CoverRef.SourceRelative -> buildCoverArtUrl(ref.coverArtId).takeIf { it.isNotBlank() }
         null -> null
     }
 }
+
+private fun activityCoverKey(activity: ActivityEvent): String? = activity.coverArtId
+    ?: activity.entityId.takeIf {
+        activity.entityType == ActivityEntityType.ALBUM.name &&
+            activity.provider == MediaId.PROVIDER_SUBSONIC
+    }
+    ?: activity.albumId?.takeIf {
+        it.isNotBlank() && activity.provider == MediaId.PROVIDER_SUBSONIC
+    }
 
 private fun resolveHomeCoverArtUrl(
     ref: CoverRef?,

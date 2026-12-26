@@ -23,6 +23,15 @@
       "minFiles": 1
     },
     {
+      "platform": "shared-ui",
+      "format": "android_xml",
+      "scope": "client",
+      "globs": [
+        "ui/*/src/sharedRes/values-zh-rCN/strings*.xml"
+      ],
+      "minFiles": 1
+    },
+    {
       "platform": "wear",
       "format": "android_xml",
       "scope": "client",

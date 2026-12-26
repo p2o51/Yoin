@@ -8,7 +8,6 @@ import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.YoinRepository
-import com.gpo.yoin.ui.component.toUserMessage
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -100,11 +99,10 @@ internal class LibraryMutationCoordinator(
                     .onFailure { error ->
                         if (error is CancellationException) throw error
                         if (repository.currentProfileId() != profileId) return@onFailure
-                        val message = error.toUserMessage(
-                            copyResolver.shown(
-                                R.string.library_error_add_song,
-                                "Couldn't add this song to the library.",
-                            ),
+                        val message = copyResolver.failureOr(
+                            error,
+                            R.string.library_error_add_song,
+                            "Couldn't add this song to the library.",
                         )
                         showLibraryActionFeedback(track.id, message, isError = true)
                         messages.tryEmit(message)
@@ -181,12 +179,9 @@ internal class LibraryMutationCoordinator(
                 .onFailure { error ->
                     if (error is CancellationException) throw error
                     if (!isDataLoadCurrent(generation, profileId)) return@onFailure
+                    // Never the exception's own words: they are the service's or ours for a log.
                     messages.tryEmit(
-                        error.message ?: copyResolver.shown(
-                            R.string.library_playlist_create_failed,
-                            "Couldn't create \"$trimmed\"",
-                            trimmed,
-                        ),
+                        copyResolver.shown(R.string.library_playlist_create_failed, "Couldn't create \"$trimmed\"", trimmed),
                     )
                 }
         }

@@ -1,9 +1,11 @@
 package com.gpo.yoin.data.lyrics
 
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -211,7 +213,20 @@ class NetEaseLyricsProviderTest {
         server.enqueue(ok("not json"))
 
         assertNull(provider.search("Placeholder Song", "Placeholder Artist"))
-        assertEquals(emptyList<SongMatch>(), provider.searchMultiple("Placeholder Song", "Placeholder Artist", 3))
+        assertNull(provider.search("Placeholder Song", "Placeholder Artist"))
+    }
+
+    @Test
+    fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(ok("""{"result":{"songCount":0},"code":200}"""))
+
+        repeat(2) {
+            val failed = runCatching { provider.searchSongs("Placeholder Song", "Placeholder Artist", 3) }
+            assertTrue(failed.exceptionOrNull() is IOException)
+        }
+        assertEquals(emptyList<FoundSong>(), provider.searchSongs("Placeholder Song", "Placeholder Artist", 3))
     }
 
     // ── manual search ────────────────────────────────────────────────────────
