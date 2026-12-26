@@ -43,7 +43,9 @@ class AppleMusicApiClient(
     // Its own interceptors, timeouts and Dispatcher below: never another provider's logging/auth interceptors.
     // Only the connection pool is shared (YoinNetworkCore).
     private val transport: OkHttpClient = com.gpo.yoin.data.remote.YoinNetworkCore.apiClient,
-    private val baseUrl: HttpUrl = "https://api.music.apple.com/".toHttpUrl()
+    private val baseUrl: HttpUrl = "https://api.music.apple.com/".toHttpUrl(),
+    /** Told of a token Apple answered 401 to; true when [developerToken] may now give another ([AppleMusicDeveloperTokenProvider.reject]). */
+    private val rejectDeveloperToken: suspend (String) -> Boolean = { false },
 ) {
     private val http = transport.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
@@ -345,21 +347,40 @@ class AppleMusicApiClient(
         } else {
             null
         }
-        val token = developerToken().takeIf { it.isNotBlank() }
-            ?: throw AppleMusicApiException(AppleMusicApiFailure.DeveloperTokenRequired)
+        val token = usableDeveloperToken()
+        try {
+            send(target, token, userToken, write, jsonBody, expectedStatus)
+        } catch (error: AppleMusicApiException) {
+            // Apple did nothing with a request it answered 401 to, so a write can be sent again too. Once only.
+            if (error.failure != AppleMusicApiFailure.DeveloperTokenRejected || !rejectDeveloperToken(token)) throw error
+            send(target, usableDeveloperToken(), userToken, write, jsonBody, expectedStatus)
+        }
+    }
+
+    private suspend fun usableDeveloperToken(): String = developerToken().takeIf { it.isNotBlank() }
+        ?: throw AppleMusicApiException(AppleMusicApiFailure.DeveloperTokenRequired)
+
+    private suspend fun send(
+        target: HttpUrl,
+        token: String,
+        userToken: String?,
+        write: Boolean,
+        jsonBody: String?,
+        expectedStatus: Int,
+    ): String {
         val builder = Request.Builder().url(target)
             .header("Authorization", "Bearer $token").header("Accept", "application/json")
         userToken?.let { builder.header("Music-User-Token", it) }
         when {
             jsonBody != null -> builder.post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
-            post -> builder.post(ByteArray(0).toRequestBody(null))
+            write -> builder.post(ByteArray(0).toRequestBody(null))
         }
         val call = http.newCall(builder.build())
         val read = { response: Response -> response.use { body(it, target, expectedStatus) } }
         // A read is cancelled with its caller, so a scope that has already failed (or returned) doesn't wait
         // out a parallel read, up to the call timeout. The library add runs to its end: leaving the screen
         // right after tapping Add must not lose the write.
-        if (write) read(call.execute()) else call.executeCancellable(read)
+        return if (write) read(call.execute()) else call.executeCancellable(read)
     }
 
     private fun body(response: Response, target: HttpUrl, expectedStatus: Int): String {
@@ -416,7 +437,7 @@ private const val APPLE_ERROR_PEEK_BYTES = 4_096L
  * cancels the call, which also aborts a body still streaming. A blocking `execute()` would hold a cancelled
  * caller until the response arrived.
  */
-private suspend fun <T> Call.executeCancellable(read: (Response) -> T): T =
+internal suspend fun <T> Call.executeCancellable(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { runCatching { cancel() } }
         enqueue(

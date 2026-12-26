@@ -5,6 +5,7 @@ import com.gpo.yoin.data.local.ProfileDao
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.remote.ServerCredentials
 import com.gpo.yoin.data.remote.SubsonicApiFactory
+import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicNameRegion
 import com.gpo.yoin.data.source.applemusic.AppleMusicSource
@@ -35,12 +36,14 @@ internal class ProfileMusicSourceFactory(
     private val subsonicBaseHttpClientProvider: () -> OkHttpClient,
     private val spotifyRateLimitGate: SpotifyRateLimitGate?,
     private val appleMusicNameRegion: (profileId: String) -> AppleMusicNameRegion,
+    private val appleMusicTokens: (endpoint: String) -> AppleMusicDeveloperTokenProvider,
     private val onPersistCredentialsSilently: suspend (id: String, credentials: ProfileCredentials) -> Unit,
     private val onMarkSpotifyRevoked: suspend (id: String) -> Unit,
 ) {
     fun build(profile: Profile, credentials: ProfileCredentials): MusicSource = when (credentials) {
         is ProfileCredentials.AppleMusic -> AppleMusicSource(
             credentials = credentials,
+            tokenProvider = appleMusicTokens(credentials.endpoint),
             nameRegion = { appleMusicNameRegion(profile.id) },
         )
         is ProfileCredentials.Subsonic -> SubsonicMusicSource(

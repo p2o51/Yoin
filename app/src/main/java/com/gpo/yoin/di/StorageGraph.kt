@@ -37,6 +37,8 @@ import com.gpo.yoin.data.profile.PlaintextProfileCredentialsCodec
 import com.gpo.yoin.data.profile.ProfileAvatarStore
 import com.gpo.yoin.data.profile.ProfileCredentialsCodec
 import com.gpo.yoin.data.profile.ProfileCredentialsStore
+import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenStore
+import com.gpo.yoin.data.remote.applemusic.EncryptedDeveloperTokenStore
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.RoomLibraryRecentsSource
 import com.gpo.yoin.ui.home.HomeEditHintStore
@@ -107,6 +109,14 @@ internal class StorageGraph(
         NeoDbTokenStore(
             cipher = AndroidKeyStoreCredentialsCipher(),
             storageDir = File(context.noBackupFilesDir, "neodb"),
+        )
+    }
+
+    /** Yoin's Apple Music developer token between starts, AES-GCM encrypted under `noBackupFilesDir/apple_music/`. */
+    val appleMusicDeveloperTokenStore: AppleMusicDeveloperTokenStore by lazy {
+        EncryptedDeveloperTokenStore(
+            cipher = AndroidKeyStoreCredentialsCipher(),
+            storageDir = File(context.noBackupFilesDir, "apple_music"),
         )
     }
 

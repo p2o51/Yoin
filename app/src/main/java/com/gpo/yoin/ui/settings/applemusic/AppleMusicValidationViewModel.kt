@@ -10,8 +10,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiClient
-import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationAccount
+import com.gpo.yoin.data.remote.applemusic.YoinTokenService
 import com.gpo.yoin.player.applemusic.AppleMusicValidationService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -33,6 +33,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class AppleMusicValidationViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as YoinApplication).container
     private val manager = container.profileManager
+    private val tokens = container.appleMusicDeveloperTokens
     private val auth = AuthenticationFactory.createAuthenticationManager(application)
     private var profileId: String? = null
     private var initialized = false
@@ -78,7 +79,7 @@ class AppleMusicValidationViewModel(application: Application) : AndroidViewModel
                     manager::decodeCredentials
                 ) as? com.gpo.yoin.data.profile.ProfileCredentials.AppleMusic
                 mutableState.value = AppleMusicValidationUiState(
-                    endpoint = credentials?.endpoint.orEmpty(), connected = credentials != null,
+                    endpoint = credentials?.endpoint?.let(YoinTokenService::current).orEmpty(), connected = credentials != null,
                     status = if (credentials != null) {
                         UiText.Res(R.string.settings_apple_status_connected_profiles)
                     } else {
@@ -96,11 +97,13 @@ class AppleMusicValidationViewModel(application: Application) : AndroidViewModel
         if (pendingEndpoint != null) return@launchOperation
         val url = endpoint.trim().toHttpUrl()
         require(url.isHttps && url.username.isEmpty() && url.password.isEmpty())
-        val developerToken = AppleMusicDeveloperTokenProvider(url).token()
-        pendingEndpoint = url.toString()
+        // Apple's sign-in takes the user a while: a token kept from before needs time left for it.
+        val developerToken = tokens.forEndpoint(url.toString()).token(SIGN_IN_TOKEN_MIN_VALIDITY_S)
+        val service = YoinTokenService.current(url.toString())
+        pendingEndpoint = service
         mutableState.update {
             it.copy(
-                endpoint = url.toString(),
+                endpoint = service,
                 status = UiText.Res(R.string.settings_apple_status_authorize),
                 retryable = false,
             )
@@ -161,8 +164,12 @@ class AppleMusicValidationViewModel(application: Application) : AndroidViewModel
     }
 
     private fun api(account: AppleMusicValidationAccount): AppleMusicApiClient {
-        val provider = AppleMusicDeveloperTokenProvider(account.endpoint.toHttpUrl())
-        return AppleMusicApiClient(provider::token, { account.musicUserToken })
+        val provider = tokens.forEndpoint(account.endpoint)
+        return AppleMusicApiClient(
+            provider::token,
+            { account.musicUserToken },
+            rejectDeveloperToken = provider::reject,
+        )
     }
 
     private fun launchOperation(block: suspend () -> Unit) {
@@ -192,6 +199,8 @@ class AppleMusicValidationViewModel(application: Application) : AndroidViewModel
         }
     }
 }
+
+private const val SIGN_IN_TOKEN_MIN_VALIDITY_S = 900L
 
 data class AppleMusicValidationUiState(
     val endpoint: String = "",

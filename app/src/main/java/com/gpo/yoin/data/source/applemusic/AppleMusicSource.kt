@@ -49,7 +49,11 @@ class AppleMusicSource(
     val credentials: ProfileCredentials.AppleMusic,
     private val tokenProvider: AppleMusicDeveloperTokenProvider =
         AppleMusicDeveloperTokenProvider(credentials.endpoint.toHttpUrl()),
-    private val api: AppleMusicApiClient = AppleMusicApiClient(tokenProvider::token, { credentials.musicUserToken }),
+    private val api: AppleMusicApiClient = AppleMusicApiClient(
+        tokenProvider::token,
+        { credentials.musicUserToken },
+        rejectDeveloperToken = tokenProvider::reject,
+    ),
     /** The account's name region (Settings › this account), read on every list so a change applies at once. */
     private val nameRegion: () -> AppleMusicNameRegion = { AppleMusicNameRegion.Default },
 ) : MusicSource, MusicLibrary, MusicMetadata, MusicWriteActions, MusicPlayback, MadeForYouSource {
