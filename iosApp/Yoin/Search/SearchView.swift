@@ -510,6 +510,12 @@ struct SearchView: View {
                             .allowsHitTesting(false)
                     }
                 }
+                // The keyboard is up only while Search is open: SearchView stays mounted once closed, so its field
+                // is disabled then. It gives the keyboard up however Search closes, and can't get it back late or
+                // from a sheet that goes after Search did (YOI-173). `focused = false` can't do this: on iOS 26.5
+                // a FocusState outside a safeAreaBar gives focus to a field in it, but always reads false and
+                // doesn't clear it (iOS 27.2 does).
+                .disabled(!model.searchActive)
                 // Until it has grown, it rides on the circle stand-in.
                 // Swapped with the stand-in in one frame, at the circle's size,
                 // where the magnifier sits at the same centre: one object.
@@ -793,8 +799,6 @@ struct SearchView: View {
 
     /// Leaves Search for what a tile opens (the phone folds it away; iPad's tab gives way the same).
     private func leaveSearch() {
-        AppModel.dismissKeyboard()
-        focused = false
         withAnimation(Yoin.spatial) { model.searchActive = false }
     }
 
@@ -858,7 +862,6 @@ struct SearchView: View {
     }
 
     private func openArtist(_ a: ArtistHit) {
-        focused = false
         withAnimation(Yoin.spatial) { model.searchActive = false }
         model.openArtist(a.name, id: a.serverId)
     }
@@ -906,11 +909,9 @@ struct SearchView: View {
     private func gridButton(_ a: Album, isArtist: Bool) -> some View {
         let openAction: () -> Void = {
             if isArtist {
-                focused = false
                 withAnimation(Yoin.spatial) { model.searchActive = false }
                 model.openArtist(a.artist, id: a.artistId)
             } else {
-                focused = false
                 withAnimation(Yoin.spatial) { model.searchActive = false }
                 model.open(a)
             }
@@ -1143,10 +1144,8 @@ struct SearchView: View {
     }
 
     private func close() {
-        // The keyboard goes down first, on this frame (a ~30 ms stall), so the
-        // fold's first frames don't carry it.
-        if focused { AppModel.dismissKeyboard() }
-        focused = false
+        // Closing puts the keyboard away (the field's `disabled`). Not by hand here first: resigned in the same
+        // pass as the fold, it sometimes left the shell's bar hidden (iOS 26.5).
         if let onClose { return onClose() }
         // The field folds back into the circle as Search fades out.
         withAnimation(Yoin.spatial) {
