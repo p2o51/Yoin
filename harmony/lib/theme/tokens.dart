@@ -3581,7 +3581,13 @@ abstract final class ShareElsewhereTokens {
   static const double promptDoodleMax = 220;
   static const double promptPad = 24;
   static const double promptGap = 16;
-  static const double promptButton = 48;
+}
+
+/// A page's own actions in the floating bar's pill (Android ui/component/FloatingActions.kt); the pill itself is
+/// [BarTokens]'.
+abstract final class FloatingActionsTokens {
+  /// The gap the content keeps from the pill at its end (FloatingActionsContentGap).
+  static const double contentGap = 8;
 }
 
 /// A tip demo's step captions under the phone (Android ui/tips/TipDemoSteps.kt): the gap to the dots, the dots
@@ -3602,4 +3608,12 @@ abstract final class MagicSharingTipTokens {
   static const double sheetTop = 24;
   static const double friendsGroupAlignment = 0.2;
   static const int settingsScrollMs = 900;
+}
+
+/// The Inbox drop area's pills (Android InboxScrapbook.kt DropPill): 粘贴 and its fellows.
+abstract final class InboxDropTokens {
+  static const double pillHeight = 48;
+  static const double pillPadding = 16;
+  static const double pillIcon = 18;
+  static const double pillGap = 8;
 }

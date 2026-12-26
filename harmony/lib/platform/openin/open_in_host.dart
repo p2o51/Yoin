@@ -43,11 +43,49 @@ final class InboxPaste {
   static InboxPaste fromArguments(Object? args) {
     if (args is! Map) return const InboxPaste();
     return InboxPaste(
-      images: [for (final f in (args['images'] as List?) ?? const []) if (f is Map) f.cast<Object?, Object?>()],
+      images: [
+        for (final f in (args['images'] as List?) ?? const [])
+          if (f is Map) f.cast<Object?, Object?>(),
+      ],
       text: args['text'] is String ? args['text'] as String : '',
       denied: args['denied'] == true,
     );
   }
+}
+
+/// The drop area's 粘贴 as its slot draws it, for the platform's button to
+/// stand in the same size (its own defaults are bigger, so the key grew as it
+/// came up). Logical pixels, the text's own scaling already in [fontSize].
+final class InboxPasteLook {
+  const InboxPasteLook({
+    required this.fontSize,
+    required this.fontWeight,
+    required this.iconSize,
+    required this.gap,
+    required this.padding,
+  });
+
+  final double fontSize;
+  final int fontWeight;
+  final double iconSize;
+
+  /// Between the icon and the text.
+  final double gap;
+
+  /// Each side.
+  final double padding;
+
+  @override
+  bool operator ==(Object other) =>
+      other is InboxPasteLook &&
+      other.fontSize == fontSize &&
+      other.fontWeight == fontWeight &&
+      other.iconSize == iconSize &&
+      other.gap == gap &&
+      other.padding == padding;
+
+  @override
+  int get hashCode => Object.hash(fontSize, fontWeight, iconSize, gap, padding);
 }
 
 /// The clipboard as far as it can be known without reading it.
@@ -85,8 +123,13 @@ abstract interface class OpenInHost {
 
   Future<void> hidePaste();
 
-  /// The Inbox drop area's own Paste button at [rect] (YOI-97), beside the card's.
-  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground});
+  /// The Inbox drop area's own Paste button at [rect] (YOI-97), beside the card's, drawn as [look].
+  Future<void> showInboxPaste(
+    Rect rect, {
+    required Color background,
+    required Color foreground,
+    required InboxPasteLook look,
+  });
 
   Future<void> hideInboxPaste();
 }
@@ -113,7 +156,10 @@ final class ChannelOpenInHost implements OpenInHost {
     if (call.method == 'sharedFiles') {
       final args = call.arguments;
       if (args is Map) {
-        final files = [for (final f in (args['files'] as List?) ?? const []) if (f is Map) f.cast<Object?, Object?>()];
+        final files = [
+          for (final f in (args['files'] as List?) ?? const [])
+            if (f is Map) f.cast<Object?, Object?>(),
+        ];
         final app = args['app'];
         if (files.isNotEmpty) {
           _sharedFiles.add(SharedFiles(files, appBundle: app is String && app.isNotEmpty ? app : null));
@@ -154,10 +200,7 @@ final class ChannelOpenInHost implements OpenInHost {
     try {
       final answer = await _channel.invokeMapMethod<String, Object?>('probe');
       if (answer == null) return null;
-      return ClipboardProbe(
-        changeCount: (answer['changeCount'] as num?)?.toInt() ?? -1,
-        hasUrl: answer['url'] == true,
-      );
+      return ClipboardProbe(changeCount: (answer['changeCount'] as num?)?.toInt() ?? -1, hasUrl: answer['url'] == true);
     } on PlatformException {
       return null;
     } on MissingPluginException {
@@ -178,14 +221,23 @@ final class ChannelOpenInHost implements OpenInHost {
   Future<void> hidePaste() => _invoke('hidePaste');
 
   @override
-  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground}) =>
-      _invoke('showInboxPaste', {
-        'x': rect.left,
-        'y': rect.top,
-        'height': rect.height,
-        'background': background.toARGB32(),
-        'foreground': foreground.toARGB32(),
-      });
+  Future<void> showInboxPaste(
+    Rect rect, {
+    required Color background,
+    required Color foreground,
+    required InboxPasteLook look,
+  }) => _invoke('showInboxPaste', {
+    'fontSize': look.fontSize,
+    'fontWeight': look.fontWeight,
+    'iconSize': look.iconSize,
+    'gap': look.gap,
+    'padding': look.padding,
+    'x': rect.left,
+    'y': rect.top,
+    'height': rect.height,
+    'background': background.toARGB32(),
+    'foreground': foreground.toARGB32(),
+  });
 
   @override
   Future<void> hideInboxPaste() => _invoke('hideInboxPaste');
@@ -233,7 +285,12 @@ final class NoOpenInHost implements OpenInHost {
   Stream<InboxPaste> get inboxPasted => const Stream.empty();
 
   @override
-  Future<void> showInboxPaste(Rect rect, {required Color background, required Color foreground}) async {}
+  Future<void> showInboxPaste(
+    Rect rect, {
+    required Color background,
+    required Color foreground,
+    required InboxPasteLook look,
+  }) async {}
 
   @override
   Future<void> hideInboxPaste() async {}

@@ -20,6 +20,7 @@ import '../../data/source/music_source.dart';
 import '../../platform/openin/open_in_host.dart' show InboxPaste;
 import '../../detail/playlist_row_presence.dart' show PresenceRow;
 import '../../settings/sync/cloud_sync_texts.dart' show fixedSyncDate;
+import '../../theme/tokens.dart';
 import '../../ui/component/lane_presence.dart';
 import '../../ui/component/media_artwork.dart';
 import '../../ui/component/spring_placement.dart';
@@ -327,6 +328,8 @@ class InboxDropArea extends StatelessWidget {
   }
 }
 
+/// The pill is laid out by [InboxDropTokens] alone (no gap that shrinks with the text, as [FilledButton.icon]'s
+/// does): the platform's Paste button takes the same measures ([inboxDropPillLook]).
 class _DropPill extends StatelessWidget {
   const _DropPill({super.key, required this.icon, required this.label, required this.onTap, this.primary = false});
 
@@ -338,13 +341,20 @@ class _DropPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = FilledButton.styleFrom(
-      minimumSize: const Size(0, 48),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      minimumSize: const Size(0, InboxDropTokens.pillHeight),
+      padding: const EdgeInsets.symmetric(horizontal: InboxDropTokens.pillPadding),
     );
-    final child = Text(label, maxLines: 1);
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: InboxDropTokens.pillIcon),
+        const SizedBox(width: InboxDropTokens.pillGap),
+        Flexible(child: Text(label, maxLines: 1)),
+      ],
+    );
     return primary
-        ? FilledButton.icon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: child)
-        : FilledButton.tonalIcon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: child);
+        ? FilledButton(onPressed: onTap, style: style, child: child)
+        : FilledButton.tonal(onPressed: onTap, style: style, child: child);
   }
 }
 

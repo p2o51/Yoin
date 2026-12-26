@@ -23,6 +23,8 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/brand/service_logos.dart';
 import '../ui/component/doodle/empty_doodles.dart';
+import '../ui/component/floating_actions.dart';
+import '../ui/component/seam/seam.dart';
 import 'share_elsewhere_parts.dart';
 import 'share_elsewhere_strings.dart';
 
@@ -223,7 +225,10 @@ class _HoldShareIllustrationState extends State<HoldShareIllustration> with Sing
                     child: Transform.scale(
                       scale: 0.7 + 0.3 * _ring.value,
                       child: Container(
-                        decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.35), shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withValues(alpha: 0.35),
+                          shape: BoxShape.circle,
+                        ),
                       ),
                     ),
                   ),
@@ -434,7 +439,7 @@ class MagicTwoWays extends StatelessWidget {
           icon: YoinSymbols.link,
           label: strings.receiveLabel,
           body: strings.receiveBody,
-          children: [ReceiveLinkIllustration(container: inner)],
+          children: [SeamDissolve(child: ReceiveLinkIllustration(container: inner))],
         ),
         const SizedBox(height: 12),
         _WaySection(
@@ -443,7 +448,9 @@ class MagicTwoWays extends StatelessWidget {
           label: strings.sendLabel,
           body: strings.sendBody,
           children: [
-            HoldShareIllustration(apps: friends, animate: animate, container: inner),
+            SeamDissolve(
+              child: HoldShareIllustration(apps: friends, animate: animate, container: inner),
+            ),
             if (question)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -468,7 +475,9 @@ class MagicTwoWays extends StatelessWidget {
   }
 }
 
-/// One direction: its symbol and label, one plain line, then its picture (and, for sending, the question).
+/// One direction: its symbol and label, one plain line, then its picture (and, for sending, the question). Under
+/// a floating pill (the new-feature page) the section and its picture break into the halftone, its words and chips
+/// pass under whole; anywhere else the marks do nothing.
 class _WaySection extends StatelessWidget {
   const _WaySection({
     required this.container,
@@ -488,36 +497,39 @@ class _WaySection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(ShareElsewhereTokens.wayPad),
-      decoration: BoxDecoration(color: container, borderRadius: BorderRadius.circular(ShareElsewhereTokens.wayRadius)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: ShareElsewhereTokens.wayIcon,
-                height: ShareElsewhereTokens.wayIcon,
-                decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
-                child: Icon(icon, size: ShareElsewhereTokens.wayGlyph, color: scheme.onPrimaryContainer),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    label,
-                    style: theme.textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface),
+    return SeamSurface(
+      color: container,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShareElsewhereTokens.wayRadius)),
+      child: Padding(
+        padding: const EdgeInsets.all(ShareElsewhereTokens.wayPad),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: ShareElsewhereTokens.wayIcon,
+                  height: ShareElsewhereTokens.wayIcon,
+                  decoration: BoxDecoration(color: scheme.primaryContainer, shape: BoxShape.circle),
+                  child: Icon(icon, size: ShareElsewhereTokens.wayGlyph, color: scheme.onPrimaryContainer),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      label,
+                      style: theme.textTheme.titleSmall!.copyWith(fontWeight: FontWeight.w600, color: scheme.onSurface),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: ShareElsewhereTokens.wayGap),
-          Text(body, style: theme.textTheme.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
-          for (final child in children) ...[const SizedBox(height: ShareElsewhereTokens.wayGap), child],
-        ],
+              ],
+            ),
+            const SizedBox(height: ShareElsewhereTokens.wayGap),
+            Text(body, style: theme.textTheme.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
+            for (final child in children) ...[const SizedBox(height: ShareElsewhereTokens.wayGap), child],
+          ],
+        ),
       ),
     );
   }
@@ -525,8 +537,10 @@ class _WaySection extends StatelessWidget {
 
 /// 魔法链接与魔法分享 as a page of its own (新功能): after the update, once,
 /// for listeners who went through the landing before it asked. Both
-/// directions, the friends' apps question on the second. 完成 saves the picks;
-/// 跳过 / back leaves them empty. Either way it doesn't come back.
+/// directions, the friends' apps question on the second. 完成 saves the picks
+/// (with none picked it leaves them empty, as back does). Either way it
+/// doesn't come back. 完成 floats in the bar's pill and the page scrolls on
+/// under it (YOI-54), with no 跳过 beside it: back already skips.
 class FriendsAppsPromptPage extends StatefulWidget {
   const FriendsAppsPromptPage({
     super.key,
@@ -559,67 +573,73 @@ class _FriendsAppsPromptPageState extends State<FriendsAppsPromptPage> {
     return Material(
       color: scheme.surface,
       child: SafeArea(
-        child: Column(
-          children: [
+        // The bottom is the pill's: it clears the navigation bar itself.
+        bottom: false,
+        child: FloatingActionsBox(
+          background: scheme.surface,
+          actions: (context, buttonHeight) => [
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: ShareElsewhereTokens.promptMaxWidth),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(ShareElsewhereTokens.promptPad),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 16),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: ShareElsewhereTokens.promptDoodleMax),
-                              child: const AspectRatio(aspectRatio: 260 / 170, child: ElsewhereDoodle()),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: ShareElsewhereTokens.promptGap),
-                        Text(strings.friendsNew, style: theme.textTheme.labelLarge!.copyWith(color: scheme.primary)),
-                        const SizedBox(height: ShareElsewhereTokens.promptGap),
-                        Semantics(
-                          header: true,
-                          child: Text(
-                            strings.magicTitle,
-                            style: theme.textTheme.headlineSmall!.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: ShareElsewhereTokens.promptGap),
-                        MagicTwoWays(friends: _picked, onToggle: _toggle, animate: widget.animate),
-                      ],
-                    ),
+              child: SizedBox(
+                height: buttonHeight,
+                child: FilledButton(
+                  onPressed: () {
+                    YoinHaptics.confirm();
+                    _picked.isEmpty ? widget.onSkip() : widget.onDone(_picked);
+                  },
+                  child: Text(
+                    strings.friendsDone,
+                    maxLines: 1,
+                    style: theme.textTheme.titleMedium!.copyWith(color: scheme.onPrimary),
                   ),
                 ),
               ),
             ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: ShareElsewhereTokens.promptMaxWidth),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: ShareElsewhereTokens.promptPad, vertical: 16),
-                child: Row(
+          ],
+          builder: (context, controller, bottomPadding) => SingleChildScrollView(
+            controller: controller,
+            padding: EdgeInsets.fromLTRB(
+              ShareElsewhereTokens.promptPad,
+              ShareElsewhereTokens.promptPad,
+              ShareElsewhereTokens.promptPad,
+              bottomPadding,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: ShareElsewhereTokens.promptMaxWidth - 2 * ShareElsewhereTokens.promptPad,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextButton(onPressed: widget.onSkip, child: Text(strings.friendsSkip)),
-                    const Spacer(),
-                    SizedBox(
-                      height: ShareElsewhereTokens.promptButton,
-                      child: FilledButton(
-                        onPressed: _picked.isEmpty ? null : () => widget.onDone(_picked),
-                        child: Text(strings.friendsDone),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: ShareElsewhereTokens.promptDoodleMax),
+                          child: const AspectRatio(aspectRatio: 260 / 170, child: ElsewhereDoodle()),
+                        ),
                       ),
                     ),
+                    const SizedBox(height: ShareElsewhereTokens.promptGap),
+                    Text(strings.friendsNew, style: theme.textTheme.labelLarge!.copyWith(color: scheme.primary)),
+                    const SizedBox(height: ShareElsewhereTokens.promptGap),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        strings.magicTitle,
+                        style: theme.textTheme.headlineSmall!.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: ShareElsewhereTokens.promptGap),
+                    MagicTwoWays(friends: _picked, onToggle: _toggle, animate: widget.animate),
                   ],
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -645,7 +665,7 @@ class _FriendsAppsPromptHostState extends ConsumerState<FriendsAppsPromptHost> w
   bool? _ask;
   bool _showing = false;
 
-  /// System back skips, like 跳过 (it covers the window as the landing does).
+  /// System back skips (it covers the window as the landing does).
   late final ChromeBackEntry _back = ChromeBackEntry(
     () => scheduleMicrotask(() => _close()),
     owns: () => _showing,

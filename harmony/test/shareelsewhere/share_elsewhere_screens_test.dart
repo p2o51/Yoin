@@ -43,6 +43,7 @@ import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/tips/tip_illustration.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 import 'package:yoin/ui/component/artwork_image.dart';
+import 'package:yoin/ui/component/seam/seam_field.dart';
 import 'package:yoin/ui/component/track_menu_sheet.dart';
 
 import '../support/fake_music_source.dart';
@@ -690,7 +691,7 @@ void main() {
       expect(find.text('D'), findsNothing);
     });
 
-    testWidgets('should_askOnceAfterTheUpdate_andRememberTheSkip', (tester) async {
+    testWidgets('should_askOnceAfterTheUpdate_andRememberIt_when_doneWithNothingPicked', (tester) async {
       sized(tester, _phone);
       final store = InMemoryStore()..values[KeyValueLandingStore.key] = 'true';
       final c = container(store);
@@ -711,10 +712,9 @@ void main() {
       expect(find.text('Magic links & sharing'), findsOneWidget);
       expect(find.text('New'), findsOneWidget);
       expect(find.text('What do your friends listen on?'), findsOneWidget);
-      // Done waits for a pick; Skip remembers.
-      final done = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Done'));
-      expect(done.onPressed, isNull);
-      await tester.tap(find.text('Skip'));
+      // No Skip beside it: Done with nothing picked leaves the picks empty, as back does.
+      expect(find.text('Skip'), findsNothing);
+      await tester.tap(find.text('Done'));
       await settle(tester);
       expect(store.values[FriendsAppsStore.promptSeenKey], 'true');
       expect(find.text('What do your friends listen on?'), findsNothing);
@@ -740,6 +740,34 @@ void main() {
       await tester.tap(find.text('Done'));
       expect(saved, [_apple, MusicLinkService.lineMusic]);
     });
+
+    for (final (size, name) in const [(_phone, 'phone'), (_tablet, 'tablet'), (Size(1440, 900), 'desktop')]) {
+      testWidgets('should_scrollOnUnderThePillToTheWindowsEdge_when_theWhatsNewPageOutgrowsIt_$name', (tester) async {
+        sized(tester, size);
+        tester.view.padding = const FakeViewPadding(bottom: 28);
+        addTearDown(tester.view.resetPadding);
+        await tester.pumpWidget(
+          app(
+            FriendsAppsPromptPage(initial: const [], onDone: (_) {}, onSkip: () {}, animate: false),
+            c: container(),
+          ),
+        );
+        await settle(tester);
+        final done = tester.getRect(find.widgetWithText(FilledButton, 'Done'));
+        // Nothing cuts the content above the pill: the list runs on to the window's own edge, clear of a bar.
+        expect(tester.getRect(find.byType(SingleChildScrollView)).bottom, size.height);
+        expect(done.bottom, lessThan(size.height - 28));
+        // Under the pill the sections break into the bar's halftone.
+        final field = SeamFieldScope.maybeOf(tester.element(find.byType(HoldShareIllustration)))!;
+        expect(field.active, isTrue);
+        expect(field.bar!.bounds.contains(done.center), isTrue);
+        // Its end scrolls clear of the pill.
+        await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -2000));
+        await settle(tester);
+        final last = tester.getRect(find.byType(FriendsAppsChips));
+        expect(last.bottom, lessThan(field.bar!.bounds.top));
+      });
+    }
 
     test('should_neverAskAgain_when_theLandingAnsweredIt', () {
       const asked = FriendsAppsState(promptSeen: true, loaded: true);
