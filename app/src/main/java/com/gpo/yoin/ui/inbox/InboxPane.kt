@@ -150,6 +150,8 @@ internal fun InboxPane(
     onCapacityClick: () -> Unit,
     modifier: Modifier = Modifier,
     onArchive: (rowId: String) -> Unit = {},
+    // Offered in a held piece's menu with the rest; null: no menu.
+    onDelete: ((rowId: String) -> Unit)? = null,
     onUnarchive: (rowId: String) -> Unit = {},
     onArchiveNoteDismiss: () -> Unit = {},
     onOpen: (rowId: String) -> Unit = {},
@@ -210,6 +212,7 @@ internal fun InboxPane(
     val picture = rememberGraphicsLayer()
     val density = LocalDensity.current
     var opening by remember { mutableStateOf<Job?>(null) }
+    var menuOf by remember { mutableStateOf<InboxRowUi?>(null) }
 
     /** Opens [node]: its page, grown out of its cover or its print, or a card where it has none. */
     fun open(node: InboxWallNode) {
@@ -375,6 +378,8 @@ internal fun InboxPane(
                 ),
                 onLeft = onLeft,
                 onOpen = ::open,
+                onMenu = onDelete?.let { { node -> menuOf = node.row } },
+                onDelete = { node -> onDelete?.invoke(node.id) },
                 landing = landing,
                 landingTarget = landingTarget,
                 onLandingShown = onLandingShown,
@@ -406,6 +411,15 @@ internal fun InboxPane(
             panel = addPanel,
         )
         if (shared == null) InboxStageLayer(stage)
+    }
+    menuOf?.let { row ->
+        InboxPieceMenu(
+            row = row,
+            onAdd = { stage.leaveFromWall?.invoke(row.id, -1) },
+            onArchive = { stage.leaveFromWall?.invoke(row.id, 1) },
+            onDelete = { onDelete?.invoke(row.id) },
+            onDismissRequest = { menuOf = null },
+        )
     }
 }
 

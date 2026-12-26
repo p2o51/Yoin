@@ -340,4 +340,49 @@ class InboxRepositoryTest {
         repository.markInLibrary("id-1")
         assertNull(repository.archive("id-1"))
     }
+
+    // ── Delete ──────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_beBackAsItWas_when_aDeleteIsUndone() = runTest {
+        addAt(song(1), 10)
+        addAt(song(2), 20)
+        repository.saveMatch("id-1", "sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.NotFound))
+        val before = database.inboxDao().byId("id-1")
+
+        val result = repository.delete("id-1")!!
+        assertEquals(listOf("Song 2"), listedTitles())
+        assertNull("only what is listed", repository.delete("id-1"))
+
+        repository.undoDelete(result)
+        assertEquals(before, database.inboxDao().byId("id-1"))
+        assertEquals(1, repository.matches("id-1").size)
+        assertFalse("nothing to purge", repository.purge("id-1"))
+        assertEquals(listOf("Song 2", "Song 1"), listedTitles())
+    }
+
+    @Test
+    fun should_leaveNoRowBehind_when_aDeleteIsPurged() = runTest {
+        addAt(song(1), 10)
+        addAt(song(2), 20)
+        repository.saveMatch("id-1", "sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.NotFound))
+
+        repository.delete("id-1")
+        assertEquals(listOf("id-1"), repository.deletedIds())
+        assertTrue(repository.purge("id-1"))
+
+        assertNull(database.inboxDao().byId("id-1"))
+        assertTrue(database.inboxDao().matches("id-1").isEmpty())
+        assertEquals(listOf("Song 2"), listedTitles())
+        assertTrue(repository.deletedIds().isEmpty())
+    }
+
+    @Test
+    fun should_stay_when_theSameThingIsAddedAgainBeforeThePurge() = runTest {
+        addAt(song(1), 10)
+        repository.delete("id-1")
+        addAt(song(1), 20)
+        assertFalse(repository.purge("id-1"))
+        assertEquals(listOf("Song 1"), listedTitles())
+    }
 }

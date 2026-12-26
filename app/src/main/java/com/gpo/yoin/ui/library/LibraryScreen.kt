@@ -374,6 +374,7 @@ private fun rememberLibraryInboxSlot(
                 modifier = modifier,
                 debugCapacityLink = com.gpo.yoin.BuildConfig.DEBUG,
                 onArchive = viewModel::archive,
+                onDelete = viewModel::delete,
                 onUnarchive = viewModel::unarchive,
                 onArchiveNoteDismiss = viewModel::dismissArchiveNote,
                 // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its

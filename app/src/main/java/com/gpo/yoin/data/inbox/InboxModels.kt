@@ -288,6 +288,12 @@ data class InboxArchiveResult(
     internal val previous: InboxEntryRow,
 )
 
+/** What a delete took, for its Undo: the row as it was. */
+data class InboxDeleteResult(
+    val entryId: String,
+    internal val previous: InboxEntryRow,
+)
+
 /** The same thing added twice is one entry: kind, title and artist folded (case, width, accents, spaces). */
 object InboxDedupe {
     fun key(kind: InboxKind, title: String, artist: String): String =

@@ -368,11 +368,11 @@ class InboxViewModel internal constructor(
     /** How the last leaving is taken back, or let stand. */
     private class Undoing(val back: suspend () -> Unit, val stand: () -> Unit = {})
 
-    private fun offerUndo(row: InboxRowUi?, added: Boolean, undoing: Undoing) {
+    private fun offerUndo(row: InboxRowUi?, added: Boolean, undoing: Undoing, deleted: Boolean = false) {
         settleUndo()
         if (row == null) return undoing.stand()
         this.undoing = undoing
-        _undo.value = InboxUndoUi(row.id, row, added, ++undoSerial)
+        _undo.value = InboxUndoUi(row.id, row, added, ++undoSerial, deleted)
         undoJob = viewModelScope.launch {
             delay(undoMs())
             settleUndo()
@@ -573,6 +573,20 @@ class InboxViewModel internal constructor(
             sweepFiles(inboxFileGraceMillis(undoMs()) + SWEEP_AFTER_UNDO_MS)
             if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
             offerUndo(row, added = false, Undoing(back = { coordinator.undoArchive(result) }))
+        }
+    }
+
+    /** 删除: [id] goes for good, its files and all that was found for it, once it can't be called back ([undo]) any more. */
+    fun delete(id: String) {
+        val row = state.value.rows.firstOrNull { it.id == id }
+        viewModelScope.launch {
+            val result = coordinator.delete(id) ?: return@launch
+            offerUndo(
+                row,
+                added = false,
+                Undoing(back = { coordinator.undoDelete(result) }, stand = { coordinator.purge(id) }),
+                deleted = true,
+            )
         }
     }
 

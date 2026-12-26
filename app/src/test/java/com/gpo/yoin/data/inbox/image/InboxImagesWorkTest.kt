@@ -3,6 +3,9 @@ package com.gpo.yoin.data.inbox.image
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.inbox.InboxAccounts
+import com.gpo.yoin.data.inbox.InboxCoordinator
+import com.gpo.yoin.data.inbox.InboxLibraryWriter
+import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.InboxImageRow
@@ -27,6 +30,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -137,13 +141,16 @@ class InboxImagesWorkTest {
         copyExists = { true },
     ).result.entryId
 
+    /** Where the last [images] keep theirs. */
+    private lateinit var imageDir: File
+
     private fun images(
         names: ImageNameReader,
         onScreen: MutableStateFlow<Boolean> = MutableStateFlow(true),
         retryDelays: List<Long> = InboxImages.RETRY_DELAYS,
     ) =
         InboxImages(
-            dir = tmp.newFolder(),
+            dir = tmp.newFolder().also { imageDir = it },
             repository = repository,
             reader = reader,
             finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
@@ -428,5 +435,37 @@ class InboxImagesWorkTest {
         reach = Reach.No
         images.recheck(id)
         waitFor("asked now and on a timer again") { accountAsked.get() >= found + 2 }
+    }
+
+    @Test
+    fun should_takeThePictureFileWithIt_when_anEntryIsDeleted_andItsUndoIsOver() = runBlocking {
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
+        val coordinator = InboxCoordinator(
+            scope = scope,
+            repository = repository,
+            accounts = accounts,
+            matcher = InboxMatcher(),
+            writer = InboxLibraryWriter { _, _, _ -> Result.success(Unit) },
+            dropFiles = { images.sweep() },
+        )
+        val id = keepRead(lemon)
+        val other = keepRead(listOf(OcrLine("晴天 - 周杰伦", 40, 100, 600, 140)))
+        // [keepRead] keeps its files elsewhere: these are where the pictures are.
+        val file = File(imageDir, File(repository.image(id)!!.filePath).name).apply { writeText("a picture") }
+        val stays = File(imageDir, File(repository.image(other)!!.filePath).name).apply { writeText("another") }
+
+        val deleted = coordinator.delete(id)!!
+        images.sweep()
+        assertTrue("there for the Undo", file.exists())
+        coordinator.undoDelete(deleted)
+        assertEquals(2, repository.images.first().size)
+
+        coordinator.delete(id)
+        coordinator.purge(id).join()
+        assertFalse(file.exists())
+        assertTrue(stays.exists())
+        assertNull(repository.image(id))
+        assertNull(repository.entry(id))
+        assertTrue("its words aren't found any more", repository.searchImageWords("Lemon").isEmpty())
     }
 }
