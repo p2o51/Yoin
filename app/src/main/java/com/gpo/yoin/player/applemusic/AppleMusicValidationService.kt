@@ -11,7 +11,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.R
-import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
+import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
 import com.gpo.yoin.ui.core.R as SymbolsR
 import kotlinx.coroutines.CancellationException
@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
-import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** Isolated integration gate. Does not create a selectable Profile until account QA is complete. */
 @UnstableApi
@@ -75,8 +74,8 @@ class AppleMusicValidationService : MediaSessionService() {
         startJob = scope.launch {
             try {
                 val account = requireNotNull(AppleMusicValidationStore(this@AppleMusicValidationService).read())
-                val developer =
-                    withTimeout(20_000) { AppleMusicDeveloperTokenProvider(account.endpoint.toHttpUrl()).token() }
+                val tokens = (application as YoinApplication).container.appleMusicDeveloperTokens
+                val developer = withTimeout(20_000) { tokens.forEndpoint(account.endpoint).token() }
                 if (generation != currentGeneration) return@launch
                 session?.let {
                     removeSession(it)

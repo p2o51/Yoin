@@ -45,10 +45,10 @@ void main() {
     expect(t.requests, hasLength(1));
   });
 
-  test('should_fetchAgain_when_invalidated', () async {
+  test('should_dropTheTokenWithoutRepeating_when_appleRejectsAUsersOwnService', () async {
     final t = setUp0([fx.fakeDeveloperToken(exp: nowS + 3600)]);
     await t.provider.token();
-    t.provider.invalidate();
+    expect(await t.provider.reject(fx.fakeDeveloperToken(exp: nowS + 3600)), isFalse);
     await t.provider.token();
     expect(t.requests, hasLength(2));
   });

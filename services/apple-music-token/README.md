@@ -61,3 +61,17 @@ runtime regression test verifies the resulting ES256 signature independently.
 Online `/health` and `/token` return 200; unsupported POST returns 405. The
 deployed token passes Apple `/v1/test` and catalog search with HTTP 200. This does not verify subscriber access or
 music playback. The real private key is retained outside the repository.
+
+## Addresses
+
+The apps ask `https://token.gojyuplus.com/token` first and the Worker's own
+`https://yoin-apple-music-token.p2o51willam.workers.dev/token` when that fails
+(no connection, any HTTP error, or an answer without a usable token). Mainland
+China blocks `*.workers.dev`, which is why the custom domain comes first
+(YOI-165). Keep both serving: released app versions know only the second.
+Each app has the addresses in one place: `YoinTokenService.kt` (Android) and
+`harmony/lib/data/applemusic/yoin_token_service.dart` (HarmonyOS). The Mac app
+uses the second address only in development runs (`yoin.musickitToken=worker`).
+
+The apps keep a token on the device, encrypted and out of backups, until a
+minute before it expires, and drop it when Apple answers 401.

@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 
 import '../../app/providers.dart';
 import '../applemusic/apple_music_source.dart' show AppleMusicApi, AppleMusicDeveloperTokenProvider;
+import '../applemusic/yoin_token_service.dart';
 import '../model/model.dart';
 import '../profile/profile.dart';
 import 'music_link.dart';
@@ -427,7 +428,9 @@ final class AppleMusicCatalogReader {
     final credentials = await _credentials();
     if (credentials == null) return null;
     if (_api == null || _apiEndpoint != credentials.endpoint) {
-      final tokens = AppleMusicDeveloperTokenProvider(credentials.endpoint, client: _client);
+      final tokens = isYoinAppleMusicTokenService(credentials.endpoint)
+          ? _ref.read(yoinAppleMusicTokensProvider)
+          : AppleMusicDeveloperTokenProvider(credentials.endpoint, client: _client);
       _apiEndpoint = credentials.endpoint;
       _api = AppleMusicApi(
         developerToken: tokens.token,
@@ -435,7 +438,7 @@ final class AppleMusicCatalogReader {
         musicUserToken: () => null,
         client: _client,
         timeout: MusicLinkResolver.defaultTimeout,
-        onDeveloperTokenRejected: tokens.invalidate,
+        onDeveloperTokenRejected: tokens.reject,
       );
     }
     return _api!.resourcePage(segments, personal: false, query: query);

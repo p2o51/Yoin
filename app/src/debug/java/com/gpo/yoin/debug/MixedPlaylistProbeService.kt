@@ -169,7 +169,10 @@ class MixedPlaylistProbeService : MediaSessionService() {
             }
             val credentials = requireNotNull(container.profileManager.decodeCredentials(profile))
                 as ProfileCredentials.AppleMusic
-            val provider = AppleMusicSource(credentials)
+            val provider = AppleMusicSource(
+                credentials,
+                container.appleMusicDeveloperTokens.forEndpoint(credentials.endpoint),
+            )
             appleSource = provider
             val developerToken = withTimeout(25_000) { provider.refreshPlaybackToken() }
             ensureTicket(ticket)

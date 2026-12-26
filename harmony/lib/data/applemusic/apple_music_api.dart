@@ -88,7 +88,7 @@ final class AppleMusicApi {
     required http.Client client,
     Uri? baseUrl,
     this.timeout = const Duration(seconds: 20),
-    void Function()? onDeveloperTokenRejected,
+    Future<bool> Function(String rejected)? onDeveloperTokenRejected,
   }) : _developerToken = developerToken,
        _musicUserToken = musicUserToken,
        _client = client,
@@ -101,7 +101,10 @@ final class AppleMusicApi {
   final Future<String> Function() _developerToken;
   final String? Function() _musicUserToken;
   final http.Client _client;
-  final void Function()? _onDeveloperTokenRejected;
+
+  /// Told of a token Apple answered 401 to; true when [_developerToken] may
+  /// now give another (AppleMusicDeveloperTokenProvider.reject).
+  final Future<bool> Function(String rejected)? _onDeveloperTokenRejected;
   final Uri baseUrl;
 
   /// Android's call timeout.
@@ -294,10 +297,41 @@ final class AppleMusicApi {
         throw const AppleMusicApiException(AppleMusicFailure.userAuthorizationRequired);
       }
     }
-    final developerToken = await _developerToken();
-    if (developerToken.trim().isEmpty) {
-      throw const AppleMusicApiException(AppleMusicFailure.developerTokenUnavailable);
+    Future<AppleMusicJson> send(String developerToken) => _sendWith(
+      developerToken,
+      method,
+      target,
+      userToken: userToken,
+      jsonBody: jsonBody,
+      expectedStatus: expectedStatus,
+      bodyless: bodyless,
+    );
+    final developerToken = await _usableDeveloperToken();
+    try {
+      return await send(developerToken);
+    } on AppleMusicApiException catch (e) {
+      // Apple did nothing with a request it answered 401 to, so a write can be sent again too. Once only.
+      if (e.failure != AppleMusicFailure.developerTokenRejected) rethrow;
+      if (!(await _onDeveloperTokenRejected?.call(developerToken) ?? false)) rethrow;
+      return send(await _usableDeveloperToken());
     }
+  }
+
+  Future<String> _usableDeveloperToken() async {
+    final token = await _developerToken();
+    if (token.trim().isEmpty) throw const AppleMusicApiException(AppleMusicFailure.developerTokenUnavailable);
+    return token;
+  }
+
+  Future<AppleMusicJson> _sendWith(
+    String developerToken,
+    String method,
+    Uri target, {
+    required String? userToken,
+    required Object? jsonBody,
+    required int expectedStatus,
+    required bool bodyless,
+  }) async {
     final request = http.Request(method, target)
       ..followRedirects = false
       ..headers['Authorization'] = 'Bearer $developerToken'
@@ -338,7 +372,6 @@ final class AppleMusicApi {
         429 => AppleMusicFailure.rateLimited,
         _ => AppleMusicFailure.http,
       };
-      if (failure == AppleMusicFailure.developerTokenRejected) _onDeveloperTokenRejected?.call();
       throw AppleMusicApiException(
         failure,
         status: response.statusCode,

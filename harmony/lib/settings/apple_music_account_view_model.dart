@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/applemusic/apple_music_name_region.dart';
+import '../data/applemusic/yoin_token_service.dart';
 import '../data/cache/detail_cache_store.dart';
 import '../data/model/model.dart';
 import '../data/profile/profile.dart';
@@ -109,7 +110,9 @@ class AppleMusicAccountViewModel extends Notifier<AppleMusicAccountState> {
         avatarShape: shapes[profile.id] ?? 0,
       ),
       // The stored service, else Yoin's own (an account whose credentials were lost).
-      endpoint: apple?.endpoint ?? (state.endpoint.isEmpty ? yoinAppleMusicTokenServiceUrl : state.endpoint),
+      endpoint: apple != null
+          ? currentAppleMusicTokenEndpoint(apple.endpoint)
+          : (state.endpoint.isEmpty ? yoinAppleMusicTokenServiceUrl : state.endpoint),
       connected: apple != null,
       nameRegion: region,
     );
