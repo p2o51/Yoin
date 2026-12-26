@@ -226,6 +226,10 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
   List<FocusLineState> _lastLines = const [];
   FocusLyricFrame? _frame;
   Rect _coverNow = Rect.zero;
+
+  /// Where a tap is the cover's: the app's own cover, unseen under the ink (Android reportFocusCover), not the bigger
+  /// picture drawn over it, whose foot runs down to the lyrics: a tap just over them would leave Focus.
+  Rect _coverTap = Rect.zero;
   final ValueNotifier<List<double>?> _spine = ValueNotifier(null);
   final ValueNotifier<List<double>?> _aboutAt = ValueNotifier(null);
   List<double>? _about;
@@ -237,6 +241,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
   List<FocusLineState> get lines => _lastLines;
   @visibleForTesting
   Rect get cover => _coverNow;
+  @visibleForTesting
+  Rect get coverTap => _coverTap;
   @visibleForTesting
   bool get running => _callback != null || _pause != null;
   @visibleForTesting
@@ -269,7 +275,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     _host
       ..onWake = _wake
       ..lineAt = _lineAt
-      ..onCover = ((at) => _coverNow.contains(at))
+      ..onCover = ((at) => _coverTap.contains(at))
       ..onColumn = _onColumn
       ..keysAt = _keysAt
       ..settledLineY = _settledLineY
@@ -532,7 +538,10 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     final key = (state.songKey, sheet, width, size);
     if (key == _laidFor) return;
     final before = _laidFor;
-    if (_active && before is (String, LyricSheet?, double, double) && before.$1 == state.songKey && before.$2 == sheet) {
+    if (_active &&
+        before is (String, LyricSheet?, double, double) &&
+        before.$1 == state.songKey &&
+        before.$2 == sheet) {
       // (the window is being resized: the lines keep their rows until it holds still)
       if (_size != _laidSize) {
         _laidSize = _size;
@@ -747,6 +756,7 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
     _relaid = null;
     _frame = null;
     _coverNow = Rect.zero;
+    _coverTap = Rect.zero;
     _setAtlas(null, null, FocusLineRange.empty);
     if (_oldAtlas != null) _trash.add(_oldAtlas!.dispose);
     _oldAtlas = null;
@@ -1051,6 +1061,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       bottom: cutBottom == null || cutBottom.isNaN ? null : fade(layout) * (1 - cutOn) + cutBottom * cutOn,
     );
     _coverNow = _rect(picture);
+    // (without lines beside it the art crosses to the solo cover, and its tap target with it)
+    _coverTap = solo == null ? plan.focusCover : Rect.lerp(plan.focusCover, _rect(solo.cover), absent)!;
 
     // ---- the pool comes in with its first texture ----
     final renderer = _renderer!;
@@ -1105,6 +1117,8 @@ class FocusInkStageState extends ConsumerState<FocusInkStage> with WidgetsBindin
       if (_ix.reducedFade < 1) own = [for (final l in own) l.copyWith(entryOp: l.entryOp * _ix.reducedFade)];
       if (swapIn) own = _swap.inLines(own, travel);
       own = focusWholeLines(own, lyrics.metrics, drawFrame, controlsShown);
+      // (in a single column the page's transport comes up under them on the way out: left in place, it ran into them)
+      if (en.outward && !reduced && plan.controlsRise > 0) own = focusRisenLines(own, plan.controlsRise * (1 - en.geo));
       final line = lyrics.lineAt(songAt);
       if (line != _lineNow) {
         _lineNow = line;

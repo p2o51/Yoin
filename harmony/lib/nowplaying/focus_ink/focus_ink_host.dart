@@ -28,6 +28,7 @@ class FocusInkPlan {
     required this.lyricsBottom,
     this.easeLyricsBottom,
     required this.controls,
+    this.controlsRise = 0,
     required this.title,
     this.titleSink = 0,
     this.titleInk = 0,
@@ -61,6 +62,9 @@ class FocusInkPlan {
   final Rect controls;
   final Rect title;
 
+  /// How far the transport comes up on the way out of Focus, in the single column: the lines over it go up with it.
+  final double controlsRise;
+
   /// How far the title sinks as the controls step away, and how wide its type is set.
   final double titleSink;
   final double titleInk;
@@ -87,6 +91,7 @@ class FocusInkPlan {
       lyricsTop: lyricsTop,
       lyricsBottom: foot == null ? lyricsBottom : lerpDouble(lyricsBottom, foot, ease)!,
       controls: controls,
+      controlsRise: controlsRise,
       title: title.shift(Offset(0, titleSink * ease)),
       titleInk: titleInk,
       about: about,
@@ -106,6 +111,7 @@ class FocusInkPlan {
       other.lyricsTop == lyricsTop &&
       other.lyricsBottom == lyricsBottom &&
       other.controls == controls &&
+      other.controlsRise == controlsRise &&
       other.title == title &&
       other.easeCover == easeCover &&
       other.appCover == appCover &&

@@ -271,7 +271,19 @@ vec4 coverPass(vec2 P, float gr) {
   // past a side that doesn't dissolve only the card's own feather reaches
   // (each edge's share, 0..1, scales its dissolve: YOI-47's centred cover eases every edge in, no switch)
   bool sideOnly = (L.y < 0. && uEdgeM.y < .001) || (L.x < 0. && uEdgeM.x < .001) || (L.x > W && uEdgeM.z < .001) || (L.y > H && uEdgeM.w < .001);
-  if (outside > .5 && (sideOnly || melt < .002)) {
+  // how far past a side that doesn't dissolve, and the card's edge there: soft while the cover moves, the
+  // picture's own once it is in its place
+  float past = -1e3;
+  if (uEdgeM.x < .001) past = max(past, -L.x);
+  if (uEdgeM.y < .001) past = max(past, -L.y);
+  if (uEdgeM.z < .001) past = max(past, L.x - W);
+  if (uEdgeM.w < .001) past = max(past, L.y - H);
+  float placed = 1. - clamp(rc / 16., 0., 1.);
+  float soft = (22. * fr + 16. * melt) * (1. - placed);
+  float own = 1. - smoothstep(-soft, aa + min(8. * fr, 5.), past + max(fib * fr * (1. - placed), 0.));
+  // (gone within the pass's reach, however wide the edge has become toward the foot)
+  ra *= 1. - smoothstep(0., 5., past) * smoothstep(0., .1, melt);
+  if (outside > .5 && melt < .002) {
     if (ra < .002) return vec4(0.);
     vec3 ce = covC(clamp(uv, 0., 1.));
     return vec4((ce + gr * uGrain * melt) * ra * (1. - .14 * uEntC.y), ra * (1. - .14 * uEntC.y));
@@ -290,12 +302,12 @@ vec4 coverPass(vec2 P, float gr) {
   // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise
   // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
   float ws = clamp(H / 420., 1., 1.5);
-  if (outside < .5 && (eB0 > 1.3 + 66. * ws / min(bD, min(sD, sDR)) || melt < .002)) {
+  if ((outside < .5 || sideOnly) && (eB0 > 1.3 + 66. * ws / min(bD, min(sD, sDR)) || melt < .002)) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     float printAlpha = printedInk(c0, melt);
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
     // melted, the card's edge (widened toward a dissolving side) no longer cuts into the far sides
-    float ta = mix(ra, 1., melt) * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
+    float ta = mix(ra, own, melt) * printAlpha * (1. - .14 * uEntC.y) * inkBed(P, covC(vec2(uv.x, clamp(uv.y, 0., 1.))));
     // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
     return vec4((textGround(sungGround(c0, P), P) + gr * uGrain * melt) * ta, ta);
   }
@@ -351,9 +363,12 @@ vec4 coverPass(vec2 P, float gr) {
   // Preserve subjects close to a side, with a narrower margin midway down.
   float middle = smoothstep(.0, .3, .45 - abs(uv.y - .5));
   float fringe = smoothstep(-.38, mix(.89, .52, middle), eB + (nz - .5) * .34);
+  // (the solid ground past a side that dissolves in part: none of it until the cover is in its place)
+  float over = max(max(-L.x, L.x - W), max(-L.y, L.y - H));
+  float ground = 1. - smoothstep(0., 20., over) * (1. - smoothstep(.6, 1., placed));
   a = mix(ra, mix(mix(a, fringe, .74), smoothstep(.0, .105, min(
       min(mix(1., 1. - uv.y, uEdgeM.w), mix(1., 1. - uv.x, uEdgeM.z)),
-      min(mix(1., uv.x, uEdgeM.x), mix(1., uv.y, uEdgeM.y)))), uSolid), melt);
+      min(mix(1., uv.x, uEdgeM.x), mix(1., uv.y, uEdgeM.y)))) * ground, uSolid) * own, melt);
   // wet paper goes a little translucent while the soak wave passes
   a *= 1. - .14 * uEntC.y;
   // never a line where the pass's reach ends: the dye is gone well before it, whatever the noise did
