@@ -3,10 +3,12 @@ package com.gpo.yoin.data.source.applemusic
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
+import com.gpo.yoin.data.remote.applemusic.AppleMusicSong
 import com.gpo.yoin.data.source.spotify.MadeForYouPlaylist
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Reads Apple Music library/catalog playlists and personal mixes, remembering each library
@@ -93,10 +95,11 @@ internal class AppleMusicPlaylistReader(
         val path = pathFor("playlists", id)
         val resource = fetchPage(path, emptyMap(), null).resources().firstOrNull() ?: return null
         val playlist = listedPlaylist(resource)
-        // Personal mixes reject song-relationship includes with 500/504; fetch their bare tracklist.
-        val query = if (id.rawId.startsWith(PERSONAL_MIX_PREFIX)) emptyMap() else trackQuery(id)
-        val entries = fetchAll(path + "tracks", query)
-        val tracks = entries.songTracks()
+        val entries = readEntries(id, path + "tracks")
+        val tracks = entries.filter { it.text("type") in SONG_TYPES }.map { entry ->
+            val song = AppleMusicSong.fromJson(entry)
+            song.copy(albumId = song.albumId ?: entry.albumInUrl()).toTrack()
+        }
         return playlist.copy(
             tracks = tracks,
             unreadable = entries.unreadableEntries(),
@@ -105,10 +108,29 @@ internal class AppleMusicPlaylistReader(
         )
     }
 
-    private fun trackQuery(id: MediaId) = if (id.rawId.startsWith("library:")) {
-        mapOf("include" to "catalog")
-    } else {
-        mapOf("include" to "albums,artists")
+    /**
+     * A catalog tracklist is asked for with its artists only: Apple answers 500/504 when songs' albums are included
+     * as well (seen 2026-12-26 on every playlist tried), and each song's `url` names its album. When the artists are
+     * refused too, and always for personal mixes, it is read bare: rows without artist links, but never no playlist.
+     */
+    private suspend fun readEntries(id: MediaId, path: List<String>): List<JsonObject> = when {
+        id.rawId.startsWith("library:") -> fetchAll(path, mapOf("include" to "catalog"))
+        id.rawId.startsWith(PERSONAL_MIX_PREFIX) -> fetchAll(path, emptyMap())
+        else -> try {
+            fetchAll(path, mapOf("include" to "artists"))
+        } catch (error: AppleMusicApiException) {
+            if (!error.mayRefuseInclude()) throw error
+            fetchAll(path, emptyMap())
+        }
+    }
+
+    /** The album in a catalog song's `url` (`…/album/{name}/{album id}?i={song id}`). */
+    private fun JsonObject.albumInUrl(): MediaId? {
+        if (text("type") != "songs") return null
+        val url = attributes().text("url")?.toHttpUrlOrNull() ?: return null
+        if ("album" !in url.pathSegments || url.queryParameter("i") == null) return null
+        return url.pathSegments.last().takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            ?.let { MediaId(providerId, it) }
     }
 
     private fun JsonObject.catalogId(): String? = (attributes()["playParams"] as? JsonObject)?.text("globalId")
