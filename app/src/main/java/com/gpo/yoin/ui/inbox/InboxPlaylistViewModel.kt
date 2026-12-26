@@ -105,7 +105,13 @@ internal sealed interface InboxPlaylistPageState {
         val saved: Boolean = false,
         /** The share's own audio (Inbox phase 2): its songs play from the share, before any account has them. */
         val original: InboxOriginalUi? = null,
+        /** The places of the songs taken out by hand. */
+        val removed: Set<Int> = emptySet(),
     ) : InboxPlaylistPageState {
+        /** Songs an account may have by now, or that a run never came to; none are looked for just now. */
+        val refreshable: Boolean
+            get() = activeProgress == null && (unmatched.isNotEmpty() || remainingUnchecked > 0)
+
         val selectedAccount: InboxPlaylistAccountTab?
             get() = accounts.firstOrNull { it.profileId == selectedProfileId } ?: accounts.firstOrNull()
 
@@ -251,7 +257,7 @@ internal class InboxPlaylistViewModel(
             }
         }
         val activeForSelected = slice.active?.takeIf { it.entryId == entryId && it.profileId == selectedId }
-        val checkedCount = activeForSelected?.done ?: (match?.checkedCount ?: 0)
+        val checkedCount = activeForSelected?.checked ?: (match?.checkedCount ?: 0)
         val total = playlist.tracks.size
         val here = selectedId?.let { InboxPlaylistOn(entryId, it) }
         InboxPlaylistPageState.Content(
@@ -268,6 +274,7 @@ internal class InboxPlaylistViewModel(
             saving = slice.saves.tapped || here in slice.saves.making,
             saved = matched.isNotEmpty() && slice.saves.made[here] == matched.map { it.trackId },
             original = original?.let(::originalUi),
+            removed = match?.tracks.orEmpty().filter { it.isRemoved }.mapTo(HashSet()) { it.position },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxPlaylistPageState.Loading)
 
@@ -363,6 +370,19 @@ internal class InboxPlaylistViewModel(
     fun continueMatching() {
         val profileId = currentProfileId() ?: return
         matcher.continueMatching(entryId, profileId)
+    }
+
+    private var refreshing: Job? = null
+
+    /** 重新搜索: the songs the selected account didn't have are looked for again; the found and picked ones stay. */
+    fun refresh() {
+        val profileId = currentProfileId() ?: return
+        if (refreshing?.isActive == true) return
+        refreshing = viewModelScope.launch {
+            if (!matcher.refresh(entryId, profileId)) {
+                container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_file_offline)))
+            }
+        }
     }
 
     fun openReplaceSearch(row: InboxPlaylistUnmatchedRow) {

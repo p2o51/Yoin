@@ -425,9 +425,18 @@ class InboxRepository(
     suspend fun playlistMatch(entryId: String, profileId: String): InboxPlaylistMatch? =
         dao.playlistMatch(entryId, profileId)?.let(InboxPlaylistMatchCodec::fromRow)
 
-    suspend fun savePlaylistMatch(match: InboxPlaylistMatch) {
-        if (dao.byId(match.entryId) == null) return
-        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(match))
+    /**
+     * Keeps what a run found, with the songs replaced or taken out by hand meanwhile as they are now. Returns it as
+     * kept; null when there is no such entry any more.
+     */
+    suspend fun savePlaylistMatch(match: InboxPlaylistMatch): InboxPlaylistMatch? = database.withTransaction {
+        if (dao.byId(match.entryId) == null) return@withTransaction null
+        val byHand = playlistMatch(match.entryId, match.profileId)?.tracks.orEmpty()
+            .filter { it.isRemoved || it.status == InboxPlaylistTrackMatch.STATUS_PICKED }
+            .associateBy { it.position }
+        val kept = match.copy(tracks = (match.tracks.associateBy { it.position } + byHand).values.sortedBy { it.position })
+        dao.upsertPlaylistMatch(InboxPlaylistMatchCodec.toRow(kept))
+        kept
     }
 
     /** Replaces the song at [position] for [profileId] with a manually searched [track]. */

@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
@@ -215,6 +217,66 @@ class InboxPlaylistPageTest {
             listOf(0.5f, 0.5f, 0.5f, 0f),
             playlistStrip(full.copy(matched = emptyList(), unmatched = emptyList(), checkedCount = 3, remainingUnchecked = 1, activeProgress = running)),
         )
+    }
+
+    // ── the page's menu ──
+
+    private var refreshed = 0
+
+    private fun showWithMenu() {
+        rule.setContent {
+            YoinTheme {
+                InboxPlaylistScreen(
+                    state = state,
+                    onBackClick = {},
+                    onSelectAccount = {},
+                    onPlayAll = {},
+                    onPlayTrack = {},
+                    onSavePlaylist = {},
+                    onContinueMatching = {},
+                    onReplaceMissing = {},
+                    onRemoveMissing = {},
+                    onRefresh = { refreshed++ },
+                )
+            }
+        }
+    }
+
+    @Test
+    fun should_lookAgain_when_searchAgainIsPickedInTheMenu() {
+        showWithMenu()
+        rule.onNodeWithText("Search again").assertDoesNotExist()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Search again").performClick()
+        rule.waitForIdle()
+        assertEquals(1, refreshed)
+        rule.onNodeWithText("Search again").assertDoesNotExist()
+    }
+
+    @Test
+    fun should_notOfferToLookAgain_when_itIsLookingNow_orEverySongWasFound() {
+        state = content().copy(activeProgress = InboxPlaylistMatchProgress("list", "sp", "Spotify", "Weekend", done = 0, total = 2, checked = 4))
+        showWithMenu()
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Search again").assertIsNotEnabled()
+        // Its rows stay while it looks.
+        rule.onNodeWithText("Harbour").assertExists()
+
+        state = content().copy(unmatched = emptyList())
+        rule.waitForIdle()
+        rule.onNodeWithText("Search again").assertIsNotEnabled()
+
+        state = content()
+        rule.waitForIdle()
+        rule.onNodeWithText("Search again").assertIsEnabled()
+    }
+
+    @Test
+    fun should_leaveNoMarkForASongTakenOut_when_lookingAgain() {
+        val full = content()
+        val looking = InboxPlaylistMatchProgress("list", "sp", "Spotify", "Weekend", done = 0, total = 1, checked = 4)
+        val state = full.copy(unmatched = full.unmatched.take(1), removed = setOf(3), activeProgress = looking)
+        assertEquals(listOf(1f, 1f, 0f), playlistStrip(state))
     }
 
     // ── the search for another song ──

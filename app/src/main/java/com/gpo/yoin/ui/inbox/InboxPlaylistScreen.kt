@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -60,8 +61,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -87,6 +90,8 @@ import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.SheetPresence
 import com.gpo.yoin.ui.component.SwipePillStates
+import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
@@ -147,6 +152,7 @@ internal fun InboxPlaylistRoute(
         onRemoveMissing = viewModel::removeUnmatched,
         onTakeCandidate = viewModel::takeCandidate,
         onAddSong = viewModel::addSong,
+        onRefresh = viewModel::refresh,
         notices = viewModel.notices,
         modifier = modifier,
     )
@@ -176,6 +182,7 @@ internal fun InboxPlaylistScreen(
     onPlayOriginal: (index: Int) -> Unit = {},
     onTakeCandidate: (InboxPlaylistUnmatchedRow) -> Unit = {},
     onAddSong: (InboxPlaylistMatchedRow) -> Unit = {},
+    onRefresh: () -> Unit = {},
     notices: AppNotices? = null,
 ) {
     val content = state as? InboxPlaylistPageState.Content
@@ -209,6 +216,7 @@ internal fun InboxPlaylistScreen(
                             )
                         },
                         navigationIcon = { SettingsBackButton(onClick = onBackClick) },
+                        actions = { content?.let { PlaylistMenu(it, onRefresh) } },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
@@ -262,6 +270,35 @@ internal fun InboxPlaylistScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The top bar's "…": what is done with the whole page. */
+@Composable
+private fun PlaylistMenu(state: InboxPlaylistPageState.Content, onRefresh: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.handPointer()) {
+            Icon(
+                YoinSymbols.MoreVertical,
+                contentDescription = stringResource(R.string.inbox_image_more),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        // As it was while the menu was open: the run starts at once, and the row would turn grey as the menu fades.
+        val held = remember { arrayOf(state.refreshable) }
+        if (open) held[0] = state.refreshable
+        YoinDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            YoinDropdownMenuItem(
+                text = stringResource(R.string.inbox_match_again),
+                leadingIcon = { Icon(YoinSymbols.Refresh, contentDescription = null) },
+                enabled = held[0],
+                onClick = {
+                    open = false
+                    onRefresh()
+                },
+            )
         }
     }
 }
