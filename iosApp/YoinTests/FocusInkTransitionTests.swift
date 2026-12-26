@@ -110,16 +110,79 @@ final class FocusInkTransitionTests: XCTestCase {
         let g = focusStageGeometry(widthDp: 1280, heightDp: 800, twoColumn: true, lyricLeftDp: 724, lyricWidthDp: 480,
                                    controlsTopDp: .nan, titleTopDp: .nan, lyricsTopDp: 150, lyricsBottomDp: 716,
                                    appCoverRightDp: 600, appCoverBottomDp: 600)
-        XCTAssertEqual(g.coverFull, [0, 0, 600, 600])
+        // a tall window's cover is its own size: .76 of the height, clear of the lyrics
+        XCTAssertEqual(g.coverFull, [0, 0, 608, 608])
         XCTAssertNil(g.spine)
         let about = g.about!
-        XCTAssertTrue(about[1] >= 600 && about[0] + about[2] <= 600)
+        XCTAssertTrue(about[0] + about[2] <= 600)
+        XCTAssertEqual(3, g.frame.history)
         XCTAssertEqual(724, g.frame.lyricX)
         XCTAssertEqual(-1, g.layout.dir)
         XCTAssertTrue(g.layout.general)
         let tight = focusStageGeometry(widthDp: 1000, heightDp: 800, twoColumn: true, lyricLeftDp: 520, lyricWidthDp: 440,
                                        controlsTopDp: .nan, titleTopDp: .nan, lyricsTopDp: 150, lyricsBottomDp: 716,
                                        appCoverRightDp: 700, appCoverBottomDp: 700)
-        XCTAssertLessThanOrEqual(tight.coverFull[2], 520 - 24)
+        XCTAssertLessThanOrEqual(tight.coverFull[2], tight.frame.lyricX - 12)
+    }
+
+    func test_should_takeAndroidsSizes_when_anIPadLiesOnItsSide() {
+        // (measured on Android at these windows: cover 638 and 594, lyrics from 729 and 641)
+        for (w, h, side, x) in [(1376, 1032, 638, 729), (1210, 834, 594, 641)] as [(Float, Float, Float, Float)] {
+            let left = (w / 2).rounded()
+            let g = stage(w, h, two: true, left: left, width: focusWideLyricWidth(w, h, min(600, w - left - 96)),
+                          title: h - 130, top: 96, bottom: h - 100, app: h * 0.54)
+            XCTAssertEqual(side, g.coverFull[2], accuracy: 4, "\(w) x \(h)")
+            XCTAssertEqual(x, g.frame.lyricX, accuracy: 2, "\(w) x \(h)")
+            XCTAssertLessThanOrEqual(g.frame.lyricX + g.frame.lyricWidth, w - focusTabletLyricMargin + 0.01)
+        }
+    }
+
+    private func stage(_ w: Float, _ h: Float, two: Bool = false, left: Float = 24, width: Float, controls: Float = .nan,
+                       title: Float = .nan, top: Float = .nan, bottom: Float = .nan, app: Float = 0,
+                       inset: Float = 0) -> FocusStageGeometry {
+        focusStageGeometry(widthDp: w, heightDp: h, twoColumn: two, lyricLeftDp: left, lyricWidthDp: width,
+                           controlsTopDp: controls, titleTopDp: title, lyricsTopDp: top, lyricsBottomDp: bottom,
+                           appCoverRightDp: app, appCoverBottomDp: app, coverInsetDp: inset)
+    }
+
+    func test_should_keepTheLyricsOffTheCover_when_theCoverIsSetDown() {
+        for (w, h) in [(411, 914), (427, 952), (360, 640), (480, 1066), (800, 1280)] as [(Float, Float)] {
+            let inset = 0.05 * h
+            let g = stage(w, h, width: w - 48, controls: h - 220, title: h - 110, top: h * 0.48, bottom: h - 230, inset: inset)
+            let foot = g.coverFull[1] + g.coverFull[3] + inset
+            XCTAssertGreaterThanOrEqual(g.frame.winTop, foot + focusBigCoverLyricGap, "\(w) x \(h)")
+            XCTAssertLessThan(g.frame.topGone, g.frame.winTop, "\(w) x \(h)")
+            // a short phone's lyrics keep their half: the current line must still clear the controls
+            if w < focusSpineMinWindow, w > h / 2 { XCTAssertEqual(h / 2, foot, accuracy: 0.01, "\(w) x \(h)") }
+        }
+    }
+
+    func test_should_leaveAirBetweenTheCoverAndTheLyrics_when_nearSquare() {
+        let square = stage(701, 841, width: 653, controls: 593, title: 737, top: 412, inset: 42.05)
+        XCTAssertEqual(587, square.frame.winTop, accuracy: 0.01)
+        XCTAssertEqual(520.95, square.coverFull[2], accuracy: 0.01)
+        XCTAssertEqual(focusCoverLyricGap, square.frame.winTop - square.coverFull[3] - 42.05, accuracy: 0.01)
+        // growing the window never makes the air, or the cover, jump (from 5:4 on iOS caps the cover's height)
+        var last = stage(700, 780, width: 652, controls: 536, title: 680, inset: 39)
+        for h in stride(from: Float(781), to: 875, by: 1) {
+            let g = stage(700, h, width: 652, controls: h - 244, title: h - 100, inset: h * 0.05)
+            XCTAssertLessThanOrEqual(abs(g.coverFull[2] - last.coverFull[2]), 2.01, "\(h)")
+            let gap = g.frame.winTop - g.coverFull[3] - h * 0.05
+            XCTAssertTrue((focusBigCoverLyricGap - 0.01...focusCoverLyricGap + 0.01).contains(gap), "\(h): \(gap)")
+            last = g
+        }
+    }
+
+    func test_should_endTheCoversInkAtTheLyrics_when_twoColumns() {
+        for (w, h, left, width) in [(841, 701, 438, 355), (1000, 800, 520, 440), (1280, 800, 638, 540)]
+            as [(Float, Float, Float, Float)] {
+            let g = stage(w, h, two: true, left: left, width: width, top: 40, bottom: h - 90, app: h * 0.6)
+            for fade in [0.2, 0.4, 0.9] as [Float] {
+                let reach = focusCoverReach(g.coverFull, g.layout, fade, 1)
+                XCTAssertLessThanOrEqual(reach[0] + reach[2], max(g.frame.lyricX + 8.01, g.coverFull[2] + focusCardFrayPad + 0.01))
+                XCTAssertGreaterThan(reach[0] + reach[2], g.coverFull[0] + g.coverFull[2])
+            }
+            XCTAssertGreaterThan(focusFloatingLayout(g.layout, 1).inkEnd, 2 * w)
+        }
     }
 }

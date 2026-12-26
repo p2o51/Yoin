@@ -51,7 +51,7 @@ struct MentionLongPress: UIGestureRecognizerRepresentable {
             let local = context.converter.localLocation
             guard let hit = hits.hit(local) else { return onChange(nil, nil) }
             // The text's origin in the window: the finger in both spaces.
-            let window = g.location(in: nil)
+            let window = g.windowPoint
             let rect = hit.rect.offsetBy(dx: window.x - local.x, dy: window.y - local.y)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onChange(hit.ordinal, rect)

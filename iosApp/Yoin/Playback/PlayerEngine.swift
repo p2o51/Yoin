@@ -778,7 +778,7 @@ extension PlayerEngine: AudioOutputEvents {
 
     func outputQueueSnapshot() -> OutputQueueSnapshot {
         OutputQueueSnapshot(urls: queue.map { streamURL(for: $0) }, userQueued: queue.contains(where: \.userQueued),
-                            shuffle: shuffle, repeatMode: repeatMode)
+                            shuffle: shuffle, repeatMode: repeatMode, currentIndex: currentIndex)
     }
 
     func outputTimeDidChange(_ outputSec: Double) {

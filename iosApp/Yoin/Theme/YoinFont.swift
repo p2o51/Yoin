@@ -618,6 +618,17 @@ enum YoinFont {
         return font
     }
 
+    /// The size to ask for in a row of fixed height: it grows with Dynamic Type up to `limit` times [size], then
+    /// stops (larger letters were cut, or ran over the row above). `dynamicTypeSize(_:)` cannot do this: these fonts
+    /// are scaled from the app's text size, not the view's.
+    @MainActor static func rowSize(_ size: CGFloat, limit: CGFloat) -> CGFloat {
+        rowSize(size, limit: limit, scale: UIFontMetrics(forTextStyle: .body).scaledValue(for: size) / size)
+    }
+
+    nonisolated static func rowSize(_ size: CGFloat, limit: CGFloat, scale: CGFloat) -> CGFloat {
+        scale > limit ? size * limit / scale : size
+    }
+
     /// D2 (owner, option C): titles at `DISPLAY_MIN_SIZE` (24 pt) and up take the display optical size.
     static func isDisplaySize(_ size: CGFloat) -> Bool {
         size >= Tokens.type.DISPLAY_MIN_SIZE.cg

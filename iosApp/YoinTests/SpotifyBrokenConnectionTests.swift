@@ -238,12 +238,30 @@ final class FakeSpotifyApp {
     var enqueues: [String] = []
     /// Next fails while set.
     var refuseSkips = false
+    /// Albums and playlists the app knows (uri to its items), and the one it plays through, from which item.
+    var contexts: [String: [String]] = [:]
+    var contextURI: String?
+    var contextIndex = 0
+    /// Every album or playlist App Remote was asked to play from an item, as "uri@index".
+    var contextPlays: [String] = []
+    enum ContextPlay { case works, refused, goesNowhere, stopsAtZero, wrongSong }
+    var contextPlay = ContextPlay.works
+    /// Reading the album or playlist takes this long before the play goes out.
+    var contextReadMs = 5
+    /// The listener stays in Spotify: no handback to Yoin.
+    var noHandback = false
+    /// Yoin is in the background.
+    var yoinAway = false
+    var canPickSongs: Bool? = true
+    var shuffles: [Bool] = []
+    var repeats: [SPTAppRemotePlaybackOptionsRepeatMode] = []
     private var stateReadyAt = Date.distantPast
 
     var stateReady: Bool { Date() >= stateReadyAt }
 
     func woke(on uri: String) {
         running = true
+        contextURI = uri
         playing = uri
         stateReadyAt = Date().addingTimeInterval(firstStateDelaySec)
         nextConnectionBad = wakeBreaksConnection
@@ -255,7 +273,11 @@ final class FakeSpotifyApp {
 
     /// The song plays out: Spotify goes on to its queue's head from the start, or stops at the end.
     func endSong() {
-        if userQueue.isEmpty {
+        if userQueue.isEmpty, let items = contextURI.flatMap({ contexts[$0] }), contextIndex + 1 < items.count {
+            contextIndex += 1
+            positionMs = 0
+            playing = items[contextIndex]
+        } else if userQueue.isEmpty {
             positionMs = 200_000
             paused = true
         } else {
@@ -284,6 +306,8 @@ final class FakeLink: AppRemoteLink {
     private let app: FakeSpotifyApp
     private(set) var isConnected = false
     private var bad = false
+    /// A play sounds though Spotify sat paused.
+    var unpauseOnPlay = false
     var accessToken: String?
     var onEstablished: (() -> Void)?
     var onConnectFailed: ((String) -> Void)?
@@ -339,6 +363,7 @@ final class FakeLink: AppRemoteLink {
         opened(true)
         later(50) { [app] in
             app.woke(on: uri)
+            guard !app.noHandback else { return }
             _ = app.remote?.handle(URL(string: SpotifyConfig.appRemoteRedirectURI + "#access_token=t")!)
         }
     }
@@ -347,7 +372,7 @@ final class FakeLink: AppRemoteLink {
 
     private var state: RemotePlayerState {
         RemotePlayerState(uri: app.appRemoteSilent || !app.stateReady ? "" : (app.playing ?? ""), isPaused: app.paused,
-                          positionMs: app.positionMs, durationMs: 200_000)
+                          positionMs: app.positionMs, durationMs: 200_000, contextURI: app.contextURI)
     }
 
     private func push() {
@@ -387,12 +412,34 @@ final class FakeLink: AppRemoteLink {
         answer(done) { [self] in
             app.plays.append(uri)
             app.positionMs = 1000
+            app.contextURI = uri
+            if unpauseOnPlay { app.paused = false }
             app.playing = uri
             push()
         }
     }
 
-    func playContext(_ uri: String, index: Int, _ done: @escaping (Error?) -> Void) { answer(done) }
+    func playContext(_ uri: String, index: Int, while still: @escaping @MainActor () -> Bool,
+                     _ done: @escaping (Error?) -> Void) {
+        let fail = bad || !isConnected
+        later(app.contextReadMs) { [self] in
+            if fail { return done(Self.requestFailed) }
+            guard still() else { return done(SpotifyRemote.noLongerWanted) }
+            app.contextPlays.append("\(uri)@\(index)")
+            guard app.contextPlay != .refused, let items = app.contexts[uri], items.indices.contains(index) else {
+                return done(NSError(domain: SPTAppRemoteErrorDomain, code: -3000))
+            }
+            done(nil)
+            guard app.contextPlay != .goesNowhere else { return }
+            app.contextURI = uri
+            app.contextIndex = app.contextPlay == .wrongSong ? (index + 1) % items.count : index
+            app.positionMs = 0
+            app.paused = app.contextPlay == .stopsAtZero
+            app.playing = items[app.contextIndex]
+            push()
+        }
+    }
+    func fetchCanPlayOnDemand(_ done: @escaping @MainActor (Bool?) -> Void) { later(1) { [app] in done(app.canPickSongs) } }
     func resume(_ done: @escaping (Error?) -> Void) {
         app.commands.append("resume")
         answer(done) { [self] in
@@ -436,8 +483,8 @@ final class FakeLink: AppRemoteLink {
             app.userQueue.append(uri)
         }
     }
-    func setShuffle(_ on: Bool) {}
-    func setRepeat(_ mode: SPTAppRemotePlaybackOptionsRepeatMode) {}
+    func setShuffle(_ on: Bool) { app.shuffles.append(on) }
+    func setRepeat(_ mode: SPTAppRemotePlaybackOptionsRepeatMode) { app.repeats.append(mode) }
 }
 
 /// me/player from the fake app's state: this iPhone playing it, or 204.
@@ -451,9 +498,11 @@ final class WebStub: URLProtocol {
     /// me/player names a speaker ("Kitchen", id k1) instead of this iPhone.
     nonisolated(unsafe) static var onSpeaker = false
     nonisolated(unsafe) private static var readTimes: [Date] = []
+    /// What me/player/queue says comes next (nil: no answer, as before).
+    nonisolated(unsafe) static var upcoming: [String]?
 
     static func reset() {
-        lock.withLock { playing = nil; relinked = nil; paused = false; readTimes = []; requests = []; queries = []; onSpeaker = false }
+        lock.withLock { playing = nil; relinked = nil; paused = false; readTimes = []; requests = []; queries = []; onSpeaker = false; upcoming = nil }
     }
     /// The query of every request but the me/player reads, in order.
     static var commandQueries: [String] { lock.withLock { queries } }
@@ -490,6 +539,10 @@ final class WebStub: URLProtocol {
                     : #"{"id":"ip","name":"iPhone","type":"Smartphone"}"#
                 body = #"{"device":\#(device),"is_playing":\#(!paused),"progress_ms":2729,"shuffle_state":false,"repeat_state":"off","item":\#(item)}"#
             }
+        }
+        if url.path.hasSuffix("/me/player/queue"), let next = Self.upcoming {
+            status = 200
+            body = #"{"queue":[\#(next.map { #"{"id":"\#($0)","name":"S","type":"track"}"# }.joined(separator: ","))]}"#
         }
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!

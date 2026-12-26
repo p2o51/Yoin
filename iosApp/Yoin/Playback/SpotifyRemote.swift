@@ -113,7 +113,10 @@ protocol AppRemoteLink: AnyObject {
     func subscribe(_ done: @escaping (Error?) -> Void)
     func getPlayerState(_ done: @escaping (RemotePlayerState?, Error?) -> Void)
     func play(_ uri: String, _ done: @escaping (Error?) -> Void)
-    func playContext(_ uri: String, index: Int, _ done: @escaping (Error?) -> Void)
+    /// The album or playlist [uri] from its item [index]. The item is read first, which takes a moment:
+    /// [still] is asked again before the play goes out (`SpotifyRemote.noLongerWanted` when it isn't).
+    func playContext(_ uri: String, index: Int, while still: @escaping @MainActor () -> Bool,
+                     _ done: @escaping (Error?) -> Void)
     func resume(_ done: @escaping (Error?) -> Void)
     func pause(_ done: @escaping (Error?) -> Void)
     func seek(toMs ms: Int, _ done: @escaping (Error?) -> Void)
@@ -121,6 +124,8 @@ protocol AppRemoteLink: AnyObject {
     func enqueue(_ uri: String, _ done: @escaping (Error?) -> Void)
     func setShuffle(_ on: Bool)
     func setRepeat(_ mode: SPTAppRemotePlaybackOptionsRepeatMode)
+    /// Whether the account may play any song it picks (false: Spotify Free); nil when it can't be read.
+    func fetchCanPlayOnDemand(_ done: @escaping @MainActor (Bool?) -> Void)
     func fetchRecommendedContainers(_ completion: @escaping @MainActor ([SpotifyContentContainer]) -> Void)
     /// The children of the content item at [uri] (a playlist's songs), a read only; nil when App Remote can't
     /// read it (Android SpotifyContentBrowser.children).
@@ -133,6 +138,8 @@ extension AppRemoteLink {
         get { nil }
         set {}
     }
+
+    func fetchCanPlayOnDemand(_ done: @escaping @MainActor (Bool?) -> Void) { done(nil) }
 
     func fetchRecommendedContainers(_ completion: @escaping @MainActor ([SpotifyContentContainer]) -> Void) {
         completion([])
@@ -536,10 +543,19 @@ final class SpotifyRemote {
     nonisolated static let notConnected = NSError(domain: SPTAppRemoteErrorDomain,
                                                   code: SPTAppRemoteErrorCode.connectionTerminatedError.rawValue,
                                                   userInfo: [NSLocalizedDescriptionKey: "Not connected"])
+    /// A context start overtaken before it was sent.
+    nonisolated static let noLongerWanted = NSError(domain: "com.gpo.yoin.spotify", code: 1,
+                                                    userInfo: [NSLocalizedDescriptionKey: "No longer wanted"])
 
     func play(_ uri: String, _ done: @escaping (Error?) -> Void) { request("play", { $0.play(uri, $1) }, done) }
-    func playContext(_ uri: String, index: Int, _ done: @escaping (Error?) -> Void) {
-        request("context play", { $0.playContext(uri, index: index, $1) }, done)
+    func playContext(_ uri: String, index: Int, while still: @escaping @MainActor () -> Bool,
+                     _ done: @escaping (Error?) -> Void) {
+        request("context play", { $0.playContext(uri, index: index, while: still, $1) }, done)
+    }
+    /// The account may play on demand; nil when Spotify doesn't say within [sec].
+    func canPlayOnDemand(within sec: Double) async -> Bool? {
+        guard let link, link.isConnected else { return nil }
+        return await answer(within: sec) { link.fetchCanPlayOnDemand($0) }
     }
     func resume(_ done: ((Error?) -> Void)? = nil) { request("resume", { $0.resume($1) }, done) }
     func pause(_ done: ((Error?) -> Void)? = nil) { request("pause", { $0.pause($1) }, done) }
@@ -786,13 +802,16 @@ final class SDKAppRemoteLink: NSObject, AppRemoteLink {
         player.play(uri, callback: answer(done))
     }
 
-    func playContext(_ uri: String, index: Int, _ done: @escaping (Error?) -> Void) {
+    func playContext(_ uri: String, index: Int, while still: @escaping @MainActor () -> Bool,
+                     _ done: @escaping (Error?) -> Void) {
         guard let content = remote.contentAPI, let player = remote.playerAPI else { return done(SpotifyRemote.notConnected) }
         content.fetchContentItem(forURI: uri) { result, error in
             MainActor.assumeIsolated {
                 guard let item = result as? SPTAppRemoteContentItem, error == nil else {
                     return done(error ?? SpotifyRemote.notConnected)
                 }
+                // A newer start went out while the item was read: this one mustn't play over it.
+                guard still() else { return done(SpotifyRemote.noLongerWanted) }
                 player.play(item, skipToTrackIndex: index) { _, error in MainActor.assumeIsolated { done(error) } }
             }
         }
@@ -815,6 +834,12 @@ final class SDKAppRemoteLink: NSObject, AppRemoteLink {
     }
     func setShuffle(_ on: Bool) { remote.playerAPI?.setShuffle(on, callback: nil) }
     func setRepeat(_ mode: SPTAppRemotePlaybackOptionsRepeatMode) { remote.playerAPI?.setRepeatMode(mode, callback: nil) }
+    func fetchCanPlayOnDemand(_ done: @escaping @MainActor (Bool?) -> Void) {
+        guard let user = remote.userAPI else { return done(nil) }
+        user.fetchCapabilities { result, _ in
+            MainActor.assumeIsolated { done((result as? SPTAppRemoteUserCapabilities)?.canPlayOnDemand) }
+        }
+    }
 
     nonisolated static func state(_ s: SPTAppRemotePlayerState) -> RemotePlayerState {
         let obj = s as? NSObject

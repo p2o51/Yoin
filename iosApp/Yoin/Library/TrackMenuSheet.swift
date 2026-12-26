@@ -161,7 +161,7 @@ final class HoldReleaseRecognizer: UIGestureRecognizer {
             give(up: .failed)
             return
         }
-        start = touch.location(in: nil)
+        start = touch.windowPoint
         downAt = touch.timestamp
         onPress?(true)
     }
@@ -190,7 +190,7 @@ final class HoldReleaseRecognizer: UIGestureRecognizer {
     }
 
     private func travel(from start: CGPoint, to touch: UITouch) -> CGFloat {
-        let p = touch.location(in: nil)
+        let p = touch.windowPoint
         return hypot(p.x - start.x, p.y - start.y)
     }
 

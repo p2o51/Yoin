@@ -34,6 +34,79 @@ final class FocusInkMotionTests: XCTestCase {
         XCTAssertEqual(1.0, sstep(0, 0.16, 0.5))
     }
 
+    func test_should_keepThreeSungLinesAndTheFullTabletWindow() {
+        var tablet = frame
+        tablet.winTop = 90
+        tablet.winBottom = 735
+        tablet.row1 = 711
+        tablet.history = 3
+        tablet.edgeFade = 1
+        let lines = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 0.2)
+        XCTAssertTrue(lines.first { $0.rel == -4 }!.exitOn)
+        XCTAssertEqual(3, lines.filter { (-3 ... -1).contains($0.rel) && !$0.exitOn }.count)
+        XCTAssertTrue(lines.contains { $0.rel >= 7 })
+        let settled = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 2)
+        XCTAssertEqual(90, settled.first { $0.rel == -3 }!.y, accuracy: 0.01)
+        tablet.history = 1
+        let original = focusLineStates(clock, metrics, tablet, clock.startSec(5) + 2)
+        let step = metrics[0].heightDp * 0.875 + Float(FocusInkParams.gap)
+        XCTAssertEqual(original.first { $0.rel == 0 }!.y + 2 * step, settled.first { $0.rel == 0 }!.y, accuracy: 0.01)
+    }
+
+    func test_should_keepDenseLinesContinuous_andLimitOverlappingExits() {
+        for interval in [0.4, 0.6, 0.8, 1.0] {
+            let fast = FixedClock(lineCount: metrics.count, lineSec: interval)
+            let change = fast.startSec(10)
+            let before = focusLineStates(fast, metrics, frame, change - 1e-6)
+            let after = focusLineStates(fast, metrics, frame, change)
+            for line in after where (7...11).contains(line.index) {
+                let previous = before.first { $0.index == line.index }!
+                XCTAssertEqual(previous.y, line.y, accuracy: 0.001)
+                XCTAssertEqual(previous.scale, line.scale, accuracy: 0.001)
+            }
+            XCTAssertLessThanOrEqual(after.filter(\.exitOn).count, 2)
+            XCTAssertTrue(after.filter(\.exitOn).allSatisfy { $0.stirStrength < 1 })
+        }
+    }
+
+    func test_should_keepALineTooTallToWait_offTheTitle_when_itBecomesTheCurrentOne() {
+        // (a system type of 200 %: eight rows, taller than the window over the title)
+        var tall = metrics
+        tall[1] = FocusLineMetric(heightDp: 340, widthDp: 300)
+        var phone = frame
+        phone.wholePhraseEntry = true
+        phone.topGone = 420
+        let from = clock.startSec(1)
+        for step in 0...200 {
+            let line = focusLineStates(clock, tall, phone, from + Double(step) * 0.01).first { $0.index == 1 }!
+            let over = line.y + tall[1].heightDp * line.scale - phone.winBottom
+            if over > 20 { XCTAssertLessThan(line.opacityIn, 0.05, "over the title by \(over) at \(step * 10) ms") }
+        }
+        let rest = focusLineStates(clock, tall, phone, from + 2.5).first { $0.index == 1 }!
+        XCTAssertEqual(1, rest.opacityIn, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(rest.y + tall[1].heightDp, phone.winBottom)
+    }
+
+    func test_should_showTheCurrentLine_whateverTheHeightOfTheOneBefore() {
+        var tall = metrics
+        for i in 3...5 { tall[i] = FocusLineMetric(heightDp: 460, widthDp: 300) }
+        var phone = frame
+        phone.wholePhraseEntry = true
+        phone.topGone = 420
+        for i in 3...6 {
+            // (coming up from under the one before, never down from over the cover)
+            let first = (1...150).lazy.compactMap { step in
+                focusLineStates(self.clock, tall, phone, self.clock.startSec(i) + Double(step) * 0.01)
+                    .first { $0.index == i && $0.opacityIn > 0.05 }
+            }.first!
+            let line = focusLineStates(clock, tall, phone, clock.startSec(i) + 2.5).first { $0.rel == 0 }!
+            XCTAssertEqual(i, line.index)
+            XCTAssertGreaterThanOrEqual(first.y, line.y - 1)
+            XCTAssertEqual(1, line.opacityIn, accuracy: 0.001)
+            XCTAssertLessThanOrEqual(line.y + tall[i].heightDp, phone.winBottom)
+        }
+    }
+
     func test_should_restTheJustSungLineAtTheWindowTop_when_theScrollHasSettled() {
         let lines = at(5 * 4.6 + FocusInkParams.scrollSec + 0.1)
         let sung = lines.first { $0.rel == -1 }!

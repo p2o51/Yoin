@@ -13,6 +13,9 @@ enum ScrubPreviewRules {
     static let landedSec = 0.9
     /// …or for at most this long (s; a seek the player refused).
     static let holdMaxSec = 2.5
+    /// A player that shows the seek's time at once can still report its old time in the next moment: being there
+    /// only counts as landed for good this long (s) after the release.
+    static let settleSec = 0.25
 
     /// What Now Playing shows as the song's time. No preview: the live one. A drag running (`releasedAt` nil):
     /// the finger's time. Released: the finger's time until the player gets within `landedSec` of it, or
@@ -129,7 +132,7 @@ final class NowPlayingScrubPreview {
         guard let preview = previewSec else { return live }
         if landed { return live }
         if let releasedAt, ScrubPreviewRules.landed(live: live, preview: preview, releasedAt: releasedAt, now: clock()) {
-            landed = true
+            landed = clock() - releasedAt >= ScrubPreviewRules.settleSec
             return live
         }
         return ScrubPreviewRules.shownSec(live: live, preview: preview, releasedAt: releasedAt, now: clock())

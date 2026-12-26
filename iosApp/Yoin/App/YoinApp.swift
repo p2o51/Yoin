@@ -17,8 +17,7 @@ struct YoinApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .modifier(QAWindowFrame())
+            RootBaselineStop { RootView().modifier(QAWindowFrame()) }
                 // On a Mac the window stops at the smallest size the phone shell is laid out for.
                 .background(WindowFloorInstaller())
         }

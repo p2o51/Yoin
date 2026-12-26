@@ -66,11 +66,11 @@ final class SecondaryClickRecognizer: UIGestureRecognizer {
             state = .failed
             return
         }
-        down = touch.location(in: nil)
+        down = touch.windowPoint
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard let down, let now = touches.first?.location(in: nil) else { return }
+        guard let down, let now = touches.first?.windowPoint else { return }
         if !Self.isClick(from: down, to: now) { state = .failed }
     }
 

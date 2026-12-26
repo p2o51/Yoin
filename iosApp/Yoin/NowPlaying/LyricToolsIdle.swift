@@ -15,6 +15,11 @@ enum LyricToolsIdleRules {
     /// Android LyricToolsIdleMs.
     static let idleSeconds: Double = 3
 
+    /// How long the count sleeps before it looks again: a touch, or a lyric tap's shorter count, may move its end
+    /// meanwhile.
+    static let pollSeconds: Double = 0.2
+    static func nextLook(left: Double) -> Double { left > 0 ? min(left, pollSeconds) : pollSeconds }
+
     /// The count runs at all: the page allows it, and no assistive technology that can't touch is on.
     static func autoHides(eligible: Bool, voiceOver: Bool, switchControl: Bool) -> Bool {
         eligible && !voiceOver && !switchControl

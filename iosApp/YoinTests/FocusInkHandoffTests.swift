@@ -3,7 +3,7 @@ import XCTest
 
 /// Android FocusInkHandoffTest, plus the iOS timing checks: entering and leaving Focus frame by frame, the way the
 /// stage runs it — the app's own focus spring (fast) against the stage's progress, which runs the script at its own
-/// pace (round 7c: ~0.9 s in, ~0.5 s out, 0.35 s with Reduce Motion), every phase a function of that one progress.
+/// pace (0.52 s in, out on the settle spring, 0.35 s with Reduce Motion), every phase a function of that one progress.
 final class FocusInkHandoffTests: XCTestCase {
     private let dt = 1 / 120.0
     private let restCover: [Float] = [24, 110, 300, 300]
@@ -35,7 +35,7 @@ final class FocusInkHandoffTests: XCTestCase {
             let app = appSpring(t, from, to)
             let e = h.step(app, dt, reduced: false, appCover: appCoverAt(app), appLyricsTop: 440)
             let ho = focusHandover(e, artReady: true, hasLyrics: true, glyphsFailed: false, poolReady: true)
-            let en = focusEntry(e, outward: to < from)
+            let en = h.entry(reduced: false)
             out.append(Frame(t: t, app: app, e: e, ho: ho, cover: focusEntryRect(h.restCover!, full, en), en: en))
         }
         return out
@@ -52,14 +52,14 @@ final class FocusInkHandoffTests: XCTestCase {
         for i in 0..<4 { XCTAssertEqual(restCover[i], first.cover[i], accuracy: 1) }
         for f in frames {
             if f.app > 0.001 { XCTAssertEqual(1, f.ho.coverOwned) }
-            if f.t < 0.15 {
+            if f.t < 0.09 {
                 XCTAssertLessThanOrEqual(f.cover[2], restCover[2] + 1e-3, "never wider than the card at \(f.t)")
                 XCTAssertGreaterThanOrEqual(f.cover[1], restCover[1] - 1e-3, "never above the card at \(f.t)")
             }
         }
-        XCTAssertTrue(frames.filter { $0.t >= 0.70 }.allSatisfy { $0.ho.lyricsOwned >= 0.999 })
+        XCTAssertTrue(frames.filter { $0.t >= 0.33 }.allSatisfy { $0.ho.lyricsOwned >= 0.999 })
         let home = frames.first { $0.e >= 1 }!.t
-        XCTAssertTrue((0.88...1.05).contains(home), "arrived at \(home) s")
+        XCTAssertTrue((0.52...0.60).contains(home), "arrived at \(home) s")
         XCTAssertEqual(frames.last!.cover, full)
         for i in 1..<frames.count {
             for k in 0..<4 { XCTAssertLessThan(abs(frames[i].cover[k] - frames[i - 1].cover[k]), 4) }
@@ -75,7 +75,7 @@ final class FocusInkHandoffTests: XCTestCase {
         for i in 0..<4 { XCTAssertEqual(restCover[i], lastDrawn.cover[i], accuracy: 2) }
         XCTAssertTrue(back.allSatisfy { !$0.ho.drawing || $0.ho.coverOwned == 1 })
         let gone = back.first { $0.e <= 0 }!.t
-        XCTAssertTrue((0.48...0.65).contains(gone), "left in \(gone) s")
+        XCTAssertTrue((0.15...0.30).contains(gone), "left in \(gone) s")
         XCTAssertLessThan(back[2].cover[2], full[2] - 0.5, "moving on frame 3")
         let appHome = back.firstIndex { $0.app < 0.01 }!
         XCTAssertTrue(back[appHome].ho.drawing)
@@ -85,11 +85,11 @@ final class FocusInkHandoffTests: XCTestCase {
     func test_should_turnRoundMidWayWithoutASeam_when_reversed() {
         let h = FocusInkHandoff()
         h.step(0, dt, reduced: false, appCover: appCoverAt(0), appLyricsTop: 520)
-        let enter = run(h, 0, 1, 0.6)
+        let enter = run(h, 0, 1, 0.27)
         let turned = run(h, enter.last!.app, 0, 1.5)
         let all = enter + turned
         for i in 1..<all.count {
-            XCTAssertLessThanOrEqual(abs(all[i].e - all[i - 1].e), Float(dt / focusExitSec) * 1.05 + 1e-5)
+            XCTAssertLessThanOrEqual(abs(all[i].e - all[i - 1].e), Float(dt) * 14)
         }
         XCTAssertFalse(turned.last!.ho.drawing)
     }
@@ -120,12 +120,12 @@ final class FocusInkHandoffTests: XCTestCase {
     func test_should_takeTheEntrysOwnTime_when_theRequestIsAStep() {
         let h = FocusInkHandoff()
         let inT = timeToSettle(h, target: 1)
-        // 0.9 s at full rate, plus the 0.06 s velocity ease-in
-        XCTAssertEqual(focusEntrySec + 0.06, inT, accuracy: 0.03)
+        // 0.52 s at full rate, plus the velocity's ease-in
+        XCTAssertEqual(focusEntrySec + focusEntryEase, inT, accuracy: 0.03)
         let outT = timeToSettle(h, target: 0)
-        XCTAssertEqual(focusExitSec + 0.06, outT, accuracy: 0.03)
+        XCTAssertEqual(FocusExitSpring.duration, outT, accuracy: 0.03)
         let r = FocusInkHandoff()
-        XCTAssertEqual(focusReducedSec + 0.06, timeToSettle(r, target: 1, reduced: true), accuracy: 0.03)
+        XCTAssertEqual(focusReducedSec + focusEntryEase, timeToSettle(r, target: 1, reduced: true), accuracy: 0.03)
     }
 
     func test_should_keepTheProgressContinuous_when_reversedMidway() {
@@ -135,7 +135,7 @@ final class FocusInkHandoffTests: XCTestCase {
         var maxAccel: Float = 0
         var prevStep: Float = 0
         for i in 0..<240 {
-            let target: Float = i < 50 ? 1 : 0
+            let target: Float = i < 30 ? 1 : 0
             let e = h.step(target, dt, reduced: false, appCover: restCover, appLyricsTop: 0)
             let step = e - prev
             maxStep = max(maxStep, abs(step))
@@ -144,9 +144,9 @@ final class FocusInkHandoffTests: XCTestCase {
             prevStep = step
             prev = e
         }
-        XCTAssertLessThanOrEqual(maxStep, Float(dt / focusExitSec) * 1.01 + 1e-5)
+        XCTAssertLessThanOrEqual(maxStep, Float(dt) * 14)
         // velocity-continuous: the turn-round eases (no instant flip of direction)
-        XCTAssertLessThan(maxAccel, Float(dt / focusExitSec) * 0.25)
+        XCTAssertLessThan(maxAccel, Float(dt) * 5.5)
     }
 
     func test_should_placeEveryPhaseOnTheOneProgress_when_entering() {
@@ -162,7 +162,7 @@ final class FocusInkHandoffTests: XCTestCase {
         for k in 0...20 {
             let e = Float(k) / 20
             let out = focusEntry(e, outward: true)
-            XCTAssertEqual(e * e * e, out.geo, accuracy: 1e-6)
+            XCTAssertEqual(e * e * (2 - e), out.geo, accuracy: 1e-6)
             XCTAssertEqual(0, out.sink)
             XCTAssertEqual(0, out.fray)
             XCTAssertEqual(0, out.soak)
@@ -176,5 +176,75 @@ final class FocusInkHandoffTests: XCTestCase {
         h.step(0.5, dt, reduced: false, appCover: focusCover, appLyricsTop: 420)
         XCTAssertEqual(h.restCover, restCover)
         XCTAssertTrue(h.focusLyricsTop.isNaN)
+    }
+
+    func test_should_goBackAlongItsOwnPath_when_anEntryIsInterrupted() {
+        let h = FocusInkHandoff()
+        h.step(0, dt, reduced: false, appCover: restCover, appLyricsTop: .nan)
+        for _ in 0..<30 { h.step(1, dt, reduced: false, appCover: restCover, appLyricsTop: .nan) }
+        XCTAssertFalse(h.entry(reduced: false).outward)
+        for _ in 0..<5 { h.step(0, dt, reduced: false, appCover: restCover, appLyricsTop: .nan) }
+        XCTAssertFalse(h.entry(reduced: false).outward, "still the entry's own path")
+        for _ in 0..<240 { h.step(1, dt, reduced: false, appCover: restCover, appLyricsTop: .nan) }
+        h.step(0, dt, reduced: false, appCover: restCover, appLyricsTop: .nan)
+        XCTAssertTrue(h.entry(reduced: false).outward)
+    }
+
+    func test_should_keepItsProgressAndLatchTheNewWindow_when_theWindowTurns() {
+        let h = FocusInkHandoff()
+        h.step(0, dt, reduced: false, appCover: restCover, appLyricsTop: 500)
+        for _ in 0..<120 { h.step(1, dt, reduced: false, appCover: focusCover, appLyricsTop: 500) }
+        XCTAssertEqual(1, h.e)
+        XCTAssertEqual(500, h.focusLyricsTop)
+        h.relayout()
+        XCTAssertNil(h.restCover, "the old window's card is no place to fly back to")
+        h.step(1, dt, reduced: false, appCover: focusCover, appLyricsTop: 96)
+        XCTAssertEqual(1, h.e, "Focus stays open")
+        XCTAssertEqual(96, h.focusLyricsTop)
+    }
+
+    func test_should_startFromTheNewestCard_when_theStageSleptWhileItMoved() {
+        let h = FocusInkHandoff()
+        h.step(0, dt, reduced: false, appCover: restCover, appLyricsTop: .nan)
+        h.step(1, dt, reduced: false, appCover: focusCover, appLyricsTop: .nan)
+        XCTAssertEqual(h.restCover, focusCover)
+        h.step(1, dt, reduced: false, appCover: restCover, appLyricsTop: .nan)
+        XCTAssertEqual(h.restCover, focusCover, "and no later one")
+    }
+
+    func test_should_wantTheShownCoverAgain_when_skippedAwayAndBack() {
+        func held(_ key: String, _ pending: String?, _ shown: String?) -> String? {
+            focusHeldArt(key, pending: pending, shown: shown) { $0 }
+        }
+        XCTAssertEqual("first", held("first", "next", "first"))
+        XCTAssertEqual("next", held("next", "next", "first"))
+        XCTAssertNil(held("third", "next", "first"))
+    }
+
+    func test_should_landTheLinesOnTheListsRows_when_leaving() {
+        func line(_ rel: Int, _ y: Float) -> FocusLineState {
+            FocusLineState(index: rel + 3, rel: rel, cur: rel == 0 ? 1 : 0, scale: 1, y: y - 10, yCenter: y, soak: 0, start: 0,
+                           entry: 0, opacityIn: 1, advX: 0, advY: 0, exitOn: false, trackEntry: false, tone: 0, pos: 0)
+        }
+        let lines = [line(-1, 100), line(0, 150), line(1, 200), line(2, 250)]
+        let rows: [Int: Float] = [-1: 300, 0: 360, 1: 420]
+        let there = focusReturnLines(lines, 1) { rows[$0] ?? .nan }
+        XCTAssertEqual(there.map(\.yCenter), [300, 360, 420, 470], "the last goes with its neighbour")
+        XCTAssertEqual(focusReturnLines(lines, 0) { rows[$0] ?? .nan }, lines)
+        XCTAssertEqual(focusReturnLines(lines, 1) { _ in .nan }, lines)
+        // landed before the list takes over
+        XCTAssertEqual(focusEntry(0.4, outward: true).lyricReturnProgress, 1, accuracy: 1e-6)
+        XCTAssertEqual(focusReturnInkShare(0.4), 1, accuracy: 1e-6)
+        XCTAssertEqual(focusReturnInkShare(0.15), 0, accuracy: 1e-6)
+    }
+
+    func test_should_stepTheAppAside_whenTheStageDrawsBeforeTheGlyphsAreBuilt() {
+        XCTAssertTrue(focusDrives(eligible: true, prepared: false, poolReady: true, driving: false, showing: true))
+        // at rest only a prepared song drives; nothing to draw yet: the app keeps its own look
+        XCTAssertFalse(focusDrives(eligible: true, prepared: false, poolReady: true, driving: false, showing: false))
+        XCTAssertFalse(focusDrives(eligible: true, prepared: false, poolReady: false, driving: false, showing: true))
+        // a track change in the middle of Focus keeps it
+        XCTAssertTrue(focusDrives(eligible: true, prepared: false, poolReady: false, driving: true, showing: true))
+        XCTAssertFalse(focusDrives(eligible: false, prepared: true, poolReady: true, driving: true, showing: true))
     }
 }
