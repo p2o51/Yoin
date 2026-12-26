@@ -510,7 +510,7 @@ class _DesktopFocusInkState extends ConsumerState<DesktopFocusInk> with TickerPr
             hidden: () => widget.bar.value < 0.01,
             onCoverTap: widget.onExit,
             // (the desktop's song menu is the bar's and the pages')
-            onCoverMenu: () {},
+            onCoverMenu: (_) {},
             onLike: content.canFavorite ? _like : null,
             onSeek: _seek,
           ),
