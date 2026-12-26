@@ -148,6 +148,8 @@ final class AppleMusicSource {
 
     struct RequestError: LocalizedError {
         var message: String
+        /// The HTTP status of an answer that couldn't be read (a 504 without a body).
+        var status: Int? = nil
         var errorDescription: String? { message }
     }
 
@@ -175,6 +177,13 @@ final class AppleMusicSource {
     nonisolated static func isAuthOrRateLimit(_ error: Error) -> Bool {
         guard let status = httpStatus(of: error) else { return false }
         return status == 401 || status == 403 || status == 429
+    }
+
+    /// Apple may answer a request whose `include` it won't serve with a 400 or a 5xx; a token, access or
+    /// rate-limit failure is never that (Android `mayRefuseInclude`).
+    nonisolated static func mayRefuseInclude(_ error: Error) -> Bool {
+        guard let status = (error as? RequestError)?.status ?? httpStatus(of: error) else { return false }
+        return status == 400 || status >= 500
     }
 
     /// The storefront the public web links name (`us`); nil when it can't be read.
@@ -207,7 +216,7 @@ final class AppleMusicSource {
                 print("[diag] unreadable \(url.absoluteString) status=\(response.urlResponse.statusCode) bytes=\(response.data.count) "
                       + "body=\(String(decoding: response.data.prefix(400), as: UTF8.self))")
             }
-            throw RequestError(message: String(localized: "Unreadable answer"))
+            throw RequestError(message: String(localized: "Unreadable answer"), status: response.urlResponse.statusCode)
         }
         return root
     }
@@ -674,13 +683,27 @@ final class AppleMusicSource {
         guard let r = AppleMusicJSON.resources(root).first, let p = AppleMusicMapping.playlist(r) else { return nil }
         let entries: [AppleMusicJSON.Object]
         do {
-            entries = try await everyPage(path + "/tracks", ["include": library ? "catalog" : "albums,artists"])
+            entries = try await playlistEntries(id, path + "/tracks", library: library)
         } catch let e as MusicDataRequest.Error where e.status == 404 && (p.trackCount ?? 0) == 0 {
             // An empty library playlist has no tracks relationship to read.
             entries = []
         }
         for e in entries { if let s = AppleMusicMapping.song(e) { remember(s, resource: e) } }
         return AppleMusicMapping.playlistRead(p, entries: entries)
+    }
+
+    /// A catalog tracklist is asked for with its artists only: Apple answers 500/504 when songs' albums are
+    /// included as well, and each song's `url` names its album (`AppleMusicMapping.albumId(fromSongURL:)`).
+    /// When the artists are refused too, and always for personal mixes, it is read bare: songs without artist
+    /// links, but never no playlist (Android `readEntries`).
+    private func playlistEntries(_ id: String, _ path: String, library: Bool) async throws -> [AppleMusicJSON.Object] {
+        if library { return try await everyPage(path, ["include": "catalog"]) }
+        if id.hasPrefix(AppleMusicMapping.personalMixPrefix) { return try await everyPage(path) }
+        do {
+            return try await everyPage(path, ["include": "artists"])
+        } catch where Self.mayRefuseInclude(error) {
+            return try await everyPage(path)
+        }
     }
 
     // MARK: Search
