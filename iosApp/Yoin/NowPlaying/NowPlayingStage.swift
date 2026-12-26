@@ -423,7 +423,7 @@ struct TouchWatcher: UIViewRepresentable {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            fire(touches.first.map { $0.location(in: nil) })
+            fire(touches.first.map(\.windowPoint))
             state = .failed
         }
 

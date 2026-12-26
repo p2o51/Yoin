@@ -122,7 +122,7 @@ struct DemoVerticalPull: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         switch recognizer.state {
-        case .changed: onChange(recognizer.translation(in: nil).y)
+        case .changed: onChange(recognizer.windowTranslation.y)
         case .ended, .cancelled: onEnd()
         default: break
         }
@@ -134,8 +134,8 @@ struct DemoVerticalPull: UIGestureRecognizerRepresentable {
         /// The first movement decides (AlbumAxisPan); a barely-moved touch goes by its velocity.
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let t = pan.translation(in: nil)
-            let d = hypot(t.x, t.y) >= 4 ? t : pan.velocity(in: nil)
+            let t = pan.windowTranslation
+            let d = hypot(t.x, t.y) >= 4 ? t : pan.windowVelocity
             return abs(d.y) > abs(d.x)
         }
 

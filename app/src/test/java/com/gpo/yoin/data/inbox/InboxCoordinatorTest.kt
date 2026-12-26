@@ -67,7 +67,7 @@ class InboxCoordinatorTest {
     @After
     fun tearDown() = database.close()
 
-    private fun TestScope.coordinator(held: InboxHeldStore = InboxHeldStore.None) = InboxCoordinator(
+    private fun TestScope.coordinator(held: InboxHeldStore = InboxHeldStore.None, dropFiles: suspend () -> Unit = {}) = InboxCoordinator(
         scope = backgroundScope,
         repository = repository,
         accounts = object : InboxAccounts {
@@ -86,6 +86,7 @@ class InboxCoordinatorTest {
         },
         held = held,
         disk = StandardTestDispatcher(testScheduler),
+        dropFiles = dropFiles,
     )
 
     private class HeldInMemory(start: Set<String> = emptySet()) : InboxHeldStore {
@@ -565,5 +566,23 @@ class InboxCoordinatorTest {
                 delay(20)
             }
         }
+    }
+
+    @Test
+    fun should_finishADelete_atTheNextStart_when_theAppWentDuringItsUndo() = runTest {
+        val id = coordinator().addFound()
+        val stays = repository.add(InboxDraft(InboxKind.Song, "Image", "Magdalena Bay", origin = InboxOrigin.Searched)).entryId
+        repository.delete(id)
+
+        var dropped = 0
+        val next = coordinator(HeldInMemory(), dropFiles = { dropped++ })
+        // Another delete waits for that: it keeps its own Undo.
+        val again = next.delete(stays)!!
+        advanceUntilIdle()
+
+        assertEquals(null, repository.entry(id))
+        assertEquals(1, dropped)
+        next.undoDelete(again)
+        assertEquals(listOf(stays), repository.items.first().map { it.entry.id })
     }
 }

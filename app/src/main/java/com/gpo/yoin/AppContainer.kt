@@ -43,6 +43,7 @@ import com.gpo.yoin.data.profile.SharedPrefsProfileActiveIdStore
 import com.gpo.yoin.data.profile.SpotifyProviderStatus
 import com.gpo.yoin.data.profile.SpotifyProviderStatusMonitor
 import com.gpo.yoin.data.remote.GeminiService
+import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokens
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
@@ -126,6 +127,7 @@ class AppContainer(private val context: Context) {
     private val networkGraph = NetworkGraph(
         context = context,
         activeSource = { profileManager.activeSource.value },
+        appleMusicDeveloperTokenStore = { storageGraph.appleMusicDeveloperTokenStore },
     )
 
     private val startupCoordinator = AppStartupCoordinator(
@@ -223,6 +225,7 @@ class AppContainer(private val context: Context) {
     // Network clients (NetworkGraph)
     val geminiService: GeminiService get() = networkGraph.geminiService
     val musicLinkLookup: MusicLinkLookup get() = networkGraph.musicLinkLookup
+    val appleMusicDeveloperTokens: AppleMusicDeveloperTokens get() = networkGraph.appleMusicDeveloperTokens
     private val spotifyHttpClient: OkHttpClient get() = networkGraph.spotifyHttpClient
     private val subsonicBaseHttpClient: OkHttpClient get() = networkGraph.subsonicBaseHttpClient
 
@@ -409,6 +412,7 @@ class AppContainer(private val context: Context) {
             spotifyRateLimitGate = spotifyRateLimitGate,
             subsonicBaseHttpClientProvider = { subsonicBaseHttpClient },
             appleMusicNameRegion = { profileId -> appleMusicNameRegionStore.get(profileId) },
+            appleMusicTokens = { endpoint -> appleMusicDeveloperTokens.forEndpoint(endpoint) },
             onSwitchPrepare = {
                 // Tear down the current playback session — its stream URLs
                 // are scoped to the outgoing profile.
@@ -422,6 +426,9 @@ class AppContainer(private val context: Context) {
             // A deleted profile's home layout row, feed snapshot, and Library
             // opens, sort choices and pins would otherwise be orphaned.
             onProfileDeleted = { profileId ->
+                // The developer token doesn't outlive a removed account; one still in use costs another fetch.
+                // Not awaited: it waits for a fetch in flight.
+                applicationScope.launch { appleMusicDeveloperTokens.yoin.clear() }
                 homeLayoutStore.clearLayout(profileId)
                 homeSnapshotStore.delete(profileId)
                 libraryOpenStore.clear(profileId)

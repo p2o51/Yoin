@@ -85,7 +85,7 @@ final class LastTouchRecognizer: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let touch = touches.first { LastTouch.note(touch.location(in: nil), at: touch.timestamp) }
+        if let touch = touches.first { LastTouch.note(touch.windowPoint, at: touch.timestamp) }
         state = .failed
     }
 

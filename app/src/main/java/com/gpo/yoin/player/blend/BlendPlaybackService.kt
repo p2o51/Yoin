@@ -371,7 +371,10 @@ class BlendPlaybackService : MediaSessionService() {
         } ?: error("Apple Music profile unavailable")
         val credentials = profileManager.decodeCredentials(profile) as? ProfileCredentials.AppleMusic
             ?: error("Apple Music credentials missing")
-        val source = AppleMusicSource(credentials)
+        val source = AppleMusicSource(
+            credentials,
+            (application as YoinApplication).container.appleMusicDeveloperTokens.forEndpoint(credentials.endpoint),
+        )
         val developerToken = withTimeout(TOKEN_TIMEOUT_MS) { source.refreshPlaybackToken() }
         ensureCurrent(isTicketCurrent)
         appleSource = source

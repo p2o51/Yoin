@@ -85,7 +85,8 @@ struct FormatTagRow: View {
 
     private func block(_ tag: String, container: Color, content: Color) -> some View {
         Text(tag)
-            .font(.gsf(Tokens.type.labelSmall.size.cg, Font.Weight(gsf: Tokens.type.labelSmall.weight)).monospacedDigit())
+            .font(.gsf(YoinFont.rowSize(Tokens.type.labelSmall.size.cg, limit: 1.2),
+                       Font.Weight(gsf: Tokens.type.labelSmall.weight)).monospacedDigit())
             .tracking(Tokens.type.labelSmall.letterSpacing.cg)
             .lineLimit(1)
             .fixedSize()

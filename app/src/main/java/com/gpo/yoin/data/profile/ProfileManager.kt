@@ -2,6 +2,7 @@ package com.gpo.yoin.data.profile
 
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.ProfileDao
+import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.AppleMusicLegacyAccountStore
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicNameRegion
@@ -27,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
 /**
@@ -50,6 +52,8 @@ class ProfileManager(
     private val subsonicBaseHttpClientProvider: () -> OkHttpClient = { OkHttpClient() },
     private val spotifyRateLimitGate: SpotifyRateLimitGate? = null,
     private val appleMusicNameRegion: (profileId: String) -> AppleMusicNameRegion = { AppleMusicNameRegion.Default },
+    private val appleMusicTokens: (endpoint: String) -> AppleMusicDeveloperTokenProvider =
+        { endpoint -> AppleMusicDeveloperTokenProvider(endpoint.toHttpUrl()) },
     private val onSwitchPrepare: suspend () -> Unit = {},
     private val onSwitchCommit: suspend () -> Unit = {},
     private val onProfileDeleted: suspend (profileId: String) -> Unit = {},
@@ -101,6 +105,7 @@ class ProfileManager(
         subsonicBaseHttpClientProvider = subsonicBaseHttpClientProvider,
         spotifyRateLimitGate = spotifyRateLimitGate,
         appleMusicNameRegion = appleMusicNameRegion,
+        appleMusicTokens = appleMusicTokens,
         onPersistCredentialsSilently = ::persistCredentialsSilently,
         onMarkSpotifyRevoked = ::markSpotifyProfileRevoked,
     )

@@ -39,6 +39,15 @@ enum NowPlayingPadFrame: Equatable {
     static func enlargedControlSize(column: CGFloat) -> CGFloat {
         column / 400 >= 1.4 ? 60 : 56
     }
+
+    /// Focus v15's ink lines and title: in the column, over the same left edge as the transport (nil), or, near
+    /// square, this far from the window's sides — there a column bound by the height is a phone's or less beside the
+    /// big cover, with no room for a long line (Android inkSqueezed). [window] is the whole window, bars included.
+    static func inkSpreadMargin(window: CGSize, stageWidth: CGFloat) -> CGFloat? {
+        guard window.width >= CGFloat(focusSpineMinWindow), window.height < window.width * 1.3,
+              stageWidth < window.width else { return nil }
+        return max(24, (window.width * 0.075).rounded())
+    }
 }
 
 /// iPad's two-column Full Now Playing (option A, owner 2026-11-27, after the iPad audit; it replaced Android

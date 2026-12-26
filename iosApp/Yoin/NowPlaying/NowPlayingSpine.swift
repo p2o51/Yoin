@@ -301,6 +301,8 @@ struct NowPlayingSpineView: View {
     var length: CGFloat
     var band: CGFloat
     var ink: Color
+    /// How much of the band the showing fact's letters take.
+    var onInk: (CGFloat) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var index = 0
@@ -329,7 +331,7 @@ struct NowPlayingSpineView: View {
         let frame = Frame(songKey: songKey, index: current)
         ZStack {
             if count > 0 {
-                SpineLine(item: items[current], length: length, ink: ink, pan: !reduceMotion,
+                SpineLine(item: items[current], length: length, ink: ink, pan: !reduceMotion, onInk: onInk,
                           twoLineRoom: NPChrome.spineTwoLineRoom(thickness: band,
                                                                  lineHeight: Tokens.type.labelLarge.lineHeight.cg)) { t in
                     panTime = t
@@ -404,6 +406,7 @@ private struct SpineLine: View {
     var length: CGFloat
     var ink: Color
     var pan: Bool
+    var onInk: (CGFloat) -> Void
     var twoLineRoom: Bool
     var onPanTime: (Double) -> Void
 
@@ -456,6 +459,7 @@ private struct SpineLine: View {
             .hidden()
             .accessibilityHidden(true)
         }
+        .onChange(of: min(width, max(0, room)), initial: true) { _, w in onInk(w) }
         .task(id: PanKey(overflow: still ? 0 : overflow, pan: pan)) {
             offset = 0
             guard pan, !still, overflow > 0 else {

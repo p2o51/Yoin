@@ -273,6 +273,10 @@ data class InboxRowUi(
         get() = playlistAdd == InboxPlaylistAdd.Original || playlistAdd == InboxPlaylistAdd.Whole ||
             accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
 
+    /** A pull to the start does something: 加入资料库, or a playlist's songs to look at first. */
+    val addable: Boolean
+        get() = image == null && (canAddHere || playlistAdd == InboxPlaylistAdd.Review)
+
     /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
     val opensFromLink: Boolean
         get() = linkUrl != null && accounts.isEmpty()

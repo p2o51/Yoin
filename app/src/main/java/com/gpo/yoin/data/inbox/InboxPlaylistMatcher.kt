@@ -12,6 +12,7 @@ import com.gpo.yoin.data.transfer.PlaylistTransfer
 import com.gpo.yoin.data.transfer.RestoreReview
 import com.gpo.yoin.data.transfer.ReviewStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,8 @@ data class InboxPlaylistMatchProgress(
     val playlistName: String,
     val done: Int,
     val total: Int,
+    /** How far into the list it is by now: [done], but for a run that first looks again for songs passed before. */
+    val checked: Int = done,
 )
 
 /** External progress surface for Inbox playlist auto-matching (Android 16 Live Updates). */
@@ -82,6 +85,7 @@ interface InboxPlaylistProgressSink {
  *   when a new profile is missing matches; longer playlists can resume via [continueMatching].
  * - A song whose id on the profile's own service is known ([InboxPlaylistTrack.idIn]) is taken by it: nothing is
  *   looked up, so it doesn't count towards the cap.
+ * - [refresh] looks again for the songs an earlier run didn't find: the account may have them by now.
  * - A search that didn't go through ([endsMatching]) ends the run where it stands: that song isn't "not found". What
  *   was matched is kept, and the next run goes on from there.
  * - Emits live progress to [active] (for M3E wavy progress ring & playlist page) and [progressSink]
@@ -99,6 +103,7 @@ class InboxPlaylistMatcher(
     private sealed interface Request {
         data class Auto(val entryId: String) : Request
         data class Continue(val entryId: String, val profileId: String) : Request
+        data class Refresh(val entryId: String, val profileId: String, val answer: CompletableDeferred<Boolean>) : Request
     }
 
     private val queue = Channel<Request>(capacity = Channel.UNLIMITED)
@@ -115,6 +120,7 @@ class InboxPlaylistMatcher(
                 when (request) {
                     is Request.Auto -> runAuto(request.entryId)
                     is Request.Continue -> runContinue(request.entryId, request.profileId)
+                    is Request.Refresh -> runRefresh(request)
                 }
             }
         }
@@ -130,6 +136,18 @@ class InboxPlaylistMatcher(
     fun continueMatching(entryId: String, profileId: String) {
         _pendingEntryIds.update { it + entryId }
         queue.trySend(Request.Continue(entryId, profileId))
+    }
+
+    /**
+     * Looks again on [profileId] for the songs of [entryId] not found there, or not for sure, and for those a run cut
+     * short never came to. What was found, picked or taken out stays as it is. True once every search went through;
+     * what was found before one that didn't is kept.
+     */
+    suspend fun refresh(entryId: String, profileId: String): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        _pendingEntryIds.update { it + entryId }
+        queue.trySend(Request.Refresh(entryId, profileId, answer))
+        return answer.await()
     }
 
     private suspend fun runAuto(entryId: String) {
@@ -182,29 +200,65 @@ class InboxPlaylistMatcher(
         }
     }
 
+    private suspend fun runRefresh(request: Request.Refresh) {
+        val entryId = request.entryId
+        var done = false
+        try {
+            val entry = repository.entry(entryId) ?: return
+            val playlist = repository.playlist(entryId) ?: return
+            val profile = accounts.profiles().firstOrNull { it.id == request.profileId } ?: return
+            val existing = repository.playlistMatch(entryId, profile.id)
+            val size = playlist.tracks.size
+            val checked = (existing?.checkedCount ?: 0).coerceAtMost(size)
+            val again = existing?.unmatchedPositions.orEmpty().map { it.position }.filter { it < checked }
+            val limit = autoLimit(playlist, profile)
+            done = matchSlice(
+                entry = entry,
+                playlist = playlist,
+                profile = profile,
+                existing = existing,
+                // Songs past the cap are left to 继续匹配, unless there is nothing else to look for.
+                upTo = if (again.isEmpty() && checked >= limit) size else maxOf(checked, limit).coerceAtMost(size),
+                again = again,
+            )
+        } finally {
+            _pendingEntryIds.update { it - entryId }
+            request.answer.complete(done)
+        }
+    }
+
+    /**
+     * Looks for the songs at [again], then for those from where [existing] stopped [upTo]. True when every search went
+     * through.
+     */
     private suspend fun matchSlice(
         entry: InboxEntry,
         playlist: InboxPlaylist,
         profile: Profile,
         existing: InboxPlaylistMatch?,
         upTo: Int,
-    ) {
+        again: List<Int> = emptyList(),
+    ): Boolean {
         val total = playlist.tracks.size
         val startIndex = existing?.checkedCount?.coerceIn(0, upTo) ?: 0
-        if (startIndex >= upTo) return
+        val positions = again + (startIndex until upTo)
+        if (positions.isEmpty()) return true
+        // A run that goes on counts from the top of the list; one that looks again counts what it looks for.
+        val before = if (again.isEmpty()) startIndex else 0
+        val goal = before + positions.size
 
         val accumulated = linkedMapOf<Int, InboxPlaylistTrackMatch>()
         existing?.tracks?.forEach { accumulated[it.position] = it }
 
-        val outcomes = ArrayList<ReviewStatus>(upTo)
-        for (i in 0 until startIndex) {
+        val outcomes = ArrayList<ReviewStatus>(goal)
+        for (i in 0 until before) {
             outcomes += accumulated[i]?.toReviewStatus() ?: ReviewStatus.NotFound
         }
 
         val profileName = profile.displayName.ifBlank { profile.provider }
         val playlistName = entry.title.ifBlank { playlist.owner.orEmpty() }
-        val sliceTracks = playlist.tracks.subList(startIndex, upTo).mapIndexed { offset, track ->
-            val pos = startIndex + offset
+        val sliceTracks = positions.map { pos ->
+            val track = playlist.tracks[pos]
             val ownId = track.idIn(profile)
             PlaylistSnapshots.toTrack(
                 BackupTrack(
@@ -221,68 +275,51 @@ class InboxPlaylistMatcher(
         val looksUp = sliceTracks.any { it.id.provider == InboxPlaylist.PROVIDER }
         val sink = if (looksUp) progressSink else InboxPlaylistProgressSink.None
 
-        _active.value = InboxPlaylistMatchProgress(
-            entryId = entry.id,
-            profileId = profile.id,
-            profileName = profileName,
-            playlistName = playlistName,
-            done = startIndex,
-            total = upTo,
-        )
-        sink.matching(
-            entryId = entry.id,
-            playlistName = playlistName,
-            profileName = profileName,
-            done = startIndex,
-            total = upTo,
-            outcomes = outcomes.toList(),
-        )
+        fun checkedAt(looked: Int) = startIndex + (looked - again.size).coerceAtLeast(0)
 
-        // Any song replaced or taken out by hand during the run stays so.
-        suspend fun mergeEdits() = repository.playlistMatch(entry.id, profile.id)?.byPosition.orEmpty().forEach { (pos, row) ->
-            if (row.isRemoved || row.status == InboxPlaylistTrackMatch.STATUS_PICKED) accumulated[pos] = row
+        fun say(looked: Int) {
+            _active.value = InboxPlaylistMatchProgress(
+                entryId = entry.id,
+                profileId = profile.id,
+                profileName = profileName,
+                playlistName = playlistName,
+                done = before + looked,
+                total = goal,
+                checked = checkedAt(looked),
+            )
+            sink.matching(
+                entryId = entry.id,
+                playlistName = playlistName,
+                profileName = profileName,
+                done = before + looked,
+                total = goal,
+                outcomes = outcomes.toList(),
+            )
         }
+        say(0)
 
-        var done = startIndex
+        var looked = 0
         var completedSlice = false
         try {
             val matched = accounts.withSource(profile.id) { source ->
                 // A few at a time: a run cut short has the earlier ones, their ISRCs not all asked for up front.
                 sliceTracks.chunked(CHUNK).forEachIndexed { chunk, tracks ->
-                    val chunkStart = startIndex + chunk * CHUNK
+                    // Deleted meanwhile: nothing to look for any more.
+                    if (repository.entry(entry.id) == null) return@withSource false
+                    val chunkStart = chunk * CHUNK
                     transfer.resolve(
                         tracks = tracks,
                         target = source,
                         known = { it.id.provider != InboxPlaylist.PROVIDER },
                         onResolved = { resolution ->
-                            val pos = chunkStart + resolution.position
-                            // Respect any manual pick/removal that happened while matching was in flight.
-                            val current = accumulated[pos]
-                            if (current == null || (!current.isRemoved && current.status != InboxPlaylistTrackMatch.STATUS_PICKED)) {
-                                accumulated[pos] = InboxPlaylistTrackMatch.fromResolution(pos, resolution)
-                            }
+                            val pos = positions[chunkStart + resolution.position]
+                            // A song replaced or taken out by hand meanwhile stays so ([InboxRepository.savePlaylistMatch]).
+                            accumulated[pos] = InboxPlaylistTrackMatch.fromResolution(pos, resolution)
                             outcomes += RestoreReview.statusOf(resolution)
                         },
                         onProgress = { doneInChunk, _ ->
-                            done = chunkStart + doneInChunk
-                            if (looksUp) {
-                                _active.value = InboxPlaylistMatchProgress(
-                                    entryId = entry.id,
-                                    profileId = profile.id,
-                                    profileName = profileName,
-                                    playlistName = playlistName,
-                                    done = done,
-                                    total = upTo,
-                                )
-                                sink.matching(
-                                    entryId = entry.id,
-                                    playlistName = playlistName,
-                                    profileName = profileName,
-                                    done = done,
-                                    total = upTo,
-                                    outcomes = outcomes.toList(),
-                                )
-                            }
+                            looked = chunkStart + doneInChunk
+                            if (looksUp) say(looked)
                         },
                     )
                 }
@@ -291,8 +328,7 @@ class InboxPlaylistMatcher(
 
             if (matched) {
                 completedSlice = true
-                mergeEdits()
-                val finalMatch = InboxPlaylistMatch(
+                val found = InboxPlaylistMatch(
                     entryId = entry.id,
                     profileId = profile.id,
                     provider = profile.provider,
@@ -302,14 +338,16 @@ class InboxPlaylistMatcher(
                     completed = upTo >= total,
                     updatedAt = clock(),
                 )
-                repository.savePlaylistMatch(finalMatch)
-                sink.finished(
-                    entryId = entry.id,
-                    playlistName = playlistName,
-                    profileName = profileName,
-                    found = finalMatch.foundCount,
-                    total = finalMatch.effectiveTotal,
-                )
+                when (val kept = repository.savePlaylistMatch(found)) {
+                    null -> sink.clear()
+                    else -> sink.finished(
+                        entryId = entry.id,
+                        playlistName = playlistName,
+                        profileName = profileName,
+                        found = kept.foundCount,
+                        total = kept.effectiveTotal,
+                    )
+                }
             } else {
                 sink.clear()
             }
@@ -318,17 +356,16 @@ class InboxPlaylistMatcher(
             throw cancelled
         } catch (_: Exception) {
             // Save partial progress if we matched at least one track before failing.
-            if (!completedSlice && done > startIndex) {
-                mergeEdits()
+            if (!completedSlice && looked > 0) {
                 repository.savePlaylistMatch(
                     InboxPlaylistMatch(
                         entryId = entry.id,
                         profileId = profile.id,
                         provider = profile.provider,
-                        checkedCount = done,
+                        checkedCount = checkedAt(looked),
                         totalTracks = total,
                         tracks = accumulated.values.sortedBy { it.position },
-                        completed = false,
+                        completed = checkedAt(looked) >= total,
                         updatedAt = clock(),
                     ),
                 )
@@ -337,6 +374,7 @@ class InboxPlaylistMatcher(
         } finally {
             _active.value = null
         }
+        return completedSlice
     }
 
     companion object {

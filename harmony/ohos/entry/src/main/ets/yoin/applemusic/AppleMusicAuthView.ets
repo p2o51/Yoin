@@ -2,7 +2,7 @@ import { webview } from '@kit.ArkWeb';
 import { BuilderNode, FrameNode, NodeController, UIContext } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { AppleMusicAuthHost, AM_AUTH_ENDPOINT } from './AppleMusicAuthHost';
+import { AppleMusicAuthHost, AM_AUTH_ENDPOINT, AM_AUTH_FALLBACK_ENDPOINT } from './AppleMusicAuthHost';
 
 const DOMAIN = 0x5901;
 const TAG = 'YoinAppleAuth';
@@ -155,7 +155,7 @@ export struct AppleMusicAuthView {
       AppleMusicAuthHost.reject('developer_token', 'No secure token service configured', attempt);
       return;
     }
-    AppleMusicAuthHost.fetchDeveloperToken(endpoint)
+    AppleMusicAuthHost.fetchDeveloperToken(endpoint, AppStorage.get<string>(AM_AUTH_FALLBACK_ENDPOINT) ?? '')
       .then((token: string) => {
         if (attempt !== this.attemptId || attempt !== AppleMusicAuthHost.currentAttempt()) {
           return;

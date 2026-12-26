@@ -10,6 +10,7 @@
     - 不备份：所有凭据 —— 走 `noBackupFilesDir`（Android 自动排除）
         * profile_credentials/*.bin — Subsonic / Spotify 凭据
         * neodb/token.bin — NeoDB access token（v12 后从 Room 迁出）
+        * apple_music/developer_token.bin — Yoin 的 Apple Music 开发者令牌缓存（一小时有效）
         * ai_provider.json — 所有 AI / 搜索 API key（FileAiProviderStore）；
           Gemini key 在 v46 才从 Room 的 `gemini_config.apiKey` 迁出
           （geminiKeyOutMigration，复制一次后删列），之前会随 DB 进备份

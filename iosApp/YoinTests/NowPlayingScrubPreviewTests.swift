@@ -69,6 +69,20 @@ final class NowPlayingScrubPreviewTests: XCTestCase {
         XCTAssertEqual(p.shownSec(12), 12)
     }
 
+    /// The seek shows its time at once, then the player reports where it was for a moment more: the times and the
+    /// lyrics ran back there and through every line between.
+    func test_should_keepTheReleasedTime_when_aLateReportOfTheOldTimeFollowsTheSeek() {
+        var now = 10.0
+        let p = preview { now }
+        p.preview(189)
+        p.released(189)
+        XCTAssertEqual(p.shownSec(189), 189)
+        now += 0.03
+        XCTAssertEqual(p.shownSec(11), 189, "a late report")
+        now += 0.03
+        XCTAssertEqual(p.shownSec(189.05), 189.05)
+    }
+
     /// Codex review on #556: Focus's clock stands still while the shown time is held by hand.
     func test_should_holdTheClock_whileAPreviewOrAnUnlandedReleaseHoldsTheTime() {
         let scrub = NowPlayingScrubPreview()

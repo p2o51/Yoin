@@ -28,6 +28,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +44,12 @@ class InboxRestTest {
 
     @get:Rule
     val rule = createComposeRule()
+
+    @Before
+    fun moving() {
+        // Other tests hold it still, in the same process.
+        InboxInspection.still = false
+    }
 
     /** Whether the empty Inbox's drawing looks the same a second later. */
     private fun drawingRests(covered: Boolean): Boolean {

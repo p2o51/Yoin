@@ -11,53 +11,53 @@ import simd
 /// The prototype's three inks a track change leaves behind (`PB`).
 typealias FocusInks = (area: [[Double]], cum: [Double], accent: [Double])
 
-/// The palette as currently shown: paper, text and tone chase the target; the inks jump (they spread through the
-/// pool instead).
+/// The palette as currently shown: the lyrics' inks chase the target; the pool's inks and paper jump (they spread
+/// through the pool instead).
 final class FocusInkShown {
+    var solid: Float
     var area: [[Double]]
     var cum: [Double]
     var accent: [Double]
-    var baseL: [Double]
-    var paperL: [Double]
-    var lightMean: Double
-    var darkMean: Double
     var inverse: FocusRgb
     var colA: FocusRgb
     var colR: FocusRgb
     var water: FocusRgb
 
     init(_ target: FocusInkPalette) {
+        solid = target.solid
         area = target.area
         cum = target.cum
         accent = target.accent
-        baseL = FocusInkColor.toLab(target.base)
-        paperL = FocusInkColor.toLab(target.dark ? target.base : target.paper)
-        lightMean = target.lightMean
-        darkMean = target.darkMean
         inverse = target.inverse
         colA = target.lyricActive
         colR = target.lyricRest
         water = target.water
     }
 
-    /// One step of the chase toward `target` by `k` (0…1).
-    func chase(_ target: FocusInkPalette, _ k: Double) {
-        func mix(_ a: [Double], _ b: [Double]) -> [Double] { (0..<a.count).map { a[$0] + (b[$0] - a[$0]) * k } }
+    /// One step of the chase toward `target` by `k` (0…1), its type by `type`: while the old song's paper lingers, the
+    /// lines keep its ink until the new one has come up under them.
+    func chase(_ target: FocusInkPalette, _ k: Double, type: Double) {
+        func mix(_ a: [Double], _ b: [Double], _ by: Double) -> [Double] { (0..<a.count).map { a[$0] + (b[$0] - a[$0]) * by } }
+        solid = target.solid
         area = target.area
         cum = target.cum
         accent = target.accent
-        baseL = mix(baseL, FocusInkColor.toLab(target.base))
-        paperL = mix(paperL, FocusInkColor.toLab(target.dark ? target.base : target.paper))
-        lightMean += (target.lightMean - lightMean) * k
-        darkMean += (target.darkMean - darkMean) * k
-        inverse = mix(inverse, target.inverse)
-        colA = mix(colA, target.lyricActive)
-        colR = mix(colR, target.lyricRest)
+        inverse = mix(inverse, target.inverse, k)
+        colA = mix(colA, target.lyricActive, type)
+        colR = mix(colR, target.lyricRest, type)
         water = target.water
     }
 
     /// The inks a track change leaves behind (`PB`).
     func inks() -> FocusInks { (area, cum, accent) }
+}
+
+/// The inks in the pool while a change is under way, `spread` of the way from `old` to `new`: what the next one
+/// leaves behind when it comes before this one is through.
+func focusInksInPool(_ old: FocusInks, _ new: FocusInks, _ spread: Float) -> FocusInks {
+    let k = Double(min(max(spread, 0), 1))
+    func mix(_ a: [Double], _ b: [Double]) -> [Double] { zip(a, b).map { $0 + ($1 - $0) * k } }
+    return (zip(old.area, new.area).map { mix($0, $1) }, mix(old.cum, new.cum), mix(old.accent, new.accent))
 }
 
 /// A line's slots in the two glyph atlases: NORMALISED texture rects (x, y, w, h); `bold` nil where only the rest
@@ -119,13 +119,18 @@ struct FocusInkFrameInput {
     var melt: Float = 1
     /// The ink lyrics' share of the hand-off from the app's list (0…1).
     var lyricsAlpha: Float = 1
-    /// How much of the transport shows over the lyrics (0…1): the lines under it dim by this much.
-    var controlsShown: Float = 0
     /// YOI-47: the leaving song's lines (`FocusLineState.set` 1): their metrics and glyph slots.
     var metricsOld: [FocusLineMetric] = []
     var slotsOld: (Int) -> FocusAtlasSlot? = { _ in nil }
     /// YOI-47, the like: tap x, y (points), seconds since it, 1 for Reduce Motion; nil when none shows.
     var like: SIMD4<Float>? = nil
+    /// Where the cover's dissolving right edge stands and its band's width ×, already eased in with the melt.
+    var coverCut: FocusCoverCut = .full
+    /// Where the two covers are sampled, inside their white or black bars (`focusMatteSampling`).
+    var coverMapA: [Float] = [0, 0, 1, 1, 0, 0, 1, 1]
+    var coverMapB: [Float] = [0, 0, 1, 1, 0, 0, 1, 1]
+    /// The title and what stands with it, over the ink; nil: none to carry.
+    var textGround: FocusTextGround? = nil
 
     var resolvedLayout: FocusInkLayout { layout ?? .phone(widthDp, heightDp) }
 }
@@ -166,7 +171,7 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     p.uRes = v2(input.widthDp * px, input.heightDp * px)
     p.uPx = v1(px)
     p.uTime = v1(Float(input.fieldTime * FocusInkParams.natMorph))
-    p.uDark = v1(dark ? 1 : 0)
+    p.uSolid = v1(shown.solid)
     p.uCover = SIMD4(c[0] * px, c[1] * px, c[2] * px, c[3] * px)
     p.uA0 = d3(shown.area[0])
     p.uA1 = d3(shown.area[1])
@@ -182,18 +187,8 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     p.uAccLB = d3(old.accent)
     let spread: Float = input.lingering != nil ? input.paletteSpread : 2
     p.uPalMix = v3(spread, Float(FocusInkParams.trRaw), input.paletteSeed)
-    p.uBaseL = d3(shown.baseL)
-    p.uPaperL = d3(shown.paperL)
     p.uSeed = v2(input.poolSeed.x, input.poolSeed.y)
-    p.uChroma = v1(Float(FocusInkParams.chroma + (dark ? 0.1 : 0)))
-    p.uLmin = v1(Float(FocusInkParams.lmin))
-    p.uLmax = v1(Float(0.44 + (shown.darkMean - 0.30)))
-    p.uZone = v2((c[1] + c[3] * 0.86) * px, c[3] * 0.26 * px)
-    p.uLay = v1(lay.effectiveLayK)
-    p.uReadK = v1(lay.readable)
-    p.uCalmX = v3(lay.calmX[0] * px, lay.calmX[1] * px, 90 * px)
     let fr = input.frame
-    p.uCalm = v3((fr.winTop + 18) * px, (fr.winTop + 170) * px, 72 * px)
     // three swells: the leaving lines, and the cover sinking on a track change (slot 2)
     var stir = [SIMD4<Float>](repeating: SIMD4(1, 1, 1, 1), count: 3)
     var stirK = [SIMD4<Float>](repeating: SIMD4<Float>(), count: 3)
@@ -216,7 +211,6 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     p.uPoolK = SIMD4(Float(FocusInkParams.coverStill), (c[1] + c[3]) * px, Float(FocusInkParams.calm),
                      Float(FocusInkParams.stirCover))
     p.uBleedSoft = v1(Float(FocusInkParams.bleedSoft))
-    p.uDarkL = v1(Float(shown.darkMean))
     // the interactions: the impulses, and last frame's pool carried along them (turning with the pool)
     if let ix = input.interactions {
         ix.fill(&out.impulses)
@@ -230,33 +224,35 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     p.uSpill = v1(Float(FocusInkParams.spill * (1 - sstep(0, 0.8, Double(phase.m)))))
     p.uNat = SIMD4(1, lay.pivotDp[0] * px, lay.pivotDp[1] * px, Float(0.5 * FocusInkParams.natIrr))
     p.uNatA = focusNaturalAngles(input.fieldTime, input.spin, lay.dir)
-    p.uRough = v1(Float(FocusInkParams.rough))
+    // Saturated, flat borders magnify the paper's texture: its high frequencies go down together in the pool, the print
+    // and the composite, the larger ink currents staying whole.
+    let texture = focusPaperTexture(shown.solid, shown.water)
+    p.uRough = v1(Float(FocusInkParams.rough) * texture)
     p.uStillK = v1(Float(FocusInkParams.stillLow))
     p.uPatS = v1(lay.patternScale)
     p.uAcc = v3(Float(FocusInkParams.acc), Float(FocusInkParams.accArea), Float(FocusInkParams.accEdge))
     p.uAccL = d3(shown.accent)
-    let lm = Float(shown.lightMean)
-    p.uLm = v3(lm, lm + 0.043, lm - 0.082)
     let far: Float = 4000
     let fl = lay.far
+    // the spill's front starts where the cover's right edge now stands
+    let cutW = c[2] * (1 - input.coverCut.k) * min(max(lay.edges[2], 0), 1)
     p.uBleed = SIMD4((c[0] - far * fl[0]) * px, (c[1] - far * fl[1]) * px,
-                     (c[2] + far * (fl[0] + fl[2])) * px, (c[3] + far * (fl[1] + fl[3])) * px)
+                     (c[2] - cutW + far * (fl[0] + fl[2])) * px, (c[3] + far * (fl[1] + fl[3])) * px)
+    p.uBleedEnd = v1(min(lay.inkEnd, far) * px)
     p.uBleedK = v3(lay.bleedWobble, lay.bleedReach, lay.bleedSwirl)
-    p.uFe = v1(c[3] * 0.22 / Float(FocusInkParams.patternDp) / lay.patternScale)
     out.pool = p
 
     // ---- the composite ----
     let dn = input.density
     var u = FocusInkCompU()
     // the interactions' density on screen (the ripple's squeeze, the push's rim)
-    let paperLab = dark ? [shown.baseL[0] + shown.darkMean - 0.30, shown.baseL[1], shown.baseL[2]] : shown.paperL
-    let paper = FocusInkColor.labToRgb(paperLab)
-    u.uDens = SIMD4(Float(paper[0]), Float(paper[1]), Float(paper[2]), Float(FocusInteractParams.ripInk))
+    u.uDens = d3(shown.water)
+    u.uDens.w = Float(FocusInteractParams.ripInk)
     u.uScr = v2(input.widthDp * dn, input.heightDp * dn)
     u.uPx = v1(dn)
     // tracing paper (focus-entry refinement 3): the fine grain 13 % lighter; the pulp mottling is in BASE
-    u.uGrain = v1(Float(dark ? FocusInkParams.grainDark : FocusInkParams.grainLight) * focusPaperGrain)
-    u.uGran = v1(input.quality > 0.5 ? Float(FocusInkParams.gran * 0.24) : 0)
+    u.uGrain = v1(Float(dark ? FocusInkParams.grainDark : FocusInkParams.grainLight) * focusPaperGrain * texture)
+    u.uGran = v1(input.quality > 0.5 ? Float(FocusInkParams.gran * 0.24) * texture * texture : 0)
     u.uDark = v1(dark ? 1 : 0)
     u.uT = v1(Float(input.fieldTime))
     u.uPoolMix = v1(input.poolMix)
@@ -264,24 +260,19 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     u.uEdgeM = SIMD4(lay.edges[0], lay.edges[1], lay.edges[2], lay.edges[3])
     u.uSideK = v1(lay.sideFeather)
     u.uFlowK = v1(lay.flowTear)
+    u.uSubj = v2(input.coverCut.k, input.coverCut.f)
+    focusGroundUniforms(input, &u)
     focusEntryUniforms(input, &u)
     u.uCovShape = v2(input.coverCorner, input.melt)
     u.uLyrAlpha = v1(input.lyricsAlpha)
-    if fr.edgeFade > 0 {
-        u.uLyrTop = v2((fr.winTop - focusLyricTopFadeGap) * dn, focusLyricTopFade * dn * fr.edgeFade)
-    } else {
-        u.uLyrTop = v2(-1e6, 0)
-    }
-    // the ink front only delays the lines a little: past e .25–.42 they show wherever they are
-    if let en = input.entry, en.on {
+    // the ink front only delays the lines a little: past e .25–.42 they show wherever they are (leaving, always)
+    if let en = input.entry, en.on, !en.outward {
         u.uLyrInk = v1(Float(sstep(0.25, 0.42, Double(en.e))))
     } else {
         u.uLyrInk = v1(1)
     }
     let cut = focusLyricCutLine(fr)
     u.uLyrCut = v3(cut[0] * dn, cut[2] * dn, cut[1])
-    let dim = focusLyricDimLine(fr, input.controlsShown)
-    u.uLyrDim = v3(dim[0] * dn, dim[2] * dn, dim[1])
     if let lk = input.like {
         u.uLike = SIMD4(lk.x * dn, lk.y * dn, lk.z, lk.w)
     } else {
@@ -293,11 +284,18 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     u.uLikeAcc = d3(FocusInkColor.labToRgb(acc))
     u.uCovOn = v1(input.coverOn ? 1 : 0)
     u.uCovR = SIMD4(c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
-    let fb = Float(FocusInkParams.coverFadeBottom * Double(input.edge.depth)) * lay.bottomFeather
-    let covX = focusCoverReach(c, lay, fb, input.melt)
+    let fb = input.coverCut.bottom.isNaN ? focusFadeBottom(input.edge, lay) : input.coverCut.bottom
+    var covX = focusCoverReach(c, lay, fb, input.melt)
+    let sides = focusCoverSideReach(c, lay.edges, input.widthDp, input.heightDp, melt: input.melt)
+    covX = [covX[0] - sides[0], covX[1] - sides[1], covX[2] + sides[0] + sides[2], covX[3] + sides[1] + sides[3]]
     u.uCovX = SIMD4(covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     out.coverReachPx = u.uCovX
     u.uCovLod = v2(log2(max(input.coverSizeA.x, 1) / 1024), log2(max(input.coverSizeB.x, 1) / 1024))
+    func four(_ m: [Float], _ i: Int) -> SIMD4<Float> { SIMD4(m[i], m[i + 1], m[i + 2], m[i + 3]) }
+    u.uCovMapA = four(input.coverMapA, 0)
+    u.uCovClipA = four(input.coverMapA, 4)
+    u.uCovMapB = four(input.coverMapB, 0)
+    u.uCovClipB = four(input.coverMapB, 4)
     u.uFB = v1(fb)
     u.uFBLyr = v1(Float(FocusInkParams.coverFadeBottom))
     u.uEdgeV = SIMD4(input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
@@ -306,6 +304,7 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
     if let t = input.track, t.on { m = min(max(Float(t.m), 0.0001), 0.9999) }
     u.uTr = SIMD4(m, 0, Float(input.fieldTime), input.trackSeed)
     u.uWater = d3(shown.water)
+    u.uSolid = v1(shown.solid)
     // the status bar's scrim is for a cover under it: one whose top dissolves has none
     u.uScrim = v3(Float(FocusInkParams.scrim) * min(max(1 - lay.edges[1], 0), 1), input.coverTopLuminance < 0.42 ? 1 : -1, 72)
     u.uBleedSoft = v1(Float(FocusInkParams.bleedSoft))
@@ -325,7 +324,7 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
         if out.lines.count >= focusInkMaxLines { break }
         // a line that can't show takes no slot (nor a line pass): YOI-47, the coming song's lines wait unseen while
         // the old ones dissolve
-        if l.opacityIn * l.entryOp <= 1e-4 { continue }
+        if l.shown <= 1e-4 { continue }
         guard let slot = l.set == 1 ? input.slotsOld(l.index) : input.slots(l.index) else { continue }
         let ms = l.set == 1 ? input.metricsOld : input.metrics
         guard l.index < ms.count else { continue }
@@ -339,10 +338,44 @@ func focusInkUniforms(_ input: FocusInkFrameInput, into out: inout FocusInkUnifo
         line.uUvB = slot.bold ?? SIMD4<Float>()
         line.uLA4 = SIMD4(l.cur, l.tone, l.entry, l.soak)
         // the line's own opacity: its entry fade-in and how far it has surfaced while Focus comes in
-        line.uLB4 = SIMD4(l.start, l.exitOn ? 1 : 0, l.opacityIn * l.entryOp, Float(((l.index % 97) + 97) % 97) * 7.31)
+        line.uLB4 = SIMD4(l.start, l.exitOn ? 1 : 0, l.shown, Float(((l.index % 97) + 97) % 97) * 7.31)
         line.uLC4 = SIMD4(l.advX, l.advY, l.scale, metric.heightDp)
         out.lines.append(line)
         out.lineSets.append(l.set)
+    }
+}
+
+/// The bottom dissolve's depth, a share of the cover's height.
+func focusFadeBottom(_ edge: FocusEdgeShape, _ lay: FocusInkLayout) -> Float {
+    Float(FocusInkParams.coverFadeBottom * Double(edge.depth)) * lay.bottomFeather
+}
+
+/// What the type stands on (FocusTextGround.swift): the lyrics' bed, the sung line's ground, the title's and the facts'.
+private func focusGroundUniforms(_ input: FocusInkFrameInput, _ u: inout FocusInkCompU) {
+    let dn = input.density
+    let paper = input.shown.water
+    let fr = input.frame
+    func px(_ r: [Float]) -> SIMD4<Float> { SIMD4(r[0], r[1], r[2], r[3]) * dn }
+    u.uBed = SIMD4(0, 1, 0, 0)
+    if input.resolvedLayout.edges[3] > 0, fr.edgeFade <= 0, let bed = focusInkBed(input.lines, fr) {
+        u.uBed = SIMD4(bed[0] * dn, bed[1] * dn, bed[2] * input.lyricsAlpha * input.melt, 14 * dn)
+    }
+    if let sung = focusSungBox(input.lines, input.metrics, input.metricsOld, fr) {
+        u.uSung = px(sung)
+        u.uSungK = v1(sung[4] * input.lyricsAlpha * input.melt)
+    }
+    u.uGround = d3(focusSungGround(paper, dark: input.dark))
+    u.uTextW = v1(1)
+    guard let text = input.textGround else { return }
+    let need = focusTextNeed(text.ink, dark: input.dark)
+    u.uText = SIMD4(text.left, text.top, text.right, text.bottom) * dn
+    u.uTextG = d3(focusTextPaper(paper, need, dark: input.dark))
+    u.uTextG.w = Float(focusGroundLum(need))
+    u.uTextK = v1(text.shown * input.melt)
+    u.uTextW = v1(text.thinning)
+    if let aside = text.aside {
+        u.uTextB = px(aside)
+        u.uTextBK = v1(text.asideShown * input.melt)
     }
 }
 
@@ -365,7 +398,9 @@ private func focusEntryUniforms(_ input: FocusInkFrameInput, _ u: inout FocusInk
     u.uEntA = SIMD4(1, en.reduced ? 2 : 0, fr?[0] ?? 0, en.reduced ? en.e : (fr?[1] ?? 1e5))
     u.uEntR = SIMD4(c[0], c[1], c[2], c[3])
     u.uEntR2 = SIMD4(16 * (1 - en.geo), en.outward ? 1 : 0, Float(input.fieldTime), en.geo)
-    let f = input.focusCover ?? c
+    // a landscape print travels across the screen: holding the ink back under its final footprint would leave a
+    // rectangular patch of the old player ahead of it
+    let f = input.resolvedLayout.dir < 0 ? c : input.focusCover ?? c
     let far: Float = 4000
     let l0: Float = f[0] <= 0.5 ? far : 0
     let t0: Float = f[1] <= 0.5 ? far : 0

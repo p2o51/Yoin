@@ -276,7 +276,7 @@ struct DiaryScrollObserver: UIViewRepresentable {
             // half, and a gesture it owns must still reach its release / cancel (else p strands mid-morph).
             if g.state == .began { admitted = active }
             guard admitted else { return }
-            let ty = g.translation(in: nil).y
+            let ty = g.windowTranslation.y
             let diary = router.diary
             switch g.state {
             case .began:
@@ -317,7 +317,7 @@ struct DiaryScrollObserver: UIViewRepresentable {
             case .ended, .cancelled, .failed:
                 admitted = false
                 router.lift()
-                let v = g.state == .ended ? g.velocity(in: nil).y : 0
+                let v = g.state == .ended ? g.windowVelocity.y : 0
                 switch mode {
                 case .pull:
                     sv.contentOffset.y = top(sv)

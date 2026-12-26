@@ -3,9 +3,14 @@
 /// them with the ArkTS channel implementations; tests override with fakes.
 library;
 
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/io_client.dart';
 
 import '../data/activity/activity.dart';
+import '../data/applemusic/apple_music_developer_token.dart';
+import '../data/applemusic/yoin_token_service.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
 import '../data/profile/profile.dart';
@@ -40,6 +45,19 @@ final appleMusicAuthProvider = Provider<AppleMusicAuth>(
 final profileRepositoryProvider = Provider<ProfileRepository>(
   (ref) => ProfileRepository(ref.watch(keyValueStoreProvider), ref.watch(secretStoreProvider)),
 );
+
+/// The developer token of Yoin's own service, one for every use and kept in
+/// the secret store until it expires (Android AppleMusicDeveloperTokens.yoin).
+/// Its own HTTP client: a dead first address is given up quickly.
+final yoinAppleMusicTokensProvider = Provider<AppleMusicDeveloperTokenProvider>((ref) {
+  final client = IOClient(HttpClient()..connectionTimeout = AppleMusicDeveloperTokenProvider.connectTimeout);
+  ref.onDispose(client.close);
+  return AppleMusicDeveloperTokenProvider(
+    yoinAppleMusicTokenServiceUrl,
+    client: client,
+    store: ref.watch(secretStoreProvider),
+  );
+});
 
 /// Builds a source for one account's credentials. main() wires the real
 /// providers (Subsonic …); tests pass fakes.

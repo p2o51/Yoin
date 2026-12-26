@@ -60,6 +60,8 @@ struct FocusInkPalette: Sendable {
     /// 32×32 ARGB: the blurred cover and the same pressed into the band.
     var small: [UInt32]
     var band: [UInt32]
+    /// How much the cover is one plain paper (0…1): its print keeps its edges, its pool less grain.
+    var solid: Float = 0
 
     /// The paper the words turn to over deep ink (v14 adapt).
     var inverse: FocusRgb { dark ? base : paper }
@@ -155,7 +157,7 @@ private final class FocusInk {
 }
 
 /// Kotlin's `maxByOrNull`: the first element with the largest key.
-private func firstMax<T>(_ xs: [T], _ key: (T) -> Double) -> T? {
+func focusFirstMax<T>(_ xs: [T], _ key: (T) -> Double) -> T? {
     var best: T?
     var bk = -Double.infinity
     for x in xs {
@@ -175,7 +177,7 @@ func focusInkPalette(_ source: FocusInkSource, dark: Bool) -> FocusInkPalette {
     let cl = focusKmeans(pts, 7)
     let maxC = cl.map { $0.lch[1] * ($0.n > 0.02 ? 1.0 : 0.0) }.max() ?? 0
     let mono = maxC < 0.04
-    let prim = firstMax(cl.filter { $0.n > 0.04 }) { $0.lch[1] } ?? cl[0]
+    let prim = focusFirstMax(cl.filter { $0.n > 0.04 }) { $0.lch[1] } ?? cl[0]
     let ranked = focusStableSorted(cl, descending: true) { $0.n * (0.25 + $0.lch[1] * 6) }
     var inks = [FocusInk(prim.lch, prim.n)]
     var picked = [prim]
@@ -214,7 +216,7 @@ func focusInkPalette(_ source: FocusInkSource, dark: Bool) -> FocusInkPalette {
         return C.toArgb(C.lch(lb, min(cMax * 0.8, l[1]), l[2]))
     }
     // Watercolour pigment: the most chromatic ink, yellow / olive held back (mud at mid lightness).
-    let pg = firstMax(inks.filter { $0.lch[1] > 0.03 }) {
+    let pg = focusFirstMax(inks.filter { $0.lch[1] > 0.03 }) {
         $0.lch[1] * ($0.lch[2] > 70 && $0.lch[2] < 118 ? 0.35 : 1.0) * (0.4 + min(1.0, $0.n * 4))
     }
     let pgH = pg?.lch[2] ?? ph
@@ -248,7 +250,7 @@ func focusInkPalette(_ source: FocusInkSource, dark: Bool) -> FocusInkPalette {
     }
     // v12 accent ink.
     func yellow(_ h: Double) -> Bool { h > 60 && h < 128 }
-    let candA = firstMax(cl.filter { $0.n > 0.03 && $0.lch[1] > 0.04 }) {
+    let candA = focusFirstMax(cl.filter { $0.n > 0.03 && $0.lch[1] > 0.04 }) {
         $0.lch[1] * (0.4 + min(1.0, $0.n * 4)) * (yellow($0.lch[2]) ? 0.3 : 1.0)
     }
     let aH = candA?.lch[2] ?? ph

@@ -9,6 +9,8 @@ import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.YoinNetworkCore
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiClient
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
+import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenStore
+import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokens
 import com.gpo.yoin.data.remote.applemusic.YoinTokenService
 import com.gpo.yoin.data.shareelsewhere.AggregateLinkClient
 import com.gpo.yoin.data.shareelsewhere.NetworkShareElsewhereSearcher
@@ -22,7 +24,6 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 
 /**
@@ -32,6 +33,7 @@ import okhttp3.OkHttpClient
 internal class NetworkGraph(
     private val context: Context,
     private val activeSource: () -> MusicSource?,
+    private val appleMusicDeveloperTokenStore: () -> AppleMusicDeveloperTokenStore,
 ) {
     val spotifyHttpClient: OkHttpClient by lazy {
         YoinNetworkCore.newApiBuilder()
@@ -88,17 +90,23 @@ internal class NetworkGraph(
         )
     }
 
-    /**
-     * Yoin's own developer JWT ([YoinTokenService]), one cache for every use: Apple Music's public catalogue and
-     * ShazamKit (the key behind the service has both MusicKit and ShazamKit enabled).
-     */
-    val yoinDeveloperTokens: AppleMusicDeveloperTokenProvider by lazy {
-        AppleMusicDeveloperTokenProvider(YoinTokenService.URL.toHttpUrl())
+    val appleMusicDeveloperTokens: AppleMusicDeveloperTokens by lazy {
+        AppleMusicDeveloperTokens(appleMusicDeveloperTokenStore())
     }
+
+    /**
+     * Yoin's own developer JWT ([YoinTokenService]), one cache for every use: accounts that use the service, Apple
+     * Music's public catalogue and ShazamKit (the key behind it has both MusicKit and ShazamKit enabled).
+     */
+    val yoinDeveloperTokens: AppleMusicDeveloperTokenProvider get() = appleMusicDeveloperTokens.yoin
 
     // Yoin's developer token only, never a Music User Token: Apple Music's public catalogue, read with no account.
     private val publicAppleMusicCatalog: AppleMusicApiClient by lazy {
-        AppleMusicApiClient(yoinDeveloperTokens::token, { null })
+        AppleMusicApiClient(
+            yoinDeveloperTokens::token,
+            { null },
+            rejectDeveloperToken = yoinDeveloperTokens::reject,
+        )
     }
 
     // No cookies, no provider interceptors: the link reader and Share elsewhere's public searches share it.

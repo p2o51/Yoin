@@ -153,5 +153,7 @@
 	</array>
 	<key>YoinSpotifyClientID</key>
 	<string>$(YOIN_SPOTIFY_CLIENT_ID)</string>
+	<key>YoinSpotifyContextStart</key>
+	<string>$(YOIN_SPOTIFY_CONTEXT_START)</string>
 </dict>
 </plist>

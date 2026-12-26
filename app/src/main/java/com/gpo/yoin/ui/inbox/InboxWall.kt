@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -74,7 +75,7 @@ import androidx.compose.ui.zIndex
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.component.noRippleClickable
+import com.gpo.yoin.ui.component.onSecondaryClick
 import com.gpo.yoin.ui.component.pagePieceSpot
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
@@ -101,11 +102,15 @@ internal class InboxPieceActions(
     val open: (InboxWallNode) -> Unit,
     /** Let go past the line, or asked for from a button: [direction] -1 adds to the Library, +1 archives. */
     val leave: (node: InboxWallNode, direction: Int, velocity: Float) -> Unit,
+    /** Held: what can be done with it ([InboxPieceMenu]); null where nothing is offered. */
+    val menu: ((InboxWallNode) -> Unit)? = null,
+    val delete: (InboxWallNode) -> Unit = {},
 )
 
 /**
  * One piece: its picture and its words. A tap opens it, a pull to the start adds it to the Library (when the account
- * in use has it), to the end archives it; the pieces beside it are squeezed by the pull. Drawn at its node's place.
+ * in use has it), to the end archives it; the pieces beside it are squeezed by the pull. Held, it opens its menu.
+ * Drawn at its node's place.
  */
 @Composable
 internal fun InboxWallPiece(
@@ -129,7 +134,7 @@ internal fun InboxWallPiece(
     val currentActions by rememberUpdatedState(actions)
     // A playlist with songs still to look at opens them instead: its pill says so.
     val reviews = row.playlistAdd == InboxPlaylistAdd.Review
-    val canAdd = row.image == null && (row.canAddHere || reviews)
+    val canAdd = row.addable
     SideEffect {
         node.swipe.allowStart = canAdd
         node.swipe.allowEnd = true
@@ -147,6 +152,8 @@ internal fun InboxWallPiece(
     val spoken = listOf(title, byline).filter(String::isNotBlank).joinToString(", ")
     val addLabel = stringResource(if (reviews) R.string.inbox_playlist_check else R.string.inbox_add_to_library)
     val archiveLabel = stringResource(R.string.inbox_archive)
+    val deleteLabel = stringResource(R.string.np_note_delete)
+    val hasMenu = actions.menu != null
     val density = LocalDensity.current
     val pushSpan = with(density) { 90.dp.toPx() }
     val dissolve = rememberRollOff(rollsOff)
@@ -182,6 +189,10 @@ internal fun InboxWallPiece(
                         currentActions.leave(node, 1, 0f)
                         true
                     },
+                    CustomAccessibilityAction(deleteLabel) {
+                        currentActions.delete(node)
+                        true
+                    }.takeIf { hasMenu },
                 )
             }
             .onKeyEvent { event ->
@@ -206,8 +217,15 @@ internal fun InboxWallPiece(
                     stage.wall.letGo(scope, node, springs, velocity)
                 },
             )
-            .handPointer()
-            .noRippleClickable(press, enabled = pulls) { currentActions.open(node) },
+            .handPointer(pulls)
+            .then(if (hasMenu && pulls) Modifier.onSecondaryClick { currentActions.menu?.invoke(node) } else Modifier)
+            .combinedClickable(
+                interactionSource = press,
+                indication = null,
+                enabled = pulls,
+                onLongClickLabel = stringResource(R.string.inbox_song_menu).takeIf { hasMenu },
+                onLongClick = if (hasMenu) ({ currentActions.menu?.invoke(node) }) else null,
+            ) { currentActions.open(node) },
     ) {
         Box(
             Modifier
@@ -452,6 +470,9 @@ internal fun InboxWall(
     extras: InboxWallExtras,
     onLeft: (node: InboxWallNode, direction: Int) -> Unit,
     onOpen: (InboxWallNode) -> Unit,
+    /** A held piece's menu; null: nothing is offered. */
+    onMenu: ((InboxWallNode) -> Unit)?,
+    onDelete: (InboxWallNode) -> Unit,
     landing: InboxLanding?,
     landingTarget: InboxLandingTarget?,
     onLandingShown: () -> Unit,
@@ -625,6 +646,8 @@ internal fun InboxWall(
             onOpen(node)
         },
         leave = ::leave,
+        menu = onMenu,
+        delete = onDelete,
     )
     val currentLeave by rememberUpdatedState(::leave)
     SideEffect {

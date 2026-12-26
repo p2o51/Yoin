@@ -13,7 +13,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.profile.ProfileCredentials
-import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.player.SpotifyAppRemoteCompat
 import com.gpo.yoin.player.applemusic.AppleMusicMedia3Player
@@ -27,7 +26,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONObject
 
 /** Shell-driven debug experiment. Intentionally keeps its binding onStop to measure actual SDK behavior. */
@@ -102,10 +100,11 @@ class PlaylistProbeActivity : Activity() {
             "apple" -> scope.launch {
                 try {
                     remote?.playerApi?.pause()
-                    val manager = (application as YoinApplication).container.profileManager
+                    val container = (application as YoinApplication).container
+                    val manager = container.profileManager
                     val profile = manager.profiles.first().first { it.provider == "applemusic" }
                     val credentials = manager.decodeCredentials(profile) as ProfileCredentials.AppleMusic
-                    val tokens = AppleMusicDeveloperTokenProvider(credentials.endpoint.toHttpUrl())
+                    val tokens = container.appleMusicDeveloperTokens.forEndpoint(credentials.endpoint)
                     val developer = tokens.token()
                     if (apple == null) {
                         apple = AppleMusicMedia3Player(

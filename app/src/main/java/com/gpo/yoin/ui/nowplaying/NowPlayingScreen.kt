@@ -111,7 +111,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.SearchBarState
-import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1637,7 +1637,7 @@ private fun CompactPlayingContent(
     onClaimLyricIdleHint: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
-    val lyricsSearchBarState = rememberSearchBarState()
+    val lyricsSearchBarState = rememberContainedSearchBarState()
     val motionProfile = LocalMotionProfile.current
     val heroStretchSpec = if (motionProfile == MotionProfile.Full) {
         YoinMotion.slowSpatialSpec<Float>(role = YoinMotionRole.Expressive)
@@ -3184,7 +3184,7 @@ private fun TwoColumnPlayingContent(
     modifier: Modifier = Modifier,
 ) {
     val dense = form == TwoColumnForm.Dense
-    val lyricsSearchBarState = rememberSearchBarState()
+    val lyricsSearchBarState = rememberContainedSearchBarState()
     val queueSheet = rememberNowPlayingQueueSheet()
     var showDevicesSheet by remember(state.songId) { mutableStateOf(false) }
     // The Note page's write bar; the Write icon asks it for the keyboard.
