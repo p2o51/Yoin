@@ -13,7 +13,7 @@
    switch at its end. Every cover stands on its backdrop shape. Grid: 16 padding, 12 / 16 gaps, titleSmall + bodySmall,
    Compact 3 columns, otherwise adaptive ≥ 96. List: 68 rows, 56 covers. */
 const LIB_ALL = ['glassAlbum', 'meridians', 'rain', 'harbor', 'yehang', 'kiri', 'north', 'focus', 'soda', 'linjian', 'velvet', 'blue', 'late', 'ada', 'lowtide', 'paper', 'sora', 'sunday', 'baizhou', 'tidepool', 'postcards', 'smallhours', 'harborMix'].map((k) => CAT[k]);
-const LIB_NOW = 53;
+const LIB_NOW = 56;
 const libVer = (st) => (st.ver === 'now' ? LIB_NOW : +st.ver);
 function libTabs() {
   return [['inbox', loc('Inbox', '收件箱')], ['playlists', loc('Playlists', '播放列表')], ['artists', loc('Artists', '艺术家')], ['albums', loc('Albums', '专辑')], ['songs', loc('Songs', '歌曲')],
@@ -24,7 +24,7 @@ function libParts(view, ver) {
   const all = loc('All', '全部');
   if (view === 'albums') return [all, loc('Albums', '专辑'), loc('Singles & EPs', '单曲与 EP')];
   if (view === 'playlists') return [all, loc('By You', '你创建的')];
-  if (view === 'inbox' && ver >= 51) return [all, loc('Songs', '歌曲'), loc('Pictures', '图片')];
+  if (view === 'inbox' && ver >= 51 && ver < 55) return [all, loc('Songs', '歌曲'), loc('Pictures', '图片')];
   return null;
 }
 function libAvatar() { return `<span class="lib-av" aria-label="Account">${shapeSvg('Cookie6Sided') || ''}<span>D</span></span>`; }

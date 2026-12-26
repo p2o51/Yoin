@@ -48,3 +48,35 @@
 .lk.emph { background: var(--primary); color: var(--onPrimary); }
 .lyx.wide .lx p { font-size: 22px; line-height: 30px; }
 .lx p { color: inherit; }
+/* Lyrics search sheet (0.6.5 (56) grouped source cards vs. pre-56 flat rows) */
+.lys { position: absolute; inset: 0; overflow: hidden; background: var(--surfaceContainer); color: var(--onSurface); display: flex; flex-direction: column; padding-top: calc(var(--top) + 8px); }
+.lys-pill { flex: none; margin: 0 16px 8px; height: 56px; padding: 0 16px; border-radius: 28px; background: var(--surfaceContainerHighest); display: flex; align-items: center; gap: 12px; font-size: 16px; line-height: 24px; color: var(--onSurface); }
+.lys-pill > .ic { color: var(--onSurfaceVariant); }
+.lys-pill > span { flex: 1; }
+.lys-body { flex: 1; min-height: 0; overflow: hidden; padding: 6px 16px 24px; }
+.lys-res { height: 48px; border-radius: 999px; background: var(--surfaceBright); display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--onSurface); }
+.lys-g { margin-top: 20px; }
+.lys-h { display: flex; align-items: center; gap: 4px; padding: 0 8px 6px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--primary); }
+.lys-seg { display: flex; flex-direction: column; gap: 2px; }
+.lys-r { min-height: 64px; padding: 10px 16px; border-radius: 4px; background: var(--surfaceBright); display: flex; align-items: center; }
+.lys-seg > :first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.lys-seg > :last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.lys-r .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lys-r b { font-size: 16px; line-height: 24px; font-weight: 400; color: var(--onSurface); }
+.lys-r span.ell { font-size: 14px; line-height: 20px; color: var(--onSurfaceVariant); }
+.lys-r.lys-m { min-height: 48px; justify-content: center; gap: 4px; font-size: 14px; font-weight: 500; color: var(--onSurface); }
+/* pre-56 flat search sheet */
+.lys.was { padding-top: var(--top); }
+.lys-wbar { flex: none; height: 56px; padding: 0 16px; border-bottom: 1px solid color-mix(in srgb, var(--outlineVariant) 55%, transparent); display: flex; align-items: center; gap: 16px; font-size: 16px; color: var(--onSurface); }
+.lys-wbar > span { flex: 1; display: flex; align-items: center; }
+.lys-cur { display: inline-block; width: 1.5px; height: 20px; margin-left: 1px; background: var(--primary); }
+.lys.was .lys-body { padding: 4px 16px 24px; }
+.lys-wres { display: flex; align-items: center; justify-content: space-between; padding: 14px 8px; font-size: 16px; color: var(--onSurface); }
+.lys-wh { display: flex; align-items: center; gap: 4px; padding: 12px 8px 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--primary); }
+.lys-wr { display: flex; align-items: center; gap: 12px; padding: 10px 8px; }
+.lys-wr .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lys-wr b { font-size: 16px; line-height: 24px; font-weight: 400; color: var(--onSurface); }
+.lys-wr span.ell { font-size: 14px; line-height: 20px; color: var(--onSurfaceVariant); }
+.lys-wm { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px; font-size: 14px; font-weight: 500; color: var(--onSurface); }
+.lys-ch { color: var(--onSurfaceVariant); opacity: .7; }
+.lys-div { height: 1px; margin: 6px 0; background: color-mix(in srgb, var(--outlineVariant) 42%, transparent); }

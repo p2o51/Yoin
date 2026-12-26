@@ -46,7 +46,66 @@ function inboxRows() {
   const D = INBOX();
   return [D.song1, D.song2, D.album].map((it) => `<div class="ib-row">${backdrop(it, 64)}<span class="col"><b class="ell">${it.t}</b><span class="ell ib-by">${inboxBy(it)}</span><span class="ib-mk">${inboxMark(it)}</span></span>${inboxAddBtn()}</div>`).join('');
 }
-function inboxPane(ver, wide) {
+/* Inbox v3 cover wall (0.6.5 (55), InboxWall.kt / InboxWallPieces.kt / InboxCard.kt / InboxPieceMenu.kt):
+   Two columns on a phone (adaptive on wider screens), clean shaped covers with two-line captions underneath,
+   photo/screenshot prints on white paper with matched song covers peeking out below, and a compact '+' FAB.
+   Tapping opens the floating song card over a frosted scrim; long-pressing opens the modal action sheet. */
+function inboxWallPiece(it) {
+  return `<div class="ibw-item"><div class="ibw-sq">${backdrop(it, 174)}</div><b class="ell">${it.t}</b><span class="ell">${it.s}</span></div>`;
+}
+function inboxWallPrint(art, peeks, lean = -1.8) {
+  const pk = peeks.map((k, i) => `<span class="ibw-pk" style="--i:${i}">${cover(k)}</span>`).join('');
+  return `<div class="ibw-item ibw-pic"><div class="ibw-print" style="--lean:${lean}deg"><div class="ibw-peeks">${pk}</div><div class="ibw-paper">${art}</div></div></div>`;
+}
+function inboxWall(wide) {
+  const list = [CAT.lanterns, CAT.aurora, CAT.satellites];
+  const today = [
+    inboxWallPiece(CAT.glassSong),
+    inboxWallPrint(inboxShotArt(list), [list[0].k, list[1].k], 1.6),
+    inboxWallPiece(CAT.glassAlbum),
+    inboxWallPiece(CAT.under),
+  ].join('');
+  const yesterday = [
+    inboxWallPiece(CAT.soda),
+    inboxWallPrint(inboxPhotoArt(CAT.lowtide.k), [CAT.lowtide.k], -1.8),
+  ].join('');
+  return `<div class="ibw">` +
+    `<h2 class="ibw-day">${loc('Today', '今天')}</h2><div class="ibw-grid ${wide ? 'wide' : ''}">${today}</div>` +
+    `<h2 class="ibw-day">${loc('Yesterday', '昨天')}</h2><div class="ibw-grid ${wide ? 'wide' : ''}">${yesterday}</div>` +
+    `</div>`;
+}
+function inboxCardOverlay() {
+  const it = CAT.glassAlbum;
+  return `<div class="ibc-scrim"></div>` +
+    `<div class="ibc-card" style="${artVars(it.k)}">` +
+      `<div class="ibc-art">${cover(it.k)}</div>` +
+      `<div class="ibc-meta"><span class="col"><b class="ell">${it.t}</b><span class="ell">${it.s}</span></span>${ic('chevron_right', 24)}</div>` +
+      `<div class="ibc-keys">` +
+        `<span class="ibc-k hero">${ic('play_filled', 28)}</span>` +
+        `<span class="ibc-k">${ic('library_add', 24)}</span>` +
+        `<span class="ibc-k">${ic('folder', 24)}</span>` +
+        `<span class="ibc-k">${ic('close', 24)}</span>` +
+      `</div>` +
+    `</div>`;
+}
+function inboxMenuOverlay() {
+  const it = CAT.glassAlbum;
+  const rows = [
+    ['library_add', loc('Add to Library', '加入资料库')],
+    ['folder', loc('Archive', '归档')],
+    ['delete', loc('Delete', '删除')],
+  ].map(([i, l]) => `<div class="ibm-r">${ic(i, 24)}<span>${l}</span></div>`).join('');
+  return `<div class="ibm-scrim"></div>` +
+    `<div class="ibm-sheet"><i class="ibm-hd"></i>` +
+      `<div class="ibm-head"><div class="ibm-art">${cover(it.k)}</div><span class="col"><b class="ell">${it.t}</b><span class="ell">${it.s}</span></span></div>` +
+      `<div class="ibm-grp">${rows}</div>` +
+    `</div>`;
+}
+function inboxPane(ver, wide, overlay = 'wall') {
+  if (ver >= 55) {
+    const fab = overlay === 'wall' ? `<div class="lib-fab icon" aria-label="${loc('Add', '添加')}">${ic('add', 24)}</div>` : '';
+    return [inboxWall(wide), fab];
+  }
   const fab = ver !== 51 ? `<div class="lib-fab">${ic('add', 24)}${loc('Add', '添加')}</div>` : '';
   return [`<div class="ib">${ver < 51 ? inboxRows() : (ver === 51 ? inboxDrop() : '') + inboxScrapbook(wide)}</div>`, fab];
 }

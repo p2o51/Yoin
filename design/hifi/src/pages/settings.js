@@ -5,7 +5,7 @@
    every row a chevron; the selected row detaches as a 28-corner pill in the detail pane's colour (surfaceContainer).
    Nothing selected → a 148 Cookie12Sided outline and "No account selected". */
 const SET_CTL = [
-  { key: 'page', label: 'Page', options: [['root', 'Root'], ['labs', 'Labs'], ['tensor', 'Tensor'], ['links', 'Music links'], ['account', 'Subsonic account'], ['sync', 'Sync and backups']], def: 'root' },
+  { key: 'page', label: 'Page', options: [['root', 'Root'], ['labs', 'Labs'], ['tensor', 'Tensor'], ['links', 'Music links'], ['lyrics', 'Lyrics'], ['account', 'Subsonic account'], ['sync', 'Sync and backups']], def: 'root' },
   { key: 'labs', label: 'Labs state', options: [['ready', 'Lyra Sing (0.6.3 (33))'], ['was', 'Before 0.6.3 (33)']], def: 'ready' },
   { key: 'links', label: 'Clipboard detection', options: [['on', 'On'], ['off', 'Off']], def: 'on' },
 ];

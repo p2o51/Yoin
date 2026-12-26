@@ -1,0 +1,12 @@
+{
+  "about": "Changelog figure for Yoin 0.6.5 (Android 56) on yoin-site (public/changelog.html, section v0-6-5-android-56). Redesigned lyrics search sheet (with Before view) and Inbox long-press delete menu.",
+  "out": "../../../../yoin-site/public/media/changelog/0.6.5-56",
+  "defaults": { "frame": "phone", "bezel": "none", "scale": 1.5, "format": "webp", "catalog": "real" },
+  "themes": ["light", "dark"],
+  "langs": ["en", "zh"],
+  "exports": [
+    { "name": "lyrics-sheet", "page": "lyrics", "state": "sheet=now" },
+    { "name": "lyrics-sheet-was", "page": "lyrics", "state": "sheet=was" },
+    { "name": "inbox-delete", "page": "library", "state": "view=inbox&inbox=menu" }
+  ]
+}
