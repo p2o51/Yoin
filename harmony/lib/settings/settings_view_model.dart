@@ -222,6 +222,8 @@ class SettingsViewModel extends Notifier<SettingsUiState> {
     } catch (_) {
       // Nothing changed that the list doesn't re-read below.
     }
+    // The developer token doesn't outlive a removed account; one still in use costs another fetch.
+    unawaited(container.read(yoinAppleMusicTokensProvider).clear());
     // What Yoin kept of the account on disk goes with it (Android deletes its snapshot and detail rows).
     unawaited(container.read(homeSnapshotStoreProvider)?.delete(profileId));
     unawaited(container.read(detailCacheStoreProvider)?.removeProfile(profileId));

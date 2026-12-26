@@ -6,10 +6,7 @@ import '../data/profile/profile.dart';
 import '../data/profile/profile_repository.dart';
 import '../platform/applemusic/apple_music_auth.dart';
 
-/// The MusicKit developer-token service Yoin runs (Android YoinTokenService.URL).
-/// Public on purpose: it hands out short-lived developer tokens, nothing
-/// account-specific. The setup page offers it as the default endpoint.
-const yoinAppleMusicTokenServiceUrl = 'https://yoin-apple-music-token.p2o51willam.workers.dev/token';
+export '../data/applemusic/yoin_token_service.dart' show yoinAppleMusicTokenServiceUrl;
 
 /// What the Apple Music form can say is wrong before sign-in even starts.
 enum AppleSetupError {

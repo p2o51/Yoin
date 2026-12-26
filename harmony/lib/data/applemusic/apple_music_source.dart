@@ -26,6 +26,7 @@ import 'apple_music_developer_token.dart';
 import 'apple_music_mappers.dart';
 import 'apple_music_name_region.dart';
 import 'apple_music_name_resolver.dart';
+import 'yoin_token_service.dart';
 
 export '../profile/profile.dart' show AppleMusicCredentials;
 export 'apple_music_api.dart'
@@ -36,6 +37,9 @@ export 'apple_music_mappers.dart' show AppleMusicSongFacts;
 final class AppleMusicSource implements MusicSource {
   /// [client] carries both the token service and Apple's API; [dispose]
   /// closes it. [apiBaseUrl] is for tests (loopback allowed).
+  ///
+  /// [yoinTokens] is the app's one provider for Yoin's own token service
+  /// (yoinAppleMusicTokensProvider); an account with its own service has its own.
   ///
   /// [nameRegion] is the account's [AppleMusicNameRegion] (Android
   /// AppleMusicSource.nameRegion), read as each list is named; null keeps the
@@ -49,18 +53,21 @@ final class AppleMusicSource implements MusicSource {
     AppleMusicCredentials credentials, {
     http.Client? client,
     Uri? apiBaseUrl,
+    AppleMusicDeveloperTokenProvider? yoinTokens,
     Future<AppleMusicNameRegion> Function()? nameRegion,
     bool nativePlayback = appleMusicNativePlayback,
     Future<bool> Function()? nativePlayerReady,
   }) {
     final transport = client ?? http.Client();
-    final tokens = AppleMusicDeveloperTokenProvider(credentials.endpoint, client: transport);
+    final tokens = yoinTokens != null && isYoinAppleMusicTokenService(credentials.endpoint)
+        ? yoinTokens
+        : AppleMusicDeveloperTokenProvider(credentials.endpoint, client: transport);
     final api = AppleMusicApi(
       developerToken: tokens.token,
       musicUserToken: () => credentials.musicUserToken,
       client: transport,
       baseUrl: apiBaseUrl,
-      onDeveloperTokenRejected: tokens.invalidate,
+      onDeveloperTokenRejected: tokens.reject,
     );
     return AppleMusicSource._(
       api,

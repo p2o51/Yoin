@@ -100,6 +100,7 @@ Future<void> main() async {
             // Settings › the account's page › Song names decides its names.
             AppleMusicCredentials() => AppleMusicSource(
               credentials,
+              yoinTokens: ref.read(yoinAppleMusicTokensProvider),
               nameRegion: appleMusicNameRegionReader(
                 () => ref.read(profileRepositoryProvider),
                 () => ref.read(keyValueStoreProvider),

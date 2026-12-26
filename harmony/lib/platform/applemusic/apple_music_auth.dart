@@ -13,6 +13,8 @@ library;
 
 import 'package:flutter/services.dart';
 
+import '../../data/applemusic/yoin_token_service.dart';
+
 /// What an Apple Music sign-in produced.
 final class AppleMusicAuthResult {
   const AppleMusicAuthResult({required this.musicUserToken, required this.storefront});
@@ -79,9 +81,14 @@ final class ChannelAppleMusicAuth implements AppleMusicAuth {
 
   @override
   Future<AppleMusicAuthResult> authorize(String endpoint) async {
+    final addresses = appleMusicTokenAddresses(endpoint);
     final Map<Object?, Object?>? reply;
     try {
-      reply = await _channel.invokeMapMethod<Object?, Object?>('authorize', {'endpoint': endpoint});
+      reply = await _channel.invokeMapMethod<Object?, Object?>('authorize', {
+        'endpoint': addresses.first,
+        // Yoin's own service has a second address, for when the first gives no token.
+        if (addresses.length > 1) 'fallbackEndpoint': addresses.last,
+      });
     } on PlatformException catch (e) {
       throw AppleMusicAuthException(_failureForCode(e.code), detail: _detailForCode(e.code));
     } on MissingPluginException {
