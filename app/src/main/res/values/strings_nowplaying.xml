@@ -110,6 +110,10 @@
     <string name="np_lyrics_no_results">No results</string>
     <!-- Row in the lyrics search list, shown when the song uses lyrics the user picked. -->
     <string name="np_lyrics_restore_original">Use automatic lyrics</string>
+    <!-- Last row of a source in the lyrics search list; opens the rest of its results. -->
+    <string name="np_lyrics_more">More</string>
+    <!-- Screen readers: the lyrics source whose lyrics the song uses. -->
+    <string name="np_cd_lyrics_source_in_use">In use</string>
     <string name="np_lyrics_apply_title">Apply lyrics</string>
     <string name="np_lyrics_field_placeholder">Lyrics</string>
     <string name="np_lyrics_apply">Apply</string>

@@ -193,6 +193,32 @@ class NowPlayingLyricsControllerTest {
     }
 
     @Test
+    fun should_nameTheSearchTheRowsAnswer_when_anotherOneStarts() = runTest {
+        val searchGate = CompletableDeferred<Unit>()
+        every { repository.searchLyrics("Harbour Lights Night Band", any()) } returns flowOf(answered("qq"))
+        every { repository.searchLyrics("Harbour", any()) } returns flow {
+            searchGate.await()
+            emit(answered("qq"))
+        }
+        val controller = controller()
+        controller.openLyricsSearch()
+        advanceUntilIdle()
+        assertEquals("Harbour Lights Night Band", controller.lyricsSearchState.value.resultsQuery)
+
+        // The rows on show are still the first search's until the second one answers.
+        controller.updateLyricsSearchQuery("Harbour")
+        advanceUntilIdle()
+        assertEquals("Harbour Lights Night Band", controller.lyricsSearchState.value.resultsQuery)
+
+        searchGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Harbour", controller.lyricsSearchState.value.resultsQuery)
+
+        controller.updateLyricsSearchQuery("")
+        assertNull(controller.lyricsSearchState.value.resultsQuery)
+    }
+
+    @Test
     fun should_cancelTheRunningSearch_when_aTypedOneStarts() = runTest {
         var cancelled = false
         every { repository.searchLyrics("Harbour Lights Night Band", any()) } returns flow {
@@ -548,12 +574,14 @@ class NowPlayingLyricsControllerTest {
         controller.onSongChanged(songA.id, songA)
         controller.openLyricsSearch()
         assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals("qq", controller.lyricsSearchState.value.providerInUse)
         controller.applyLyricsSearchResult(LyricsSearchResultUi("netease", "n1", "Harbour Lights", "Night Band"))
         advanceUntilIdle()
 
         controller.openLyricsSearch()
         advanceUntilIdle()
         assertTrue(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals("netease", controller.lyricsSearchState.value.providerInUse)
         controller.restoreOriginalLyrics()
         assertTrue(controller.lyricsSearchState.value.restoringOriginal)
         advanceUntilIdle()
@@ -563,6 +591,7 @@ class NowPlayingLyricsControllerTest {
         assertFalse(controller.lyricsSearchState.value.isOpen)
         controller.openLyricsSearch()
         assertFalse(controller.lyricsSearchState.value.canRestoreOriginal)
+        assertEquals("qq", controller.lyricsSearchState.value.providerInUse)
         assertEquals(UiText.Res(R.string.np_msg_lyrics_original_restored), messages.last())
     }
 

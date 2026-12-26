@@ -5,6 +5,7 @@ package com.gpo.yoin.ui.component
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -14,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,11 +53,7 @@ internal fun YoinSearchField(
     onSearch: (String) -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    Surface(
-        shape = SearchBarDefaults.inputFieldShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier,
-    ) {
+    SearchPill(modifier) {
         SearchBarDefaults.InputField(
             state = field,
             onSearch = {
@@ -74,6 +72,56 @@ internal fun YoinSearchField(
             },
         )
     }
+}
+
+/**
+ * [YoinSearchField] as the input field of an M3 full-screen search ([searchBarState]): the same pill, with [leadingIcon]
+ * for the way back. The search bar sizes its input to the control it opened from, which can be lower than a field: the
+ * pill takes that height, and the field in it keeps its own, so its text is never cut.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun YoinSearchField(
+    field: TextFieldState,
+    searchBarState: SearchBarState,
+    placeholder: String,
+    leadingIcon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    searching: Boolean = false,
+    onSearch: (String) -> Unit = {},
+) {
+    // The search's own window has a keyboard of its own.
+    val keyboard = LocalSoftwareKeyboardController.current
+    SearchPill(modifier) {
+        SearchBarDefaults.InputField(
+            textFieldState = field,
+            searchBarState = searchBarState,
+            onSearch = {
+                keyboard?.hide()
+                onSearch(it)
+            },
+            modifier = Modifier.requiredHeight(SearchBarDefaults.InputFieldHeight),
+            placeholder = { SearchPlaceholder(placeholder) },
+            leadingIcon = leadingIcon,
+            trailingIcon = {
+                if (field.text.isNotEmpty()) {
+                    SearchFieldEnd(searching = searching, onClear = { field.setTextAndPlaceCursorAtEnd("") })
+                }
+            },
+        )
+    }
+}
+
+/** What every [YoinSearchField] is drawn on. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchPill(modifier: Modifier, field: @Composable () -> Unit) {
+    Surface(
+        shape = SearchBarDefaults.inputFieldShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = modifier,
+        content = field,
+    )
 }
 
 /** [YoinSearchField] for a [query] a model holds ([BindSearchFieldToQuery]). */

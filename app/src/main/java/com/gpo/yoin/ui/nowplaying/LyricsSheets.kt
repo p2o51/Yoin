@@ -1,48 +1,43 @@
 package com.gpo.yoin.ui.nowplaying
 
-import com.gpo.yoin.ui.component.BindSearchFieldToQuery
-import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
-import com.gpo.yoin.ui.component.SearchFieldEnd
-import com.gpo.yoin.ui.component.SearchPlaceholder
-import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.component.sheetScrollEdge
-import androidx.compose.foundation.lazy.rememberLazyListState
 import android.content.res.Resources
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import com.gpo.yoin.R
-import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.theme.YoinContainerShapes
-import com.gpo.yoin.ui.theme.YoinMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExpandedFullScreenSearchBar
+import androidx.compose.material3.ExpandedFullScreenContainedSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBarDefaults
@@ -50,27 +45,52 @@ import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.material3.rememberContainedSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import com.gpo.yoin.R
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.component.BindSearchFieldToQuery
+import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
+import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.YoinPageWidths
+import com.gpo.yoin.ui.component.YoinSearchField
+import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.component.yoinPageContentWidth
 import com.gpo.yoin.ui.library.SearchFailureLine
+import com.gpo.yoin.ui.settings.SettingsGroupLabel
+import com.gpo.yoin.ui.settings.animateShapeAsState
+import com.gpo.yoin.ui.settings.settingsSegmentShape
+import com.gpo.yoin.ui.settings.settingsSurfaces
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
@@ -78,8 +98,8 @@ import kotlinx.coroutines.launch
  * [state] `isOpen` programmatically expands the full-screen search surface (this
  * has no persistent collapsed bar — it's opened by the lyrics "search" action),
  * and collapsing it (back gesture / the leading arrow) reports [onDismiss]. The
- * new [SearchBarDefaults.InputField] is driven by a `TextFieldState`, bridged to
- * the existing provider search via [onQueryChange]/[onSearch].
+ * field ([YoinSearchField]) is driven by a `TextFieldState`, bridged to the
+ * provider search via [onQueryChange]/[onSearch].
  *
  * Always composed by the caller (no `if (isOpen)` gate): when collapsed the search
  * bar renders nothing, so the morph in/out is the official animation. The caller
@@ -95,7 +115,7 @@ internal fun LyricsSearchSheet(
     onSelect: (LyricsSearchResultUi) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    searchBarState: SearchBarState = rememberSearchBarState(),
+    searchBarState: SearchBarState = rememberContainedSearchBarState(),
     onRestoreOriginal: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -119,77 +139,77 @@ internal fun LyricsSearchSheet(
     }
 
     val inputField: @Composable () -> Unit = {
-        // The search's own window has a keyboard of its own.
-        val keyboard = LocalSoftwareKeyboardController.current
-        SearchBarDefaults.InputField(
-            // FullScreenSearchBar also uses the anchor height to constrain its
-            // input slot. Our 52 dp icon is shorter than a standard search
-            // field; retain the official field height so text is not clipped.
-            modifier = Modifier.requiredHeight(SearchBarDefaults.InputFieldHeight),
-            textFieldState = textFieldState,
-            searchBarState = searchBarState,
-            onSearch = {
-                keyboard?.hide()
-                onSearch(it)
-            },
-            placeholder = { SearchPlaceholder(stringResource(R.string.np_lyrics_search_placeholder)) },
-            leadingIcon = {
-                IconButton(onClick = { scope.launch { searchBarState.animateToCollapsed() } }, modifier = Modifier.handPointer()) {
-                    Icon(
-                        imageVector = YoinSymbols.Back,
-                        contentDescription = stringResource(R.string.np_cd_close_lyrics_search),
-                    )
-                }
-            },
-            trailingIcon = {
-                if (textFieldState.text.isNotEmpty()) {
-                    SearchFieldEnd(
-                        searching = state.loading,
-                        onClear = { textFieldState.setTextAndPlaceCursorAtEnd("") },
-                    )
-                }
-            },
-        )
+        Box(contentAlignment = Alignment.Center) {
+            YoinSearchField(
+                field = textFieldState,
+                searchBarState = searchBarState,
+                placeholder = stringResource(R.string.np_lyrics_search_placeholder),
+                leadingIcon = {
+                    IconButton(onClick = { scope.launch { searchBarState.animateToCollapsed() } }, modifier = Modifier.handPointer()) {
+                        Icon(
+                            imageVector = YoinSymbols.Back,
+                            contentDescription = stringResource(R.string.np_cd_close_lyrics_search),
+                        )
+                    }
+                },
+                searching = state.loading,
+                onSearch = onSearch,
+                modifier = Modifier
+                    .inRowsMargin(searchBarState)
+                    .widthIn(max = YoinPageWidths.Prose)
+                    .fillMaxSize(),
+            )
+        }
     }
 
-    ProvideFullScreenSearchBarIcons {
-        ExpandedFullScreenSearchBar(
+    // The page and the groups on it are Settings' own surfaces.
+    val colors = SearchBarDefaults.colors(containerColor = settingsSurfaces().page)
+    ProvideFullScreenSearchBarIcons(colors) {
+        ExpandedFullScreenContainedSearchBar(
             state = searchBarState,
             inputField = inputField,
+            colors = colors,
+            // As Library's: clear of the status bar, the cutouts and the keyboard, but not of the bottom. The list
+            // runs under the gesture bar and ends above it with padding of its own.
+            windowInsets = {
+                WindowInsets.safeDrawing
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    .union(WindowInsets.ime)
+            },
             modifier = modifier,
         ) {
-            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val navBottom = WindowInsets.navigationBars.exclude(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
             val resultsState = rememberLazyListState()
             SearchFailureLine(
                 error = state.errorMessage,
                 onRetry = { onSearch(textFieldState.text.toString()) }.takeIf { state.searchFailed },
-                // In line with the rows.
-                modifier = Modifier.padding(start = 8.dp),
+                // In line with the groups' labels.
+                modifier = Modifier.yoinPageContentWidth(YoinPageWidths.Prose + RowsMargin * 2).padding(start = 8.dp),
             )
             var touched by remember { mutableStateOf(false) }
-            val providers = heldWhile(touched, state.providers)
+            val (providers, resultsQuery) = heldWhile(touched, state.providers to state.resultsQuery)
+            // Every source is short again once another search's results are in.
+            val expanded = remember(resultsQuery) { mutableStateSetOf<String>() }
             LazyColumn(
                 state = resultsState,
                 modifier = Modifier
                     .onTouchChange { touched = it }
-                    .fillMaxWidth()
                     .weight(1f)
+                    .yoinPageContentWidth(YoinPageWidths.Prose + RowsMargin * 2)
                     // Results sink under the tide line below the search field, as under any fixed chrome.
                     .sheetScrollEdge(resultsState),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
+                    start = RowsMargin,
                     top = 8.dp,
-                    end = 16.dp,
-                    bottom = 16.dp + navBottom,
+                    end = RowsMargin,
+                    bottom = 24.dp + navBottom,
                 ),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 if (state.canRestoreOriginal) {
                     item(key = LyricsSearchState.RESTORE_ORIGINAL_KEY) {
-                        LyricsSearchResultRow(
-                            title = stringResource(R.string.np_lyrics_restore_original),
-                            artist = null,
-                            applying = state.restoringOriginal,
+                        LyricsRestoreRow(
+                            restoring = state.restoringOriginal,
                             enabled = state.applyingCandidateKey == null,
                             onClick = onRestoreOriginal,
                         )
@@ -199,10 +219,7 @@ internal fun LyricsSearchSheet(
                 when {
                     providers.isEmpty() && state.loading -> {
                         item(key = "loading") {
-                            LyricsProviderStatusRow(
-                                text = stringResource(R.string.np_lyrics_searching_providers),
-                                loading = true,
-                            )
+                            LyricsSearchingRow(stringResource(R.string.np_lyrics_searching_providers))
                         }
                     }
                     providers.isEmpty() &&
@@ -218,68 +235,86 @@ internal fun LyricsSearchSheet(
                             )
                         }
                     }
-                    else -> {
-                        providers.forEachIndexed { providerIndex, provider ->
-                            item(key = "header:${provider.providerName}") {
-                                LyricsProviderHeader(provider.providerName, Modifier.animateLyricsRow(this))
-                            }
-                            when {
-                                provider.errorMessage != null -> {
-                                    item(key = "error:${provider.providerName}") {
-                                        LyricsProviderStatusRow(
-                                            text = provider.errorMessage.asString(),
-                                            modifier = Modifier.animateLyricsRow(this),
-                                        )
-                                    }
-                                }
-                                state.loading && provider.results.isEmpty() -> {
-                                    item(key = "loading:${provider.providerName}") {
-                                        LyricsProviderStatusRow(
-                                            text = stringResource(R.string.np_lyrics_searching),
-                                            loading = true,
-                                            modifier = Modifier.animateLyricsRow(this),
-                                        )
-                                    }
-                                }
-                                provider.results.isEmpty() -> {
-                                    item(key = "empty:${provider.providerName}") {
-                                        LyricsProviderStatusRow(
-                                            text = stringResource(R.string.np_lyrics_no_results),
-                                            modifier = Modifier.animateLyricsRow(this),
-                                        )
-                                    }
-                                }
-                                else -> {
-                                    items(
-                                        items = provider.results,
-                                        key = LyricsSearchResultUi::stableKey,
-                                    ) { result ->
-                                        LyricsSearchResultRow(
-                                            title = result.title,
-                                            artist = result.artist,
-                                            applying = state.applyingCandidateKey == result.stableKey,
-                                            enabled = state.applyingCandidateKey == null,
-                                            onClick = { onSelect(result) },
-                                            modifier = Modifier.animateLyricsRow(this),
-                                        )
-                                    }
-                                }
-                            }
-                            if (providerIndex != providers.lastIndex) {
-                                item(key = "divider:${provider.providerName}") {
-                                    Box(
-                                        modifier = Modifier
-                                            .animateLyricsRow(this)
-                                            .fillMaxWidth()
-                                            .height(1.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                            ),
-                                    )
-                                }
-                            }
-                        }
+                    else -> providers.forEach { provider ->
+                        lyricsProviderGroup(
+                            provider = provider,
+                            inUse = provider.providerName == state.providerInUse,
+                            searching = state.loading,
+                            applyingKey = state.applyingCandidateKey,
+                            open = provider.providerName in expanded,
+                            onOpen = { expanded += provider.providerName },
+                            onSelect = onSelect,
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Rows shown per source before its "More". */
+private const val ROWS_PER_PROVIDER = 3
+
+/** The rows' distance to the window's edges, and the field's. */
+private val RowsMargin = 16.dp
+
+/** What M3 leaves beside a full-screen search's field. */
+private val SearchBarOwnMargin = 8.dp
+
+/** Brings the open field in line with the rows; closed, it is as wide as the key it came from. */
+@OptIn(ExperimentalMaterial3Api::class)
+private fun Modifier.inRowsMargin(searchBarState: SearchBarState): Modifier = layout { measurable, constraints ->
+    val inset = ((RowsMargin - SearchBarOwnMargin).toPx() * searchBarState.progress).roundToInt()
+    val placeable = measurable.measure(constraints.offset(horizontal = -inset * 2))
+    layout(placeable.width + inset * 2, placeable.height) { placeable.place(inset, 0) }
+}
+
+/** One source: its name, and what it found as one Settings group, the first few rows until it is [open]. */
+private fun LazyListScope.lyricsProviderGroup(
+    provider: LyricsSearchProviderUi,
+    inUse: Boolean,
+    searching: Boolean,
+    applyingKey: String?,
+    open: Boolean,
+    onOpen: () -> Unit,
+    onSelect: (LyricsSearchResultUi) -> Unit,
+) {
+    val name = provider.providerName
+    item(key = "header:$name") {
+        LyricsProviderHeader(providerName = name, inUse = inUse, modifier = Modifier.animateLyricsRow(this))
+    }
+    when {
+        provider.errorMessage != null -> item(key = "error:$name") {
+            LyricsProviderStatusRow(provider.errorMessage.asString(), Modifier.animateLyricsRow(this))
+        }
+        searching && provider.results.isEmpty() -> item(key = "loading:$name") {
+            LyricsSearchingRow(stringResource(R.string.np_lyrics_searching), Modifier.animateLyricsRow(this))
+        }
+        provider.results.isEmpty() -> item(key = "empty:$name") {
+            LyricsProviderStatusRow(stringResource(R.string.np_lyrics_no_results), Modifier.animateLyricsRow(this))
+        }
+        else -> {
+            val short = provider.results.size > ROWS_PER_PROVIDER && !open
+            val shown = if (short) provider.results.take(ROWS_PER_PROVIDER) else provider.results
+            val cells = shown.size + if (short) 1 else 0
+            itemsIndexed(items = shown, key = { _, result -> result.stableKey }) { index, result ->
+                LyricsSearchResultRow(
+                    title = result.title,
+                    artist = result.artist,
+                    shape = animateShapeAsState(settingsSegmentShape(index, cells)),
+                    applying = applyingKey == result.stableKey,
+                    enabled = applyingKey == null,
+                    onClick = { onSelect(result) },
+                    modifier = Modifier.animateLyricsRow(this),
+                )
+            }
+            if (short) {
+                item(key = "more:$name") {
+                    LyricsMoreRow(
+                        shape = settingsSegmentShape(cells - 1, cells),
+                        onClick = onOpen,
+                        modifier = Modifier.animateLyricsRow(this),
+                    )
                 }
             }
         }
@@ -315,35 +350,119 @@ private fun Modifier.onTouchChange(onChange: (Boolean) -> Unit): Modifier = poin
 @Composable
 private fun LyricsProviderHeader(
     providerName: String,
+    inUse: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = providerName.toLyricsProviderLabel(LocalContext.current.resources),
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+    val inUseText = stringResource(R.string.np_cd_lyrics_source_in_use)
+    SettingsGroupLabel(
+        title = providerName.toLyricsProviderLabel(LocalContext.current.resources),
+        modifier = modifier
+            .semantics(mergeDescendants = true) { if (inUse) stateDescription = inUseText }
+            .padding(top = 20.dp, bottom = 6.dp),
+        // The mark the devices sheet has for the active one.
+        mark = if (inUse) {
+            {
+                Icon(
+                    imageVector = YoinSymbols.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 4.dp).size(18.dp),
+                )
+            }
+        } else {
+            null
+        },
     )
 }
 
+/** A cell of a source's group, on the surface of a Settings row. */
 @Composable
-private fun LyricsProviderStatusRow(
-    text: String,
-    loading: Boolean = false,
+private fun LyricsCell(
+    shape: Shape,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    minHeight: Dp = 64.dp,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(12.dp),
+    content: @Composable RowScope.() -> Unit,
 ) {
+    val clicks = if (onClick == null) {
+        Modifier
+    } else {
+        Modifier.handPointer(enabled = enabled).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .clip(shape)
+            .background(settingsSurfaces().row)
+            .then(clicks)
+            .heightIn(min = minHeight)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = horizontalArrangement,
+        content = content,
+    )
+}
+
+/** Opens the rest of a source's rows in place. */
+@Composable
+private fun LyricsMoreRow(shape: Shape, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    LyricsCell(
+        shape = shape,
+        onClick = onClick,
+        minHeight = 48.dp,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        modifier = modifier,
     ) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
-                strokeWidth = 2.dp,
-            )
-            Spacer(modifier = Modifier.size(10.dp))
+        Text(
+            text = stringResource(R.string.np_lyrics_more),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Icon(
+            imageVector = YoinSymbols.ChevronDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** The way back from the user's own pick to the lyrics the song gets by itself. */
+@Composable
+private fun LyricsRestoreRow(restoring: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    LyricsCell(
+        shape = YoinShapeTokens.Full,
+        onClick = onClick,
+        enabled = enabled,
+        minHeight = 48.dp,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+            if (restoring) {
+                YoinLoadingIndicator(size = 20.dp, contained = false)
+            } else {
+                Icon(
+                    imageVector = YoinSymbols.Undo,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
+        Text(
+            text = stringResource(R.string.np_lyrics_restore_original),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** A source that found nothing, or did not answer. */
+@Composable
+private fun LyricsProviderStatusRow(text: String, modifier: Modifier = Modifier) {
+    LyricsCell(shape = settingsSegmentShape(0, 1), modifier = modifier) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
@@ -352,25 +471,29 @@ private fun LyricsProviderStatusRow(
     }
 }
 
+/** A source still looking; [description] is for screen readers. */
+@Composable
+private fun LyricsSearchingRow(description: String, modifier: Modifier = Modifier) {
+    LyricsCell(
+        shape = settingsSegmentShape(0, 1),
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier.semantics { contentDescription = description },
+    ) {
+        YoinLoadingIndicator(size = 24.dp, contained = false)
+    }
+}
+
 @Composable
 private fun LyricsSearchResultRow(
     title: String,
-    artist: String?,
+    artist: String,
+    shape: Shape,
     applying: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(YoinContainerShapes.ListRow)
-            .handPointer(enabled = enabled)
-            .clickable(enabled = enabled, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    LyricsCell(shape = shape, onClick = onClick, enabled = enabled, modifier = modifier) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -379,27 +502,20 @@ private fun LyricsSearchResultRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (artist != null) {
-                Text(
-                    text = artist,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = artist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        if (applying) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-            )
-        } else {
-            Icon(
-                imageVector = YoinSymbols.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        AnimatedVisibility(
+            visible = applying,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        ) {
+            YoinLoadingIndicator(size = 32.dp, contained = false)
         }
     }
 }

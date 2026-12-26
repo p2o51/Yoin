@@ -161,11 +161,15 @@ data class LyricsSearchState(
     val loading: Boolean = false,
     val applyingCandidateKey: String? = null,
     val providers: List<LyricsSearchProviderUi> = emptyList(),
+    /** The words [providers]' results were found for; [query] runs ahead of it until the next answer. Null: no results. */
+    val resultsQuery: String? = null,
     val errorMessage: UiText? = null,
     /** [errorMessage] is the search's own, which can be tried again. */
     val searchFailed: Boolean = false,
     /** The lyrics on screen are the user's own pick, so the list offers the way back to the original. */
     val canRestoreOriginal: Boolean = false,
+    /** Where the lyrics on screen come from; not always one of [providers] (a server's own lyrics). */
+    val providerInUse: String? = null,
 ) {
     val restoringOriginal: Boolean
         get() = applyingCandidateKey == RESTORE_ORIGINAL_KEY

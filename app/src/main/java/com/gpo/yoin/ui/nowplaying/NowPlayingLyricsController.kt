@@ -89,11 +89,16 @@ internal class NowPlayingLyricsController(
 
     private val _showLyricsTranslation = MutableStateFlow(false)
     private val _lyricsActionInFlight = MutableStateFlow<LyricsAction?>(null)
-    private val _currentLyricsProviderName = MutableStateFlow<String?>(null)
     private val _currentLyricsProviderSongId = MutableStateFlow<String?>(null)
 
     private val _lyricsSearchState = MutableStateFlow(LyricsSearchState())
     val lyricsSearchState: StateFlow<LyricsSearchState> = _lyricsSearchState.asStateFlow()
+
+    private var currentLyricsProviderName: String? = null
+        set(value) {
+            field = value
+            _lyricsSearchState.value = _lyricsSearchState.value.copy(providerInUse = value)
+        }
 
     /** The lyrics on screen are the user's own pick (a search result, pasted text, a source switch). */
     private var currentLyricsUserChosen = false
@@ -210,7 +215,7 @@ internal class NowPlayingLyricsController(
             _lyricsOwnerSongId.value = songId.toString()
             _showLyricsTranslation.value = false
             _lyricsActionInFlight.value = null
-            _currentLyricsProviderName.value = cached?.providerName
+            currentLyricsProviderName = cached?.providerName
             _currentLyricsProviderSongId.value = cached?.providerSongId
             pendingLyricsTranslationSwitchOffer = null
             lyricsSearchJob?.cancel()
@@ -232,7 +237,7 @@ internal class NowPlayingLyricsController(
             _lyricsLoading.value = false
             _showLyricsTranslation.value = false
             _lyricsActionInFlight.value = null
-            _currentLyricsProviderName.value = null
+            currentLyricsProviderName = null
             _currentLyricsProviderSongId.value = null
             pendingLyricsTranslationSwitchOffer = null
             lyricsSearchJob?.cancel()
@@ -254,6 +259,7 @@ internal class NowPlayingLyricsController(
             query = query,
             providers = emptyLyricsSearchProviders(),
             canRestoreOriginal = currentLyricsUserChosen,
+            providerInUse = currentLyricsProviderName,
         )
         searchLyrics(query)
     }
@@ -297,6 +303,7 @@ internal class NowPlayingLyricsController(
                 query = query,
                 loading = false,
                 providers = emptyList(),
+                resultsQuery = null,
                 errorMessage = null,
                 searchFailed = false,
             )
@@ -332,7 +339,7 @@ internal class NowPlayingLyricsController(
                     found = sections.map { it.toUi() }
                     val state = _lyricsSearchState.value
                     // An edit since doesn't stop this search (a newer one cancels it): what it found shows.
-                    if (state.isOpen) _lyricsSearchState.value = state.copy(providers = found)
+                    if (state.isOpen) _lyricsSearchState.value = state.copy(providers = found, resultsQuery = trimmed)
                 }
             val sourcesFailed = found.count { it.errorMessage != null }
             if (failed || sourcesFailed > 0) searchedLyricsQuery = null
@@ -344,6 +351,7 @@ internal class NowPlayingLyricsController(
                 nothingAnswered && !typing -> state.copy(
                     loading = false,
                     providers = emptyList(),
+                    resultsQuery = null,
                     errorMessage = UiText.Res(R.string.np_msg_couldnt_search),
                     searchFailed = true,
                 )
@@ -478,7 +486,7 @@ internal class NowPlayingLyricsController(
                 title = song.title,
                 artist = song.artist,
                 lines = currentLyrics.map { it.text },
-                currentLyricsProviderName = _currentLyricsProviderName.value,
+                currentLyricsProviderName = currentLyricsProviderName,
                 currentLyricsProviderSongId = _currentLyricsProviderSongId.value,
             )
             if (!stillPlaying(song.id)) return@launch
@@ -508,7 +516,7 @@ internal class NowPlayingLyricsController(
                         line.copy(translation = result.translations[index])
                     }
                     result.providerName?.let { providerName ->
-                        _currentLyricsProviderName.value = providerName
+                        currentLyricsProviderName = providerName
                     }
                     result.providerSongId?.let { providerSongId ->
                         _currentLyricsProviderSongId.value = providerSongId
@@ -533,7 +541,7 @@ internal class NowPlayingLyricsController(
                 line.copy(translation = offer.translations[index])
             }
             _lyricCredits.value = offer.lyrics.credits
-            _currentLyricsProviderName.value = offer.providerName
+            currentLyricsProviderName = offer.providerName
             _currentLyricsProviderSongId.value = offer.providerSongId
             currentLyricsUserChosen = true
             _showLyricsTranslation.value = true
@@ -580,7 +588,7 @@ internal class NowPlayingLyricsController(
         ) {
             return
         }
-        val same = found.providerName == _currentLyricsProviderName.value &&
+        val same = found.providerName == currentLyricsProviderName &&
             found.lyrics.toUiLyrics() == _lyrics.value.map { it.copy(translation = null) }
         if (!same) showLoaded(found)
     }
@@ -593,7 +601,7 @@ internal class NowPlayingLyricsController(
         _lyricCredits.value = null
         _lyricsLoading.value = false
         _showLyricsTranslation.value = false
-        _currentLyricsProviderName.value = null
+        currentLyricsProviderName = null
         _currentLyricsProviderSongId.value = null
         currentLyricsUserChosen = false
         pendingLyricsTranslationSwitchOffer = null
@@ -613,7 +621,7 @@ internal class NowPlayingLyricsController(
         _lyricCredits.value = lyrics.credits
         _lyricsLoading.value = false
         _showLyricsTranslation.value = false
-        _currentLyricsProviderName.value = providerName
+        currentLyricsProviderName = providerName
         _currentLyricsProviderSongId.value = providerSongId
         currentLyricsUserChosen = userChosen
         pendingLyricsTranslationSwitchOffer = null
