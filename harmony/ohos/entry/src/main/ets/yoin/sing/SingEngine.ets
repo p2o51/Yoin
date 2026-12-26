@@ -50,9 +50,16 @@ export interface SingPlayer extends EnginePlayer {
   fade(level: number, ms: number): void;
   /** Moves the song on (or back) by some ms, unheard, over some seconds. */
   shift(ms: number): void;
+  /**
+   * Moves it by up to half a second in some seven times that: it leaves out (or says again) some 10 ms every so often,
+   * where it fits best. What is left of a [shift] goes the same way.
+   */
+  slide(ms: number): void;
+  /** The song is where [shift] and [slide] sent it. */
+  settled(): boolean;
   /** Keeps [line] up to date; a held player does so by itself. */
   measure(on: boolean): void;
-  /** Its own line, in the terms of [join]; NaN while it isn't known. */
+  /** Its own line, in the terms of [join], as it is once it is [settled]; NaN while it isn't known. */
   line(): number;
   /** Sing on: the vocals glide from their own level down to [gain] (0–1). */
   cutIn(gain: number): void;

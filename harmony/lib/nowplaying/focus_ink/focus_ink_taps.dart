@@ -23,7 +23,9 @@ class FocusInkTaps extends StatefulWidget {
   /// The controls are gone.
   final bool Function() hidden;
   final VoidCallback onCoverTap;
-  final VoidCallback onCoverMenu;
+
+  /// Told from where: what encloses the player is above this widget, not above the one that made it.
+  final ValueChanged<BuildContext> onCoverMenu;
 
   /// Null: this song can't be a favourite, and a single tap needn't wait for a second.
   final VoidCallback? onLike;
@@ -117,8 +119,8 @@ class _FocusInkTapsState extends State<FocusInkTaps> {
                       _host.wake();
                       like();
                     },
-              onLongPress: widget.onCoverMenu,
-              onSecondaryTap: widget.onCoverMenu,
+              onLongPress: () => widget.onCoverMenu(context),
+              onSecondaryTap: () => widget.onCoverMenu(context),
             ),
           ),
         ],

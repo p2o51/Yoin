@@ -3,6 +3,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/nowplaying/focus_ink/focus_ink_taps.dart';
 import 'package:yoin/nowplaying/haptics.dart';
 import 'package:yoin/nowplaying/lyric_tools.dart';
 import 'package:yoin/nowplaying/now_playing_presentation.dart';
@@ -405,6 +406,47 @@ void main() {
       expect(singOf(app.container).enabled, isFalse);
       expect(_heartExit, findsNothing);
     });
+
+    testWidgets('should_takeTheFirstTap_when_backFromTheLyrics', (tester) async {
+      final app = await pumpSingPlayer(tester);
+      await singOn(tester, app.engine);
+      // (not stepBack: nothing rebuilds the stage once the lyrics page has faded)
+      app.overlay.stepBackStage();
+      await singFrames(tester, 2000);
+      await tester.tapAt(tester.getCenter(_heartExit));
+      await singFrames(tester);
+      expect(singOf(app.container).enabled, isFalse, reason: 'not a line of the lyrics page, unseen above it');
+    });
+
+    for (final reduced in [false, true]) {
+      testWidgets('should_notLikeTheSong_when_theExitIsTappedTwice${reduced ? 'WithLessMotion' : ''}', (tester) async {
+        if (reduced) {
+          tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+            disableAnimations: true,
+          );
+          addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        }
+        final app = await pumpSingPlayer(tester, expand: false);
+        bool starred() => tester.widget<FavoriteHeart>(find.byType(FavoriteHeart, skipOffstage: false)).starred;
+        app.container.read(singControllerProvider.notifier).enter();
+        await singFrames(tester);
+        app.engine.says(SingPhase.on);
+        await singFrames(tester);
+        expect(starred(), isFalse);
+        final at = tester.getCenter(_heartExit);
+        await tester.tapAt(at);
+        for (var i = 0; i < 3; i++) {
+          await singFrames(tester, 150);
+          await tester.tapAt(at);
+        }
+        await singFrames(tester);
+        expect(singOf(app.container).enabled, isFalse);
+        expect(starred(), isFalse, reason: 'meant for the exit');
+        await tester.tapAt(at);
+        await singFrames(tester);
+        expect(starred(), isTrue, reason: 'later on it is the heart again');
+      });
+    }
   });
 
   testWidgets('should_openTheLyricsWithSingOn_when_turnedOnFromTheCoversMenu', (tester) async {
@@ -422,6 +464,23 @@ void main() {
     app.engine.says(SingPhase.on);
     await singFrames(tester);
     expect(tester.getSize(_capsule).width, closeTo(124, 0.5));
+  });
+
+  testWidgets('should_offerSingInTheCoversMenu_when_inFocus', (tester) async {
+    final app = await pumpSingPlayer(tester, expand: false);
+    app.overlay.toggleFocus();
+    await singFrames(tester, 2000);
+    expect(app.overlay.stage.name, 'immersive');
+    // (the ink isn't drawn in a test: what a long press on its cover calls)
+    final taps = find.byType(FocusInkTaps);
+    tester.widget<FocusInkTaps>(taps).onCoverMenu(tester.element(taps));
+    await singFrames(tester);
+    final row = find.byKey(const ValueKey('track-menu-sing'));
+    expect(row, findsOneWidget);
+    await tester.tap(row);
+    await singFrames(tester);
+    expect(app.engine.asked, ['on 0.120']);
+    expect(app.overlay.stage.name, 'expanded', reason: 'where its keys are');
   });
 
   testWidgets('should_leaveTheNextBackToThePlayer_when_turnedOnFromTheMenuInLandscape', (tester) async {
