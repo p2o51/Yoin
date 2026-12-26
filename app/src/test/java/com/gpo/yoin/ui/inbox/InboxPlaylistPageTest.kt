@@ -12,12 +12,14 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.gpo.yoin.R
@@ -213,5 +215,24 @@ class InboxPlaylistPageTest {
             listOf(0.5f, 0.5f, 0.5f, 0f),
             playlistStrip(full.copy(matched = emptyList(), unmatched = emptyList(), checkedCount = 3, remainingUnchecked = 1, activeProgress = running)),
         )
+    }
+
+    // ── the search for another song ──
+
+    @Test
+    fun should_searchInTheAppsOwnField_when_lookingForAnotherSong() {
+        var search by mutableStateOf(InboxPlaylistReplaceSearch(3, "Afterglow", "Mira Sol", query = "Afterglow"))
+        rule.setContent {
+            YoinTheme { InboxPlaylistReplaceSheet(search, onQueryChange = { search = search.copy(query = it) }, onPick = {}, onDismiss = {}) }
+        }
+        rule.onNode(hasSetTextAction()).performTextReplacement("Afterglow Mira")
+        rule.waitForIdle()
+        assertEquals("Afterglow Mira", search.query)
+
+        // Its ✕ empties it, and an empty field finds nothing to say.
+        rule.onNodeWithContentDescription("Clear search").performClick()
+        rule.waitForIdle()
+        assertEquals("", search.query)
+        rule.onNodeWithText("No matching songs").assertDoesNotExist()
     }
 }

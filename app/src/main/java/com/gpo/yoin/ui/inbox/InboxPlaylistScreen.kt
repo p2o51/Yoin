@@ -48,7 +48,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -91,6 +90,7 @@ import com.gpo.yoin.ui.component.SwipePillStates
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
+import com.gpo.yoin.ui.component.YoinSearchField
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.formatTrackDuration
 import com.gpo.yoin.ui.component.handPointer
@@ -435,14 +435,16 @@ private fun LazyListScope.songs(
 private sealed interface ReplaceBody {
     data object Searching : ReplaceBody
 
-    data class Nothing(val failed: Boolean) : ReplaceBody
+    /** [asked]: false while the field is empty, when there is nothing to say either. */
+    data class Nothing(val failed: Boolean, val asked: Boolean = true) : ReplaceBody
 
     data class Found(val tracks: List<Track>, val covers: Map<String, String>) : ReplaceBody
 }
 
 private fun InboxPlaylistReplaceSearch.body(): ReplaceBody = when {
-    loading -> ReplaceBody.Searching
-    results.isEmpty() -> ReplaceBody.Nothing(failed)
+    // Those the last words found stay until the typed ones have their answer; the field says it is looking.
+    loading && results.isEmpty() -> ReplaceBody.Searching
+    results.isEmpty() -> ReplaceBody.Nothing(failed, asked = query.isNotBlank())
     else -> ReplaceBody.Found(results, covers)
 }
 
@@ -475,17 +477,18 @@ internal fun InboxPlaylistReplaceSheet(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = search.query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.inbox_playlist_search_hint)) },
-                singleLine = true,
+            YoinSearchField(
+                query = search.query,
+                onQueryChange = onQueryChange,
+                placeholder = stringResource(R.string.inbox_playlist_search_hint),
                 modifier = Modifier.fillMaxWidth(),
+                searching = search.loading,
             )
             Spacer(Modifier.height(12.dp))
             val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+            val body = search.body()
             AnimatedContent(
-                targetState = withoutShortWaits(search.body(), waiting = search.loading),
+                targetState = withoutShortWaits(body, waiting = body == ReplaceBody.Searching),
                 transitionSpec = {
                     if (sheet.moving) {
                         // Under the edge of the rising sheet, or just at it: the answer is simply there.
@@ -509,11 +512,13 @@ internal fun InboxPlaylistReplaceSheet(
                         gone.fillMaxWidth().height(120.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = stringResource(if (body.failed) R.string.inbox_file_offline else R.string.inbox_playlist_search_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (body.asked) {
+                            Text(
+                                text = stringResource(if (body.failed) R.string.inbox_file_offline else R.string.inbox_playlist_search_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
 
                     is ReplaceBody.Found -> LazyColumn(
