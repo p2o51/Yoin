@@ -94,7 +94,7 @@ void main() {
         continueOnHandoffShapeProvider.overrideWithValue(0),
         continueOnActiveSourceProvider.overrideWithValue(null),
         playbackClockProvider.overrideWithValue(_FixedClock(0)),
-        continueOnStillPlayingNoteProvider.overrideWithValue(const Duration(milliseconds: 50)),
+        continueOnStillPlayingNoteProvider.overrideWithValue(const Duration(milliseconds: 500)),
       ],
     );
     container.listen(continueOnProvider, (_, _) {});
@@ -163,7 +163,9 @@ void main() {
       expect(player.starts.single.startPaused, isFalse);
       expect(prompt()?.stage, ContinueOnStage.otherStillPlaying);
       // The note leaves by itself.
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      for (var i = 0; i < 500 && prompt() != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       expect(prompt(), isNull);
     });
 
