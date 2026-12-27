@@ -58,7 +58,9 @@ internal object HomeEditTokens {
 
     /** Room the vertical outset leaves between neighbouring plates. */
     val PlateMinGap = 4.dp
-    val PlateRadius = 20.dp
+
+    /** The cards' 16 and the 12 between card and plate: one even gap round the corner (YOI-181). */
+    val PlateRadius = 28.dp
 
     /**
      * How far a block's layer reaches past its content. Below full alpha a
