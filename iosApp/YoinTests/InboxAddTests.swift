@@ -164,6 +164,19 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(state.now.veil, 1, accuracy: 0.01)
     }
 
+    /// Library opened on another view: the button isn't there, and comes with the Inbox, before any panel was ever open.
+    func test_should_bringTheButton_beforeItWasEverOpened() {
+        let state = AddPanelState(away: true)
+        state.setButton(fab, mirrored: false)
+        XCTAssertEqual(state.now.away, 1)
+        state.setAway(false)
+        run(state, 1)
+        XCTAssertEqual(state.now.away, 0, accuracy: 0.01)
+        state.pressButton(true)
+        run(state, 0.3)
+        XCTAssertGreaterThan(state.now.moment.buttonPressed, 0.5)
+    }
+
     func test_should_mirrorTheWholePanel_rightToLeft() {
         let state = AddPanelState()
         state.setButton(fab, mirrored: true)

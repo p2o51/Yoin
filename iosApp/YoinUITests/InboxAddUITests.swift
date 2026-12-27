@@ -33,7 +33,10 @@ final class InboxAddUITests: XCTestCase {
     private var close: XCUIElement { app.buttons["add-panel-close"] }
     private var field: XCUIElement { app.descendants(matching: .any)["add-field"].firstMatch }
     private func key(_ name: String) -> XCUIElement { app.buttons["add-key-\(name)"] }
-    private func button(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
+    /// Not the field's own key, which has the same word and lies unseen in the bar (XCUITest lists it all the same).
+    private func button(_ label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'add-field-submit'", label)).firstMatch
+    }
 
     private func shot(_ name: String) {
         let image = XCUIScreen.main.screenshot()
@@ -111,6 +114,23 @@ final class InboxAddUITests: XCTestCase {
         close.tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         assertClosed("✕ again")
+    }
+
+    /// The Inbox opened by hand from Library's chips, not launched into.
+    func test_should_bringTheButton_whenTheInboxIsOpened() {
+        app.launchArguments = ["-silentAudio", "YES", "-screen", "library", "-inboxDemo", "few", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let inbox = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Inbox'")).firstMatch
+        XCTAssertTrue(inbox.waitForExistence(timeout: 20))
+        XCTAssertFalse(plus.exists && plus.isHittable, "All has no button")
+        inbox.tap()
+        XCTAssertTrue(app.buttons["inboxPiece-demo-0"].waitForExistence(timeout: 8))
+        sleep(1)
+        shot("opened-by-hand")
+        XCTAssertTrue(plus.exists && plus.isHittable)
+        open()
+        close.tap()
+        assertClosed("✕")
     }
 
     func test_should_addAPhotosSongsOneByOne_thenClose() {

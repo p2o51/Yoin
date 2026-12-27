@@ -354,8 +354,11 @@ private struct InboxListenField: View, @MainActor Animatable {
                 .opacity(addUnit(v.field * 4) * addRamp(0, 0.4, grow))
             Canvas { ctx, _ in
                 drawMark(ctx, v, mid, grow)
-                // The flight carries the cover from here.
-                if song != nil, state.taken != "recognized" { drawFound(ctx, v, mid, cover, addRamp(0.15, 0.6, grow)) }
+                // The flight carries the cover from here; its circle goes as the panel draws in.
+                if song != nil {
+                    let taken = state.taken == "recognized"
+                    drawFound(ctx, v, mid, cover, addRamp(0.15, 0.6, grow) * (taken ? addRamp(0.5, 1, state.now.moment.open) : 1), taken: taken)
+                }
             }
             .accessibilityElement()
             .accessibilityLabel(song?.title ?? (visuals.now.breath > 0.5 ? InboxRecognizeCopy.listening : ""))
@@ -398,7 +401,8 @@ private struct InboxListenField: View, @MainActor Animatable {
         ctx.fill(path, with: .color(color))
     }
 
-    private func drawFound(_ whole: GraphicsContext, _ v: InboxListenVisuals.Now, _ mid: CGPoint, _ cover: CGRect, _ alpha: CGFloat) {
+    private func drawFound(_ whole: GraphicsContext, _ v: InboxListenVisuals.Now, _ mid: CGPoint, _ cover: CGRect, _ alpha: CGFloat,
+                           taken: Bool) {
         var ctx = whole
         ctx.opacity = alpha
         let e = v.emerge
@@ -409,6 +413,7 @@ private struct InboxListenField: View, @MainActor Animatable {
             c.opacity = alpha * min(1, e * 1.6)
             c.fill(Path(ellipseIn: CGRect(x: mid.x - r, y: mid.y - r, width: r * 2, height: r * 2)), with: .color(colors.cover))
         }
+        guard !taken else { return }
         guard let image = visuals.image else {
             // No cover anywhere: the mark at rest on its circle, rather than an empty square.
             guard song?.artworkURL == nil else { return }

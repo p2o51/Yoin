@@ -425,7 +425,14 @@ final class AddPanelState {
 
     private func publish() {
         resolve()
-        guard let button, let space, let rest = places else { return }
+        guard let button, let space, let rest = places else {
+            // Not opened yet, so no window to lie in: the button by itself still comes, goes and is pressed.
+            var next = now
+            next.away = away.value
+            next.moment.buttonPressed = buttonPressed.value
+            if next != now { now = next }
+            return
+        }
         // A line of words over the field pushes the keys up as it comes.
         var spot = rest
         if noteOff.value != 0 {
