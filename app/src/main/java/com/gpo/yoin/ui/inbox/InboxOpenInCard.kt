@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -72,6 +73,9 @@ internal fun InboxCardAction(onClick: () -> Unit) {
     }
 }
 
+/** The added card's round check, for tests. */
+internal const val InboxAddedCheckTag = "inboxAddedCheck"
+
 /** What the card turns into once added: kept, what, and an Undo (no count: owner 12-04). Same surface, same place. */
 @Composable
 internal fun InboxAddedCard(title: String, artist: String, onUndo: () -> Unit, modifier: Modifier = Modifier) {
@@ -86,10 +90,14 @@ internal fun InboxAddedCard(title: String, artist: String, onUndo: () -> Unit, m
             contentColor = scheme.onSurface,
         ) {
             Row(
-                modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                // The Undo button's touch target makes the row 48dp: the 40dp check has 16dp above and below, so 16 before it.
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(40.dp).background(scheme.primary, YoinShapeTokens.Full), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.testTag(InboxAddedCheckTag).size(40.dp).background(scheme.primary, YoinShapeTokens.Full),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(YoinSymbols.Check, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(12.dp))

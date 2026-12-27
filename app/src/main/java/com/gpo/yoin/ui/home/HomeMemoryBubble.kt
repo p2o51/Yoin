@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -133,7 +135,12 @@ private val BubbleBodyHeight = 60.dp
 /** Fully round ends. */
 private val BubbleCorner = 30.dp
 private val BubbleCoverSize = 40.dp
-private val BubbleCoverInset = 15.dp
+
+/** The line's start: a round tile this far in is as far from the end as from the top and bottom, so the two curves are concentric. */
+private val BubbleLineInset = (BubbleBodyHeight - BubbleCoverSize) / 2
+
+/** A memory's line starts a little further in: a square cover's corners would crowd the round end. */
+private val BubbleCoverLead = 5.dp
 private val BubbleCoverTitleGap = 12.dp
 
 /** The title stops clear of the mark sitting on the corner. */
@@ -1216,7 +1223,7 @@ internal fun MemoryBubbleOverlay(
         )
         val body = geometry.body
         val tailTop = geometry.tailTop
-        val inset = BubbleCoverInset.toPx()
+        val inset = BubbleLineInset.toPx()
         val surface = measurables.firstOrNull { it.layoutId == BubbleSlot.Surface }
             ?.measure(Constraints.fixed(width, height))
         val content = measurables.firstOrNull { it.layoutId == BubbleSlot.Content }?.measure(
@@ -1606,7 +1613,7 @@ private fun MemoryBubble(
                 val geometry = controller.geometry
                 val right = geometry?.let {
                     it.bodyAt(controller.unroll.value, BubbleMarkSize.toPx() / 2f).right -
-                        (it.body.left + BubbleCoverInset.toPx())
+                        (it.body.left + BubbleLineInset.toPx())
                 } ?: size.width
                 clipRect(right = right.coerceAtLeast(0f)) { this@drawWithContent.drawContent() }
             },
@@ -1638,6 +1645,7 @@ private fun MemoryBubble(
                     latest = line.latest ?: shown?.latest,
                     fill = fill,
                     headline = headline,
+                    modifier = Modifier.padding(start = BubbleCoverLead),
                 )
             }
         }
@@ -1651,6 +1659,7 @@ private fun BubbleTipLine(tip: HomeBubbleTip) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
+                .testTag(BubbleTipTileTag)
                 .size(BubbleCoverSize)
                 .background(colors.secondaryContainer, CircleShape),
             contentAlignment = Alignment.Center,
@@ -1679,11 +1688,13 @@ private fun BubbleMemoryLine(
     latest: HomeMemoryPill.Latest?,
     fill: Color,
     headline: TextStyle,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val resources = LocalResources.current
     val writtenAgo = latest?.writtenAtMillis?.let { remember(it) { formatTimeAgo(it, resources) } }
     Layout(
+        modifier = modifier,
         content = {
             if (latest != null) {
                 PillCover(
@@ -1784,6 +1795,9 @@ private fun BubbleMemoryLine(
         }
     }
 }
+
+/** The tip's round tile, for tests. */
+internal const val BubbleTipTileTag = "memoryBubbleTipTile"
 
 private enum class BubbleText { Cover, Album, Ago, Title, AlbumUnder }
 
