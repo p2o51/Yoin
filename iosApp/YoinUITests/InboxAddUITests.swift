@@ -293,6 +293,24 @@ final class InboxAddUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Add to Inbox, OK Computer"].waitForExistence(timeout: 10), "digits are a barcode")
     }
 
+    /// Search opens holding what was typed, also on an iPad held upright, where it is built twice as it first opens.
+    func test_should_openSearchHoldingTheWords() {
+        launch(["-inboxSongsDemo", "found"])
+        open()
+        field.tap()
+        field.typeText("Low Tide Static - Kiri Ono")
+        app.buttons["add-field-submit"].tap()
+        let search = button("Search in Yoin")
+        XCTAssertTrue(search.waitForExistence(timeout: 15))
+        sleep(1)
+        search.tap()
+        let words = app.textFields.matching(NSPredicate(format: "value == 'Low Tide Static - Kiri Ono' AND identifier != 'add-field'"))
+        XCTAssertTrue(words.firstMatch.waitForExistence(timeout: 8), "Search opens holding the words")
+        XCTAssertTrue(app.buttons["Close search"].waitForExistence(timeout: 3))
+        sleep(1)
+        shot("search-from-panel")
+    }
+
     func test_should_nameANewPlaylist_inThePanel() {
         launch(["-newPlaylistDemo", "YES"], screen: "library-playlists")
         plus.tap()

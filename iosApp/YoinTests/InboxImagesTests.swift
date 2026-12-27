@@ -759,6 +759,21 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(model.searchStartQuery, "Creep")
     }
 
+    func test_should_keepTheWords_untilTheFieldSaysSomethingElseOrSearchCloses() {
+        let model = AppModel()
+        model.searchStartQuery = "Creep"
+        model.searchStartsOnCatalog = true
+        model.dropSearchStart(unless: "Creep")
+        XCTAssertEqual(model.searchStartQuery, "Creep", "the field took it; a Search built again takes it too")
+        XCTAssertTrue(model.searchStartsOnCatalog)
+        model.dropSearchStart(unless: "Cree")
+        XCTAssertNil(model.searchStartQuery)
+        XCTAssertFalse(model.searchStartsOnCatalog)
+        model.searchStartQuery = "Creep"
+        model.dropSearchStart()
+        XCTAssertNil(model.searchStartQuery, "Search closed")
+    }
+
     func test_should_doNothing_when_theWordsAreBlank() async throws {
         let page = try await pageOnChat()
         let model = AppModel()
