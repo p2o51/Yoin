@@ -120,6 +120,10 @@ struct InboxPlaylistTrackMatch: Codable, Hashable, Sendable {
     /// The album's raw id on that service, when the search said.
     var albumId: String? = nil
     var durationSec: Int? = nil
+    /// Its cover, when the search said: a public URL, or a cover id only that account's server draws. Answers kept by
+    /// a build before these have neither.
+    var artworkUrl: String? = nil
+    var coverKey: String? = nil
 
     var isPlayable: Bool { (status == .matched || status == .picked) && !(trackId ?? "").isEmpty }
     var isRemoved: Bool { status == .removed }

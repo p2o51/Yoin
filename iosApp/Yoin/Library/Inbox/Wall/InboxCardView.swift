@@ -333,16 +333,16 @@ struct InboxCardView: View {
 
     private func line(_ text: String, _ index: Int, _ role: YoinTokens.TypographyStyle, _ wall: YoinTokens.TypographyStyle,
                       _ from: Color, _ to: Color, _ motion: InboxCardMotion) -> some View {
-        Text(text)
-            .yoinRole(role)
-            .overlay(alignment: .leading) {
-                // In the piece's own weight over that, near the wall: nothing changes as the piece takes over.
-                if wall.weight != role.weight {
-                    Text(text).yoinRole(role, weight: Font.Weight(gsf: wall.weight))
-                        .modifier(GlideOpacity { 1 - step(0, 0.3, card.text.value) })
-                        .accessibilityHidden(true)
-                }
+        // Near the wall in the piece's own weight, and one turning into the other: nothing changes as the piece takes over.
+        ZStack(alignment: .leading) {
+            Text(text).yoinRole(role)
+                .modifier(GlideOpacity { wall.weight == role.weight ? 1 : step(0, 0.3, card.text.value) })
+            if wall.weight != role.weight {
+                Text(text).yoinRole(role, weight: Font.Weight(gsf: wall.weight))
+                    .modifier(GlideOpacity { 1 - step(0, 0.3, card.text.value) })
+                    .accessibilityHidden(true)
             }
+        }
             .lineLimit(1)
             .environment(\.layoutDirection, direction)
             .modifier(LinePlace(motion: motion, line: index, from: from, to: to, rtl: direction == .rightToLeft))
@@ -552,8 +552,8 @@ private struct InboxCardKeys: View {
                     InboxTurningIcon(name: key.icon, tint: i == 0 ? ground.color : ground.ink)
                         .frame(width: i == 0 ? max(InboxCardPlaces.key, first) : InboxCardPlaces.key, height: InboxCardPlaces.key)
                 }
-                .buttonStyle(KeyPress(fill: i == 0 ? ground.ink : ground.color.mix(with: ground.ink, by: 0.16, in: .device),
-                                      first: i == 0, last: i == keys.count - 1))
+                .buttonStyle(InboxKeyPress(fill: i == 0 ? ground.ink : ground.color.mix(with: ground.ink, by: 0.16, in: .device),
+                                           first: i == 0, last: i == keys.count - 1))
                 .disabled(!key.enabled)
                 .accessibilityLabel(key.label)
                 .accessibilityIdentifier("inboxCardKey\(i)")
@@ -573,23 +573,24 @@ private struct InboxCardKeys: View {
             content.scaleEffect(max(0, mix(0.5, 1, v))).opacity(step(0.1, 0.8, v))
         }
     }
+}
 
-    /// Round at the card's ends, small corners between keys, opening up as it is pressed.
-    private struct KeyPress: ButtonStyle {
-        var fill: Color
-        var first: Bool
-        var last: Bool
-        func makeBody(configuration: Configuration) -> some View {
-            let small: CGFloat = configuration.isPressed ? 24 : 8
-            let shape = UnevenRoundedRectangle(topLeadingRadius: first ? 32 : small, bottomLeadingRadius: first ? 32 : small,
-                                               bottomTrailingRadius: last ? 32 : small, topTrailingRadius: last ? 32 : small,
-                                               style: .continuous)
-            configuration.label
-                .background(fill, in: shape)
-                .contentShape(shape)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .animation(Yoin.spatialFast, value: configuration.isPressed)
-        }
+/// A key: round at the card's ends, small corners between keys, opening up as it is pressed.
+struct InboxKeyPress: ButtonStyle {
+    var fill: Color
+    var first: Bool
+    var last: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let small: CGFloat = configuration.isPressed ? 24 : 8
+        let shape = UnevenRoundedRectangle(topLeadingRadius: first ? 32 : small, bottomLeadingRadius: first ? 32 : small,
+                                           bottomTrailingRadius: last ? 32 : small, topTrailingRadius: last ? 32 : small,
+                                           style: .continuous)
+        configuration.label
+            .background(fill, in: shape)
+            .contentShape(shape)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .animation(Yoin.spatialFast, value: configuration.isPressed)
     }
 }
 
@@ -722,14 +723,14 @@ struct InboxAccountLine: View {
     var onResearch: () -> Void
     var onPlay: () -> Void
 
-    @Environment(AppModel.self) private var model
-
     var body: some View {
         let found = account.isFound
         HStack(spacing: 0) {
             Button { found ? onPlay() : onResearch() } label: {
                 HStack(spacing: 0) {
-                    emblem.opacity(found ? 1 : 0.4).frame(width: 72)
+                    InboxAccountEmblem(profileId: account.profileId, provider: account.provider, ink: ink, ground: ground)
+                        .opacity(found ? 1 : 0.4)
+                        .frame(width: 72)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title)
                             .yoinRole(Tokens.type.titleMedium)
@@ -754,17 +755,6 @@ struct InboxAccountLine: View {
         }
         .frame(minHeight: 68)
         .animation(Yoin.effects, value: account.state)
-    }
-
-    @ViewBuilder private var emblem: some View {
-        if let profile = model.profiles.profiles.first(where: { $0.id == account.profileId }) {
-            AccountAvatar(profile: profile, shape: model.profiles.avatarShapes[profile.id] ?? 0, ring: ground, size: 44)
-        } else {
-            YoinIcon(InboxCovers.glyph(account.provider), size: 24)
-                .foregroundStyle(ink)
-                .frame(width: 44, height: 44)
-                .background(ground.mix(with: ink, by: 0.16, in: .device), in: .circle)
-        }
     }
 
     private var title: String {
@@ -811,6 +801,28 @@ struct InboxAccountLine: View {
             .accessibilityLabel(InboxWallCopy.again)
         case .searching:
             InboxSeekingShape(shown: true, color: ink).frame(width: 24, height: 24)
+        }
+    }
+}
+
+/// An account's face, or its service's mark where it has none.
+struct InboxAccountEmblem: View {
+    var profileId: String
+    var provider: String
+    var ink: Color
+    var ground: Color
+    var size: CGFloat = 44
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let profile = model.profiles.profiles.first(where: { $0.id == profileId }) {
+            AccountAvatar(profile: profile, shape: model.profiles.avatarShapes[profile.id] ?? 0, ring: ground, size: size)
+        } else {
+            YoinIcon(InboxCovers.glyph(provider), size: size * 0.55)
+                .foregroundStyle(ink)
+                .frame(width: size, height: size)
+                .background(ground.mix(with: ink, by: 0.16, in: .device), in: .circle)
         }
     }
 }

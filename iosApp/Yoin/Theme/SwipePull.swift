@@ -52,10 +52,10 @@ final class SwipePull {
         return 0
     }
 
-    /// Slides off toward [direction], its pill filling the room and saying so, and folds as the slide lands. One that
-    /// doesn't fold comes back instead, done. False: it was on its way already.
+    /// Slides off toward [direction], its pill filling the room and saying so, and folds as the slide lands; or it
+    /// comes back, or is taken out of its list ([ends]). False: it was on its way already.
     @discardableResult
-    func commit(_ direction: Int, slide: Spring, fold: Spring, folds: Bool = true, done: () -> Void = {}) async -> Bool {
+    func commit(_ direction: Int, slide: Spring, fold: Spring, ends: SwipePillEnd = .folds, done: () -> Void = {}) async -> Bool {
         guard committed == 0 else { return false }
         committed = direction
         offset.go(CGFloat(direction) * width, slide)
@@ -63,10 +63,10 @@ final class SwipePull {
             guard let self else { return true }
             return !offset.running || abs(offset.value) >= self.width * Self.foldStart
         }
-        await GlideClock.shared.beat(folds ? Self.foldHold : Self.readHold)
-        if folds { await collapse.run(1, fold) }
+        await GlideClock.shared.beat(ends == .returns ? Self.readHold : Self.foldHold)
+        if ends == .folds { await collapse.run(1, fold) }
         done()
-        guard !folds else { return true }
+        guard ends == .returns else { return true }
         await offset.run(0, slide)
         committed = 0
         return true

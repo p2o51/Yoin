@@ -57,14 +57,18 @@ struct InboxGround {
 
     /// The cover's own colour; a playlist with no cover takes its letter cover's.
     init(_ piece: InboxPiece, scheme: CoverScheme, dark: Bool) {
+        self.init(piece.palette, kind: piece.kind, scheme: scheme, dark: dark)
+    }
+
+    init(_ palette: CoverPalette, kind: InboxKind, scheme: CoverScheme, dark: Bool) {
         let base: Color
-        if piece.kind == .playlist, piece.palette.showsLetter, let name = piece.palette.letterName {
+        if kind == .playlist, palette.showsLetter, let name = palette.letterName {
             base = LetterCover.colors(LetterCover.letter(name), scheme: LetterTheme.shared.scheme(dark: dark)).backdrop
-        } else if piece.palette.cover != nil, piece.palette.cover.flatMap({ CoverArtwork.shared.colors($0) }) == nil {
+        } else if palette.cover != nil, palette.cover.flatMap({ CoverArtwork.shared.colors($0) }) == nil {
             // Not read yet: a quiet tone, not the placeholder's.
             base = scheme.secondaryContainer
         } else {
-            base = BackdropColors(piece.palette).base
+            base = BackdropColors(palette).base
         }
         color = base
         ink = Self.ink(on: base)

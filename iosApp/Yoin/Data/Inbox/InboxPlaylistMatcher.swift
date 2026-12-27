@@ -9,6 +9,17 @@ struct InboxPlaylistProgress: Hashable, Sendable {
     var profileName: String
     var done: Int
     var total: Int
+    /// How far into the list it is by now: [done], but for a run that first looks again for songs passed before.
+    var checked: Int
+
+    init(entryId: String, profileId: String, profileName: String, done: Int, total: Int, checked: Int? = nil) {
+        self.entryId = entryId
+        self.profileId = profileId
+        self.profileName = profileName
+        self.done = done
+        self.total = total
+        self.checked = checked ?? done
+    }
 }
 
 /// Looks for a kept playlist's songs in each of the listener's accounts, in the background (Android
@@ -38,6 +49,10 @@ final class InboxPlaylistMatcher {
     /// (entry, account) pairs whose "Save playlist" is under way.
     private(set) var saving: Set<InboxSearchKey> = []
 
+    /// The songs each playlist was made with on an account since the app was opened: while they are still those found
+    /// there, it needn't be made again.
+    private(set) var made: [InboxSearchKey: [String]] = [:]
+
     /// Every configured account, the one in use first.
     @ObservationIgnored var accounts: @MainActor () -> [InboxAccount] = { InboxCoordinator.shared.accounts() }
     /// Resolves [tracks] in [account], reporting each answer (with what the account's search said about the chosen
@@ -48,22 +63,29 @@ final class InboxPlaylistMatcher {
         = { tracks, account, onResolved in try await InboxPlaylistMatcher.appResolve(tracks, account, onResolved) }
     /// Reads a shared playlist's songs that weren't kept when it came in (`ShareToInbox.playlistOf`).
     @ObservationIgnored var readSongs: @MainActor (String) async -> InboxPlaylist? = { await ShareToInbox.shared.playlistOf($0) }
+    /// Makes the playlist in an account.
+    @ObservationIgnored lazy var write: @MainActor (_ entryId: String, _ profileId: String) async -> Bool = { [store] in
+        await InboxPlaylistActions.save($0, profileId: $1, store: store)
+    }
     @ObservationIgnored var clock: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     @ObservationIgnored var autoCap = InboxPlaylistMatcher.autoMatchCap
 
     private enum Request: Equatable {
         case auto(String)
         case more(String, profileId: String)
+        case refresh(String, profileId: String)
 
         var entryId: String {
             switch self {
-            case .auto(let id), .more(let id, _): id
+            case .auto(let id), .more(let id, _), .refresh(let id, _): id
             }
         }
     }
 
     @ObservationIgnored private var queue: [Request] = []
     @ObservationIgnored private var worker: Task<Void, Never>?
+    /// Who waits to hear how a [refresh] went.
+    @ObservationIgnored private var refreshing: [InboxSearchKey: [CheckedContinuation<Bool, Never>]] = [:]
     /// Playlists whose songs were read for again this launch (a dead link isn't read on every look at the Inbox).
     @ObservationIgnored private var triedReading: Set<String> = []
 
@@ -87,6 +109,19 @@ final class InboxPlaylistMatcher {
         work()
     }
 
+    /// Looks again in [profileId] for the songs of [entryId] not found there, or not for sure, and for those a run cut
+    /// short never came to (Android `refresh`). What was found, picked or taken out stays as it is. True once every
+    /// search went through; what was found before one that didn't is kept.
+    func refresh(_ entryId: String, profileId: String) async -> Bool {
+        await withCheckedContinuation { go in
+            refreshing[InboxSearchKey(entryId: entryId, profileId: profileId), default: []].append(go)
+            pending.insert(entryId)
+            let request = Request.refresh(entryId, profileId: profileId)
+            if !queue.contains(request) { queue.append(request) }
+            work()
+        }
+    }
+
     /// Save playlist in [profileId] (`InboxPlaylistActions.save`), once at a time per account.
     func savePlaylist(_ entryId: String, profileId: String) {
         let key = InboxSearchKey(entryId: entryId, profileId: profileId)
@@ -94,7 +129,8 @@ final class InboxPlaylistMatcher {
         saving.insert(key)
         Task { [weak self] in
             guard let self else { return }
-            await InboxPlaylistActions.save(entryId, profileId: profileId, store: store)
+            let ids = store.playlistMatch(entryId, profileId: profileId)?.playable.compactMap(\.trackId) ?? []
+            if await write(entryId, profileId) { made[key] = ids }
             saving.remove(key)
         }
     }
@@ -124,6 +160,10 @@ final class InboxPlaylistMatcher {
                 switch next {
                 case .auto(let id): await self.runAuto(id)
                 case .more(let id, let profileId): await self.runMore(id, profileId: profileId)
+                case .refresh(let id, let profileId):
+                    let done = await self.runRefresh(id, profileId: profileId)
+                    self.refreshing.removeValue(forKey: InboxSearchKey(entryId: id, profileId: profileId))?
+                        .forEach { $0.resume(returning: done) }
                 }
                 if !self.queue.contains(where: { $0.entryId == next.entryId }) { self.pending.remove(next.entryId) }
             }
@@ -153,21 +193,41 @@ final class InboxPlaylistMatcher {
         await matchSlice(entry, playlist, account, existing: existing, upTo: playlist.tracks.count)
     }
 
+    private func runRefresh(_ entryId: String, profileId: String) async -> Bool {
+        guard let entry = store.entry(entryId), let playlist = store.playlist(entryId), !playlist.tracks.isEmpty,
+              let account = accounts().first(where: { $0.id == profileId }) else { return false }
+        let existing = store.playlistMatch(entryId, profileId: profileId)
+        let size = playlist.tracks.count
+        let checked = min(existing?.checkedCount ?? 0, size)
+        let again = (existing?.tracks ?? []).filter(\.isUnmatched).map(\.position).filter { $0 < checked }.sorted()
+        let limit = min(size, autoCap)
+        // Songs past the cap are left to "Match remaining", unless there is nothing else to look for.
+        let upTo = again.isEmpty && checked >= limit ? size : max(checked, limit)
+        return await matchSlice(entry, playlist, account, existing: existing, upTo: upTo, again: again)
+    }
+
     // MARK: Matching
 
-    /// Songs [checkedCount]..<[upTo] of [playlist] in [account], saved with what was answered before.
+    /// The songs at [again], then [checkedCount]..<[upTo], of [playlist] in [account], saved with what was answered
+    /// before. True when every search went through.
+    @discardableResult
     private func matchSlice(_ entry: InboxEntry, _ playlist: InboxPlaylist, _ account: InboxAccount,
-                            existing: InboxPlaylistMatch?, upTo: Int) async {
+                            existing: InboxPlaylistMatch?, upTo: Int, again: [Int] = []) async -> Bool {
         let total = playlist.tracks.count
         let start = min(max(0, existing?.checkedCount ?? 0), upTo)
-        guard start < upTo else { return }
+        let positions = again + Array(start..<upTo)
+        guard !positions.isEmpty else { return true }
+        // A run that goes on counts from the top of the list; one that looks again counts what it looks for.
+        let before = again.isEmpty ? start : 0
         var answered = existing?.byPosition ?? [:]
-        var done = start
-        let sources = (start..<upTo).map { Self.source(entry.id, $0, playlist.tracks[$0]) }
-        let progress = { (done: Int) in
-            InboxPlaylistProgress(entryId: entry.id, profileId: account.id, profileName: account.name, done: done, total: upTo)
+        var looked = 0
+        let checkedAt = { (looked: Int) in start + max(0, looked - again.count) }
+        let sources = positions.map { Self.source(entry.id, $0, playlist.tracks[$0]) }
+        let progress = { (looked: Int) in
+            InboxPlaylistProgress(entryId: entry.id, profileId: account.id, profileName: account.name, done: before + looked,
+                                  total: before + positions.count, checked: checkedAt(looked))
         }
-        active = progress(start)
+        active = progress(0)
         defer { active = nil }
         func save(checked: Int, completed: Bool) {
             // What the listener replaced or removed meanwhile stands.
@@ -182,18 +242,22 @@ final class InboxPlaylistMatcher {
         }
         do {
             let reached = try await resolve(sources, account) { resolution, found in
-                let position = start + Int(resolution.position)
+                let index = Int(resolution.position)
+                guard positions.indices.contains(index) else { return }
+                let position = positions[index]
                 let current = answered[position]
                 if current == nil || (current?.isRemoved == false && current?.status != .picked) {
                     answered[position] = Self.answer(position, resolution, found: found)
                 }
-                done = max(done, position + 1)
-                active = progress(done)
+                looked = max(looked, index + 1)
+                active = progress(looked)
             }
             if reached { save(checked: upTo, completed: upTo >= total) }
+            return reached
         } catch {
             // Stopped (a rate limit, a lost sign-in, cancelled): what was answered is kept, the rest waits.
-            if done > start { save(checked: done, completed: false) }
+            if looked > 0 { save(checked: checkedAt(looked), completed: checkedAt(looked) >= total) }
+            return false
         }
     }
 
@@ -211,7 +275,8 @@ final class InboxPlaylistMatcher {
             let album = found.flatMap { $0.track.id == track.id ? $0 : nil }
             return InboxPlaylistTrackMatch(position: position, status: status, trackId: track.id, title: track.title,
                                            artist: track.artist, album: track.album, albumId: album?.albumId,
-                                           durationSec: track.durationSec.map { Int($0.int32Value) })
+                                           durationSec: track.durationSec.map { Int($0.int32Value) },
+                                           artworkUrl: album?.artwork, coverKey: album?.coverId)
         }
         if let matched = resolution.decision as? MatchDecisionMatched { return row(matched.track, .matched) }
         if let unsure = resolution.decision as? MatchDecisionAmbiguous, let best = unsure.candidates.first {

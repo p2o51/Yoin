@@ -33,6 +33,7 @@ struct QueueSheet: View {
     @State private var spotifyQueueRetry = 0
     /// Bumps when Yoin comes back to the front (a change made in the Spotify app shows then).
     @State private var spotifyQueueForeground = 0
+    @State private var pulls = SwipePulls()
     @State private var menuTarget: QueueMenuTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -347,14 +348,7 @@ struct QueueSheet: View {
     /// One part of the upcoming songs: reorders within itself, swipes away.
     private func part(_ rows: [(index: Int, item: QueueItem)]) -> some View {
         ForEach(rows, id: \.item.id) { entry in
-            row(entry.item, index: entry.index, current: false)
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(role: .destructive) {
-                        withAnimation(Yoin.spatial) { engine.remove(id: entry.item.id) }
-                    } label: {
-                        Label { Text("Remove") } icon: { YoinIcon("close", size: 20) }
-                    }
-                }
+            row(entry.item, index: entry.index, current: false, removes: true)
         }
         .onMove { offsets, destination in
             // The part's songs are one run of the queue: map its offsets onto it.
@@ -387,37 +381,44 @@ struct QueueSheet: View {
     /// Android QueueTrackRow: 48 cover, 14 apart, title (bodyLarge Medium,
     /// SemiBold primary when current) over the artist (bodyMedium), the
     /// equalizer at the end of the current song.
-    private func row(_ item: QueueItem, index: Int, current: Bool) -> some View {
+    private func row(_ item: QueueItem, index: Int, current: Bool, removes: Bool = false) -> some View {
         let album = AppModel.album(for: item.track, library: model.library)
-        return Button {
-            // Android: select, then the sheet goes away.
-            guard !current else { return }
-            engine.jump(to: index)
-            model.queueSheetOpen = false
-        } label: {
-            HStack(spacing: 14) {
-                CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
-                    .frame(width: 48, height: 48)
-                    .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
-                titleAndArtist(title: item.track.title, artist: item.track.artist, current: current)
-                Spacer(minLength: 0)
-                if current {
-                    YoinIcon("equalizer", size: 22)
-                        .foregroundStyle(scheme.primary)
+        // Pulled away as every row in the app is (Android's queue, YOI-164); the list closes over it.
+        let remove = removes ? SwipePillAction(look: .remove(scheme, label: String(localized: "Remove"), doneLabel: String(localized: "Removed")),
+                                               ends: .taken) {
+            withAnimation(Yoin.spatial) { engine.remove(id: item.id) }
+        } : nil
+        return SwipePillFrame(swipe: pulls[item.id.uuidString], toStart: remove) {
+            Button {
+                // Android: select, then the sheet goes away.
+                guard !current else { return }
+                engine.jump(to: index)
+                model.queueSheetOpen = false
+            } label: {
+                HStack(spacing: 14) {
+                    CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
+                        .frame(width: 48, height: 48)
+                        .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
+                    titleAndArtist(title: item.track.title, artist: item.track.artist, current: current)
+                    Spacer(minLength: 0)
+                    if current {
+                        YoinIcon("equalizer", size: 22)
+                            .foregroundStyle(scheme.primary)
+                    }
                 }
+                .padding(.horizontal, 24)
+                .frame(height: Self.rowHeight)
+                .contentShape(.rect)
             }
-            .padding(.horizontal, 24)
-            .frame(height: Self.rowHeight)
-            .contentShape(.rect)
+            .buttonStyle(.plain).pointerHighlight()
+            .onSecondaryClick { openMenu(for: item.track, current: current) }
+            .accessibilityHint(current ? (engine.isPlaying ? String(localized: "Playing") : String(localized: "Paused")) : String(localized: "Plays this song"))
         }
-        .buttonStyle(.plain).pointerHighlight()
-        .onSecondaryClick { openMenu(for: item.track, current: current) }
         .yoinDropTarget(in: Rectangle(), ink: scheme.primary) { YoinDrag.queue($0, before: current ? nil : item.id, model: model) }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets())
         .moveDisabled(current)
-        .accessibilityHint(current ? (engine.isPlaying ? String(localized: "Playing") : String(localized: "Paused")) : String(localized: "Plays this song"))
     }
 
     private func openMenu(for track: PlayableTrack, current: Bool) {

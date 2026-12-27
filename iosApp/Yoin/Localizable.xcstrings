@@ -5432,6 +5432,16 @@
         }
       }
     },
+    "Removed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除"
+          }
+        }
+      }
+    },
     "Remove %@ from sync?": {
       "localizations": {
         "zh-Hans": {
@@ -19895,19 +19905,19 @@
         }
       }
     },
-    "inbox.piece.menu": {
+    "inbox.playlist.take": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "More options"
+            "value": "Use this song"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "更多选项"
+            "value": "使用这首"
           }
         }
       }
