@@ -301,6 +301,7 @@ struct InboxImagePiece: View {
             .padding(.bottom, polaroid ? 14 : 8)
             .background(paper, in: .rect(cornerRadius: 4))
             .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(scheme.outlineVariant.opacity(0.6), lineWidth: 0.5) }
+            .inboxLandingPlace(row.id, lean: lean.tilt)
             .contentShape(.rect)
         }
         .buttonStyle(PressScale())

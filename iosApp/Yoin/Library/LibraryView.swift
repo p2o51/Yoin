@@ -24,16 +24,10 @@ struct LibraryView: View {
     @State private var width: CGFloat = 370
     @State private var position = ScrollPosition()
     @State private var scrollState = LibraryScrollState()
-    @State private var naming = false
-    @State private var newName = ""
     @State private var order = LibraryOrderMemo()
     @State private var turns = LibraryCollection.Turns()
     /// The Albums view's kind filter (Android PR #343: All / Albums / Singles & EPs / Compilations).
-    /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
-    @State private var inboxAdding = false
-    /// The way the Inbox widget asked for (nil: the "+" button's sheet), and which launch it was.
-    @State private var inboxWay: WidgetLink.InboxWay?
-    @State private var inboxSheetSerial = 0
+    /// The Inbox's capacity page (Android InboxCapacityActivity).
     @State private var inboxCapacity = false
     /// True only during the brief grid ↔ list morph transition so settled scrolling uses fast native stacks.
     @State private var morphingLayout = false
@@ -188,11 +182,7 @@ struct LibraryView: View {
                 if memory.inbox {
                     InboxPane(width: width, scheme: scheme, kindFilter: inboxKindShown,
                               onShowArchive: { withAnimation(Yoin.spatial) { position.scrollTo(edge: .bottom) } },
-                              onAddWay: { way in
-                                  inboxWay = way
-                                  inboxSheetSerial += 1
-                                  inboxAdding = true
-                              }) {
+                              onAddWay: { InboxAddModel.shared.open(asked: $0) }) {
                         inboxCapacity = true
                     }
                         .transition(.opacity)
@@ -216,7 +206,8 @@ struct LibraryView: View {
             .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
         }
         .offeredWidth { width = $0 }
-        .contentMargins(.bottom, 24, for: .scrollContent)
+        // Clear of the Inbox's floating +.
+        .contentMargins(.bottom, memory.inbox ? 104 : 24, for: .scrollContent)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .scrollPosition($position)
         .environment(\.marqueeScrollGate, marqueeScrollGate)
@@ -296,40 +287,28 @@ struct LibraryView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // The Inbox's way in is its drop area now (YOI-97, Android: in place of the "+").
-            if !memory.inbox && filter == .playlists && canCreatePlaylist {
-                newPlaylistButton.transition(.scale(scale: 0.6).combined(with: .opacity))
+            // The Inbox's + and the playlists' 新建, one button that grows into its panel (AddPanel/, Inbox/Add/).
+            LibraryAddButton(inbox: memory.inbox, playlists: filter == .playlists && canCreatePlaylist, scheme: scheme) {
+                PlaylistActions.shared.create($0, with: [], store: model.store)
             }
+            .padding(16)
         }
-        .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
-            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet?.hasPrefix("barcode") == true ? .barcode
-                              : InboxDemo.sheet == "identify" ? .identify : .pick),
-                          pasteOnOpen: inboxWay == .paste,
-                          demoPaste: InboxDemo.paste)
-                // A new launch from the widget while the sheet is up opens it afresh in that way.
-                .id(inboxSheetSerial)
-        }
-        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the sheet in
-        // that way, once.
-        .onChange(of: memory.inboxLaunch, initial: true) { _, launch in
+        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the panel
+        // at that way's place, once; never under the first-run landing, which it waits for.
+        .onChange(of: model.landing == nil ? memory.inboxLaunch : nil, initial: true) { _, launch in
             guard launch != nil, let taken = memory.takeInboxLaunch() else { return }
             inboxCapacity = false
-            inboxWay = taken.way
-            inboxSheetSerial = taken.serial
-            inboxAdding = true
+            InboxAddModel.shared.open(taken.way)
         }
         .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
-            // Screenshots (DEBUG): `-inboxSheetDemo pick|paste|pastefield|pastebad|barcode|identify`, `-inboxCapacityDemo YES`.
+            // Screenshots (DEBUG): `-inboxSheetDemo pick|…` (InboxAddDemo.open), `-inboxCapacityDemo YES`.
             guard memory.inbox else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            if InboxDemo.sheet != nil { inboxAdding = true } else if InboxDemo.capacity { inboxCapacity = true }
-        }
-        .alert("New playlist", isPresented: $naming) {
-            TextField("Name", text: $newName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") { PlaylistActions.shared.create(newName, with: [], store: model.store) }
-                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if InboxDemo.capacity { inboxCapacity = true }
+            #if DEBUG
+            if let demo = InboxDemo.sheet { InboxAddDemo.open(demo, .shared) }
+            #endif
         }
         .onAppear {
             if LaunchConfig.screen == "library-scroller" {
@@ -1003,27 +982,12 @@ struct LibraryView: View {
 
     /// Android PlaylistsTabContent's FAB: Subsonic and Spotify write playlists
     /// here (PlaylistActions.create); Apple Music's are made in its own app.
-    private var canCreatePlaylist: Bool { PlaylistActions.shared.canCreate(model.store) }
-
-    /// Android ExtendedFloatingActionButton "New playlist": primaryContainer,
-    /// + and the label, bottom-end over the list.
-    private var newPlaylistButton: some View {
-        Button {
-            newName = ""
-            naming = true
-        } label: {
-            HStack(spacing: 12) {
-                YoinIcon("add", size: 24)
-                Text("New playlist").yoinRole(Tokens.type.labelLarge)
-            }
-            .foregroundStyle(scheme.onPrimaryContainer)
-            .padding(.horizontal, 20)
-            .frame(height: 56)
-            .background(scheme.primaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(PressScale())
-        .padding(.trailing, 16)
-        .padding(.bottom, 16)
+    private var canCreatePlaylist: Bool {
+        #if DEBUG
+        // Screenshots and UI tests, signed out: `-newPlaylistDemo YES`.
+        if UserDefaults.standard.bool(forKey: "newPlaylistDemo") { return true }
+        #endif
+        return PlaylistActions.shared.canCreate(model.store)
     }
 
     // MARK: Songs

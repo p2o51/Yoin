@@ -509,7 +509,6 @@ struct InboxRowView: View {
     @State private var offset: CGFloat = 0
     @State private var rowWidth: CGFloat = 1
     @State private var committed = 0
-    @State private var landingPop = false
 
     static let cover: CGFloat = 64
     static let commitFraction: CGFloat = 0.38
@@ -555,20 +554,6 @@ struct InboxRowView: View {
             }
         }
         .clipped()
-        .scaleEffect(landingPop ? 0.88 : 1, anchor: .leading)
-        .offset(y: landingPop ? 26 : 0)
-        .opacity(landingPop ? 0 : 1)
-        .onAppear {
-            guard !reduceMotion, InboxRecognizeModel.recentLandingId == row.id else { return }
-            InboxRecognizeModel.recentLandingId = nil
-            landingPop = true
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(190))
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.66).speed(LaunchConfig.animationSpeed)) {
-                    landingPop = false
-                }
-            }
-        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = max(1, $0) }
         .sensoryFeedback(.impact(weight: .light), trigger: armedAdd || armedArchive)
         .accessibilityElement(children: .contain)
@@ -598,6 +583,7 @@ struct InboxRowView: View {
             InboxCover(kind: row.entry.kind, palette: InboxCovers.palette(row.entry, store: model.store,
                                                                          activeId: model.profiles.activeId),
                        size: nil, stroke: scheme.onSurface)
+                .inboxLandingPlace(row.id, lean: lean.tilt)
                 .dotDissolve(rollsOffNext ? 0.42 : 0)
                 .animation(Yoin.slowEffects, value: rollsOffNext)
                 .overlay { InboxCoverPlayMark(state: row.playState, scheme: scheme) }
@@ -638,6 +624,7 @@ struct InboxRowView: View {
             InboxCover(kind: row.entry.kind, palette: InboxCovers.palette(row.entry, store: model.store,
                                                                          activeId: model.profiles.activeId),
                        size: Self.cover, stroke: scheme.onSurface)
+                .inboxLandingPlace(row.id)
                 // The oldest, in a full Inbox, breaks up into dots: it rolls off next (no words).
                 .dotDissolve(rollsOffNext ? 0.42 : 0)
                 .animation(Yoin.slowEffects, value: rollsOffNext)
