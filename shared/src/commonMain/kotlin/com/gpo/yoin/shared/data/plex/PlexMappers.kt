@@ -86,7 +86,7 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
         userRating = stars(score),
         suffix = extension(part?.key) ?: extension(part?.file) ?: (part?.container ?: file?.container).orNull(),
         // Its name doesn't say what is in an .m4a.
-        contentType = "audio/alac".takeIf { file?.audioCodec == "alac" },
+        contentType = file?.audioCodec?.takeIf { it in setOf("alac", "ac3", "eac3") }?.let { "audio/$it" },
         bitRate = file?.bitrate?.takeIf { it > 0 },
         size = part?.size?.takeIf { it > 0 },
         path = part?.file,

@@ -304,18 +304,20 @@ internal class PlexSongDataSource(
     }
 }
 
-/** Media3 has no way into the first ones; ALAC is up to the device. */
+/** Media3 has no way into the first ones; ALAC and Dolby's are up to the device. */
 @OptIn(UnstableApi::class)
 private fun deviceDecodes(codec: String): Boolean = when (codec) {
     "wma", "ape", "wavpack", "dsd", "aiff", "tta", "tak", "mpc" -> false
-    "alac" -> alacDecoder
+    "alac" -> hasDecoder(MimeTypes.AUDIO_ALAC)
+    "ac3" -> hasDecoder(MimeTypes.AUDIO_AC3)
+    "eac3" -> hasDecoder(MimeTypes.AUDIO_E_AC3)
     else -> true
 }
 
-@get:OptIn(UnstableApi::class)
-private val alacDecoder: Boolean by lazy {
-    runCatching { MediaCodecUtil.getDecoderInfos(MimeTypes.AUDIO_ALAC, false, false).isNotEmpty() }.getOrDefault(false)
-}
+/** Media3 keeps the answer. */
+@OptIn(UnstableApi::class)
+private fun hasDecoder(mime: String): Boolean =
+    runCatching { MediaCodecUtil.getDecoderInfos(mime, false, false).isNotEmpty() }.getOrDefault(false)
 
 /**
  * The song's Plex account must be signed in to again. A type of its own, with only a message: the player's error
