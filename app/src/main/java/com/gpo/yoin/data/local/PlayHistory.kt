@@ -14,6 +14,21 @@ import com.gpo.yoin.data.model.MediaId
             value = ["profileId", "provider", "playedAt"],
             name = "index_play_history_profileId_provider_playedAt",
         ),
+        // One song's and one album's plays. playedAt last keeps them in play order, so a read that takes one row of
+        // several (LIMIT 1, a grouped name or cover) takes the same one as over the index above.
+        Index(
+            value = ["profileId", "provider", "songId", "playedAt"],
+            name = "index_play_history_profileId_provider_songId_playedAt",
+        ),
+        Index(
+            value = ["profileId", "provider", "albumId", "playedAt"],
+            name = "index_play_history_profileId_provider_albumId_playedAt",
+        ),
+        // Every account's plays in a span of time (Echoes).
+        Index(
+            value = ["playedAt"],
+            name = "index_play_history_playedAt",
+        ),
     ],
 )
 data class PlayHistory(
