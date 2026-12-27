@@ -166,6 +166,12 @@ enum InboxDemo {
         return book
     }
 
+    /// The mock album a demo entry names, for its page.
+    static func album(_ entry: InboxEntry) -> Album? {
+        guard mode != nil, entry.originProvider == "mock", let id = entry.originId else { return nil }
+        return MockLibrary.allAlbums.first { $0.id.rawId == id }
+    }
+
     /// The mock album's own palette for a demo entry (its mesh cover).
     static func palette(_ entry: InboxEntry) -> CoverPalette? {
         guard mode != nil, entry.originProvider == "mock", let id = entry.originId else { return nil }

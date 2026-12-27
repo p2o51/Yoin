@@ -73,7 +73,12 @@ final class InboxImagePageModel {
         PlaylistActions.shared.show(text, action: action)
     }
 
-    init(entryId: String) { self.entryId = entryId }
+    @ObservationIgnored let onArchive: () -> Void
+
+    init(entryId: String, onArchive: @escaping () -> Void = {}) {
+        self.entryId = entryId
+        self.onArchive = onArchive
+    }
 
     var image: InboxImage? { images.store.image(entryId) }
     var entry: InboxEntry? { images.store.entry(entryId) }
@@ -356,12 +361,10 @@ final class InboxImagePageModel {
         notify(InboxImageCopy.copied, nil)
     }
 
-    /// 归档: the picture leaves the list (with Undo), and the page goes.
+    /// 归档: the page goes, and the picture leaves from its place on the wall (with Undo there).
     func archive() {
-        guard let result = coordinator.archive(entryId) else { return }
-        images.sweep(after: .milliseconds(InboxImages.graceMs + 1_000))
-        notify(InboxCopy.archived, .init(label: InboxCopy.undo) { InboxCoordinator.shared.undoArchive(result) })
         leave = true
+        onArchive()
     }
 
     // MARK: Out of the app

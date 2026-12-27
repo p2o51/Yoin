@@ -370,3 +370,40 @@ static float2 smartCardDot(float2 pos, float2 size, float pitch, float2 offset, 
         return half4(half3(rgb), half(a));
     }
 }
+
+// -----------------------------------------------------------------------------
+// The Inbox's oldest piece rolling off (Android ui/inbox/InboxFull.kt
+// inboxEdgeDissolve): the same grid of dots, given a direction and a ragged
+// front, so it reads as leaving from one side. `amount` brings the front in
+// from the start edge, `phase` (radians) breathes it, `mirrored` = right to left.
+// -----------------------------------------------------------------------------
+
+static float inboxCellSeed(int x, int y) {
+    int h = x * 374761393 + y * 668265263;
+    h = (h ^ int(uint(h) >> 13)) * 1274126177;
+    return float((h ^ int(uint(h) >> 16)) & 0xFFFF) / 65535.0;
+}
+
+[[ stitchable ]] half4 yoinInboxEdgeDissolve(float2 position, half4 color, float2 size, float amount, float phase, float mirrored) {
+    if (amount <= 0.001 || size.x <= 0.0 || size.y <= 0.0) return color;
+    const float tau = 2.0 * M_PI_F;
+    float2 count = max(ceil(size / 4.0), 1.0);
+    float2 cell = size / count;
+    float2 index = clamp(floor(position / cell), 0.0, count - 1.0);
+    float2 center = (index + 0.5) * cell;
+    float u = center.x / size.x;
+    if (mirrored > 0.5) u = 1.0 - u;
+    float v = center.y / size.y;
+    float seed = inboxCellSeed(int(index.x), int(index.y));
+    float front = amount * (0.13 + 0.035 * sin(phase));
+    float order = 0.8 * u + 0.2 * (1.0 - v) + (seed - 0.5) * 0.16 + 0.03 * sin(phase * 2.0 + seed * tau);
+    float local = (order - front) / 0.42;
+    if (local >= 1.0) return color;
+    float full = length(cell) * 0.5;
+    float radius = 0.0;
+    if (local > 0.0) radius = full * local * local * (3.0 - 2.0 * local);
+    else if (local > -0.45 && seed > 0.64) radius = full * 0.4 * (1.0 + local / 0.45);
+    if (radius <= 0.0) return half4(0.0h);
+    half keep = half(1.0 - smoothstep(radius - 0.4, radius + 0.4, length(position - center)));
+    return color * keep;
+}

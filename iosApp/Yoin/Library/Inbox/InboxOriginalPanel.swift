@@ -46,10 +46,9 @@ struct InboxOriginalPanel: View {
     var onDownload: () -> Void
     var onPlayOn: (_ profileId: String) -> Void
     var onAdd: (InboxAccountUI) -> Void
-    var onPlayPlaylist: (_ profileId: String) -> Void
-    var onArchive: () -> Void
+    var onPlayPlaylist: (_ profileId: String) -> Void = { _ in }
     var onOpenLink: (() -> Void)?
-    var onOpenTracks: (() -> Void)?
+    var onOpenTracks: (() -> Void)? = nil
 
     @State private var renaming = false
     @State private var newTitle = ""
@@ -59,17 +58,13 @@ struct InboxOriginalPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             capsule
             destinations
-            HStack(spacing: 0) {
-                bottomButton(InboxCopy.archive, icon: "folder", action: onArchive)
-                if let onOpenLink { bottomButton(InboxOriginalCopy.openLink, icon: "launch", action: onOpenLink) }
+            if let onOpenLink {
+                bottomButton(InboxOriginalCopy.openLink, icon: "launch", action: onOpenLink).padding(.leading, 4)
             }
-            .padding(.leading, 4)
         }
         .padding(.vertical, 6)
         .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
-        // The row's full width, not under its words only (YOI-97: it read as a sliver).
-        .padding(.leading, 16)
-        .padding(.trailing, 16)
+        .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .alert(InboxOriginalCopy.renameTitle, isPresented: $renaming) {
             TextField(InboxOriginalCopy.renameSong, text: $newTitle)

@@ -192,6 +192,11 @@ extension SpotifySource {
         return (try? SpotifyWebAPI.decoder.decode(SnapshotAnswer.self, from: data))?.snapshotId ?? snapshotId
     }
 
+    /// [rawId], anyone's, in the user's library: the playlist itself, not a copy (Android `saveToLibrary`).
+    func followPlaylist(_ rawId: String) async throws {
+        try await api.send("PUT", "me/library", ["uris": "spotify:playlist:\(rawId)"])
+    }
+
     /// "Delete": the playlist leaves the user's library.
     func unfollowPlaylist(_ rawId: String) async throws {
         try await api.send("DELETE", "me/library", ["uris": "spotify:playlist:\(rawId)"])
