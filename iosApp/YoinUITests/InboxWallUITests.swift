@@ -188,4 +188,103 @@ final class InboxWallUITests: XCTestCase {
         undo.tap()
         XCTAssertTrue(app.buttons[id].waitForExistence(timeout: 4))
     }
+
+    // MARK: A playlist's page
+
+    private func until(_ seconds: TimeInterval, _ holds: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if holds() { return true }
+            usleep(200_000)
+        }
+        return holds()
+    }
+
+    private func openPlaylist() {
+        launch("playlist")
+        let playlist = app.buttons["inboxPiece-demo-playlist"]
+        XCTAssertTrue(playlist.waitForExistence(timeout: 5))
+        playlist.tap()
+        XCTAssertTrue(app.buttons["inboxPlaylistPlay"].waitForExistence(timeout: 5))
+        sleep(1)
+    }
+
+    func test_playlist_searchAgain_findsTheMissing_andSavesOnce() {
+        openPlaylist()
+        XCTAssertTrue(app.buttons["inboxMissing-3"].exists)
+        shot("playlist")
+        app.buttons["inboxPlaylistMenu"].tap()
+        let again = app.collectionViews.cells.firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 3))
+        shot("playlist-menu")
+        again.tap()
+        XCTAssertTrue(app.buttons["inboxMissing-3"].waitForNonExistence(timeout: 12), "found this time")
+        XCTAssertTrue(app.buttons["inboxMissing-9"].exists, "one is still missing")
+        XCTAssertFalse(app.buttons["inboxMissing-6"].exists, "the unsure one is sure now")
+        shot("playlist-again")
+        let save = app.buttons["inboxPlaylistSave"]
+        save.tap()
+        XCTAssertTrue(until(6) { save.label == "Added to Library" })
+        XCTAssertFalse(save.isEnabled)
+    }
+
+    func test_playlist_missing_takenRemovedOrLookedForByHand() {
+        openPlaylist()
+        app.buttons["inboxTake-6"].tap()
+        XCTAssertTrue(app.buttons["inboxMissing-6"].waitForNonExistence(timeout: 3), "the offered song is taken")
+        app.buttons["inboxRemove-3"].tap()
+        XCTAssertTrue(app.buttons["inboxMissing-3"].waitForNonExistence(timeout: 3), "taken out of the list")
+        app.buttons["inboxMissing-9"].tap()
+        let field = app.descendants(matching: .any)["inboxReplaceField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        sleep(2)
+        shot("playlist-replace")
+        app.scrollViews.buttons.matching(NSPredicate(format: "label CONTAINS ','")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(app.buttons["inboxMissing-9"].waitForNonExistence(timeout: 4), "the picked song stands in for it")
+    }
+
+    func test_playlist_aSongPulledLeft_isAdded_andStays() {
+        openPlaylist()
+        app.swipeUp()
+        sleep(1)
+        let song = app.buttons["inboxSong-1"]
+        XCTAssertTrue(song.waitForExistence(timeout: 3))
+        let from = song.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -song.frame.width * 0.6, dy: 0)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(until(5) { song.value as? String == "In Library" })
+        sleep(1)
+        XCTAssertTrue(song.isHittable, "back in its place")
+        shot("playlist-song-added")
+    }
+
+    func test_playlist_anotherAccount_isLookedInWhileThePageIsOpen() {
+        openPlaylist()
+        app.buttons["inboxPlaylistAccount-demo-spotify"].tap()
+        sleep(1)
+        shot("playlist-waiting")
+        XCTAssertTrue(app.buttons["inboxMissing-2"].waitForExistence(timeout: 12))
+        sleep(1)
+        shot("playlist-other")
+    }
+
+    /// The queue's rows are pulled away the same way.
+    func test_queue_aSongPulledLeft_isTakenOut() {
+        app = XCUIApplication()
+        app.launchArguments = ["-silentAudio", "YES", "-AppleLanguages", "(en)", "-screen", "np-queue", "-queueDemo", "YES"]
+            + (env["INBOX_ARGS"]?.split(separator: " ").map(String.init) ?? [])
+        app.launch()
+        let queue = app.buttons["Queue"].firstMatch
+        XCTAssertTrue(queue.waitForExistence(timeout: 20))
+        let row = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Saltwater Hymn'")).firstMatch
+        if !row.waitForExistence(timeout: 2) { queue.tap() }
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        sleep(1)
+        shot("queue")
+        let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -row.frame.width * 0.6, dy: 0)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "it has left the queue")
+        shot("queue-after")
+    }
 }

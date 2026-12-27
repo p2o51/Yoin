@@ -1978,7 +1978,6 @@ struct SegmentChipRow<ID: Hashable>: View {
         }
     }
 
-
     var groups: [[ID]]
     /// The chips that are on, at most one per group.
     var selected: [ID]

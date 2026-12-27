@@ -197,7 +197,10 @@ final class InboxLeavings {
         let undo = InboxUndo(piece: piece, way: way, serial: serial)
         held = Held(undo: undo, back: back, settle: settle)
         self.undo = undo
+        // Leaving Yoin right after doesn't stop the time: what was asked for is still done.
+        let awake = UIApplication.shared.beginBackgroundTask(withName: "Inbox undo")
         clock = Task { [weak self] in
+            defer { UIApplication.shared.endBackgroundTask(awake) }
             guard let self else { return }
             do {
                 try await sleep(Self.time)

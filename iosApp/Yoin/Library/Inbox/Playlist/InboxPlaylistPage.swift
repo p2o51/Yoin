@@ -198,7 +198,11 @@ struct InboxPlaylistPage: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .topEdgeBlur(scheme.surface)
+        .background(alignment: .top) {
+            ProgressiveEdgeBlur(tint: scheme.surface, dense: true)
+                .padding(.bottom, -10)
+                .ignoresSafeArea(edges: .top)
+        }
     }
 
     private static func barIcon(_ name: String, _ scheme: CoverScheme) -> some View {

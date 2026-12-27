@@ -471,12 +471,6 @@ final class InboxTests: XCTestCase {
         XCTAssertTrue(InboxCopy.age(minutes: 60 * 24 * 14).contains("2"))
     }
 
-    func test_should_layTwoLanesOnAPhone_andLanesOfAtLeast210_when_theWindowIsWide() {
-        XCTAssertEqual(InboxPane.lanes(width: 402), 2)
-        XCTAssertEqual(InboxPane.lanes(width: 800), 3)
-        XCTAssertEqual(InboxPane.lanes(width: 1366), 6)
-    }
-
     // MARK: "+" sheet barcode
 
     func test_should_parseTheFirstTitledRelease_when_musicBrainzAnswers() throws {

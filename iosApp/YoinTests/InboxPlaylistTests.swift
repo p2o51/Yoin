@@ -379,6 +379,130 @@ final class InboxPlaylistTests: XCTestCase {
         XCTAssertEqual(match?.foundCount, 1)
     }
 
+    // MARK: Search again
+
+    func test_should_lookAgainOnlyForTheMissing_andKeepTheRest() async {
+        let store = makeStore()
+        let id = store.keepTextPlaylist(name: "List", artistLine: "", tracks: songs(6)).entryId
+        let account = InboxAccount(id: "p1", provider: "subsonic", name: "Server")
+        var asked: [Int] = []
+        var late = false
+        let matcher = makeMatcher(store, accounts: [account]) { position, _ in
+            asked.append(position)
+            if [1, 3, 4].contains(position), !late { return MatchDecisionNotFound.shared }
+            if position == 4 { return MatchDecisionNotFound.shared }
+            return MatchDecisionMatched(track: self.found("subsonic:t\(position)"), method: .search)
+        }
+        matcher.enqueue(id)
+        await settle()
+        store.setPlaylistTrack(id, profileId: "p1", provider: "subsonic", position: 3, nil)
+        asked = []
+        late = true
+        let done = await matcher.refresh(id, profileId: "p1")
+        XCTAssertTrue(done)
+        XCTAssertEqual(asked, [1, 4], "the found ones and the one taken out aren't looked for")
+        let match = store.playlistMatch(id, profileId: "p1")
+        XCTAssertEqual(match?.byPosition[1]?.trackId, "subsonic:t1")
+        XCTAssertEqual(match?.byPosition[3]?.status, .removed)
+        XCTAssertEqual(match?.byPosition[4]?.status, .notFound)
+        XCTAssertEqual(match?.checkedCount, 6)
+        XCTAssertFalse(matcher.pending.contains(id))
+    }
+
+    func test_should_sayItDidntGoThrough_whenSearchAgainCantReachTheAccount() async {
+        let store = makeStore()
+        let id = store.keepTextPlaylist(name: "List", artistLine: "", tracks: songs(3)).entryId
+        let account = InboxAccount(id: "p1", provider: "subsonic", name: "Server")
+        let matcher = makeMatcher(store, accounts: [account]) { _, _ in MatchDecisionNotFound.shared }
+        matcher.enqueue(id)
+        await settle()
+        matcher.resolve = { tracks, _, onResolved in
+            onResolved(TrackResolution(position: 0, source: tracks[0],
+                                       decision: MatchDecisionMatched(track: self.found("subsonic:t0"), method: .search)), nil)
+            throw RestoreInterrupted(message: "offline", left: 2)
+        }
+        let done = await matcher.refresh(id, profileId: "p1")
+        XCTAssertFalse(done)
+        let match = store.playlistMatch(id, profileId: "p1")
+        XCTAssertEqual(match?.foundCount, 1, "what was found before it stopped is kept")
+        XCTAssertEqual(match?.checkedCount, 3)
+        matcher.accounts = { [] }
+        let gone = await matcher.refresh(id, profileId: "p1")
+        XCTAssertFalse(gone)
+    }
+
+    func test_should_leaveTheSongsPastTheCap_untilNothingElseIsMissing() async {
+        let store = makeStore()
+        let id = store.keepTextPlaylist(name: "Long", artistLine: "", tracks: songs(5)).entryId
+        var missing: Set<Int> = [1]
+        let matcher = makeMatcher(store, accounts: [InboxAccount(id: "p1", provider: "subsonic", name: "S")]) { position, _ in
+            if missing.contains(position) { return MatchDecisionNotFound.shared }
+            return MatchDecisionMatched(track: self.found("subsonic:t\(position)"), method: .search)
+        }
+        matcher.autoCap = 3
+        matcher.enqueue(id)
+        await settle()
+        missing = []
+        _ = await matcher.refresh(id, profileId: "p1")
+        XCTAssertEqual(store.playlistMatch(id, profileId: "p1")?.checkedCount, 3)
+        XCTAssertEqual(store.playlistMatch(id, profileId: "p1")?.foundCount, 3)
+        _ = await matcher.refresh(id, profileId: "p1")
+        XCTAssertEqual(store.playlistMatch(id, profileId: "p1")?.checkedCount, 5)
+    }
+
+    // MARK: The page
+
+    private func page(_ statuses: [InboxPlaylistTrackMatch.Status?], checked: Int, active: InboxPlaylistProgress? = nil) -> InboxPlaylistPageUI {
+        let store = makeStore()
+        let id = store.keepTextPlaylist(name: "List", artistLine: "", tracks: songs(statuses.count)).entryId
+        let tracks = statuses.enumerated().compactMap { i, status in
+            status.map { InboxPlaylistTrackMatch(position: i, status: $0, trackId: $0 == .notFound || $0 == .removed ? nil : "subsonic:t\(i)",
+                                                 title: $0 == .notFound || $0 == .removed ? nil : "T\(i)") }
+        }
+        let match = InboxPlaylistMatch(profileId: "p1", provider: "subsonic", checkedCount: checked, totalTracks: statuses.count,
+                                       tracks: tracks, completed: checked == statuses.count, updatedAt: 0)
+        return InboxPlaylistPageUI(entry: store.entry(id)!, playlist: store.playlist(id)!, match: match, active: active)
+    }
+
+    func test_should_sortTheSongs_foundMissingAndUnsure() {
+        let page = page([.matched, .notFound, .uncertain, .removed, .picked, nil], checked: 5)
+        XCTAssertEqual(page.found.map(\.position), [0, 4])
+        XCTAssertEqual(page.missing.map(\.position), [1, 2])
+        XCTAssertNil(page.missing[0].candidate)
+        XCTAssertEqual(page.missing[1].candidate?.title, "T2", "the one it may be is offered")
+        XCTAssertEqual(page.remaining, 1)
+        XCTAssertTrue(page.refreshable)
+        XCTAssertEqual(page.strip, [1, 0, 0, 1, 0], "the one taken out has no mark")
+    }
+
+    func test_should_showTheListAsItCame_whileNothingIsKnown() {
+        let active = InboxPlaylistProgress(entryId: "e", profileId: "p1", profileName: "S", done: 1, total: 3)
+        let waiting = page([nil, nil, nil], checked: 0, active: active)
+        XCTAssertEqual(waiting.slabs(waits: true).map(\.title), ["Song 0", "Song 1", "Song 2"])
+        XCTAssertTrue(waiting.slabs(waits: false).isEmpty, "a share's own songs are listed above")
+        XCTAssertFalse(waiting.refreshable, "it is being looked for")
+        XCTAssertEqual(waiting.strip, [0.5, 0, 0])
+        XCTAssertFalse(page([.matched, .matched], checked: 2).refreshable)
+    }
+
+    func test_should_shareAMark_whenTheListIsLongerThanTheStrip() {
+        let marks = InboxPlaylistStrip.marks(300, width: 200)
+        XCTAssertLessThan(marks.count, 300)
+        XCTAssertEqual(marks.first?.lowerBound, 0)
+        XCTAssertEqual(marks.last?.upperBound, 300)
+        XCTAssertTrue(zip(marks, marks.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+        XCTAssertEqual(InboxPlaylistStrip.marks(3, width: 200).count, 3)
+        XCTAssertTrue(InboxPlaylistStrip.marks(0, width: 200).isEmpty)
+    }
+
+    func test_should_readAnAnswer_keptBeforeItHadACover() throws {
+        let old = #"{"position":2,"status":"matched","trackId":"subsonic:s1","title":"T","albumId":"al9"}"#
+        let match = try JSONDecoder().decode(InboxPlaylistTrackMatch.self, from: Data(old.utf8))
+        XCTAssertNil(match.artworkUrl)
+        XCTAssertNil(match.coverKey)
+        XCTAssertTrue(match.isPlayable)
+    }
+
     func test_should_carryTheSearchsAlbum_onAMatch() {
         let source = InboxPlaylistMatcher.source("e1", 4, InboxPlaylistTrack(title: "晴天", artists: ["周杰伦", "x"]))
         XCTAssertEqual(source.id, "inbox-shared:e1:4")
