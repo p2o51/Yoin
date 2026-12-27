@@ -334,6 +334,90 @@ void main() {
       expect(playlist.durationSec, 600);
     });
 
+    group('public playlists (Android AppleMusicPublicPlaylistsTest)', () {
+      const tracksPath = '/v1/catalog/jp/playlists/pl.city/tracks';
+      final id = MediaId(MediaId.providerAppleMusic, 'pl.city');
+      final playlist = fx.doc({
+        'data': [
+          {
+            'id': 'pl.city',
+            'type': 'playlists',
+            'attributes': {'name': 'City'},
+          },
+        ],
+      });
+      Map<String, Object?> song(String id, {bool artists = true}) => {
+        'id': id,
+        'type': 'songs',
+        'attributes': {'name': 'Song $id', 'url': 'https://music.apple.com/jp/album/a-b/678?i=$id'},
+        if (artists)
+          'relationships': {
+            'artists': {
+              'data': [
+                {'id': '55', 'type': 'artists'},
+              ],
+            },
+          },
+      };
+      List<String?> includes(_Server server) => [
+        for (final r in server.requests)
+          if (r.url.path == tracksPath) r.url.queryParameters['include'],
+      ];
+
+      test('should_neverAskForAlbums_andTakeThemFromTheSongsUrl_when_readingTheSongs', () async {
+        final server = _Server(_withStorefront({
+          '/v1/catalog/jp/playlists/pl.city': playlist,
+          tracksPath: (http.Request r) => _json(
+            r.url.queryParameters['offset'] == null
+                ? fx.doc({
+                    'data': [song('9')],
+                    'next': '$tracksPath?offset=100',
+                  })
+                : fx.doc({
+                    'data': [song('10')],
+                  }),
+          ),
+        }));
+
+        final read = await server.source().library.getPlaylist(id);
+
+        expect(read!.tracks.map((t) => t.id.rawId), ['9', '10']);
+        expect(read.tracks.map((t) => t.albumId?.rawId), ['678', '678']);
+        expect(read.tracks.map((t) => t.artistId?.rawId), ['55', '55']);
+        expect(includes(server), ['artists', 'artists']);
+      });
+
+      for (final status in [500, 504]) {
+        test('should_readTheBareSongs_when_appleRefusesTheirArtistsWith$status', () async {
+          final server = _Server(_withStorefront({
+            '/v1/catalog/jp/playlists/pl.city': playlist,
+            tracksPath: (http.Request r) => r.url.queryParameters.containsKey('include')
+                ? http.Response('', status)
+                : _json(fx.doc({
+                    'data': [song('9', artists: false), song('10', artists: false)],
+                  })),
+          }));
+
+          final read = await server.source().library.getPlaylist(id);
+
+          expect(read!.tracks.map((t) => t.id.rawId), ['9', '10']);
+          expect(read.tracks.map((t) => t.albumId?.rawId), ['678', '678']);
+          expect(read.tracks.map((t) => t.artistId), [null, null]);
+          expect(includes(server), ['artists', null]);
+        });
+      }
+
+      test('should_failWithoutAskingAgain_when_theRefusalIsNotTheIncludes', () async {
+        final server = _Server(_withStorefront({
+          '/v1/catalog/jp/playlists/pl.city': playlist,
+          tracksPath: http.Response('', 429),
+        }));
+
+        await expectLater(server.source().library.getPlaylist(id), throwsA(isA<Exception>()));
+        expect(includes(server).toSet(), {'artists'});
+      });
+    });
+
     test('should_failAsBefore_when_libraryOnlyPlaylistIsRefused', () async {
       final server = _Server({
         '/v1/me/library/playlists': fx.libraryPlaylists,

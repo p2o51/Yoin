@@ -425,6 +425,7 @@ const _libraryArtistsQuery = {'limit': '100', 'include': 'catalog'};
 const _libraryArtistQuery = {'include': 'catalog'};
 const _libraryAlbumQuery = {'include': 'artists,catalog'};
 const _libraryTracksQuery = {'include': 'catalog'};
+const _catalogPlaylistTracksQuery = {'include': 'artists'};
 const _librarySongQuery = {'include': 'catalog,albums,artists'};
 const _catalogSongQuery = {'include': 'albums,artists'};
 const _songRelationships = 'albums,artists';
@@ -783,15 +784,26 @@ final class _AppleMusicLibrary
     final resource = resources(await _s._page(path)).firstOrNull;
     final playlist = resource == null ? null : _s._listedPlaylist(resource);
     if (playlist == null) return null;
-    // Apple answers a personal mix's tracklist with a 500 or a 504 (after 5 s) when it asks for the songs' albums
-    // and artists, and serves the bare tracklist (Android main 2026-11-15).
-    final query = isLibraryId(id)
-        ? _libraryTracksQuery
-        : id.rawId.startsWith(personalMixPrefix)
-        ? const <String, String>{}
-        : const {'include': _songRelationships};
-    final tracks = _s._remember(songsFrom(await _s._all([...path, 'tracks'], query: query)));
+    final tracks = <Track>[];
+    for (final entry in await _playlistEntries(id, [...path, 'tracks'])) {
+      final song = songFrom(entry);
+      if (song == null) continue;
+      final track = _s._rememberOne(song);
+      final album = track.albumId == null ? albumInUrl(entry) : null;
+      tracks.add(album == null ? track : _inAlbum(track, album, null));
+    }
     return playlistWithTracks(playlist, await _s._regionalTracks(tracks));
+  }
+
+  /// A catalogue tracklist is asked for with its artists only: Apple answers
+  /// 500/504 when songs' albums are included as well, and each song's `url`
+  /// names its album. When the artists are refused too, and always for personal
+  /// mixes, it is read bare: rows without artist links, but never no playlist
+  /// (Android readEntries).
+  Future<List<AppleMusicJson>> _playlistEntries(MediaId id, List<String> path) {
+    if (isLibraryId(id)) return _s._all(path, query: _libraryTracksQuery);
+    if (id.rawId.startsWith(personalMixPrefix)) return _s._all(path);
+    return _s._all(path, query: _catalogPlaylistTracksQuery, fallback: const {});
   }
 
   /// One song (Android getTrack): a library song with its catalogue song,

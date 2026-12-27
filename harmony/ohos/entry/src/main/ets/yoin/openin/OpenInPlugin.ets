@@ -42,6 +42,11 @@ export const INBOX_PASTE_Y = 'yoinInboxPasteY';
 export const INBOX_PASTE_HEIGHT = 'yoinInboxPasteHeight';
 export const INBOX_PASTE_BACKGROUND = 'yoinInboxPasteBackground';
 export const INBOX_PASTE_FOREGROUND = 'yoinInboxPasteForeground';
+export const INBOX_PASTE_FONT_SIZE = 'yoinInboxPasteFontSize';
+export const INBOX_PASTE_FONT_WEIGHT = 'yoinInboxPasteFontWeight';
+export const INBOX_PASTE_ICON_SIZE = 'yoinInboxPasteIconSize';
+export const INBOX_PASTE_GAP = 'yoinInboxPasteGap';
+export const INBOX_PASTE_PADDING = 'yoinInboxPastePadding';
 
 /**
  * Open in Yoin on HarmonyOS (docs/open-in-yoin.md, harmony/docs/open-in-yoin.md):
@@ -209,6 +214,30 @@ export class OpenInHost {
     });
   }
 
+  /** The measures of Dart's pill, where it sent them: the button must not change size as it comes up over the pill. */
+  static setInboxPasteLook(call: MethodCall): void {
+    const fontSize: Any = call.argument('fontSize');
+    if (typeof fontSize === 'number') {
+      AppStorage.setOrCreate(INBOX_PASTE_FONT_SIZE, fontSize as number);
+    }
+    const fontWeight: Any = call.argument('fontWeight');
+    if (typeof fontWeight === 'number') {
+      AppStorage.setOrCreate(INBOX_PASTE_FONT_WEIGHT, fontWeight as number);
+    }
+    const iconSize: Any = call.argument('iconSize');
+    if (typeof iconSize === 'number') {
+      AppStorage.setOrCreate(INBOX_PASTE_ICON_SIZE, iconSize as number);
+    }
+    const gap: Any = call.argument('gap');
+    if (typeof gap === 'number') {
+      AppStorage.setOrCreate(INBOX_PASTE_GAP, gap as number);
+    }
+    const padding: Any = call.argument('padding');
+    if (typeof padding === 'number') {
+      AppStorage.setOrCreate(INBOX_PASTE_PADDING, padding as number);
+    }
+  }
+
   /** The Inbox drop area's PasteButton over Flutter at ([x], [y]) vp, [height] tall, in the pill's colours (ARGB). */
   static showInboxPaste(x: number, y: number, height: number, background: number, foreground: number): void {
     AppStorage.setOrCreate(INBOX_PASTE_X, x);
@@ -345,6 +374,7 @@ export default class YoinOpenInPlugin implements FlutterPlugin, MethodCallHandle
           result.error('bad_args', 'showInboxPaste needs x, y and height', null);
           return;
         }
+        OpenInHost.setInboxPasteLook(call);
         OpenInHost.showInboxPaste(x as number, y as number, height as number,
           typeof background === 'number' ? background as number : 0xFF000000,
           typeof foreground === 'number' ? foreground as number : 0xFFFFFFFF);

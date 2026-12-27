@@ -308,6 +308,10 @@ List<FocusLineState> focusReturnLines(List<FocusLineState> lines, double progres
   return [for (final l in lines) returning(l)];
 }
 
+/// Leaving a single column, the lines go up with the transport under them, by [rise].
+List<FocusLineState> focusRisenLines(List<FocusLineState> lines, double rise) =>
+    rise <= 0 ? lines : [for (final l in lines) l.copyWith(y: l.y - rise, yCenter: l.yCenter - rise, moving: true)];
+
 /// The ink's share of the lyrics on the way out: the list takes them only once the lines have landed on
 /// its rows.
 double focusReturnInkShare(double e) => sstep(0.15, 0.40, e);

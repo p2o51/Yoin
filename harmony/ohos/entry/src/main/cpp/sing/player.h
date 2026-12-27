@@ -74,7 +74,8 @@ public:
     void Pause();
     // `originMs`: as in PlayerSource; a seek of the listener's is its own.
     void Seek(int64_t ms, int64_t originMs);
-    void SetVolume(float volume) { output_.SetVolume(volume); }
+    // 0 silences the output itself too.
+    void SetVolume(float volume);
     void SetLevel(float gain, int ms, RampCurve curve, bool cutIn) { output_.SetLevel(gain, ms, curve, cutIn); }
     // ---- changing over with the normal player ----
     // `lineMs`: the place in the song (ms) that is heard from there, less the monotonic clock's ms. Starts there once
@@ -86,11 +87,16 @@ public:
     void Fade(float level, int ms) { output_.Fade(level, ms * (kRate / 1000)); }
     // Moves the song by some ms, unheard, over some seconds.
     void Shift(double ms);
+    // Moves it by up to half a second in some seven times that, as good as unheard; what is left of a Shift() too.
+    void Slide(double ms);
+    // It is where Shift() and Slide() sent it.
+    bool Settled() const { return output_.settled(); }
     // By how much the normal player, sent to `ms`, will name its place later than this one: kSkew answers.
     void AskSkew(int64_t ms);
     // Keeps LineMs() up to date.
     void Measure(bool on);
-    // This player's own line, in the terms of Join(); NAN while it isn't known.
+    // This player's own line, in the terms of Join(), as it will be once the song is where Shift() and Slide() sent it;
+    // NAN while it isn't known.
     double LineMs();
     int64_t PositionMs();
     int64_t DurationMs();
@@ -99,7 +105,7 @@ private:
     using Clock = std::chrono::steady_clock;
     enum class State { kOpening, kReady, kPlaying, kPaused, kCompleted, kFailed };
     struct Command {
-        enum class Kind { kPlay, kPause, kSeek, kInterrupt, kDeviceGone, kRendererError, kJoin, kMeasure } kind;
+        enum class Kind { kPlay, kPause, kSeek, kInterrupt, kDeviceGone, kRendererError, kJoin, kMeasure, kSilent } kind;
         int64_t a = 0;
         int64_t b = 0;
         double line = 0;
@@ -118,6 +124,7 @@ private:
     void CloseRenderer();
     // Stops the output where it is; what it still holds waits for the next start.
     void HaltRenderer();
+    void SilenceRenderer();
     int64_t HeardFrame();
     void UpdatePosition();
     void UpdateLine();
@@ -155,10 +162,10 @@ private:
     int64_t positionMs_ = 0;
     Clock::time_point positionAt_;
     bool positionMoves_ = false;
-    int seeksAhead_ = 0;
     bool poked_ = false;
     int64_t durationMs_ = 0;
-    double lineMs_;
+    ToldLine line_;
+    bool silent_ = false;
 
     // The player's thread's own.
     State state_ = State::kOpening;

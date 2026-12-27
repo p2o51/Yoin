@@ -36,10 +36,6 @@ abstract final class LyricsPaneMetrics {
   static const double screenPull = 0.4;
   static const double windowFadeTop = 16;
 
-  /// The window's (and focus's) bottom fade ends this far inside the
-  /// window, so no line is ever cut by the edge the transport sits on.
-  static const double windowFadeClear = 4;
-
   /// The title card's artist under its title (LyricRow secondary).
   static const double secondaryGap = 4;
 
@@ -87,14 +83,14 @@ double lyricsEndClampOffset({
 
 /// The lyric list's edge mask (LyricsDisplay `edgeFade(top, bottom)`) for a
 /// box [height] tall: opaque between the fades, transparent above [clearTop]
-/// (select mode's label band) and [clearBottom] above the bottom edge. The bottom fade eases out (alpha
-/// (1 − t)²), so a line straddling it dissolves instead of reading as cut.
+/// (select mode's label band). [eased]: each fade on Android's smoothstep stops
+/// (EdgeFade.kt easedMaskColors), so the line coming in over the transport is as
+/// clear as there and still ends without a cut.
 ({List<Color> colors, List<double> stops}) lyricsEdgeMask(
   double height, {
   required double fadeTop,
   required double fadeBottom,
-  double clearBottom = 0,
-  bool easeBottom = false,
+  bool eased = false,
   double clearTop = 0,
 }) {
   const clear = Color(0x00000000);
@@ -102,25 +98,27 @@ double lyricsEndClampOffset({
   if (height <= 0) return (colors: const [opaque, opaque], stops: const [0.0, 1.0]);
   final double band = (clearTop / height).clamp(0.0, 0.5);
   final double top = math.min(((clearTop + fadeTop) / height).clamp(band, 0.5 + band), 1.0);
-  final double end = (1 - clearBottom / height).clamp(0.5, 1.0);
-  final double fadeIn = math.min(top, end);
-  final double start = (end - fadeBottom / height).clamp(fadeIn, end);
-  final colors = <Color>[clear, if (band > 0) clear, opaque, opaque];
-  final stops = <double>[0, if (band > 0) band, fadeIn, start];
-  if (easeBottom) {
-    const steps = 4;
-    for (var i = 1; i < steps; i++) {
-      final t = i / steps;
-      colors.add(opaque.withValues(alpha: (1 - t) * (1 - t)));
-      stops.add(start + (end - start) * t);
-    }
-  }
-  colors.add(clear);
-  stops.add(end);
-  if (end < 1) {
-    colors.add(clear);
-    stops.add(1);
-  }
+  final double start = (1 - fadeBottom / height).clamp(top, 1.0);
+  final ramp = eased ? const [0.104, 0.352, 0.648, 0.896] : const <double>[];
+  final step = 1 / (ramp.length + 1);
+  final colors = <Color>[
+    clear,
+    if (band > 0) clear,
+    for (final a in ramp) opaque.withValues(alpha: a),
+    opaque,
+    opaque,
+    for (final a in ramp.reversed) opaque.withValues(alpha: a),
+    clear,
+  ];
+  final stops = <double>[
+    0,
+    if (band > 0) band,
+    for (var i = 1; i <= ramp.length; i++) band + (top - band) * step * i,
+    top,
+    start,
+    for (var i = 1; i <= ramp.length; i++) start + (1 - start) * step * i,
+    1,
+  ];
   return (colors: colors, stops: stops);
 }
 
@@ -136,7 +134,7 @@ double focusSeatOffset({
   required double viewport,
 }) {
   const pad = NowPlayingTokens.lyricsListPadding;
-  final bottomBand = NowPlayingTokens.lyricsFadeBottom + LyricsPaneMetrics.windowFadeClear;
+  const bottomBand = NowPlayingTokens.lyricsFadeBottom;
   final roomAbove = math.max(0.0, viewport - pad - currentHeight - bottomBand);
   final wanted = math.max(0.0, currentTop - aboveTop);
   return currentTop - pad - math.min(wanted, roomAbove);
@@ -346,20 +344,22 @@ class LyricsView extends StatelessWidget {
               ? AlignmentDirectional.centerStart
               : AlignmentDirectional.topStart,
           crossAxisAlignment: full ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-          child: _withKeys(ConstrainedBox(
-            // (the one-line row may be lower than a full line's touch height)
-            constraints: BoxConstraints(minHeight: oneLine ? 0 : 48),
-            child: Align(
-              alignment: full ? Alignment.center : AlignmentDirectional.centerStart,
-              widthFactor: 1,
-              heightFactor: 1,
-              child: Text(
-                strings.lyricsEmpty,
-                style: (full ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.bodyMedium)!
-                    .copyWith(color: colors.onSurfaceVariant),
+          child: _withKeys(
+            ConstrainedBox(
+              // (the one-line row may be lower than a full line's touch height)
+              constraints: BoxConstraints(minHeight: oneLine ? 0 : 48),
+              child: Align(
+                alignment: full ? Alignment.center : AlignmentDirectional.centerStart,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  strings.lyricsEmpty,
+                  style: (full ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.bodyMedium)!
+                      .copyWith(color: colors.onSurfaceVariant),
+                ),
               ),
             ),
-          )),
+          ),
         ),
       ),
       LyricsReady() => null,
@@ -888,9 +888,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     final position = _scroll.position;
     final to = _glide.value + _glideShift;
     // Rows folding under the glide can leave less list than it set out for.
-    _scroll.jumpTo(
-      _wave.isAnimating ? to.clamp(position.minScrollExtent, position.maxScrollExtent) : to,
-    );
+    _scroll.jumpTo(_wave.isAnimating ? to.clamp(position.minScrollExtent, position.maxScrollExtent) : to);
   }
 
   /// One-line window over synced lyrics: one line, seated in the middle.
@@ -923,7 +921,10 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     var fraction = ((screenH * LyricsPaneMetrics.screenPull - widget.windowTop - fade) / band).clamp(0.2, 0.5);
     fraction = (fraction * 50).round() / 50;
     final rowH = _rowHeight(row) ?? 0;
-    final rowTop = ((widget.seatAt?.call() ?? fade + band * fraction) - rowH / 2).clamp(fade, math.max(fade, fade + band - rowH));
+    final rowTop = ((widget.seatAt?.call() ?? fade + band * fraction) - rowH / 2).clamp(
+      fade,
+      math.max(fade, fade + band - rowH),
+    );
     // [top] is measured inside the list's top padding: a scroll offset of s
     // puts it at contentPad + top - s in the window (Android's scrollToItem
     // offset is from the content padding too), so the seat lands on [rowTop].
@@ -1212,7 +1213,6 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     ];
     final lines = <Widget>[for (var i = 0; i < rows.length; i++) row(i, rows[i])];
 
-
     final upNext = widget.upNext;
     final staged = _upNextShown && upNext != null;
 
@@ -1325,10 +1325,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         final current = hasHeader
             ? [
                 ...card,
-                if (status != null)
-                  _statusBox(statusHeight, status)
-                else
-                  _arriving(spaced(lines), statusHeight),
+                if (status != null) _statusBox(statusHeight, status) else _arriving(spaced(lines), statusHeight),
               ]
             : lines;
         Widget list = NotificationListener<ScrollNotification>(
@@ -1366,14 +1363,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
         list = Listener(onPointerSignal: _onPointerSignal, child: list);
         if (pullDown != null) list = PullDownHandoffListener(handoff: pullDown, child: list);
         Widget masked(double band) {
-          final mask = lyricsEdgeMask(
-            viewport,
-            fadeTop: fadeTop,
-            fadeBottom: fadeBottom,
-            clearBottom: full ? 0 : LyricsPaneMetrics.windowFadeClear,
-            easeBottom: !full,
-            clearTop: band,
-          );
+          final mask = lyricsEdgeMask(viewport, fadeTop: fadeTop, fadeBottom: fadeBottom, eased: !full, clearTop: band);
           return ShaderMask(
             blendMode: BlendMode.dstIn,
             shaderCallback: (rect) => LinearGradient(

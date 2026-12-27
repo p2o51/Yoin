@@ -61,6 +61,7 @@ FocusInkPlan focusColumnPlan({
     lyricsTop: insets.top + lyricsTop,
     lyricsBottom: insets.top + controlsTop,
     controls: at(columnLeft + pad, controlsTop, focus.stageWidth - 2 * pad, focus.controls),
+    controlsRise: controlsTop - (rest.topBar + rest.cover + rest.coverGap + rest.tabs + rest.tabGap + rest.lyrics),
     title: at(
       columnLeft - spread + pad,
       controlsTop + focus.controls,

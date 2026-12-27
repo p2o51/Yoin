@@ -32,6 +32,12 @@ struct Index {
   @StorageLink('yoinInboxPasteHeight') inboxPasteHeight: number = 48;
   @StorageLink('yoinInboxPasteBackground') inboxPasteBackground: number = 0xFF000000;
   @StorageLink('yoinInboxPasteForeground') inboxPasteForeground: number = 0xFFFFFFFF;
+  // The pill's own measures (vp, its text scaling included), so the button stands in exactly its size.
+  @StorageLink('yoinInboxPasteFontSize') inboxPasteFontSize: number = 14;
+  @StorageLink('yoinInboxPasteFontWeight') inboxPasteFontWeight: number = 500;
+  @StorageLink('yoinInboxPasteIconSize') inboxPasteIconSize: number = 18;
+  @StorageLink('yoinInboxPasteGap') inboxPasteGap: number = 8;
+  @StorageLink('yoinInboxPastePadding') inboxPastePadding: number = 16;
 
   private authOverlayTransition(): TransitionEffect {
     if (this.reducedMotion) {
@@ -74,6 +80,11 @@ struct Index {
           .backgroundColor(this.inboxPasteBackground)
           .fontColor(this.inboxPasteForeground)
           .iconColor(this.inboxPasteForeground)
+          .fontSize(`${this.inboxPasteFontSize}vp`)
+          .fontWeight(this.inboxPasteFontWeight)
+          .iconSize(this.inboxPasteIconSize)
+          .textIconSpace(this.inboxPasteGap)
+          .padding({ left: this.inboxPastePadding, right: this.inboxPastePadding })
           .onClick((event: ClickEvent, result: PasteButtonOnClickResult) => {
             OpenInHost.onInboxPasteClick(result)
           })

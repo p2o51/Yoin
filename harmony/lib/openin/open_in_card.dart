@@ -11,6 +11,7 @@ import '../data/openin/open_in_coordinator.dart';
 import '../data/openin/open_in_routing.dart';
 import '../nowplaying/haptics.dart';
 import '../settings/account_identity.dart';
+import '../shell/shell_state.dart' show navigatorContextFrom;
 import '../theme/tokens.dart';
 import '../ui/component/artwork_image.dart';
 import '../ui/component/expressive/expressive_split_button.dart';
@@ -102,30 +103,34 @@ class _OpenInCardState extends State<OpenInCard> {
   Widget build(BuildContext context) {
     final prompt = widget.prompt;
     return RisingCard(
+      // While the menu is open a tap on the card only closes it, as one beside it does.
       child: prompt == null
           ? null
-          : OpenInCardBody(
-              prompt: prompt,
-              menuOpen: _menuOpen,
-              onMenuOpenChange: _setMenuOpen,
-              onAccept: () {
-                YoinHaptics.confirm();
-                widget.onAccept();
-              },
-              onAcceptProfile: (id) {
-                YoinHaptics.confirm();
-                widget.onAcceptProfile(id);
-              },
-              onDismiss: () {
-                YoinHaptics.click();
-                widget.onDismiss();
-              },
-              onAddToInbox: widget.onAddToInbox == null || !openInCanAddToInbox(prompt)
-                  ? null
-                  : () {
-                      YoinHaptics.confirm();
-                      widget.onAddToInbox!(prompt);
-                    },
+          : IgnorePointer(
+              ignoring: _menuOpen,
+              child: OpenInCardBody(
+                prompt: prompt,
+                menuOpen: _menuOpen,
+                onMenuOpenChange: _setMenuOpen,
+                onAccept: () {
+                  YoinHaptics.confirm();
+                  widget.onAccept();
+                },
+                onAcceptProfile: (id) {
+                  YoinHaptics.confirm();
+                  widget.onAcceptProfile(id);
+                },
+                onDismiss: () {
+                  YoinHaptics.click();
+                  widget.onDismiss();
+                },
+                onAddToInbox: widget.onAddToInbox == null || !openInCanAddToInbox(prompt)
+                    ? null
+                    : () {
+                        YoinHaptics.confirm();
+                        widget.onAddToInbox!(prompt);
+                      },
+              ),
             ),
     );
   }
@@ -296,7 +301,13 @@ class _OpenSplitButton extends StatelessWidget {
 
   Future<void> _openMenu(BuildContext buttonContext) async {
     final strings = OpenInStrings.of(buttonContext);
-    final anchor = globalRectOf(buttonContext);
+    // Over the app the card stands above its Navigator, and the menu's route opens under the card: from the card's
+    // top, so none of it is hidden.
+    final navigator = navigatorContextFrom(menuContext);
+    if (navigator == null) return;
+    final button = globalRectOf(buttonContext);
+    final card = globalRectOf(menuContext);
+    final anchor = Rect.fromLTRB(button.left, card.top, button.right, card.bottom);
     YoinMenuItem<String> item(OpenInAccountChoice a, {String? heading}) => YoinMenuItem(
       value: a.profileId,
       label: a.displayName.trim().isEmpty ? strings.provider(a.provider) : a.displayName,
@@ -310,7 +321,7 @@ class _OpenSplitButton extends StatelessWidget {
     );
     onMenuOpenChange?.call(true);
     final picked = await showYoinDropdownMenu<String>(
-      context: menuContext,
+      context: navigator,
       anchor: anchor,
       items: [
         item(current, heading: strings.currentAccount),

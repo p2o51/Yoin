@@ -1125,7 +1125,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                     host: _ink,
                     hidden: () => _focusIdle.hidden,
                     onCoverTap: widget.controller.toggleFocus,
-                    onCoverMenu: () => _coverMenu(context, widget.controller, content.track),
+                    onCoverMenu: (context) => _coverMenu(context, widget.controller, content.track),
                     onLike: content.canFavorite ? () => _likeFromCover(content) : null,
                     onSeek: (ms) {
                       _signal.recordSeek();
@@ -1780,35 +1780,39 @@ class _Stage extends ConsumerWidget {
                     child: Transform.scale(scale: 0.96 + 0.04 * d, child: child),
                   );
                 },
-                child: _PagerSurface(
-                  page: page,
-                  swipe: expandedStage && !selecting,
-                  onDrag: onPageDrag,
-                  onDragEnd: onPageDragEnd,
-                  lyrics: LyricsSurfaceReporter(
-                    primary: lyricsPage && expandedStage,
-                    landingFromTop: NowPlayingEffectTokens.lyricsPageLandingFromTop,
-                    child: LyricsView(
-                      mode: LyricsListMode.full,
-                      showTranslation: state.showTranslation,
-                      lyrics: state.lyrics,
-                      songKey: state.songKey,
-                      clock: clock,
-                      onSeek: _lineSeek(context, vm),
-                      title: state.track.title,
-                      artist: state.track.artist,
-                      autoFollow: autoFollow,
-                      upNext: state.upNext,
-                      durationMs: state.durationMs,
-                      windowTop:
-                          windowTop +
-                          NowPlayingTokens.topBarNominal +
-                          NowPlayingTokens.coverGapMin +
-                          (oneLine ? 0 : NowPlayingTokens.expandedTabRow + NowPlayingTokens.expandedTabGap),
+                // Closed, it may stay in the tree until something rebuilds the stage: unseen, over the rating column.
+                child: IgnorePointer(
+                  ignoring: !expandedStage,
+                  child: _PagerSurface(
+                    page: page,
+                    swipe: expandedStage && !selecting,
+                    onDrag: onPageDrag,
+                    onDragEnd: onPageDragEnd,
+                    lyrics: LyricsSurfaceReporter(
+                      primary: lyricsPage && expandedStage,
+                      landingFromTop: NowPlayingEffectTokens.lyricsPageLandingFromTop,
+                      child: LyricsView(
+                        mode: LyricsListMode.full,
+                        showTranslation: state.showTranslation,
+                        lyrics: state.lyrics,
+                        songKey: state.songKey,
+                        clock: clock,
+                        onSeek: _lineSeek(context, vm),
+                        title: state.track.title,
+                        artist: state.track.artist,
+                        autoFollow: autoFollow,
+                        upNext: state.upNext,
+                        durationMs: state.durationMs,
+                        windowTop:
+                            windowTop +
+                            NowPlayingTokens.topBarNominal +
+                            NowPlayingTokens.coverGapMin +
+                            (oneLine ? 0 : NowPlayingTokens.expandedTabRow + NowPlayingTokens.expandedTabGap),
+                      ),
                     ),
+                    about: _AboutFullPage(controller: controller, track: track),
+                    note: NotePage(notes: notes, clock: clock),
                   ),
-                  about: _AboutFullPage(controller: controller, track: track),
-                  note: NotePage(notes: notes, clock: clock),
                 ),
               ),
             ),

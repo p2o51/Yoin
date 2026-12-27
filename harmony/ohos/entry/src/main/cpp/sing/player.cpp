@@ -45,7 +45,7 @@ Player::Player(PlayerSource source, OnEvent onEvent) : onEvent_(std::move(onEven
     seekMs_ = std::max<int64_t>(0, source_.startMs);
     positionMs_ = seekMs_;
     lastMs_ = seekMs_;
-    lineMs_ = joinLine_ = NAN;
+    joinLine_ = NAN;
     held_ = measuring_ = source_.held;
     if (held_) output_.Hold();
     feed_ = std::make_unique<Feed>(FrameOf(seekMs_), kAheadSeconds);
@@ -80,7 +80,7 @@ void Player::Post(Command command) {
     if (command.kind == Command::Kind::kSeek) {
         positionMs_ = command.a;
         positionMoves_ = false;
-        seeksAhead_++;
+        line_.Sent();
     }
     commands_.push_back(command);
     wake_.notify_all();
@@ -99,11 +99,35 @@ void Player::AskSkew(int64_t ms) {
 
 void Player::Join(double lineMs, int fadeMs) { Post({Command::Kind::kJoin, fadeMs, 0, lineMs}); }
 void Player::Measure(bool on) { Post({Command::Kind::kMeasure, on}); }
-void Player::Shift(double ms) { output_.Shift(static_cast<int>(std::lround(ms * kRate / 1000))); }
+
+void Player::SetVolume(float volume) {
+    output_.SetVolume(volume);
+    const bool silent = volume <= 0;
+    {
+        const std::lock_guard<std::mutex> lock(m_);
+        if (silent == silent_) return;
+        silent_ = silent;
+    }
+    Post({Command::Kind::kSilent});
+}
+
+void Player::Shift(double ms) {
+    const int frames = std::clamp(static_cast<int>(std::lround(ms * kRate / 1000)), -Shifter::kMaxShift, Shifter::kMaxShift);
+    const std::lock_guard<std::mutex> lock(m_);
+    output_.Shift(frames);
+    line_.Move(frames * 1000.0 / kRate);
+}
+
+void Player::Slide(double ms) {
+    const int frames = std::clamp(static_cast<int>(std::lround(ms * kRate / 1000)), -Slider::kMaxSlide, Slider::kMaxSlide);
+    const std::lock_guard<std::mutex> lock(m_);
+    output_.Slide(frames);
+    line_.Move(frames * 1000.0 / kRate);
+}
 
 double Player::LineMs() {
     const std::lock_guard<std::mutex> lock(m_);
-    return lineMs_;
+    return line_.ms();
 }
 
 int64_t Player::PositionMs() {
@@ -147,7 +171,7 @@ void Player::Control() {
             if (command.kind == Command::Kind::kSeek) {
                 {
                     const std::lock_guard<std::mutex> lock(m_);
-                    seeksAhead_--;
+                    line_.Taken();
                 }
                 // Only the last of several places asked for at once is gone to.
                 const bool overtaken = std::any_of(commands.begin() + static_cast<long>(i) + 1, commands.end(),
@@ -197,6 +221,9 @@ void Player::Do(const Command &command) {
             measuring_ = command.a != 0;
             meter_.Clear();
             UpdateLine();
+            break;
+        case Command::Kind::kSilent:
+            SilenceRenderer();
             break;
         case Command::Kind::kDeviceGone:
             Emit(PlayerEvent::kDeviceGone);
@@ -422,7 +449,7 @@ void Player::UpdatePosition() {
     }
     lastMs_ = std::max(lastMs_, ms);
     const std::lock_guard<std::mutex> lock(m_);
-    if (seeksAhead_ > 0) return;
+    if (line_.sent()) return;
     if (durationMs_ > 0) lastMs_ = std::min(lastMs_, durationMs_);
     positionMs_ = lastMs_;
     positionMoves_ = moves;
@@ -433,6 +460,8 @@ void Player::UpdatePosition() {
 // the line does too. Compared with what the system's mixer had taken of either, the two then agree within a millisecond.
 void Player::UpdateLine() {
     double line = NAN;
+    int64_t heardAt = 0;
+    int64_t madeAt = 0;
     if (measuring_ && rendererRuns_) {
         const int64_t asked = MonotonicNs();
         int64_t frame = 0;
@@ -451,14 +480,16 @@ void Player::UpdateLine() {
                 const int64_t heard = std::max<int64_t>(0, std::llround((*measured + asked / 1e6) * kRate / 1000));
                 const int64_t made = output_.MadeAt(std::min(heard, written));
                 if (made >= output_.takenAt() && !output_.starving()) {
-                    line = *measured +
-                        static_cast<double>(output_.SongFrameAt(made) - std::min(heard, written)) * 1000 / kRate;
+                    heardAt = std::min(heard, written);
+                    madeAt = made;
+                    line = *measured + static_cast<double>(output_.SongFrameAt(made) - heardAt) * 1000 / kRate;
                 }
             }
         }
     }
     const std::lock_guard<std::mutex> lock(m_);
-    lineMs_ = seeksAhead_ > 0 ? NAN : line;
+    // Under the lock: Shift() and Slide() add to it themselves, and nothing is to be counted twice, or not at all.
+    line_.Set(line + output_.ToMove(madeAt, heardAt) * 1000.0 / kRate);
 }
 
 void Player::FreeOldFeeds() {
@@ -506,10 +537,26 @@ bool Player::OpenRenderer() {
     heard_ = output_.written();
     const OH_AudioStream_Result r = OH_AudioStreamBuilder_GenerateRenderer(builder, &renderer_);
     OH_AudioStreamBuilder_Destroy(builder);
-    if (r == AUDIOSTREAM_SUCCESS && renderer_ != nullptr) return true;
+    if (r == AUDIOSTREAM_SUCCESS && renderer_ != nullptr) {
+        SilenceRenderer();
+        return true;
+    }
     SING_LOGW("no output: %{public}d", r);
     renderer_ = nullptr;
     return false;
+}
+
+// At volume 0 the samples are zeros already. The output is told too: so the system knows it for silent, as it does the
+// normal player.
+void Player::SilenceRenderer() {
+    if (renderer_ == nullptr) return;
+    bool silent;
+    {
+        const std::lock_guard<std::mutex> lock(m_);
+        silent = silent_;
+    }
+    const OH_AudioStream_Result r = OH_AudioRenderer_SetVolume(renderer_, silent ? 0.0f : 1.0f);
+    if (r != AUDIOSTREAM_SUCCESS) SING_LOGW("output volume not set: %{public}d", r);
 }
 
 void Player::CloseRenderer() {
