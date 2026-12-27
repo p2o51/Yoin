@@ -39,7 +39,10 @@ class PlexAccountClient internal constructor(
         )
     }
 
-    /** Plex's sign-in page for [pin], to open in a browser. [forwardUrl]: where Plex sends the user afterwards. */
+    /**
+     * Plex's sign-in page for [pin], to open in a browser. [forwardUrl]: the web address Plex sends the user to
+     * afterwards. An app's own scheme there makes Plex open its home page instead of the sign-in.
+     */
     fun authUrl(pin: PlexPin, forwardUrl: String?): String = "https://app.plex.tv/auth#?" + plexQuery(
         buildList {
             add("clientID" to identity.clientIdentifier)

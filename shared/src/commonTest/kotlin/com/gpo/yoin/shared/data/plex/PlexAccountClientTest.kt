@@ -74,7 +74,7 @@ class PlexAccountClientTest {
             "https://app.plex.tv/auth#?clientID=client-1&code=longcode&context%5Bdevice%5D%5Bproduct%5D=Yoin",
             account.authUrl(pin, null),
         )
-        assertTrue(account.authUrl(pin, "yoin://plex?a=b").endsWith("&forwardUrl=yoin%3A%2F%2Fplex%3Fa%3Db"))
+        assertTrue(account.authUrl(pin, "https://example.com/plex?a=b").endsWith("&forwardUrl=https%3A%2F%2Fexample.com%2Fplex%3Fa%3Db"))
     }
 
     @Test

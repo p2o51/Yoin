@@ -1,6 +1,9 @@
 package com.gpo.yoin.data.source.plex
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.profile.ProfileCredentials
 import com.gpo.yoin.data.source.plex.PlexSignIn.Problem
@@ -12,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -33,6 +37,9 @@ class PlexSignInTest {
     private var now = 1_000_000L
     private var existing: ProfileCredentials.Plex? = null
     private val pages = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    private var pageDone = 0
     private val saved = CopyOnWriteArrayList<ProfileCredentials.Plex>()
 
     @After
@@ -47,7 +54,7 @@ class PlexSignInTest {
         scope = scope,
         existing = { existing },
         openPage = { pages += it },
-        onPageDone = {},
+        onPageDone = { pageDone++ },
         save = { credentials, _ -> saved += credentials },
     )
 
@@ -66,6 +73,8 @@ class PlexSignInTest {
         assertTrue(pages.single(), pages.single().startsWith("https://app.plex.tv/auth#?"))
         assertTrue(pages.single().contains("pin-code"))
         assertFalse(pages.single().contains("token"))
+        // Plex refuses the whole sign-in for anything but a web address here.
+        assertTrue(pages.single().contains("forwardUrl=https%3A%2F%2F"))
         assertNull(pending.pin())
     }
 
@@ -83,6 +92,33 @@ class PlexSignInTest {
 
         signIn.settled()
         assertEquals(1, saved.size)
+    }
+
+    @Test
+    fun should_comeBackOverTheBrowser_when_plexSendsItThere() = runBlocking {
+        server.signedIn = false
+        pending.pageReturned()
+        val signIn = signIn()
+        signIn.start()
+        withTimeout(20_000) { while (pages.isEmpty() || server.asked("/api/v2/pins/77").isEmpty()) delay(10) }
+        assertEquals("a stray callback before the sign-in", 0, pageDone)
+
+        pending.pageReturned()
+
+        withTimeout(20_000) { while (pageDone == 0) delay(10) }
+        // Only plex.tv says who signed in.
+        assertEquals(State.InBrowser, signIn.state.value)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test
+    fun should_openTheCallback_when_theBrowserFollowsPlexsLink() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse(PLEX_CALLBACK)).addCategory(Intent.CATEGORY_BROWSABLE)
+
+        val opened = context.packageManager.queryIntentActivities(link, PackageManager.MATCH_DEFAULT_ONLY)
+
+        assertEquals(listOf(PlexCallbackActivity::class.java.name), opened.map { it.activityInfo.name })
     }
 
     @Test

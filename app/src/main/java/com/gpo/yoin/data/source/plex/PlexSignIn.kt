@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.gpo.yoin.data.profile.ProfileCredentials
+import com.gpo.yoin.shared.data.plex.PlexAccountClient
 import com.gpo.yoin.shared.data.plex.PlexClients
 import com.gpo.yoin.shared.data.plex.PlexErrorKind
 import com.gpo.yoin.shared.data.plex.PlexException
@@ -14,14 +15,18 @@ import com.gpo.yoin.shared.data.plex.PlexToken
 import com.gpo.yoin.shared.data.plex.PlexUser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
  * Signing in to Plex: a PIN, Plex's page in the browser, then the server and its music library, each asked about only
- * when there is more than one. The page doesn't call back; this asks plex.tv until the user is done there.
+ * when there is more than one. This asks plex.tv until the user is done there; the page only calls Yoin back.
  *
  * [existing]: the account being signed in to again. It must stay the same Plex user on the same server, or the ratings
  * and notes kept for one account would become another's; its library is kept while it is there.
@@ -32,7 +37,7 @@ class PlexSignIn(
     private val scope: CoroutineScope,
     private val existing: suspend () -> ProfileCredentials.Plex?,
     private val openPage: (url: String) -> Unit,
-    /** The user has signed in and is still looking at the browser. */
+    /** The user is done in the browser and may still be looking at it. */
     private val onPageDone: () -> Unit,
     /** Creates or updates the account. */
     private val save: suspend (credentials: ProfileCredentials.Plex, user: PlexUser) -> Unit,
@@ -50,10 +55,10 @@ class PlexSignIn(
         try {
             val pin = account.createPin()
             pending.start(pin)
-            val url = account.authUrl(pin, forwardUrl = null).also { page = it }
+            val url = account.authUrl(pin, PLEX_RETURN_PAGE).also { page = it }
             _state.value = State.InBrowser
             openPage(url)
-            signedIn(account.awaitToken(pin))
+            signedIn(account.tokenFromPage(pin))
         } finally {
             account.close()
         }
@@ -65,11 +70,24 @@ class PlexSignIn(
         launch(State.InBrowser) {
             val account = clients.account()
             try {
-                page = account.authUrl(pin, forwardUrl = null)
-                signedIn(account.awaitToken(pin))
+                page = account.authUrl(pin, PLEX_RETURN_PAGE)
+                signedIn(account.tokenFromPage(pin))
             } finally {
                 account.close()
             }
+        }
+    }
+
+    /**
+     * The page's end is told twice: Plex sends the browser to [PLEX_RETURN_PAGE], and plex.tv gives the token. Behind the
+     * browser Android keeps Yoin off the network, so the callback is what brings it back; the token alone is proof.
+     */
+    private suspend fun PlexAccountClient.tokenFromPage(pin: PlexPin): PlexToken = coroutineScope {
+        val returning = launch { pending.returned.collect { onPageDone() } }
+        try {
+            awaitToken(pin)
+        } finally {
+            returning.cancel()
         }
     }
 
@@ -224,10 +242,26 @@ class PlexSignIn(
     }
 }
 
+/**
+ * Where Plex's page sends the browser when the user is done, and where that page sends it on: [PlexCallbackActivity].
+ * Plex takes only a web address; given an app's own it opens its home page and never signs in. Neither carries anything.
+ */
+internal const val PLEX_RETURN_PAGE = "https://yoin.gojyuplus.com/plex"
+internal const val PLEX_CALLBACK = "yoin://auth/plex/callback"
+
 /** The PIN waiting for the browser, kept because the process can die behind it. It opens nothing without the sign-in. */
 class PlexPendingSignIn(context: Context, private val clock: () -> Long = System::currentTimeMillis) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _returned = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** The browser came back from Plex's page. */
+    val returned: SharedFlow<Unit> = _returned.asSharedFlow()
+
+    fun pageReturned() {
+        if (pin() != null) _returned.tryEmit(Unit)
+    }
 
     fun start(pin: PlexPin) = prefs.edit {
         putLong(KEY_ID, pin.id)
