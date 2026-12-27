@@ -19,6 +19,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.last
@@ -197,6 +198,45 @@ class LyricsRepositoryTest {
 
         assertEquals(YoinRepository.LyricsTranslationResult.ApiKeyMissing, result)
     }
+
+    @Test
+    fun should_askThePlexServerFirst_when_aPlexSongPlays() = runTest {
+        val song = MediaId.plex("server_1")
+        val own = Lyrics.Unsynced("the server's words", language = null)
+        every { source.id } returns MediaId.PROVIDER_PLEX
+        coEvery { lyricsCacheDao.get(any(), any()) } returns null
+        coEvery { source.metadata().getLyrics(song) } returns own
+        val repo = repository(publicLyrics)
+
+        val loaded = repo.getLoadedLyrics(song, "Low Tide", "The Lanterns")
+
+        assertEquals(own, loaded?.lyrics)
+        assertEquals(MediaId.PROVIDER_PLEX, loaded?.providerName)
+        assertEquals(own, repo.restoreOriginalLyrics(song, "Low Tide", "The Lanterns").getOrThrow().lyrics)
+    }
+
+    @Test
+    fun should_findPublicLyrics_when_thePlexServerHasNoneOrIsAway() = runTest {
+        val song = MediaId.plex("server_1")
+        every { source.id } returns MediaId.PROVIDER_PLEX
+        coEvery { lyricsCacheDao.get(any(), any()) } returns null
+        val repo = repository(publicLyrics)
+
+        coEvery { source.metadata().getLyrics(song) } returns null
+        assertEquals("Public", repo.getLoadedLyrics(song, "Low Tide", "The Lanterns")?.providerName)
+        coEvery { source.metadata().getLyrics(song) } throws IOException("away")
+        assertEquals("Public", repo.getLoadedLyrics(song, "Low Tide", "The Lanterns")?.providerName)
+    }
+
+    private val publicLyrics = LyricsProviderRegistry(
+        listOf(
+            FakeLyricProvider(
+                name = "Public",
+                matches = listOf(SongMatch("s1", "Low Tide", "The Lanterns")),
+                lrcById = mapOf("s1" to "[00:01.00]public words"),
+            ),
+        ),
+    )
 
     private class FakeLyricProvider(
         override val name: String,

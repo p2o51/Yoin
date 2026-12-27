@@ -2527,12 +2527,16 @@ internal const val ShellSectionSwapMs = 140
 private const val OPEN_IN_SOURCE_WAIT_MS = 10_000L
 
 /**
- * [queue] as a start hands it over: whole on Subsonic, whose player takes any
+ * [queue] as a start hands it over: whole on Subsonic and Plex, whose player takes any
  * length, else the [startWindowQueue] Spotify's `uris` start and MusicKit's
  * catalog request are held to. Library Songs used to cut Subsonic too.
  */
 private fun startQueueFor(provider: String, queue: List<Track>, startIndex: Int): PlayableQueue =
-    if (provider == MediaId.PROVIDER_SUBSONIC) PlayableQueue(queue, startIndex) else startWindowQueue(queue, startIndex)
+    if (provider == MediaId.PROVIDER_SUBSONIC || provider == MediaId.PROVIDER_PLEX) {
+        PlayableQueue(queue, startIndex)
+    } else {
+        startWindowQueue(queue, startIndex)
+    }
 
 internal fun canLaunchDetailFromShell(
     lifecycleState: Lifecycle.State,

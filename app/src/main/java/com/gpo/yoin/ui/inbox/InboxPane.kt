@@ -785,6 +785,7 @@ internal fun ageLabel(minutes: Int): String = when {
 internal fun providerGlyph(provider: String): ImageVector = when (provider) {
     MediaId.PROVIDER_SPOTIFY -> ProviderKind.SPOTIFY.serviceIdentity.glyph
     MediaId.PROVIDER_APPLE_MUSIC -> ProviderKind.APPLE_MUSIC.serviceIdentity.glyph
+    MediaId.PROVIDER_PLEX -> ProviderKind.PLEX.serviceIdentity.glyph
     else -> ProviderKind.SUBSONIC.serviceIdentity.glyph
 }
 

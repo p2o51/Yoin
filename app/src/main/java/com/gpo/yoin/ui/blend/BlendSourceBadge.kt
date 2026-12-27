@@ -36,6 +36,7 @@ internal fun providerGlyph(provider: String): ImageVector = when (provider) {
     MediaId.PROVIDER_APPLE_MUSIC -> ServiceMarks.AppleMusic
     MediaId.PROVIDER_SPOTIFY -> ServiceMarks.Spotify
     MediaId.PROVIDER_SUBSONIC -> YoinSymbols.Cloud
+    MediaId.PROVIDER_PLEX -> ServiceMarks.Plex
     else -> YoinSymbols.MusicNote
 }
 
@@ -44,6 +45,7 @@ internal fun providerLabel(provider: String): String = when (provider) {
     MediaId.PROVIDER_APPLE_MUSIC -> stringResource(R.string.blend_provider_apple_music)
     MediaId.PROVIDER_SUBSONIC -> stringResource(R.string.blend_provider_subsonic)
     MediaId.PROVIDER_SPOTIFY -> stringResource(R.string.blend_provider_spotify)
+    MediaId.PROVIDER_PLEX -> stringResource(R.string.settings_service_name_plex)
     else -> provider
 }
 
