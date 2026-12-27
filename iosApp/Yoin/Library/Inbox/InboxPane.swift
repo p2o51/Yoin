@@ -386,7 +386,7 @@ struct InboxPane: View {
             .foregroundStyle(scheme.onSurfaceVariant)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button { coordinator.unarchive(entry.id) } label: {
+            Button { withAnimation(Yoin.spatial) { coordinator.unarchive(entry.id) } } label: {
                 YoinIcon("undo", size: 24)
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .frame(width: 48, height: 48)
@@ -394,6 +394,7 @@ struct InboxPane: View {
             }
             .buttonStyle(PressScale())
             .accessibilityLabel(InboxCopy.unarchive)
+            .accessibilityIdentifier("inboxUnarchive-\(entry.id)")
         }
         .padding(.leading, 16)
         .padding(.trailing, 8)
