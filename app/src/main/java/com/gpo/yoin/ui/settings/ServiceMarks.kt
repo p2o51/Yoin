@@ -47,21 +47,37 @@ internal object ServiceMarks {
             fillStroke("M10 6.35 L18.5 4.45 L18.5 6.7 L10 8.6 Z")
         }
     }
+
+    /**
+     * Plex: a home server, two boxes with a light each. Not Plex's own mark: their trademark rules allow nothing like
+     * their chevron or a play symbol, nor their black, grey and orange.
+     */
+    val Plex: ImageVector by lazy {
+        mark("Plex") {
+            stroke("M6.25 4.25 H17.75 A2.5 2.5 0 0 1 20.25 6.75 V8.25 A2.5 2.5 0 0 1 17.75 10.75 H6.25 A2.5 2.5 0 0 1 3.75 8.25 V6.75 A2.5 2.5 0 0 1 6.25 4.25 Z")
+            stroke("M6.25 13.25 H17.75 A2.5 2.5 0 0 1 20.25 15.75 V17.25 A2.5 2.5 0 0 1 17.75 19.75 H6.25 A2.5 2.5 0 0 1 3.75 17.25 V15.75 A2.5 2.5 0 0 1 6.25 13.25 Z")
+            dot("M7.4 7.5 L7.4 7.5")
+            dot("M7.4 16.5 L7.4 16.5")
+        }
+    }
 }
 
 private class MarkScope(private val builder: ImageVector.Builder) {
     private val ink = SolidColor(Color.Black)
 
-    fun stroke(pathData: String) {
+    fun stroke(pathData: String, width: Float = YoinSymbolStrokeWidth) {
         builder.addPath(
             pathData = addPathNodes(pathData),
             fill = null,
             stroke = ink,
-            strokeLineWidth = YoinSymbolStrokeWidth,
+            strokeLineWidth = width,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
         )
     }
+
+    /** A round dot, 2 wide: a zero-length line, round-capped. */
+    fun dot(pathData: String) = stroke(pathData, width = 2f)
 
     fun fillStroke(pathData: String) {
         builder.addPath(
@@ -94,6 +110,7 @@ private fun ServiceMarksPreview() {
         Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Icon(ServiceMarks.Spotify, contentDescription = null, modifier = Modifier.size(48.dp))
             Icon(ServiceMarks.AppleMusic, contentDescription = null, modifier = Modifier.size(48.dp))
+            Icon(ServiceMarks.Plex, contentDescription = null, modifier = Modifier.size(48.dp))
         }
     }
 }
