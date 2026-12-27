@@ -30,6 +30,7 @@ internal data class ServiceIntro(
 internal val SetupService.intro: ServiceIntro
     get() = when (this) {
         SetupService.Subsonic -> SubsonicIntro
+        SetupService.Plex -> PlexIntro
         SetupService.Spotify -> SpotifyIntro
         SetupService.AppleMusic -> AppleMusicIntro
     }
@@ -60,6 +61,29 @@ private val SubsonicIntro = ServiceIntro(
         ),
     ),
     requirements = listOf(R.string.settings_intro_subsonic_need),
+)
+
+private val PlexIntro = ServiceIntro(
+    nameRes = R.string.settings_intro_plex_name,
+    taglineRes = R.string.settings_intro_plex_tagline,
+    highlights = listOf(
+        ServiceIntro.Highlight(
+            YoinSymbols.Equalizer,
+            R.string.settings_intro_plex_play_title,
+            R.string.settings_intro_plex_play_body,
+        ),
+        ServiceIntro.Highlight(
+            YoinSymbols.Star,
+            R.string.settings_intro_plex_ratings_title,
+            R.string.settings_intro_plex_ratings_body,
+        ),
+        ServiceIntro.Highlight(
+            YoinSymbols.Playlist,
+            R.string.settings_intro_plex_playlists_title,
+            R.string.settings_intro_plex_playlists_body,
+        ),
+    ),
+    requirements = listOf(R.string.settings_intro_plex_need),
 )
 
 private val SpotifyIntro = ServiceIntro(

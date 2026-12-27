@@ -55,10 +55,52 @@ sealed class ProfileCredentials {
     @SerialName("applemusic")
     data class AppleMusic(val endpoint: String, val musicUserToken: String) : ProfileCredentials()
 
+    /**
+     * A signed-in Plex account and the one server and music library this profile plays from. [server] is as plex.tv
+     * last listed it; its token and addresses change, and `PlexSession` writes the new ones back without a sign-in.
+     *
+     * @property revoked Set once plex.tv no longer takes [accountToken], or no longer lists the server for this
+     *   account; cleared by signing in again.
+     */
+    @Serializable
+    @SerialName("plex")
+    data class Plex(
+        val accountToken: String,
+        /** plex.tv's id of the user, which stays the same when the account is renamed. */
+        val userId: String,
+        val userName: String? = null,
+        val server: Server,
+        val libraryId: String,
+        val libraryTitle: String,
+        val revoked: Boolean = false,
+    ) : ProfileCredentials() {
+
+        @Serializable
+        data class Server(
+            /** The server's `machineIdentifier`. */
+            val id: String,
+            val name: String,
+            val owned: Boolean = true,
+            /** The server's own token, not the account's. */
+            val accessToken: String,
+            val connections: List<Connection> = emptyList(),
+        ) {
+            override fun toString(): String = "Server(id=$id, connections=${connections.size})"
+        }
+
+        /** [kind] is a :shared `PlexConnectionKind` name. */
+        @Serializable
+        data class Connection(val uri: String, val kind: String)
+
+        // No token in a log, however this gets there.
+        override fun toString(): String = "Plex(server=${server.id}, libraryId=$libraryId, revoked=$revoked)"
+    }
+
     val providerId: String
         get() = when (this) {
             is Subsonic -> MediaId.PROVIDER_SUBSONIC
             is Spotify -> MediaId.PROVIDER_SPOTIFY
             is AppleMusic -> MediaId.PROVIDER_APPLE_MUSIC
+            is Plex -> MediaId.PROVIDER_PLEX
         }
 }

@@ -131,6 +131,7 @@ internal fun FriendsScene(
 @StringRes
 private fun SetupService.pickLine(): Int = when (this) {
     SetupService.Subsonic -> R.string.landing_pick_subsonic
+    SetupService.Plex -> R.string.landing_pick_plex
     SetupService.Spotify -> R.string.landing_pick_spotify
     SetupService.AppleMusic -> R.string.landing_pick_apple
 }
@@ -252,6 +253,7 @@ internal fun AboutScene(picked: Set<SetupService>) {
                         service = service,
                         text = when (service) {
                             SetupService.Subsonic -> R.string.landing_need_subsonic
+                            SetupService.Plex -> R.string.landing_need_plex
                             SetupService.Spotify -> R.string.landing_need_spotify
                             SetupService.AppleMusic -> R.string.landing_need_apple
                         },

@@ -5,6 +5,8 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.repository.SubsonicException
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyAuthException
+import com.gpo.yoin.shared.data.plex.PlexErrorKind
+import com.gpo.yoin.shared.data.plex.PlexException
 import java.io.IOException
 import java.net.SocketTimeoutException
 import okhttp3.MediaType.Companion.toMediaType
@@ -127,5 +129,21 @@ class ProfileReconnectTest {
         assertFalse(IOException("offline").refusesCredentials())
         assertFalse(SocketTimeoutException("timeout").refusesCredentials())
         assertFalse(IllegalStateException("unexpected").refusesCredentials())
+    }
+
+    @Test
+    fun should_requireReconnectForPlex_when_plexTvEndedTheSignIn() {
+        val plex = ProfileCredentials.Plex(
+            accountToken = "a",
+            userId = "u",
+            userName = null,
+            server = ProfileCredentials.Plex.Server("s", "Attic", true, "t", emptyList()),
+            libraryId = "3",
+            libraryTitle = "Music",
+        )
+        assertFalse(plex.needsReconnect())
+        assertTrue(plex.copy(revoked = true).needsReconnect())
+        assertTrue(PlexException(PlexErrorKind.UNAUTHORIZED, "over", httpStatus = 401).refusesCredentials())
+        assertFalse(PlexException(PlexErrorKind.UNREACHABLE, "away").refusesCredentials())
     }
 }

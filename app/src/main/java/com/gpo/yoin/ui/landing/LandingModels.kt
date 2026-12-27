@@ -16,6 +16,7 @@ enum class LandingStep {
     Pick,
     About,
     Subsonic,
+    Plex,
 
     /** "Using Spotoolfy?" (docs/spotoolfy-migration.md §5): right before Spotify's connect step. */
     Spotoolfy,
@@ -35,6 +36,7 @@ enum class LandingStep {
     val service: SetupService?
         get() = when (this) {
             Subsonic -> SetupService.Subsonic
+            Plex -> SetupService.Plex
             Spotify -> SetupService.Spotify
             AppleMusic -> SetupService.AppleMusic
             else -> null
@@ -43,6 +45,7 @@ enum class LandingStep {
     companion object {
         fun connectStep(service: SetupService): LandingStep = when (service) {
             SetupService.Subsonic -> Subsonic
+            SetupService.Plex -> Plex
             SetupService.Spotify -> Spotify
             SetupService.AppleMusic -> AppleMusic
         }

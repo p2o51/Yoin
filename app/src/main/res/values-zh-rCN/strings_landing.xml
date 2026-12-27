@@ -5,6 +5,7 @@
     <string name="landing_pick_title">你平时用什么听歌？</string>
     <string name="landing_about_title">Yoin 负责这些，其余的与你的音乐服务有关。</string>
     <string name="landing_subsonic_title">你的服务器在哪里？</string>
+    <string name="landing_plex_title">Plex 会在它自己的页面上让你登录。</string>
     <string name="landing_spotify_title">Spotify 需要你申请一个应用 ID。</string>
     <string name="landing_spotify_body">我会一步一步带你弄好。</string>
     <string name="landing_apple_title">Apple Music 需要一个开发者令牌。</string>
@@ -22,6 +23,7 @@
     <string name="landing_back">返回</string>
 
     <string name="landing_pick_subsonic">Navidrome、Gonic 等其他服务器</string>
+    <string name="landing_pick_plex">你的 Plex Media Server</string>
     <string name="landing_pick_spotify">Premium 账号</string>
     <string name="landing_pick_apple">需要订阅</string>
 
@@ -35,6 +37,7 @@
     <string name="landing_dont_sell">出售音乐或订阅</string>
     <string name="landing_dont_host">托管或上传你的音频文件</string>
     <string name="landing_need_subsonic">一台兼容 Subsonic 的服务器</string>
+    <string name="landing_need_plex">Plex 账号与服务器</string>
     <string name="landing_need_spotify">Spotify Premium 与 Spotify 应用</string>
     <string name="landing_need_apple">Apple Music 订阅</string>
     <string name="landing_need_none">以上任意一项服务</string>

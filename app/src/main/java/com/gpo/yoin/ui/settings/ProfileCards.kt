@@ -60,8 +60,13 @@ internal fun Profile.toProfileCard(
     } else {
         null
     }
-    val subtitle = subsonic?.let {
-        runCatching { URI(it.serverUrl).host }.getOrNull()?.takeIf { host -> host.isNotBlank() }
+    // Plex: its server's name says where.
+    val subtitle = if (provider == ProviderKind.PLEX) {
+        (credentials as? ProfileCredentials.Plex)?.server?.name?.takeIf { it.isNotBlank() }
+    } else {
+        subsonic?.let {
+            runCatching { URI(it.serverUrl).host }.getOrNull()?.takeIf { host -> host.isNotBlank() }
+        }
     }
     val title = subsonic?.username?.takeIf { it.isNotBlank() } ?: displayName
     // Subsonic post-restore recovery: the row's there, its secret isn't
@@ -90,6 +95,7 @@ internal fun Profile.toProfileCard(
             credentials.needsReconnect() -> "Reconnect"
             else -> null
         }
+        ProviderKind.PLEX -> if (credentials.needsReconnect()) "Reconnect" else null
         ProviderKind.SUBSONIC -> when {
             needsCredentialsReentry -> "Credentials missing"
             else -> null
@@ -105,7 +111,7 @@ internal fun Profile.toProfileCard(
         title = title,
         avatarShape = avatarShape,
         unavailableReason = unavailableReason,
-        requiresReconnect = provider == ProviderKind.SPOTIFY &&
+        requiresReconnect = (provider == ProviderKind.SPOTIFY || provider == ProviderKind.PLEX) &&
             unavailableReason == "Reconnect",
         requiresCredentialsReentry = needsCredentialsReentry,
     )

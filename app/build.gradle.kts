@@ -59,6 +59,10 @@ val shazamKitAar: File? = file("libs")
 // to try the Inbox's listening states on a device without the AAR or a token. Never in release builds.
 val fakeRecognizer = providers.gradleProperty("yoinFakeRecognizer").orNull == "true"
 
+// -PyoinPlexTv=http://127.0.0.1:32499: debug builds ask this address instead of plex.tv, to try a Plex account on a
+// device against a made-up server (adb reverse brings the port there). Never in release builds.
+val fakePlexTv = providers.gradleProperty("yoinPlexTv").orNull.orEmpty()
+
 if (releaseTaskRequested && !hasReleaseKeystore) {
     throw GradleException(
         "Release signing requires ${releaseKeystorePropertiesFile.path}. " +
@@ -100,6 +104,7 @@ android {
         buildConfigField("boolean", "NANO_TEST", "false")
         buildConfigField("boolean", "SING_BUNDLED_MODELS", singBundledModels.toString())
         buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "false")
+        buildConfigField("String", "PLEX_TV", "\"\"")
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
@@ -143,6 +148,7 @@ android {
                 buildConfigField("boolean", "NANO_TEST", "true")
                 manifestPlaceholders["appLabel"] = "Yoin Nano"
             }
+            buildConfigField("String", "PLEX_TV", "\"$fakePlexTv\"")
             if (fakeRecognizer) buildConfigField("boolean", "FAKE_SONG_RECOGNIZER", "true")
         }
         release {

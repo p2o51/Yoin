@@ -140,6 +140,8 @@
     <string name="cmp_error_ssl">安全连接失败。请检查服务器地址。</string>
     <string name="cmp_error_spotify_busy">Spotify 当前繁忙。请稍后再试。</string>
     <string name="cmp_error_spotify_reconnect">Spotify 授权已过期。请在设置中重新连接。</string>
+    <string name="cmp_error_plex_reconnect">Plex 授权已过期。请在设置中重新连接。</string>
+    <string name="cmp_error_plex_insecure">Plex 服务器还没有安全地址，请稍后重试。</string>
     <string name="cmp_error_apple_reconnect">Apple Music 授权已过期。请在设置中重新连接。</string>
     <string name="cmp_error_apple_token">Apple Music 拒绝了开发者令牌。请检查令牌服务。</string>
     <string name="cmp_error_apple_denied">Apple Music 拒绝了这次请求。请稍后再试。</string>

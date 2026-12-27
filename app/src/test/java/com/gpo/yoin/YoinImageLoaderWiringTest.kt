@@ -13,10 +13,18 @@ import com.gpo.yoin.data.remote.ServerCredentials
 import com.gpo.yoin.data.remote.SubsonicApiFactory
 import com.gpo.yoin.data.remote.SubsonicAuth
 import com.gpo.yoin.data.remote.SubsonicCacheKey
+import com.gpo.yoin.data.source.plex.PlexSessions
+import com.gpo.yoin.data.source.plex.PlexUrls
+import com.gpo.yoin.testutil.FakePlexServer
 import com.gpo.yoin.testutil.pngBytes
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
@@ -83,6 +91,31 @@ class YoinImageLoaderWiringTest {
         assertEquals(1, server.requestCount)
         // Stored under the key that leaves the signature out.
         assertEquals(SubsonicCacheKey.of(subsonicCover(salt = "aaaa1111")), next.diskCacheKey)
+    }
+
+    @Test
+    fun should_keepAPlexCoverUnderANameWithoutItsToken_when_loaded() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        FakePlexServer().use { plex ->
+            val picture = Buffer().write(pngBytes()).snapshot()
+            plex.instead = { seen ->
+                MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(picture))
+                    .takeIf { seen.path == "/photo/:/transcode" }
+            }
+            val sessions = PlexSessions(plex.http, scope, { plex.credentials() }, { _, _ -> }, {})
+            val plexLoader = buildYoinImageLoader(context) { sessions.imageCalls(OkHttpClient()) }
+            val cover = PlexUrls.cover("p1", FakePlexServer.SERVER_ID, "/library/metadata/265/thumb/1", 300)!!
+
+            val first = plexLoader.execute(load(cover)) as SuccessResult
+            val next = plexLoader.execute(load(cover)) as SuccessResult
+
+            assertEquals(DataSource.NETWORK, first.dataSource)
+            assertEquals(DataSource.DISK, next.dataSource)
+            assertEquals(PlexUrls.coverCacheKey(cover), next.diskCacheKey)
+            assertEquals("server-token-1", plex.asked("/photo/:/transcode").single().token)
+            plexLoader.shutdown()
+        }
+        scope.cancel()
     }
 
     @Test

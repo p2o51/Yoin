@@ -158,6 +158,8 @@
     <string name="cmp_error_ssl">Secure connection failed. Check the server address.</string>
     <string name="cmp_error_spotify_busy">Spotify is busy right now. Try again in a moment.</string>
     <string name="cmp_error_spotify_reconnect">Spotify access expired. Reconnect in Settings.</string>
+    <string name="cmp_error_plex_reconnect">Plex access expired. Reconnect in Settings.</string>
+    <string name="cmp_error_plex_insecure">The Plex server has no secure address yet. Try again later.</string>
     <string name="cmp_error_apple_reconnect">Apple Music access expired. Reconnect in Settings.</string>
     <string name="cmp_error_apple_token">Apple Music rejected the developer token. Check the token service.</string>
     <string name="cmp_error_apple_denied">Apple Music refused this request. Try again later.</string>

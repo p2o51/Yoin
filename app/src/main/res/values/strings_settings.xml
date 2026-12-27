@@ -2,6 +2,7 @@
 <resources>
     <!-- Service names. Brands stay literal. -->
     <string name="settings_service_name_subsonic" translatable="false">Subsonic</string>
+    <string name="settings_service_name_plex" translatable="false">Plex</string>
     <string name="settings_service_name_spotify" translatable="false">Spotify</string>
     <string name="settings_service_name_apple" translatable="false">Apple Music</string>
     <string name="settings_service_name_local">Files on this device</string>
@@ -9,6 +10,7 @@
 
     <!-- Feature catalog: names and summaries -->
     <string name="settings_feature_name_subsonic" translatable="false">Subsonic</string>
+    <string name="settings_feature_name_plex" translatable="false">Plex</string>
     <string name="settings_feature_name_spotify" translatable="false">Spotify</string>
     <string name="settings_feature_name_apple" translatable="false">Apple Music</string>
     <string name="settings_feature_name_local">Local files</string>
@@ -39,6 +41,7 @@
     <string name="settings_storage_cache_short">%1$s cache</string>
     <string name="settings_storage_playback_cache_summary">Playback cache %1$s</string>
     <string name="settings_account_scope_subsonic">Quality and downloads</string>
+    <string name="settings_account_scope_plex">Streaming quality</string>
     <string name="settings_account_scope_lyra">Library and sources</string>
     <string name="settings_account_scope_apple">Song and artist names</string>
     <string name="settings_account_scope_spotify">Connection and devices</string>
@@ -79,6 +82,7 @@
     <string name="settings_spotify_app_sign_in">Sign in to Spotify app</string>
     <string name="settings_add_sheet_title">Add an account</string>
     <string name="settings_provider_subsonic_summary">Navidrome, Airsonic and other servers</string>
+    <string name="settings_provider_plex_summary">Music from your Plex Media Server</string>
     <string name="settings_provider_spotify_summary">Your Spotify library</string>
     <string name="settings_provider_apple_summary">Your Apple Music library and catalog</string>
     <string name="settings_provider_badge_preview">Preview</string>
@@ -106,6 +110,7 @@
     <string name="settings_about_tips">Tips</string>
     <string name="settings_about_licenses">Open source licenses</string>
     <string name="settings_licenses_intro">Yoin is built with these fonts and open source libraries. Thanks to everyone who made them. Tap one to read its license.</string>
+    <string name="settings_trademark_plex">Plex is a trademark of Plex, Inc.</string>
     <string name="settings_tips_read_count">%1$d of %2$d read</string>
     <string name="settings_tips_all_read">All read</string>
     <string name="settings_tips_mark_all_unread">Mark all as unread</string>
@@ -148,6 +153,16 @@
     <string name="settings_intro_subsonic_cast_title">Cast and cache</string>
     <string name="settings_intro_subsonic_cast_body">Cast to speakers and cache recent plays</string>
     <string name="settings_intro_subsonic_need">Server address, username, password</string>
+    
+    <string name="settings_intro_plex_name" translatable="false">Plex</string>
+    <string name="settings_intro_plex_tagline">Music from your Plex Media Server</string>
+    <string name="settings_intro_plex_play_title">Playback</string>
+    <string name="settings_intro_plex_play_body">Stream directly from your server</string>
+    <string name="settings_intro_plex_ratings_title">Ratings and play counts</string>
+    <string name="settings_intro_plex_ratings_body">Synced with your server</string>
+    <string name="settings_intro_plex_playlists_title">Playlists</string>
+    <string name="settings_intro_plex_playlists_body">Browse and play your playlists</string>
+    <string name="settings_intro_plex_need">A Plex account and a server</string>
 
     <string name="settings_intro_spotify_name" translatable="false">Spotify</string>
     <string name="settings_intro_spotify_tagline">Your Spotify library, played through the Spotify app</string>
@@ -220,6 +235,22 @@
     <string name="settings_setup_client_help">Create an app at developer.spotify.com and register these redirect URIs:</string>
     <string name="settings_setup_client_placeholder">32-character ID</string>
     <string name="settings_setup_client_save">Save</string>
+    
+    <!-- Plex sign-in -->
+    <string name="settings_plex_sign_in">Sign in to Plex</string>
+    <string name="settings_plex_waiting">Finish signing in on Plex\'s page</string>
+    <string name="settings_plex_open_again">Open page again</string>
+    <string name="settings_plex_cancel">Cancel</string>
+    <string name="settings_plex_connected">Connected</string>
+    <string name="settings_plex_pick_server">Choose a server</string>
+    <string name="settings_plex_shared_server">Shared with you</string>
+    <string name="settings_plex_pick_library">Choose a music library</string>
+    <string name="settings_plex_expired">The sign-in timed out. Try again.</string>
+    <string name="settings_plex_other_account">This is a different Plex account. Add it as a new account.</string>
+    <string name="settings_plex_no_server">This Plex account has no server</string>
+    <string name="settings_plex_server_gone">%1$s is no longer on this Plex account</string>
+    <string name="settings_plex_no_music">%1$s has no music library</string>
+    <string name="settings_plex_no_browser">Install a browser to sign in</string>
 
     <!-- Apple Music validation -->
     <string name="settings_apple_endpoint_label">Developer token service</string>

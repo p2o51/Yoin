@@ -157,13 +157,38 @@ object ServiceFeatureCatalog {
             Capability.PLAYLIST_SAVE,
         ),
     )
+
+    /**
+     * No favorites: Plex has no hearts, only ratings, which every service has here. Playlists are read-only, and
+     * downloads, Sing, Blend and playing on other devices aren't there yet (YOI-175).
+     */
+    val plex = ServiceFeatures(
+        id = MediaId.PROVIDER_PLEX,
+        nameRes = R.string.settings_feature_name_plex,
+        songsFromNewestAlbums = true,
+        // An item's addedAt.
+        albumsHaveLibraryDates = true,
+        playlistsHaveLibraryDates = true,
+        // The server sorts by titleSort, "Beatles" for "The Beatles".
+        sortIgnoresArticles = true,
+        hasDevices = false,
+        integrated = true,
+        capabilities = setOf(
+            Capability.SEARCH,
+            Capability.RANDOM_SONGS,
+            Capability.PLAYLISTS_READ,
+            Capability.LYRICS,
+            Capability.STREAM_QUALITY,
+            Capability.PLAY_REPORTING,
+        ),
+    )
     val local = ServiceFeatures(
         id = MediaId.PROVIDER_LOCAL,
         nameRes = R.string.settings_feature_name_local,
         integrated = false,
         capabilities = emptySet(),
     )
-    val entries = listOf(subsonic, spotify, appleMusic, local)
+    val entries = listOf(subsonic, spotify, appleMusic, plex, local)
 
     fun forProvider(id: String?): ServiceFeatures = entries.firstOrNull { it.id == id }
         ?: ServiceFeatures(

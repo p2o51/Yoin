@@ -36,6 +36,7 @@ import com.gpo.yoin.data.openin.OpenInCoordinator
 import com.gpo.yoin.data.openin.OpenInSettingsStore
 import com.gpo.yoin.data.profile.AppleMusicNameRegionStore
 import com.gpo.yoin.data.profile.ProfileAvatarStore
+import com.gpo.yoin.data.profile.ProfileCredentials
 import com.gpo.yoin.data.profile.ProfileCredentialsCodec
 import com.gpo.yoin.data.profile.ProfileCredentialsStore
 import com.gpo.yoin.data.profile.ProfileManager
@@ -48,6 +49,8 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.source.plex.PlexPendingSignIn
+import com.gpo.yoin.data.source.plex.PlexSessions
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.sync.CloudSyncManager
@@ -95,6 +98,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
@@ -413,6 +417,7 @@ class AppContainer(private val context: Context) {
             subsonicBaseHttpClientProvider = { subsonicBaseHttpClient },
             appleMusicNameRegion = { profileId -> appleMusicNameRegionStore.get(profileId) },
             appleMusicTokens = { endpoint -> appleMusicDeveloperTokens.forEndpoint(endpoint) },
+            plexSessions = { plexSessions },
             onSwitchPrepare = {
                 // Tear down the current playback session — its stream URLs
                 // are scoped to the outgoing profile.
@@ -429,6 +434,7 @@ class AppContainer(private val context: Context) {
                 // The developer token doesn't outlive a removed account; one still in use costs another fetch.
                 // Not awaited: it waits for a fetch in flight.
                 applicationScope.launch { appleMusicDeveloperTokens.yoin.clear() }
+                plexSessions.close(profileId)
                 homeLayoutStore.clearLayout(profileId)
                 homeSnapshotStore.delete(profileId)
                 libraryOpenStore.clear(profileId)
@@ -441,6 +447,21 @@ class AppContainer(private val context: Context) {
                 database.inboxDao().deleteMatchesOfProfile(profileId)
             },
         ).also(startupCoordinator::runProfileStartupMigrations)
+    }
+
+    val plexPendingSignIn: PlexPendingSignIn by lazy { PlexPendingSignIn(context) }
+
+    /** The Plex accounts' ways to their servers: library reads, the player and the pictures share them. */
+    val plexSessions: PlexSessions by lazy {
+        PlexSessions(
+            http = networkGraph.plexHttpClients,
+            scope = applicationScope,
+            credentialsOf = { profileId ->
+                withContext(Dispatchers.IO) { profileManager.credentialsFor(profileId) as? ProfileCredentials.Plex }
+            },
+            onRenewed = { profileId, credentials -> profileManager.persistCredentialsSilently(profileId, credentials) },
+            onSignedOut = { profileId -> profileManager.markPlexProfileRevoked(profileId) },
+        )
     }
 
     /** Optional Google Drive sync (docs/cloud-sync.md). Constructing it does no I/O. */

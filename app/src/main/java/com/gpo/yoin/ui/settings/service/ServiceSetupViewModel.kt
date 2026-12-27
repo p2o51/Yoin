@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.SpotifyConfig
 import com.gpo.yoin.data.profile.ProfileCredentials
 import com.gpo.yoin.data.profile.ProfileLimitReachedException
@@ -14,8 +15,11 @@ import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.data.profile.SpotifyProviderStatus
 import com.gpo.yoin.data.profile.needsReconnect
 import com.gpo.yoin.data.repository.SubsonicException
+import com.gpo.yoin.data.source.plex.PlexSignIn
 import com.gpo.yoin.data.source.spotify.SpotifyOAuthResult
 import com.gpo.yoin.data.source.subsonic.SubsonicMusicSource
+import com.gpo.yoin.shared.data.plex.PlexException
+import com.gpo.yoin.shared.data.plex.PlexUser
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.settings.assignAvatarShapes
 import com.gpo.yoin.util.runSuspendCatching
@@ -90,12 +94,41 @@ class ServiceSetupViewModel(
         )
     }.flowOn(ioDispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, SpotifySetupState())
 
+    /** Only a Plex page signs in: anywhere else the pieces it takes aren't made. */
+    private val plexSignIn: PlexSignIn? = if (request.service != SetupService.Plex) {
+        null
+    } else {
+        PlexSignIn(
+            clients = container.plexSessions.http.clients,
+            pending = container.plexPendingSignIn,
+            scope = viewModelScope,
+            existing = { withContext(ioDispatcher) { existingPlexCredentials(profileManager.profiles.first()) } },
+            openPage = { url -> _events.tryEmit(ServiceSetupEvent.OpenPlexPage(url)) },
+            onPageDone = { _events.tryEmit(ServiceSetupEvent.PlexPageDone) },
+            save = ::savePlexProfile,
+        )
+    }
+
+    private val plexState: StateFlow<PlexSetupState> = if (plexSignIn == null) {
+        MutableStateFlow(PlexSetupState())
+    } else {
+        combine(
+            plexSignIn.state,
+            // The revision: a sign-in can end while the row stays as it is.
+            combine(profileManager.profiles, profileManager.credentialsRevision) { profiles, _ ->
+                profiles.any { it.id == request.profileId } && existingPlexCredentials(profiles).needsReconnect()
+            }.flowOn(ioDispatcher),
+            ::PlexSetupState,
+        ).stateIn(viewModelScope, SharingStarted.Eagerly, PlexSetupState())
+    }
+
     val uiState: StateFlow<ServiceSetupUiState> = combine(
         subsonicForm,
         spotifyState,
+        plexState,
         existingProfileName,
         combine(profileManager.profiles, container.profileAvatarStore.urls, ::Pair),
-    ) { form, spotify, name, (profiles, avatarUrls) ->
+    ) { form, spotify, plex, name, (profiles, avatarUrls) ->
         val existing = request.profileId?.let { id -> profiles.firstOrNull { it.id == id } }
         ServiceSetupUiState(
             service = request.service,
@@ -111,7 +144,8 @@ class ServiceSetupViewModel(
                     detail = if (subsonic) {
                         runCatching { URI(form.initialUrl).host }.getOrNull()?.takeIf { it.isNotBlank() }
                     } else {
-                        null
+                        // A Plex account's server, as its card in Settings said it.
+                        request.face?.detail
                     },
                     avatarShape = assignAvatarShapes(profiles.map { it.id to it.createdAt })[profile.id] ?: 0,
                     photoUrl = avatarUrls[profile.id],
@@ -121,6 +155,7 @@ class ServiceSetupViewModel(
             canAddProfile = request.profileId != null || profiles.size < ProfileManager.MAX_PROFILES,
             subsonic = form,
             spotify = spotify,
+            plex = plex,
         )
     }.stateIn(
         viewModelScope,
@@ -138,6 +173,7 @@ class ServiceSetupViewModel(
 
     init {
         request.profileId?.let(::loadExistingProfile)
+        plexSignIn?.resume()
     }
 
     private fun loadExistingProfile(profileId: String) {
@@ -318,6 +354,58 @@ class ServiceSetupViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun startPlexSignIn() = plexSignIn?.start() ?: Unit
+
+    fun openPlexPageAgain() = plexSignIn?.openAgain() ?: Unit
+
+    fun cancelPlexSignIn() = plexSignIn?.cancel() ?: Unit
+
+    fun pickPlexServer(id: String) = plexSignIn?.pickServer(id) ?: Unit
+
+    fun pickPlexLibrary(id: String) = plexSignIn?.pickLibrary(id) ?: Unit
+
+    override fun onCleared() {
+        // The page is gone for good, not just its process: nobody waits for this sign-in any more.
+        cancelPlexSignIn()
+    }
+
+    private fun existingPlexCredentials(profiles: List<Profile>): ProfileCredentials.Plex? =
+        profiles.firstOrNull { it.id == request.profileId }
+            ?.let(profileManager::decodeCredentials) as? ProfileCredentials.Plex
+
+    private suspend fun savePlexProfile(credentials: ProfileCredentials.Plex, user: PlexUser) {
+        val name = credentials.userName?.takeIf { it.isNotBlank() } ?: credentials.server.name
+        try {
+            val editingId = request.profileId
+            if (editingId == null) {
+                val created = profileManager.create(
+                    displayName = name,
+                    credentials = credentials,
+                )
+                container.profileAvatarStore.put(created.id, user.thumb)
+                finishWithNewProfile(created.id)
+            } else {
+                val wasActive = profileManager.activeProfileId.value == editingId
+                val existing = profileManager.profiles.first().firstOrNull { it.id == editingId }
+                if (wasActive) container.playbackManager.disconnectForProfileChange()
+                profileManager.update(editingId, existing?.displayName ?: name, credentials)
+                container.profileAvatarStore.put(editingId, user.thumb)
+                if (wasActive) container.notifyMusicConfigurationChanged()
+                _events.tryEmit(ServiceSetupEvent.Done(activateProfileId = null))
+            }
+        } catch (limit: ProfileLimitReachedException) {
+            _events.tryEmit(
+                ServiceSetupEvent.ShowError(UiText.Res(R.string.settings_setup_account_limit, listOf(limit.limit))),
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (plex: PlexException) {
+            throw plex
+        } catch (e: Exception) {
+            _events.tryEmit(ServiceSetupEvent.ShowError(UiText.Res(R.string.settings_setup_save_failed)))
         }
     }
 

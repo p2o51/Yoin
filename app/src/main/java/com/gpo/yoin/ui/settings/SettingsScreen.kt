@@ -1236,6 +1236,11 @@ private fun AddAccountSheet(
                 onClick = { pick(SetupService.Subsonic) },
             )
             ServiceChoiceRow(
+                identity = ProviderKind.PLEX.serviceIdentity,
+                summary = stringResource(R.string.settings_provider_plex_summary),
+                onClick = { pick(SetupService.Plex) },
+            )
+            ServiceChoiceRow(
                 identity = ProviderKind.SPOTIFY.serviceIdentity,
                 summary = stringResource(R.string.settings_provider_spotify_summary),
                 onClick = { pick(SetupService.Spotify) },
