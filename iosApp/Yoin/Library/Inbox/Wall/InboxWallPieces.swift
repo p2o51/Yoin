@@ -341,8 +341,10 @@ struct InboxSeekingShape: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var size: Glide
-    @State private var step = 0
-    @State private var began = Date.now
+    @State private var step = Self.beat
+    /// All of them turn together: one flying in is the one that stands there.
+    private static let began = Date.now
+    private static var beat: Int { Int(-began.timeIntervalSinceNow * 1_000 * LaunchConfig.animationSpeed / every) }
 
     static let shapes: [MaterialOutline] = [.cookie12, .cookie4, .clover4, .cookie9, .circle]
     /// Every step a turn into the next shape, on Material's own spring for it.
@@ -359,7 +361,7 @@ struct InboxSeekingShape: View {
         Group {
             if shown || size.running || size.value > 0.002 {
                 TimelineView(.animation(paused: !shown || reduceMotion)) { time in
-                    let spin = reduceMotion ? 0 : time.date.timeIntervalSince(began) / 4.666 * 360 * LaunchConfig.animationSpeed
+                    let spin = reduceMotion ? 0 : time.date.timeIntervalSince(Self.began) / 4.666 * 360 * LaunchConfig.animationSpeed
                     MaterialOutlineShape(outline: Self.shapes[step % Self.shapes.count], turned: .degrees(Double(step) * 90))
                         .fill(color)
                         .rotationEffect(.degrees(spin))
@@ -368,9 +370,10 @@ struct InboxSeekingShape: View {
                 .task(id: shown) {
                     guard shown, !reduceMotion else { return }
                     while !Task.isCancelled {
-                        await GlideClock.shared.beat(Self.every)
+                        let gone = -Self.began.timeIntervalSinceNow * 1_000 * LaunchConfig.animationSpeed
+                        await GlideClock.shared.beat(Double(Self.beat + 1) * Self.every - gone + 1)
                         if Task.isCancelled { return }
-                        withAnimation(Self.spring.speed(LaunchConfig.animationSpeed)) { step += 1 }
+                        withAnimation(Self.spring.speed(LaunchConfig.animationSpeed)) { step = Self.beat }
                     }
                 }
             } else {

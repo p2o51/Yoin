@@ -20,7 +20,6 @@ enum InboxPlaylistCopy {
     static var play: String { String(localized: "inbox.playlist.play", defaultValue: "Play") }
     static var playAll: String { String(localized: "inbox.playlist.play_all", defaultValue: "Play all") }
     static var save: String { String(localized: "inbox.playlist.save", defaultValue: "Save playlist") }
-    static var view: String { String(localized: "inbox.playlist.view", defaultValue: "View playlist") }
     static func saved(account: String, title: String, count: Int) -> String {
         String(format: NSLocalizedString("inbox.playlist.saved %1$@ %2$@ %3$lld", value: "Saved \"%2$@\" on %1$@ (%3$lld songs)",
                                          comment: ""), account, title, count)
@@ -33,18 +32,11 @@ enum InboxPlaylistCopy {
         String(format: NSLocalizedString("inbox.playlist.continue_match %lld", value: "Match remaining %lld songs",
                                          comment: ""), n)
     }
-    static func matchedSection(_ n: Int) -> String {
-        String(format: NSLocalizedString("inbox.playlist.matched_section %lld", value: "Matched (%lld)", comment: ""), n)
-    }
-    static func unmatchedSection(_ n: Int) -> String {
-        String(format: NSLocalizedString("inbox.playlist.unmatched_section %lld", value: "Not found (%lld)", comment: ""), n)
-    }
     static var replace: String { String(localized: "inbox.playlist.replace", defaultValue: "Replace") }
     static var remove: String { String(localized: "inbox.playlist.remove", defaultValue: "Remove") }
     static var searchTitle: String { String(localized: "inbox.playlist.search_title", defaultValue: "Replace song") }
     static var searchHint: String { String(localized: "inbox.playlist.search_hint", defaultValue: "Search songs or artists") }
     static var searchEmpty: String { String(localized: "inbox.playlist.search_empty", defaultValue: "No matching songs") }
-    static var pickedTag: String { String(localized: "inbox.playlist.picked_tag", defaultValue: "Replaced") }
     static var unreadable: String {
         String(localized: "inbox.playlist.unreadable", defaultValue: "Couldn't read this playlist's songs right now")
     }

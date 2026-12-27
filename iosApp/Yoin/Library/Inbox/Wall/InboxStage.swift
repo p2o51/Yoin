@@ -37,9 +37,12 @@ final class InboxStage {
     var pieces: [String: InboxPiece] = [:]
     @ObservationIgnored var cardActions: InboxCardActions?
 
-    /// True for a piece whose picture is still on its way from the add panel: its place is kept free until
-    /// [land] says it is there. The add button's part sets it.
+    /// True for a piece whose picture is still on its way from the add panel: its place is kept free until it is there.
     @ObservationIgnored var landing: ((InboxWallNode) -> Bool)?
+    /// How far the page is scrolled down its wall.
+    @ObservationIgnored var scrolled: () -> CGFloat = { 0 }
+    /// The page is on its way to its top for a landing: the flight makes for the place as it will be there.
+    @ObservationIgnored private var rising = false
 
     static let inboxShelf = "inbox"
 
@@ -79,6 +82,56 @@ final class InboxStage {
             if let f = shelves[key]?.frame { return CGPoint(x: f.midX, y: f.midY) }
         }
         return CGPoint(x: pageFrame.midX, y: -pageFrame.width / 8)
+    }
+
+    // MARK: What the add panel sends
+
+    /// This wall is where the panel's finds land.
+    func takeLandings(_ awaits: @escaping (String) -> Bool) {
+        landing = { awaits($0.entryId) }
+        InboxLandings.shared.place = { [weak self] in self?.landingPlace($0) }
+        InboxLandings.shared.piece = { [weak self] id in self.flatMap { $0.wall[id]?.piece ?? $0.pieces[id] } }
+        InboxLandings.shared.arrived = { [weak self] id, met in
+            guard let self, let node = wall[id], node.awaited || node.grown.target < 1 else { return }
+            node.arrive(met: met, springs)
+        }
+    }
+
+    private func landingPlace(_ id: String) -> InboxLandings.Place? {
+        guard let node = wall[id] else { return nil }
+        var seen = place(node)
+        if node.piece.seeking {
+            // The shape that stands in for a cover turns in the square's middle.
+            let square = square(node)
+            seen.center = CGPoint(x: square.midX, y: square.midY)
+        }
+        if rising {
+            let left = scrolled()
+            if left < 0.5 { rising = false }
+            seen.center.y += left
+        }
+        return .init(rect: CGRect(x: seen.center.x - seen.width / 2, y: seen.center.y - seen.width / 2, width: seen.width, height: seen.width),
+                     lean: Double(seen.lean))
+    }
+
+    /// [id] is on its way here (nil: nothing is). Its place is on top; the page goes there ([toTop]).
+    func expect(_ id: String?, awaits: @escaping (String) -> Bool, toTop: () -> Void) {
+        // What nothing brings any more is simply there.
+        for node in wall.awaited where !awaits(node.entryId) { node.arrive(met: false, springs) }
+        guard let id, awaits(id) else { return }
+        // Let go of a moment ago, and added again.
+        wall.gone.remove(id)
+        if scrolled() > 0.5 {
+            rising = true
+            toTop()
+        }
+        // Here already: it draws in, and comes back from the panel at the front.
+        if let node = wall[id], !node.awaited, node.flight == nil {
+            Task {
+                await node.grown.run(0, springs.close)
+                if awaits(id) { node.awaited = true } else if node.grown.target < 1 { node.grow(springs) }
+            }
+        }
     }
 
     // MARK: Flights

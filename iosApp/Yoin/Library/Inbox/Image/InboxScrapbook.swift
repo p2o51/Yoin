@@ -1,7 +1,6 @@
 import ImageIO
 import PhotosUI
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// One day of the wall: [key] its first moment (local), [rows] newest first.
 struct InboxDay: Identifiable, Hashable {
@@ -192,26 +191,5 @@ private struct InboxPhotoPicker: ViewModifier {
 extension View {
     func inboxPhotoPicker(isPresented: Binding<Bool>, onPicked: @escaping ([Data]) -> Void) -> some View {
         modifier(InboxPhotoPicker(isPresented: isPresented, onPicked: onPicked))
-    }
-}
-
-/// The pictures on the clipboard, as their bytes (read only on 粘贴's tap: iOS asks the listener then).
-enum InboxClipboard {
-    @MainActor
-    static func images(_ board: UIPasteboard = .general) -> [Data] {
-        guard board.hasImages else { return [] }
-        let types: [UTType] = [.png, .jpeg, .heic, .heif, .gif, .webP, .tiff, .bmp]
-        var out: [Data] = []
-        for i in 0..<board.numberOfItems {
-            let set = IndexSet(integer: i)
-            for type in types {
-                if let data = board.data(forPasteboardType: type.identifier, inItemSet: set)?.first as? Data, !data.isEmpty {
-                    out.append(data)
-                    break
-                }
-            }
-        }
-        if out.isEmpty { out = (board.images ?? []).compactMap { $0.jpegData(compressionQuality: 0.92) } }
-        return out
     }
 }

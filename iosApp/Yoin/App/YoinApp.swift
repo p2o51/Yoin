@@ -121,6 +121,8 @@ struct RootView: View {
         .overlay { AccountFanLayer().environment(model).environment(\.glassFlavor, model.glassFlavor) }
         // The header avatar's short tap: the account card (Home/AccountSwitcherCard.swift).
         .overlay { AccountSwitcherLayer().environment(model).font(.gsf(17)) }
+        // Library's floating button grown into its panel: adding to the Inbox, a new playlist (Library/AddPanel/).
+        .overlay { AddPanelLayer().environment(model).font(.gsf(17)) }
         .background(GlassLabGestureInstaller())
         // Where a touch went down: the song sheet pops over from it on iPad (Theme/AnchoredPopover.swift).
         .background(LastTouchInstaller())

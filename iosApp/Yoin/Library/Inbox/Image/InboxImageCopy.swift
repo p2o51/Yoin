@@ -7,12 +7,6 @@ enum InboxImageCopy {
     static var filter: String { String(localized: "library.part.images", defaultValue: "Pictures") }
     static var picked: String { String(localized: "inbox.source.picked", defaultValue: "From your photos") }
     static var pasted: String { String(localized: "inbox.source.pasted", defaultValue: "Pasted") }
-    static var dropTitle: String { String(localized: "inbox.drop.title", defaultValue: "Drop anything in here") }
-    static var dropBody: String { String(localized: "inbox.drop.body", defaultValue: "Screenshots, photos, links and songs you hear. Song names in a screenshot are found for you.") }
-    static var dropPaste: String { String(localized: "inbox.drop.paste", defaultValue: "Paste") }
-    static var dropPick: String { String(localized: "inbox.drop.pick", defaultValue: "Pick pictures") }
-    static var dropListen: String { String(localized: "inbox.drop.listen", defaultValue: "Identify song") }
-    static var dropMore: String { String(localized: "inbox.drop.more", defaultValue: "More ways") }
     static var dropKeptFailed: String { String(localized: "inbox.drop.kept_failed", defaultValue: "Couldn't keep that picture.") }
     static var today: String { String(localized: "inbox.day.today", defaultValue: "Today") }
     static var yesterday: String { String(localized: "inbox.day.yesterday", defaultValue: "Yesterday") }
@@ -74,9 +68,6 @@ enum InboxImageCopy {
     static var pickEmpty: String { String(localized: "inbox.bigbang.empty", defaultValue: "No words read in this picture.") }
     static func screenshotFrom(_ app: String) -> String {
         String(format: NSLocalizedString("inbox.image.screenshot_from %@", value: "%@ screenshot", comment: ""), app)
-    }
-    static func moreSongs(_ n: Int) -> String {
-        String(format: NSLocalizedString("inbox.image.more_songs %lld", value: "+%lld", comment: ""), n)
     }
     static func inAccount(_ account: String) -> String {
         String(format: NSLocalizedString("inbox.image.in_account %@", value: "In %@", comment: ""), account)

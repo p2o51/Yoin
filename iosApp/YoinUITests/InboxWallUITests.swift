@@ -199,7 +199,7 @@ final class InboxWallUITests: XCTestCase {
     func test_empty_isOneDrawing_withTheAddButton() {
         launch("empty")
         XCTAssertTrue(app.descendants(matching: .any)["inboxEmpty"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["inboxAdd"].exists)
+        XCTAssertTrue(app.buttons["add-panel-button"].exists)
         shot("empty")
     }
 

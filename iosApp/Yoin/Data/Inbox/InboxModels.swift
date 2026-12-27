@@ -56,6 +56,12 @@ enum InboxOrigin: String, Codable, Sendable, CaseIterable {
     case picked
     /// Pasted from the clipboard in the Inbox itself (an image copied, YOI-97).
     case pasted
+    /// A photo taken in the add panel (YOI-182, Android `camera`): kept as a picture unless a code in it named what it
+    /// is. A build before it reads the token as Searched.
+    case camera
+    /// Typed into the add panel's field (YOI-182, Android `typed`): words that were no link and no song list, a song
+    /// found for them. A build before it reads the token as Searched.
+    case typed
 
     /// A token this build doesn't know (one a later build wrote) reads as Searched, as Android's `fromToken` does,
     /// so one new way in never makes the whole Inbox unreadable.

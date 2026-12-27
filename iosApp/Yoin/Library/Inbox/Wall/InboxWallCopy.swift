@@ -6,7 +6,6 @@ enum InboxWallCopy {
     static var deleted: String { String(localized: "inbox.deleted", defaultValue: "Deleted") }
     static var again: String { String(localized: "inbox.match.again", defaultValue: "Search again") }
     static var none: String { String(localized: "inbox.match.none", defaultValue: "Not found") }
-    static var add: String { String(localized: "inbox.add_fab", defaultValue: "Add") }
     static var close: String { String(localized: "inbox.card.close", defaultValue: "Close") }
 }
 

@@ -42,8 +42,8 @@ struct WidgetPlaybackIntent: AudioPlaybackIntent {
     }
 }
 
-/// The Inbox widget's keys (Android InboxWidget, #530): open Yoin on Library › Inbox and its "+" sheet's way in —
-/// paste the link on the clipboard, identify a song, scan an album's barcode. Runs in the app (openAppWhenRun), so a
+/// The Inbox widget's keys (Android InboxWidget, #530): open Yoin on Library › Inbox and its add panel at that
+/// way's place: the camera, 听歌识曲, the field. Runs in the app (openAppWhenRun), so a
 /// small widget's three keys each work. Compiled into both targets.
 struct OpenInboxIntent: AppIntent {
     static let title: LocalizedStringResource = "Inbox"

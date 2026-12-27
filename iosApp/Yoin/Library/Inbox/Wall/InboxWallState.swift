@@ -191,6 +191,20 @@ final class InboxWallNode: Identifiable {
         grown.go(1, springs.place)
         shape.go(1, springs.quick)
     }
+
+    /// Here now: whole at once where the panel's flight brought it ([met]), growing in where nothing did.
+    func arrive(met: Bool, _ springs: InboxSprings) {
+        guard met else {
+            awaited = false
+            return grow(springs)
+        }
+        snap(slot)
+        grown.snap(1)
+        shape.snap(1)
+        words.snap(0)
+        awaited = false
+        words.go(1, springs.place)
+    }
 }
 
 /// The Inbox's wall: the pieces, where they are and what moves them. Pieces follow the plan ([take]) on the place
@@ -223,6 +237,9 @@ final class InboxWallState {
     @ObservationIgnored private var footless = true
 
     subscript(id: String) -> InboxWallNode? { nodes[id] }
+
+    /// Pieces whose place is kept free for what the add panel sends.
+    var awaited: [InboxWallNode] { nodes.values.filter(\.awaited) }
 
     /// [id] next appears from [seen] instead of growing in its place.
     func comesFrom(_ id: String, _ seen: InboxSeen) { origins[id] = seen }

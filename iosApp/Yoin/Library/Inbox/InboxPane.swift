@@ -38,6 +38,7 @@ struct InboxPane: View {
     private var coordinator: InboxCoordinator { .shared }
     private var matcher: InboxPlaylistMatcher { .shared }
     private var leavings: InboxLeavings { .shared }
+    private var adding: InboxAddModel { .shared }
 
     private var rows: [InboxRowUI] {
         InboxRowUI.rows(store.items, accounts: coordinator.accounts(), activeId: coordinator.activeId(),
@@ -112,7 +113,13 @@ struct InboxPane: View {
         }
         .frame(minHeight: max(0, height), alignment: .top)
         .onChange(of: all, initial: true) { old, now in follow(old, now) }
+        .onChange(of: Coming(entry: adding.landing?.entryId, landed: adding.landing?.landed == true, leaving: adding.leaving)) {
+            expect()
+        }
+        // An audio file just added opens (Android: its row's own page).
+        .onChange(of: adding.reveal, initial: true) { _, id in if let id { reveal(id) } }
         .onAppear {
+            stage.takeLandings { InboxAddModel.shared.awaits($0) }
             stage.cardActions = InboxCardActions(
                 play: play,
                 playOn: { id, profileId in play(id, on: profileId) },
@@ -172,6 +179,31 @@ struct InboxPane: View {
         stage.pieces = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         if let open = stage.open, stage.pieces[open.entryId] == nil { stage.close(open, away: true) }
         if let first = now.first, !old.isEmpty, !old.contains(where: { $0.id == first.id }) { onScroll(.newOnTop) }
+    }
+
+    /// What is on its way from the add panel.
+    private struct Coming: Equatable {
+        var entry: String?
+        var landed: Bool
+        var leaving: Bool
+    }
+
+    private func expect() {
+        let landing = adding.landing.flatMap { $0.landed ? nil : $0 }
+        // Of another kind than the one picked, it would land nowhere.
+        if let landing, let kind = LibraryMemory.shared.inboxKind, kind != landing.hit.kind { LibraryMemory.shared.inboxKind = nil }
+        stage.expect(landing?.entryId, awaits: { InboxAddModel.shared.awaits($0) }) { onScroll(.top) }
+    }
+
+    /// Opens [id] once it stands on the wall.
+    private func reveal(_ id: String) {
+        adding.revealed()
+        Task {
+            for _ in 0..<40 {
+                if let node = stage.wall[id], node.live, stage.there { return open(node) }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 
     #if DEBUG
@@ -483,6 +515,8 @@ struct InboxPane: View {
 enum InboxScroll: Equatable {
     /// This many points further down.
     case by(CGFloat)
+    /// To its top, wherever it is.
+    case top
     /// A piece has come in on top: up to it, when the page is near enough.
     case newOnTop
 }
