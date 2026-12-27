@@ -35,8 +35,8 @@ object YoinAboutLinks {
             YoinAboutLink(
                 WHO_SAMPLED,
                 "WhoSampled",
-                // It lists Chinese, Japanese and Korean artists under Latin names, so 「晴天 周杰伦」 finds nothing
-                // where 「晴天」 does.
+                // It lists most Chinese, Japanese and Korean artists under Latin names, so the title alone. Chinese
+                // songs are found, though not every one is there (51 tried 「晴天」, 2026-12-27).
                 "https://www.whosampled.com/search/?q=" +
                     encode(listOfNotNull(name, by?.takeUnless { it.any(::isEastAsian) }).joinToString(" ")),
             ),

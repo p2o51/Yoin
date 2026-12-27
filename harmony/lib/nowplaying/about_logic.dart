@@ -503,7 +503,7 @@ List<AboutLink> aboutLinks(String title, String? artist, String language) {
   // app's language.
   final chineseSong = _han.hasMatch(name) && !_kanaOrHangul.hasMatch('$name${by ?? ''}');
   final wiki = chineseApp || chineseSong ? 'zh' : 'en';
-  // WhoSampled lists Chinese, Japanese and Korean artists under Latin names: with one, the title alone.
+  // WhoSampled lists most Chinese, Japanese and Korean artists under Latin names: with one, the title alone.
   final eastAsian = by != null && (_han.hasMatch(by) || _kanaOrHangul.hasMatch(by));
   String encode(String query) => Uri.encodeQueryComponent(query).replaceAll('+', '%20');
   return [
