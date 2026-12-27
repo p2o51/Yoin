@@ -52,6 +52,16 @@ const _plainRenderer = '''<root>
   </device>
 </root>''';
 
+final _location = Uri.parse('http://192.168.1.20:1400/xml/device_description.xml');
+
+/// The Sonos description with [base] as its URLBase and a relative volume control URL.
+DlnaDevice _withUrlBase(String base) => DlnaProtocol.devices(
+  _description
+      .replaceFirst('http://192.168.1.20:1400/', base)
+      .replaceFirst('/MediaRenderer/RenderingControl/Control', 'volume'),
+  _location,
+).single;
+
 void main() {
   group('mini xml', () {
     test('should_readNamespacedElementsAndEntities_when_parsing', () {
@@ -121,6 +131,75 @@ void main() {
       expect(DlnaProtocol.coordinatorLocation(state, 'uuid:RINCON_A_MR').toString(), 'http://10.0.0.2:1400/b.xml');
       expect(DlnaProtocol.coordinatorLocation(state, 'uuid:RINCON_B_MR'), isNull);
       expect(() => DlnaProtocol.coordinatorLocation(state, 'uuid:RINCON_Z'), throwsA(isA<DlnaGroupException>()));
+    });
+
+    test('should_honorUrlBase_when_itNamesAnotherPortOfTheRenderer', () {
+      final device = _withUrlBase('http://192.168.1.20:1500/base/');
+      expect(device.renderingControl!.controlUrl.toString(), 'http://192.168.1.20:1500/base/volume');
+    });
+
+    test('should_resolveOnTheDescription_when_urlBaseIsEmptyBrokenOrOnAnotherHost', () {
+      for (final base in [
+        '',
+        ' ',
+        '/',
+        'http://',
+        'http://192.168.1.66:1500/base/',
+        'http://127.0.0.1/',
+        'http://speaker.local/',
+      ]) {
+        final device = _withUrlBase(base);
+        expect(device.renderingControl!.controlUrl.toString(), 'http://192.168.1.20:1400/xml/volume', reason: base);
+      }
+    });
+
+    test('should_leaveServiceOut_when_controlUrlIsOnAnotherHost', () {
+      for (final url in [
+        'http://192.168.1.66/c',
+        'http://127.0.0.1:1400/c',
+        '//192.168.1.66/c',
+        'http://intranet/c',
+        'http://192.168.1.20@192.168.1.66/c',
+        'http://192.168.001.020/c',
+      ]) {
+        List<DlnaDevice> moved(String path) =>
+            DlnaProtocol.devices(_description.replaceFirst('<controlURL>$path<', '<controlURL>$url<'), _location);
+        expect(moved('/MediaRenderer/RenderingControl/Control').single.renderingControl, isNull, reason: url);
+        expect(moved('/ZoneGroupTopology/Control').single.zoneGroupTopology, isNull, reason: url);
+        // Nothing to play on without AVTransport.
+        expect(moved('/MediaRenderer/AVTransport/Control'), isEmpty, reason: url);
+      }
+    });
+
+    test('should_keepIpv6Renderer_when_locationIsLinkLocal', () {
+      final xml = _description
+          .replaceFirst('<URLBase>http://192.168.1.20:1400/</URLBase>', '')
+          .replaceFirst('/MediaRenderer/RenderingControl/Control', 'http://[fe80:0:0::1%25en0]:1500/volume');
+      final device = DlnaProtocol.devices(xml, Uri.parse('http://[fe80::1%25en0]:1400/xml/device.xml')).single;
+      expect(device.avTransport.controlUrl.toString(), 'http://[fe80::1%25en0]:1400/MediaRenderer/AVTransport/Control');
+      expect(device.renderingControl!.controlUrl.port, 1500);
+    });
+
+    test('should_refuseCoordinator_when_itIsNotOnTheLan', () {
+      for (final host in [
+        '127.0.0.1',
+        '[::1]',
+        '[::ffff:127.0.0.1]',
+        '8.8.8.8',
+        'evil.example',
+        'localhost',
+        '0.0.0.0',
+      ]) {
+        final groups =
+            '<ZoneGroups><ZoneGroup Coordinator="leader">'
+            '<ZoneGroupMember UUID="member" Location="http://192.168.1.4:1400/"/>'
+            '<ZoneGroupMember UUID="leader" Location="http://$host:1400/xml/device.xml"/></ZoneGroup></ZoneGroups>';
+        expect(
+          () => DlnaProtocol.coordinatorLocation(groups, 'uuid:member_MR'),
+          throwsA(isA<DlnaGroupException>()),
+          reason: host,
+        );
+      }
     });
 
     test('should_escapeArgumentsAndRefuseOddNames_when_buildingAnEnvelope', () {

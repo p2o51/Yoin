@@ -26,6 +26,7 @@ DlnaHttp ioDlnaHttp([HttpClient? client]) {
   return (method, url, {headers = const {}, body}) async {
     Future<DlnaHttpResponse> exchange() async {
       final request = await http.openUrl(method, url);
+      // A renderer could pass the stream URL, and the token in it, on to another host.
       request.followRedirects = false;
       headers.forEach(request.headers.set);
       if (body != null) {
