@@ -5,6 +5,7 @@ library;
 
 import 'dart:io' show IOException;
 
+import 'dlna_lan.dart';
 import 'mini_xml.dart';
 
 /// One UPnP service: its type URN and the control URL its actions post to.
@@ -137,10 +138,13 @@ abstract final class DlnaProtocol {
   }
 
   /// Every AVTransport renderer in a device description fetched from [location].
+  /// Their control URLs stay on [location]'s host (any port): a URLBase on another
+  /// host is ignored, as if it were missing, and a service on another host is left out.
   static List<DlnaDevice> devices(String xml, Uri location) {
     final root = parseXml(xml);
     final urlBase = root.childText('URLBase');
-    final base = (urlBase.isEmpty ? null : httpUri(urlBase)) ?? location;
+    final namedBase = urlBase.isEmpty ? null : httpUri(urlBase);
+    final base = namedBase != null && DlnaLan.sameHost(namedBase, location) ? namedBase : location;
     final rootDevice = root.child('device');
     final roomName = rootDevice != null && rootDevice.childText('manufacturer').toLowerCase().contains('sonos')
         ? rootDevice.childText('roomName')
@@ -149,7 +153,7 @@ abstract final class DlnaProtocol {
     for (final service in root.descendants('service')) {
       final type = service.childText('serviceType');
       if (!type.startsWith('urn:schemas-upnp-org:service:ZoneGroupTopology:')) continue;
-      final control = _resolve(base, service.childText('controlURL'));
+      final control = _controlUrl(base, service.childText('controlURL'), location);
       if (control != null) topology = DlnaService(type, control);
       break;
     }
@@ -161,7 +165,7 @@ abstract final class DlnaProtocol {
         final type = service.childText('serviceType');
         final path = service.childText('controlURL');
         if (type.isEmpty || path.isEmpty) continue;
-        final control = _resolve(base, path);
+        final control = _controlUrl(base, path, location);
         if (control != null) services.add(DlnaService(type, control));
       }
       // Sonos ZonePlayer devices also publish AVTransport without a MediaRenderer device type.
@@ -192,7 +196,8 @@ abstract final class DlnaProtocol {
   }
 
   /// Sonos groups take AVTransport commands at their coordinator; never regroup a household.
-  /// Null when [rendererId] is the coordinator itself.
+  /// The coordinator is another speaker, so its host differs from the one asked, but it is on the LAN like any
+  /// renderer. Null when [rendererId] is the coordinator itself.
   static Uri? coordinatorLocation(String xml, String rendererId) {
     var uuid = rendererId.startsWith('uuid:') ? rendererId.substring(5) : rendererId;
     if (uuid.endsWith('_MR')) uuid = uuid.substring(0, uuid.length - 3);
@@ -206,7 +211,8 @@ abstract final class DlnaProtocol {
     if (coordinator == uuid) return null;
     final member = group.descendants('ZoneGroupMember').where((m) => m.attribute('UUID') == coordinator).firstOrNull;
     final location = member == null ? null : httpUri(member.attribute('Location'));
-    if (location == null) throw const DlnaGroupException();
+    final host = location == null ? null : DlnaLan.literalHost(location);
+    if (host == null || !DlnaLan.isLanAddress(host)) throw const DlnaGroupException();
     return location;
   }
 
@@ -281,9 +287,10 @@ abstract final class DlnaProtocol {
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&apos;');
 
-  static Uri? _resolve(Uri base, String path) {
+  static Uri? _controlUrl(Uri base, String path, Uri location) {
     try {
-      return httpUri(base.resolve(path.trim()).toString());
+      final url = httpUri(base.resolve(path.trim()).toString());
+      return url != null && DlnaLan.sameHost(url, location) ? url : null;
     } on FormatException {
       return null;
     }

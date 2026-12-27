@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'dlna_client.dart';
+import 'dlna_lan.dart';
 import 'dlna_protocol.dart';
 
 /// Sends the M-SEARCH and collects reply LOCATIONs (tests answer in memory).
@@ -26,8 +27,16 @@ const int ssdpMaxLocations = 32;
 String ssdpSearchMessage(String target) =>
     'M-SEARCH * HTTP/1.1\r\nHOST: $_ssdpGroup:$_ssdpPort\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: $target\r\n\r\n';
 
-/// The real search over a UDP socket (TTL 2).
-Future<Set<Uri>> udpSsdpSearch({Duration window = const Duration(seconds: 4)}) async {
+/// The real search over an IPv4 UDP socket (TTL 2). An answer's LOCATION must be
+/// on the very address that sent it. [accepts]: whose answers count, LAN addresses
+/// ([DlnaLan]) unless a test is on loopback; [group] and [port]: where the search
+/// goes (tests send it to a fake renderer).
+Future<Set<Uri>> udpSsdpSearch({
+  Duration window = const Duration(seconds: 4),
+  String group = _ssdpGroup,
+  int port = _ssdpPort,
+  bool Function(InternetAddress sender) accepts = DlnaLan.isLanAddress,
+}) async {
   final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
   final locations = <Uri>{};
   final done = Completer<void>();
@@ -45,7 +54,10 @@ Future<Set<Uri>> udpSsdpSearch({Duration window = const Duration(seconds: 4)}) a
         Datagram? packet;
         while ((packet = socket.receive()) != null) {
           final location = DlnaProtocol.ssdpLocation(utf8.decode(packet!.data, allowMalformed: true));
-          if (location != null) locations.add(location);
+          final host = location == null ? null : DlnaLan.literalHost(location);
+          if (host != null && accepts(packet.address) && DlnaLan.sameAddress(host, packet.address)) {
+            locations.add(location!);
+          }
           if (locations.length >= ssdpMaxLocations) {
             finish();
             return;
@@ -55,10 +67,10 @@ Future<Set<Uri>> udpSsdpSearch({Duration window = const Duration(seconds: 4)}) a
       onError: (Object _) => finish(),
       onDone: finish,
     );
-    final group = InternetAddress(_ssdpGroup);
+    final destination = InternetAddress(group);
     for (var round = 0; round < 2; round++) {
       for (final target in _searchTargets) {
-        socket.send(ascii.encode(ssdpSearchMessage(target)), group, _ssdpPort);
+        socket.send(ascii.encode(ssdpSearchMessage(target)), destination, port);
       }
     }
     deadline = Timer(window, finish);

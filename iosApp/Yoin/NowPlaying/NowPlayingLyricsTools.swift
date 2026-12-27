@@ -876,7 +876,7 @@ struct LyricsSearchSheet: View {
                     if s.loading && s.sections.isEmpty {
                         status(String(localized: "Searching..."), loading: true)
                     } else if s.sections.isEmpty {
-                        status(s.query.isEmpty ? "" : String(localized: "No results"))
+                        status(s.answered ? String(localized: "No results") : "")
                     }
                     ForEach(s.sections) { section in
                         Text(section.label)

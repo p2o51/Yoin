@@ -373,7 +373,7 @@ final class PlaylistActions {
         // The demo keeps its mesh covers.
         if store.isReal { palette.letterName = name }
         let row = LibraryItem(id: MediaId(provider: provider, rawId: temp), kind: .playlist,
-                              title: name, subtitle: String(localized: "Playlist · \(songIds.count) songs"), palette: palette,
+                              title: name, subtitle: LibraryItem.playlistSubtitle(songIds.count), palette: palette,
                               count: songIds.count)
         withAnimation(Yoin.spatial) { store.patchPlaylists { rows, _ in rows.insert(row, at: 0) } }
         guard let writer else { return .made(temp) }
@@ -406,7 +406,7 @@ final class PlaylistActions {
                 }
                 var item = SpotifyMapping.playlistItem(made)
                 item.count = songIds.count
-                item.subtitle = SpotifyMapping.playlistSubtitle(songIds.count)
+                item.subtitle = LibraryItem.playlistSubtitle(songIds.count)
                 if item.palette.cover == nil { item.palette = palette }
                 guard gen == store.generation else { return .made(made.id) }
                 store.patchPlaylists { rows, _ in
@@ -780,7 +780,7 @@ final class PlaylistActions {
         guard let i = rows.firstIndex(where: { $0.id.rawId == id }) else { return }
         let c = max(0, (rows[i].count ?? 0) + n)
         rows[i].count = c
-        rows[i].subtitle = "Playlist · \(c) songs"
+        rows[i].subtitle = LibraryItem.playlistSubtitle(c)
     }
 }
 

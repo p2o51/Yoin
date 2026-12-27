@@ -149,7 +149,7 @@ struct SubsonicMapping {
     func playlistItem(_ p: PlaylistSummary) -> LibraryItem {
         let n = Self.int(p.songCount) ?? 0
         return LibraryItem(id: MediaId(provider: p.ref.provider, rawId: p.id), kind: .playlist, title: p.name,
-                           subtitle: String(localized: "Playlist · \(n) songs"), palette: palette(coverId: p.coverArtId, letterName: p.name), count: n,
+                           subtitle: LibraryItem.playlistSubtitle(n), palette: palette(coverId: p.coverArtId, letterName: p.name), count: n,
                            owner: p.owner, ownedByMe: p.ownedByMe?.boolValue,
                            addedAt: p.created.flatMap { $0.isEmpty ? nil : $0 })
     }

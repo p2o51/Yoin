@@ -34,6 +34,8 @@ final class LyricsActions {
         var loading = false
         /// One per provider, in the registry's order (Android LyricsSearchState.sections).
         var sections: [Section] = []
+        /// A search has answered since the last one began: only then does an empty list mean "No results".
+        var answered = false
         var errorMessage: String?
         var applyingId: String?
         /// The song the search was opened for: a pick applies to it.
@@ -58,7 +60,13 @@ final class LyricsActions {
 
     var search = Search()
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    /// Counts the searches: only the last one may end the loading or show what it found.
+    @ObservationIgnored private var searchTurn = 0
     @ObservationIgnored var registry: LyricsRegistry { NowPlayingData.shared.registry }
+    /// The manual search (tests answer it themselves).
+    @ObservationIgnored var searchProviders: @MainActor (String) async throws -> [ProviderSection] = {
+        try await NowPlayingData.shared.registry.search(query: $0)
+    }
     @ObservationIgnored var gemini: () -> GeminiClient = { GeminiClient() }
 
     private func toast(_ text: String) { PlaylistActions.shared.show(text) }
@@ -232,6 +240,9 @@ final class LyricsActions {
     func runSearch(_ query: String? = nil) {
         let q = (query ?? search.query).trimmingCharacters(in: .whitespaces)
         searchTask?.cancel()
+        searchTurn += 1
+        let turn = searchTurn
+        search.answered = false
         guard !q.isEmpty else {
             search.loading = false
             search.sections = []
@@ -242,11 +253,13 @@ final class LyricsActions {
         search.loading = true
         search.sections = []
         search.errorMessage = nil
-        let registry = registry
+        let searchProviders = searchProviders
         searchTask = Task {
+            // However it ends, its loading ends with it; a newer search's loading is that search's to end.
+            defer { if turn == searchTurn { search.loading = false } }
             do {
-                let found = try await registry.search(query: q)
-                guard !Task.isCancelled, search.isOpen, search.query == q else { return }
+                let found = try await searchProviders(q)
+                guard isCurrent(turn, words: q) else { return }
                 search.sections = found.map { s in
                     Section(provider: s.providerName,
                             candidates: s.candidates.map {
@@ -254,14 +267,23 @@ final class LyricsActions {
                             },
                             error: s.errorMessage == nil ? nil : String(localized: "Couldn't search \(LyricsSource.label(s.providerName))"))
                 }
-            } catch is CancellationError {
-                return
+                search.answered = true
             } catch {
-                guard !Task.isCancelled else { return }
-                search.errorMessage = "Couldn't search lyrics"
+                guard isCurrent(turn, words: q), !Self.isCancellation(error) else { return }
+                search.errorMessage = String(localized: "Couldn't search lyrics")
             }
-            search.loading = false
         }
+    }
+
+    /// Search [turn] is the last one, and the panel is still open on the [words] it was for.
+    private func isCurrent(_ turn: Int, words: String) -> Bool {
+        turn == searchTurn && !Task.isCancelled && search.isOpen
+            && search.query.trimmingCharacters(in: .whitespaces) == words
+    }
+
+    /// Swift's cancellation, or Kotlin's (which arrives as an NSError).
+    private static func isCancellation(_ error: any Error) -> Bool {
+        error is CancellationError || (error as NSError).kotlinException is KotlinCancellationException
     }
 
     func dismissSearch() {
@@ -291,16 +313,16 @@ final class LyricsActions {
                     toast(String(localized: "Lyrics applied from \(LyricsSource.label(source.provider))"))
                 } else {
                     search.applyingId = nil
-                    search.errorMessage = "Couldn't apply lyrics"
+                    search.errorMessage = String(localized: "Couldn't apply lyrics")
                     toast(String(localized: "Couldn't apply lyrics"))
                 }
             } catch {
-                if error is CancellationError || (error as NSError).kotlinException is KotlinCancellationException {
+                if Self.isCancellation(error) {
                     search.applyingId = nil
                     return
                 }
                 search.applyingId = nil
-                search.errorMessage = "Couldn't apply lyrics"
+                search.errorMessage = String(localized: "Couldn't apply lyrics")
                 toast(String(localized: "Couldn't apply lyrics"))
             }
         }

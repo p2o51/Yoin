@@ -124,7 +124,7 @@ final class AppleMusicMappingTests: XCTestCase {
         let info = AppleMusicMapping.playlist(p, songs: [AppleMusicMapping.song(catalogSong())!])
         XCTAssertEqual(info.description, "For night")
         XCTAssertEqual(info.entries.count, 1)
-        XCTAssertEqual(AppleMusicMapping.playlistItem(p).subtitle, "Playlist")
+        XCTAssertEqual(AppleMusicMapping.playlistItem(p).subtitle, loc("Playlist"))
         let catalog = AppleMusicMapping.playlist(json(#"{"id":"pl.u-1","type":"playlists","attributes":{"name":"Top"}}"#))!
         XCTAssertEqual(catalog.rawId, "pl.u-1")
     }

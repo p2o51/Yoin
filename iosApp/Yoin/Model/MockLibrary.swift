@@ -233,7 +233,7 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
         let a = Self.allAlbums
         var items: [LibraryItem] = []
         let playlist = LibraryItem(id: MediaId(provider: "mock", rawId: "pl1"), kind: .playlist,
-                                   title: "Night Walks", subtitle: "Playlist · 48 songs", palette: a[6].palette)
+                                   title: "Night Walks", subtitle: LibraryItem.playlistSubtitle(48), palette: a[6].palette)
         let artist1 = LibraryItem(id: MediaId(provider: "mock", rawId: "ar1"), kind: .artist,
                                   title: "Mina Asahi", subtitle: "Artist", palette: a[0].palette)
         let artist2 = LibraryItem(id: MediaId(provider: "mock", rawId: "ar2"), kind: .artist,

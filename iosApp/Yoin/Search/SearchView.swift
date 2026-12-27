@@ -1014,7 +1014,7 @@ struct SearchView: View {
     /// MetaLine Stat: the number in Medium, tabular; the unit Regular at 60 %.
     @ViewBuilder
     private func playlistMeta(_ p: LibraryItem) -> some View {
-        if let n = p.subtitle.split(separator: " ").compactMap({ Int($0) }).first {
+        if let n = p.count ?? p.subtitle.split(separator: " ").compactMap({ Int($0) }).first {
             HStack(spacing: Tokens.metaLine.INNER_GAP.cg) {
                 Text("\(n)").monospacedDigit().yoinRole(Tokens.type.bodySmall, weight: .medium)
                     .foregroundStyle(scheme.onSurface)

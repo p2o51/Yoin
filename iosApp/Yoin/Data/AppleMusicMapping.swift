@@ -499,7 +499,7 @@ enum AppleMusicMapping {
 
     static func playlistItem(_ p: AMPlaylist) -> LibraryItem {
         LibraryItem(id: MediaId(provider: provider, rawId: p.rawId), kind: .playlist, title: p.name,
-                    subtitle: p.trackCount.map { "Playlist · \($0) songs" } ?? "Playlist",
+                    subtitle: LibraryItem.playlistSubtitle(p.trackCount),
                     palette: palette(p.artwork, key: p.rawId, letterName: p.name), count: p.trackCount, ownedByMe: p.canEdit,
                     addedAt: p.dateAdded)
     }

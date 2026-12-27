@@ -308,6 +308,13 @@ struct LibraryItem: Identifiable, Hashable, Sendable {
     /// Playlists: when it joined the library (ISO-8601; Android Playlist.libraryAddedAt: Subsonic's created,
     /// an Apple library playlist's dateAdded; Spotify dates none), for Recently added.
     var addedAt: String? = nil
+
+    /// A playlist row's second line, from every source: how many songs, else just what it is (a plain label,
+    /// no "·" chain).
+    static func playlistSubtitle(_ count: Int?) -> String {
+        guard let count else { return String(localized: "Playlist") }
+        return count == 1 ? String(localized: "1 song") : String(localized: "\(count) songs")
+    }
 }
 
 struct ActivityEntry: Identifiable, Hashable, Sendable {
