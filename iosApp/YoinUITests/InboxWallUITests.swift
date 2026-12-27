@@ -171,7 +171,7 @@ final class InboxWallUITests: XCTestCase {
         sleep(1)
         app.buttons["Archive"].firstMatch.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
-        XCTAssertFalse(piece(0).exists)
+        XCTAssertTrue(piece(0).waitForNonExistence(timeout: 4))
     }
 
     func test_hold_opensTheMenu_andDeleteCanBeTakenBack_thenIsFinal() {

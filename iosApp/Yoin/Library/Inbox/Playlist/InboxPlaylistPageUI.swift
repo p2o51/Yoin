@@ -49,6 +49,8 @@ struct InboxPlaylistPageUI: Equatable {
 
     var total: Int { playlist.tracks.count }
     var remaining: Int { max(0, total - checked) }
+    /// The songs past the cap are there to be asked for.
+    var continues: Bool { active == nil && remaining > 0 }
     /// Songs an account may have by now, or that a run never came to; none are looked for just now.
     var refreshable: Bool { active == nil && (!missing.isEmpty || remaining > 0) }
     var shape: Shape { Shape(found: found.map(\.position), missing: missing.map(\.position), waiting: waiting) }

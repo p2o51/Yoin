@@ -223,6 +223,7 @@ struct InboxPlaylistPage: View {
                         head(page, account: account, tall: true)
                         if accounts.count > 1 { tabs(accounts, account: account, edge: 0) }
                     }
+                    .animation(Yoin.spatial, value: page.continues)
                     .frame(width: Self.headPane)
                     .padding(.leading, Self.edge)
                     .padding(.top, 8)
@@ -241,6 +242,8 @@ struct InboxPlaylistPage: View {
                     if accounts.count > 1 { tabs(accounts, account: account, edge: Self.edge).padding(.top, 12) }
                     songs(page, account: account).padding(.top, 16)
                 }
+                // The card and all under it move as one when its button comes and goes.
+                .animation(Yoin.spatial, value: page.continues)
                 .frame(maxWidth: Self.oneColumn)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)

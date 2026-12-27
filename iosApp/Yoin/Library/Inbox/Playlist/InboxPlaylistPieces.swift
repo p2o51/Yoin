@@ -81,17 +81,18 @@ struct InboxPlaylistHead: View {
         let strip = page.strip
         if !strip.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
+                let count = page.active.map { InboxPlaylistCopy.matchingCount($0.done, $0.total) }
+                    ?? InboxPlaylistCopy.foundCount(page.found.count, strip.count)
                 InboxPlaylistStrip(levels: strip, ink: ground.ink)
-                Text(page.active.map { InboxPlaylistCopy.matchingCount($0.done, $0.total) }
-                    ?? InboxPlaylistCopy.foundCount(page.found.count, strip.count))
+                Text(count)
                     .yoinRole(Tokens.type.labelLarge)
                     .monospacedDigit()
                     .foregroundStyle(ground.ink)
-                    .contentTransition(.numericText())
-                    .animation(Yoin.effects, value: page.active?.done)
+                    .contentTransition(.opacity)
+                    .animation(Yoin.effects, value: count)
                     .padding(.top, 8)
                     .accessibilityIdentifier("inboxPlaylistCount")
-                if page.active == nil, page.remaining > 0 {
+                if page.continues {
                     Button {
                         UISelectionFeedbackGenerator().selectionChanged()
                         onContinue()
@@ -112,7 +113,6 @@ struct InboxPlaylistHead: View {
             .padding(.horizontal, 24)
             .padding(.top, 16)
             .padding(.bottom, 8)
-            .animation(Yoin.spatial, value: page.active == nil && page.remaining > 0)
         }
     }
 
