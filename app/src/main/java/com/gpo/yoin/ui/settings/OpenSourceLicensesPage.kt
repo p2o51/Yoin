@@ -100,6 +100,12 @@ internal fun OpenSourceLicensesPageContent(modifier: Modifier = Modifier) {
                 }
             }
         }
+        Text(
+            text = stringResource(R.string.settings_trademark_plex),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp).seamFade(),
+        )
     }
     OpenSourceComponents.firstOrNull { it.name == open }?.let { component ->
         LicenseTextSheet(component = component, onDismiss = { open = null })
