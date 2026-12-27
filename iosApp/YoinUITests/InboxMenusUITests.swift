@@ -95,8 +95,12 @@ final class InboxMenusUITests: XCTestCase {
     func test_4_inbox_listsWhatCameIn() {
         launch(["-screen", "library-inbox"])
         sleep(4)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", zh ? "在 Yoin 中添加" : "Added in Yoin"))
-            .firstMatch.waitForExistence(timeout: 10), "the rows read Added in Yoin")
-        shot("menus-8-inbox-added-in-yoin")
+        // The song of test_1, on the wall; it opens as a card.
+        let song = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inboxPiece-' AND label CONTAINS '余韻'")).firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 10))
+        song.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["inboxCard"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        shot("menus-8-inbox-card")
     }
 }

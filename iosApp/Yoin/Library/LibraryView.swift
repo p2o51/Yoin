@@ -24,17 +24,17 @@ struct LibraryView: View {
     @State private var width: CGFloat = 370
     @State private var position = ScrollPosition()
     @State private var scrollState = LibraryScrollState()
-    @State private var naming = false
-    @State private var newName = ""
     @State private var order = LibraryOrderMemo()
     @State private var turns = LibraryCollection.Turns()
     /// The Albums view's kind filter (Android PR #343: All / Albums / Singles & EPs / Compilations).
-    /// The Inbox's "+" sheet and its capacity page (Android InboxAddSheet / InboxCapacityActivity).
-    @State private var inboxAdding = false
-    /// The way the Inbox widget asked for (nil: the "+" button's sheet), and which launch it was.
-    @State private var inboxWay: WidgetLink.InboxWay?
-    @State private var inboxSheetSerial = 0
+    /// The Inbox's capacity page (Android InboxCapacityActivity).
     @State private var inboxCapacity = false
+    /// What the Inbox draws over the whole page: pictures in the air, opened pieces (Android InboxStage).
+    @State private var inboxStage = InboxStage()
+    /// What the bars leave of the page.
+    @State private var inboxHeight: CGFloat = 0
+    /// Now, a minute at a time, for the Inbox's days and ages.
+    @State private var inboxNow = Date()
     /// True only during the brief grid ↔ list morph transition so settled scrolling uses fast native stacks.
     @State private var morphingLayout = false
     @State private var morphSettleTask: Task<Void, Never>?
@@ -186,15 +186,8 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // The Inbox chip on (Android #472): the collection's place takes the Inbox's own view.
                 if memory.inbox {
-                    InboxPane(width: width, scheme: scheme, kindFilter: inboxKindShown,
-                              onShowArchive: { withAnimation(Yoin.spatial) { position.scrollTo(edge: .bottom) } },
-                              onAddWay: { way in
-                                  inboxWay = way
-                                  inboxSheetSerial += 1
-                                  inboxAdding = true
-                              }) {
-                        inboxCapacity = true
-                    }
+                    InboxPane(width: width, height: max(0, inboxHeight - Tokens.library.GRID_TOP_PADDING.cg), scheme: scheme, stage: inboxStage, now: inboxNow,
+                              kindFilter: inboxKindShown, onScroll: scrollInbox) { inboxCapacity = true }
                         .transition(.opacity)
                 } else {
                 VStack(alignment: .leading, spacing: 0) {
@@ -216,6 +209,12 @@ struct LibraryView: View {
             .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
         }
         .offeredWidth { width = $0 }
+        // Its own frame is what the bars leave of it.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global)
+        } action: { frame in
+            inboxStage.pageFrame = frame
+            if abs(inboxHeight - frame.height) > 0.5 { inboxHeight = frame.height }
+        }
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .scrollPosition($position)
@@ -296,42 +295,41 @@ struct LibraryView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // The Inbox's way in is its drop area now (YOI-97, Android: in place of the "+").
-            if !memory.inbox && filter == .playlists && canCreatePlaylist {
-                newPlaylistButton.transition(.scale(scale: 0.6).combined(with: .opacity))
+            // The Inbox's + and the playlists' 新建, one button that grows into its panel (AddPanel/, Inbox/Add/).
+            InboxAddEntry(stage: inboxStage, scheme: scheme, inbox: memory.inbox,
+                          playlists: filter == .playlists && canCreatePlaylist) {
+                PlaylistActions.shared.create($0, with: [], store: model.store)
             }
         }
-        .sheet(isPresented: $inboxAdding, onDismiss: { inboxWay = nil }) {
-            InboxAddSheet(initialMode: inboxWay.map(InboxAddSheet.mode) ?? (InboxDemo.sheet?.hasPrefix("barcode") == true ? .barcode
-                              : InboxDemo.sheet == "identify" ? .identify : .pick),
-                          pasteOnOpen: inboxWay == .paste,
-                          demoPaste: InboxDemo.paste)
-                // A new launch from the widget while the sheet is up opens it afresh in that way.
-                .id(inboxSheetSerial)
+        // Over the header too: covers fly into its chips.
+        .overlay { InboxStageLayer(stage: inboxStage, scheme: scheme, now: inboxNow) }
+        .task(id: memory.inbox) {
+            guard memory.inbox else { return }
+            inboxNow = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                inboxNow = Date()
+            }
         }
-        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the sheet in
-        // that way, once.
-        .onChange(of: memory.inboxLaunch, initial: true) { _, launch in
+        // The Inbox widget's keys (Android TakeInboxLaunch): the chip on (done by the launch), then the panel
+        // at that way's place, once; never under the first-run landing, which it waits for.
+        .onChange(of: model.landing == nil ? memory.inboxLaunch : nil, initial: true) { _, launch in
             guard launch != nil, let taken = memory.takeInboxLaunch() else { return }
             inboxCapacity = false
-            inboxWay = taken.way
-            inboxSheetSerial = taken.serial
-            inboxAdding = true
+            InboxAddModel.shared.open(taken.way)
         }
         .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
-            // Screenshots (DEBUG): `-inboxSheetDemo pick|paste|pastefield|pastebad|barcode|identify`, `-inboxCapacityDemo YES`.
+            // Screenshots (DEBUG): `-inboxSheetDemo pick|…` (InboxAddDemo.open), `-inboxCapacityDemo YES`.
             guard memory.inbox else { return }
             try? await Task.sleep(for: .milliseconds(600))
-            if InboxDemo.sheet != nil { inboxAdding = true } else if InboxDemo.capacity { inboxCapacity = true }
-        }
-        .alert("New playlist", isPresented: $naming) {
-            TextField("Name", text: $newName)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") { PlaylistActions.shared.create(newName, with: [], store: model.store) }
-                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if InboxDemo.capacity { inboxCapacity = true }
+            #if DEBUG
+            if let demo = InboxDemo.sheet { InboxAddDemo.open(demo, .shared) }
+            #endif
         }
         .onAppear {
+            inboxStage.scrolled = { [scrollState] in scrollState.metrics.offset }
             if LaunchConfig.screen == "library-scroller" {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(400))
@@ -447,6 +445,7 @@ struct LibraryView: View {
             }),
             inboxFull: InboxStore.shared.full,
             onInboxFull: { inboxCapacity = true },
+            stage: inboxStage,
             parts: tabParts,
             onClearParts: clearParts,
             scheme: scheme,
@@ -507,6 +506,20 @@ struct LibraryView: View {
         case .albums?: memory.albumKind = .all
         case .favorites?: memory.favoritesSection = nil
         default: break
+        }
+    }
+
+    /// How near its top the page is for a piece that comes in there to bring it up.
+    private static let inboxNearTop: CGFloat = 240
+
+    private func scrollInbox(_ to: InboxScroll) {
+        let at = scrollState.metrics.offset
+        switch to {
+        case .by(let distance): withAnimation(Yoin.spatial) { position.scrollTo(y: max(0, at + distance)) }
+        case .top: withAnimation(Yoin.spatial) { position.scrollTo(y: 0) }
+        case .newOnTop:
+            guard at > 0.5, at < Self.inboxNearTop else { return }
+            withAnimation(Yoin.spatial) { position.scrollTo(y: 0) }
         }
     }
 
@@ -1003,27 +1016,12 @@ struct LibraryView: View {
 
     /// Android PlaylistsTabContent's FAB: Subsonic and Spotify write playlists
     /// here (PlaylistActions.create); Apple Music's are made in its own app.
-    private var canCreatePlaylist: Bool { PlaylistActions.shared.canCreate(model.store) }
-
-    /// Android ExtendedFloatingActionButton "New playlist": primaryContainer,
-    /// + and the label, bottom-end over the list.
-    private var newPlaylistButton: some View {
-        Button {
-            newName = ""
-            naming = true
-        } label: {
-            HStack(spacing: 12) {
-                YoinIcon("add", size: 24)
-                Text("New playlist").yoinRole(Tokens.type.labelLarge)
-            }
-            .foregroundStyle(scheme.onPrimaryContainer)
-            .padding(.horizontal, 20)
-            .frame(height: 56)
-            .background(scheme.primaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(PressScale())
-        .padding(.trailing, 16)
-        .padding(.bottom, 16)
+    private var canCreatePlaylist: Bool {
+        #if DEBUG
+        // Screenshots and UI tests, signed out: `-newPlaylistDemo YES`.
+        if UserDefaults.standard.bool(forKey: "newPlaylistDemo") { return true }
+        #endif
+        return PlaylistActions.shared.canCreate(model.store)
     }
 
     // MARK: Songs
@@ -1462,6 +1460,7 @@ private struct LibraryChipsBar: View {
     var inbox: Binding<Bool>?
     var inboxFull: Bool
     var onInboxFull: () -> Void
+    var stage: InboxStage?
     var parts: (LibraryFilterRow.Chip) -> LibraryTabParts?
     var onClearParts: () -> Void
     var scheme: CoverScheme
@@ -1474,6 +1473,7 @@ private struct LibraryChipsBar: View {
             inbox: inbox,
             inboxFull: inboxFull,
             onInboxFull: onInboxFull,
+            stage: stage,
             parts: parts,
             onClearParts: onClearParts,
             scheme: scheme,
@@ -1779,6 +1779,8 @@ struct LibraryFilterRow: View {
     /// The Inbox is at its cap: a red "!" by the chip's label, which opens the capacity page.
     var inboxFull = false
     var onInboxFull: () -> Void = {}
+    /// The Inbox's layer over the page, whose pieces fly into these chips.
+    var stage: InboxStage? = nil
     /// A view's own sub-views, offered while it is on (nil: a plain chip).
     var parts: (Chip) -> LibraryTabParts? = { _ in nil }
     /// The ✕ was tapped: the view on goes back to its All too.
@@ -1810,6 +1812,14 @@ struct LibraryFilterRow: View {
             case .inbox: InboxCopy.tab
             case .kind(let k): k.title
             }
+        }
+    }
+
+    /// The chip's name as a shelf ([InboxShelfKey]).
+    private static func shelfName(_ chip: Chip) -> String {
+        switch chip {
+        case .inbox: InboxStage.inboxShelf
+        case .kind(let kind): kind.rawValue
         }
     }
 
@@ -1861,6 +1871,8 @@ struct LibraryFilterRow: View {
             badge: { $0 == .inbox && inboxFull },
             badgeLabel: InboxCopy.fullBadge,
             onBadge: { _ in onInboxFull() },
+            shelf: stage.map { stage in { chip in stage.shelf(Self.shelfName(chip)) } },
+            asked: stage?.shelfAsked.flatMap { name in chipGroups.joined().first { Self.shelfName($0) == name } },
             parts: parts,
             inkOn: true
         )
@@ -1910,6 +1922,22 @@ enum SegmentChipStyle: Int {
 /// has been scrolled past (Android horizontalEdgeFadeOnScroll, 24), and a
 /// chip turned on scrolls itself into view (rememberRevealOnArrival).
 struct SegmentChipRow<ID: Hashable>: View {
+    /// Says where the chip is, and hops as it swallows a cover.
+    private struct ChipShelf: ViewModifier {
+        var shelf: InboxShelf?
+
+        func body(content: Content) -> some View {
+            if let shelf {
+                content
+                    .modifier(GlideScale { 1 + 0.12 * shelf.hop.value })
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { shelf.frame = $0 }
+                    .onDisappear { shelf.frame = nil }
+            } else {
+                content
+            }
+        }
+    }
+
     var groups: [[ID]]
     /// The chips that are on, at most one per group.
     var selected: [ID]
@@ -1926,6 +1954,9 @@ struct SegmentChipRow<ID: Hashable>: View {
     var badge: ((ID) -> Bool)? = nil
     var badgeLabel: String = ""
     var onBadge: ((ID) -> Void)? = nil
+    /// A chip as a shelf the Inbox's covers fly into; [asked] is brought into view for one on its way.
+    var shelf: ((ID) -> InboxShelf)? = nil
+    var asked: ID? = nil
     /// Library's tab row (YOI-92): the chip that is on, with sub-views of its own, grows into a split pill holding
     /// them ([LibraryTabParts]); nil everywhere else.
     var parts: ((ID) -> LibraryTabParts?)? = nil
@@ -2021,6 +2052,7 @@ struct SegmentChipRow<ID: Hashable>: View {
                     if i > 0 { divider }
                     ForEach(group, id: \.self) { id in
                         chip(id, accent: i == groups.count - 1)
+                            .modifier(ChipShelf(shelf: shelf?(id)))
                             .demoTarget(demoKey?(id) ?? "")
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: {
                                 guard !(frames[id]?.nearlyMatches($0) ?? false) else { return }
@@ -2056,6 +2088,7 @@ struct SegmentChipRow<ID: Hashable>: View {
             revealOnArrival()
         }
         .mask { edgeFade }
+        .onChange(of: asked) { _, id in if let id { reveal(id) } }
         .onChange(of: selected) { old, new in
             for id in new where !old.contains(id) {
                 reveal(id)

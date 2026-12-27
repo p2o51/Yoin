@@ -321,7 +321,21 @@ final class AppModel {
             #endif
             path = [.album(album)]
         case "np", "np-touch": npExpanded = true
-        case "np-queue": npExpanded = true; queueSheetOpen = true
+        case "np-queue":
+            #if DEBUG
+            // `-queueDemo YES`: a paused queue of mock songs in it (UI tests of its rows).
+            if UserDefaults.standard.bool(forKey: "queueDemo") {
+                let silence = Self.demoSilence()
+                player.play(queue: MockLibrary.allAlbums.prefix(5).flatMap { album in
+                    album.tracks.prefix(2).map { track in
+                        PlayableTrack(id: "demo-\(album.id.rawId)-\(track.number)", provider: "mock", title: track.title, artist: album.artist,
+                                      album: album.title, albumId: album.id.rawId, durationSec: Double(track.durationSec),
+                                      streamURL: silence, coverURL: nil)
+                    }
+                }, paused: true)
+            }
+            #endif
+            npExpanded = true; queueSheetOpen = true
         case "np-airplay": npExpanded = true
         case "np-short": npExpanded = true; npForceShort = true
         case "np-morph": slowMorph = true; np.slow = true
@@ -1324,3 +1338,19 @@ extension View {
         if let ns { matchedTransitionSource(id: ZoomTile.sourceID(id, tile: tile), in: ns) } else { self }
     }
 }
+
+#if DEBUG
+extension AppModel {
+    /// A minute of silence on the disk (8 kHz, 8 bits): something the demo queue's player can open.
+    static func demoSilence() -> URL {
+        func little<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
+        let count = 8_000 * 60
+        var wav = Data("RIFF".utf8) + little(UInt32(36 + count)) + Data("WAVEfmt ".utf8)
+        wav += little(UInt32(16)) + little(UInt16(1)) + little(UInt16(1)) + little(UInt32(8_000)) + little(UInt32(8_000))
+        wav += little(UInt16(1)) + little(UInt16(8)) + Data("data".utf8) + little(UInt32(count)) + Data(repeating: 128, count: count)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("demo-silence.wav")
+        try? wav.write(to: url)
+        return url
+    }
+}
+#endif

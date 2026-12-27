@@ -195,12 +195,17 @@ final class InboxOriginalsTests: XCTestCase {
         XCTAssertTrue(["This share link has expired", "分享链接已失效"].contains(InboxOriginalCopy.refusalTitle(.shareExpired)))
         XCTAssertEqual(InboxPasteProblem.refused(.shareExpired).text, InboxOriginalCopy.refusalTitle(.shareExpired))
 
-        // The "+" sheet's paste says so in its field.
-        let sheet = InboxSheetModel(keep: { share.keep($0) })
-        sheet.refusal = { share.refusal(for: $0) }
-        sheet.paste("http://192.168.1.20:4533/share/Dead1234", fromField: true)
-        for _ in 0..<50 where sheet.pasteProblem == nil { await settle() }
-        XCTAssertEqual(sheet.pasteProblem, .refused(.shareExpired))
+        // The add panel says so over its ways in.
+        var doors = InboxAddModel.Doors()
+        doors.keep = { share.keep($0) }
+        doors.refusal = { share.refusal(for: $0) }
+        doors.entry = { store.entry($0) }
+        let sheet = InboxAddModel(doors: doors)
+        sheet.open()
+        sheet.paste("http://192.168.1.20:4533/share/Dead1234")
+        for _ in 0..<50 where sheet.problem == nil { await settle() }
+        XCTAssertEqual(sheet.problem, .refused(.shareExpired))
+        XCTAssertEqual(sheet.mode, .pick)
         XCTAssertNil(sheet.pasted)
 
         // At play: the same 404 marks a kept share 已失效.

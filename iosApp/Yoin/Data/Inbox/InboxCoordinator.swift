@@ -174,18 +174,32 @@ final class InboxCoordinator {
             return .failure(InboxWriteError(message: "Not found in this account"))
         }
         let leaves = target == activeId()
-        if leaves {
-            store.markInLibrary(entryId)
-            adding.insert(entryId)
+        if leaves { store.markInLibrary(entryId) }
+        return await commit(entry, mediaId: found.mediaId, match: match, into: target, leaves: leaves)
+    }
+
+    /// The write of an entry that left the list a while ago ([InboxLeavings] held it until its Undo had had its time):
+    /// into [target], the account it was let go of in, whichever is in use by now. It comes back if that fails.
+    func writeHeld(_ entryId: String, into target: String) async -> Result<Void, Error> {
+        guard let entry = store.entry(entryId), let match = store.matches(entryId)[target], let found = match.found else {
+            store.restoreHeld(entryId)
+            return .failure(InboxWriteError(message: "Not found in this account"))
         }
+        return await commit(entry, mediaId: found.mediaId, match: match, into: target, leaves: true)
+    }
+
+    private func commit(_ entry: InboxEntry, mediaId: String, match: InboxMatch, into target: String,
+                        leaves: Bool) async -> Result<Void, Error> {
+        let entryId = entry.id
+        if leaves { adding.insert(entryId) }
         do {
-            try await write(target, entry.kind, match.provider, found.mediaId)
+            try await write(target, entry.kind, match.provider, mediaId)
             adding.remove(entryId)
             store.saveMatch(entryId, profileId: target, match.inLibrary())
             return .success(())
         } catch {
             adding.remove(entryId)
-            if leaves { store.restore(entryId) }
+            if leaves { store.restoreHeld(entryId) }
             return .failure(error)
         }
     }
@@ -211,7 +225,7 @@ final class InboxCoordinator {
 // MARK: - The app's accounts, catalogs and writes
 
 extension InboxCoordinator {
-    static func provider(of service: Profile.Service) -> String {
+    nonisolated static func provider(of service: Profile.Service) -> String {
         switch service {
         case .subsonic: MediaRef.companion.PROVIDER_SUBSONIC
         case .appleMusic: AppleMusicMapping.provider

@@ -20,19 +20,19 @@
       }
     },
     "NSCameraUsageDescription": {
-      "comment": "The Inbox's Scan album barcode (iOS parity of Android #472; Android's scanner needs no permission). Copy reviewed by Rebecca (#497).",
+      "comment": "The Inbox add panel's camera (photos, barcodes, music QR codes). Reworded for Inbox v3: needs review.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yoin uses the camera to read an album's barcode for your Inbox."
+            "value": "Yoin uses the camera to take photos and read album barcodes and music QR codes for your Inbox."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yoin 使用相机扫描专辑条码，以加入收件箱。"
+            "value": "Yoin 使用相机拍照、识别专辑条码和音乐二维码，以加入收件箱。"
           }
         }
       }

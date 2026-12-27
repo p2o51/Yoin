@@ -261,6 +261,25 @@ struct InboxBook: Codable, Hashable, Sendable {
         return InboxArchiveResult(entryId: id, kept: unlimited, previous: row, previousMatches: previousMatches)
     }
 
+    /// Takes [id] out of the list for good (Android delete): kept as it is, out of sight, until its Undo has had its
+    /// time, then [purge]d. An older build reads a file written meanwhile as one archived on the free Inbox.
+    mutating func delete(_ id: String, now: Int64) -> InboxArchiveResult? {
+        guard let row = entries[id], row.state == .inbox else { return nil }
+        setState(id, .discarded, now)
+        return InboxArchiveResult(entryId: id, kept: false, previous: row, previousMatches: matches[id] ?? [:])
+    }
+
+    /// Everything a deleted entry held, gone; nothing when it is listed again (undone, or added once more).
+    mutating func purge(_ id: String) {
+        guard entries[id]?.state == .discarded else { return }
+        matches[id] = nil
+        playlists[id] = nil
+        playlistMatches[id] = nil
+        originals[id] = nil
+        images[id] = nil
+        entries[id] = nil
+    }
+
     /// The archive undone: the entry back where it was in the list (the cap applied again), with the matches the
     /// free Inbox dropped. A match saved since (none should be) wins over the one kept.
     mutating func undoArchive(_ result: InboxArchiveResult, limit: Int?, now: Int64) {
@@ -510,10 +529,20 @@ final class InboxStore {
         change { $0.restore(id, limit: limit, now: now) }
     }
 
+    /// The same, for one that is still out for its library (not one listed again meanwhile, or let go of since).
+    func restoreHeld(_ id: String) { if entry(id)?.state == .library { restore(id) } }
+
     func archive(_ id: String) -> InboxArchiveResult? {
         let (unlimited, now) = (unlimited, clock())
         return change { $0.archive(id, unlimited: unlimited, now: now) }
     }
+
+    func delete(_ id: String) -> InboxArchiveResult? {
+        let now = clock()
+        return change { $0.delete(id, now: now) }
+    }
+
+    func purge(_ id: String) { change { $0.purge(id) } }
 
     func undoArchive(_ result: InboxArchiveResult) {
         let (limit, now) = (limit, clock())

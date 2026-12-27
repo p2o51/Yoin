@@ -17,7 +17,10 @@ struct InboxImagePage: View {
     @State private var page: InboxImagePageModel
     @FocusState private var dockFocused: Bool
 
-    init(entryId: String) { _page = State(initialValue: InboxImagePageModel(entryId: entryId)) }
+    /// 归档 closes the page; [onArchive]: the piece then leaves from the wall.
+    init(entryId: String, onArchive: @escaping () -> Void = {}) {
+        _page = State(initialValue: InboxImagePageModel(entryId: entryId, onArchive: onArchive))
+    }
 
     private var scheme: CoverScheme {
         model.isIdle ? .brand(dark: colorScheme == .dark) : CoverScheme(album: model.playback.album, dark: colorScheme == .dark)
