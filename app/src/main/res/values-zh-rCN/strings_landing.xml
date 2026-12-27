@@ -5,7 +5,7 @@
     <string name="landing_pick_title">你平时用什么听歌？</string>
     <string name="landing_about_title">Yoin 负责这些，其余的与你的音乐服务有关。</string>
     <string name="landing_subsonic_title">你的服务器在哪里？</string>
-    <string name="landing_plex_title">Plex 会在它自己的页面上让你登录。</string>
+    <string name="landing_plex_title">登录会跳转到 Plex 页面。</string>
     <string name="landing_spotify_title">Spotify 需要你申请一个应用 ID。</string>
     <string name="landing_spotify_body">我会一步一步带你弄好。</string>
     <string name="landing_apple_title">Apple Music 需要一个开发者令牌。</string>

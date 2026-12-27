@@ -69,7 +69,7 @@
     <string name="settings_spotify_app_sign_in">登录 Spotify 应用</string>
     <string name="settings_add_sheet_title">添加账号</string>
     <string name="settings_provider_subsonic_summary">Navidrome、Airsonic 等其他服务器</string>
-    <string name="settings_provider_plex_summary">你的 Plex Media Server 上的音乐</string>
+    <string name="settings_provider_plex_summary">Plex Media Server 上的音乐</string>
     <string name="settings_provider_spotify_summary">你的 Spotify 资料库</string>
     <string name="settings_provider_apple_summary">你的 Apple Music 资料库与目录</string>
     <string name="settings_provider_badge_preview">预览</string>
@@ -95,7 +95,7 @@
     <string name="settings_about_tips">小技巧</string>
     <string name="settings_about_licenses">开源许可</string>
     <string name="settings_licenses_intro">Yoin 用到了下面这些字体和开源库，感谢它们的作者。点一项可以查看完整许可。</string>
-    <string name="settings_trademark_plex">Plex 是 Plex, Inc. 的商标。</string>
+    <string name="settings_trademark_plex">Plex 和 Plex Media Server 是 Plex, Inc. 的商标。</string>
     <string name="settings_tips_read_count">已读 %1$d / %2$d</string>
     <string name="settings_tips_all_read">全部已读</string>
     <string name="settings_tips_mark_all_unread">全部标为未读</string>
@@ -137,7 +137,7 @@
     <string name="settings_intro_subsonic_cast_body">投播到音箱，自动缓存近期播放</string>
     <string name="settings_intro_subsonic_need">服务器地址、用户名、密码</string>
     
-    <string name="settings_intro_plex_tagline">你的 Plex Media Server 上的音乐</string>
+    <string name="settings_intro_plex_tagline">Plex Media Server 上的音乐</string>
     <string name="settings_intro_plex_play_title">播放</string>
     <string name="settings_intro_plex_play_body">直接从你的服务器串流播放</string>
     <string name="settings_intro_plex_ratings_title">评分与播放次数</string>
@@ -221,12 +221,13 @@
     <string name="settings_plex_cancel">取消</string>
     <string name="settings_plex_connected">已连接</string>
     <string name="settings_plex_pick_server">选择服务器</string>
+    <string name="settings_plex_other_servers">其他服务器</string>
     <string name="settings_plex_shared_server">与你共享</string>
     <string name="settings_plex_pick_library">选择音乐资料库</string>
     <string name="settings_plex_expired">登录已超时，请重试。</string>
-    <string name="settings_plex_other_account">这是另一个 Plex 账号，请作为新账号添加。</string>
-    <string name="settings_plex_no_server">此 Plex 账号没有服务器</string>
-    <string name="settings_plex_server_gone">此 Plex 账号中已没有「%1$s」</string>
+    <string name="settings_plex_other_account">这不是原来的 Plex 账号，请作为新账号添加。</string>
+    <string name="settings_plex_no_server">这个 Plex 账号没有服务器</string>
+    <string name="settings_plex_server_gone">这个 Plex 账号里已没有「%1$s」</string>
     <string name="settings_plex_no_music">「%1$s」没有音乐资料库</string>
     <string name="settings_plex_no_browser">请先安装浏览器再登录</string>
 

@@ -168,6 +168,42 @@ class PlexSignInTest {
     }
 
     @Test
+    fun should_goBackToTheServers_when_itWasTheWrongOne() = runBlocking {
+        server.servers = listOf("fedcba9876543210" to "Cellar", SERVER_ID to "Attic")
+        server.libraries = listOf("3" to "Music", "4" to "Scores")
+        val signIn = signIn()
+        signIn.start()
+        signIn.settled()
+        signIn.pickServer(SERVER_ID)
+        assertTrue((withTimeout(20_000) { signIn.state.first { it is State.PickLibrary } } as State.PickLibrary).otherServers)
+
+        signIn.otherServers()
+
+        assertEquals(listOf("Cellar", "Attic"), (signIn.state.value as State.PickServer).servers.map { it.name })
+        signIn.pickServer(SERVER_ID)
+        withTimeout(20_000) { signIn.state.first { it is State.PickLibrary } }
+        signIn.pickLibrary("3")
+        withTimeout(20_000) { signIn.state.first { it == State.Idle } }
+        assertEquals("3", saved.single().libraryId)
+    }
+
+    @Test
+    fun should_stayOnItsServer_when_theLibraryIsGoneAtTheNextSignIn() = runBlocking {
+        server.servers = listOf("fedcba9876543210" to "Cellar", SERVER_ID to "Attic")
+        server.libraries = listOf("4" to "Scores", "5" to "Live")
+        existing = server.credentials()
+        val signIn = signIn()
+        signIn.start()
+
+        assertFalse((signIn.settled() as State.PickLibrary).otherServers)
+        signIn.otherServers()
+        assertTrue("its ratings belong to that server", signIn.state.value is State.PickLibrary)
+
+        signIn.cancel()
+        assertEquals(State.Idle, signIn.state.value)
+    }
+
+    @Test
     fun should_offerTheOtherServer_when_thisOneHasNoMusic() = runBlocking {
         server.servers = listOf("fedcba9876543210" to "Cellar", SERVER_ID to "Attic")
         server.libraries = emptyList()

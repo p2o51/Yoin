@@ -365,6 +365,8 @@ class ServiceSetupViewModel(
 
     fun pickPlexServer(id: String) = plexSignIn?.pickServer(id) ?: Unit
 
+    fun otherPlexServers() = plexSignIn?.otherServers() ?: Unit
+
     fun pickPlexLibrary(id: String) = plexSignIn?.pickLibrary(id) ?: Unit
 
     override fun onCleared() {

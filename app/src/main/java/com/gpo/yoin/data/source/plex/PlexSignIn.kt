@@ -109,6 +109,12 @@ class PlexSignIn(
         }
     }
 
+    /** From one server's libraries back to the servers. */
+    fun otherServers() {
+        val account = account ?: return
+        if ((_state.value as? State.PickLibrary)?.otherServers == true) _state.value = State.PickServer(account.servers)
+    }
+
     fun pickLibrary(id: String) {
         val library = (_state.value as? State.PickLibrary)?.libraries?.firstOrNull { it.id == id } ?: return
         launch(State.Connecting) { finish(library) }
@@ -178,7 +184,7 @@ class PlexSignIn(
             libraries.isNotEmpty() -> if (libraries.size == 1) {
                 finish(libraries.single())
             } else {
-                _state.value = State.PickLibrary(libraries)
+                _state.value = State.PickLibrary(libraries, account.servers.size > 1 && keepLibrary == null)
             }
             // Another server may have the music.
             account.servers.size > 1 && keepLibrary == null ->
@@ -227,7 +233,9 @@ class PlexSignIn(
         data object InBrowser : State
         data object Connecting : State
         data class PickServer(val servers: List<PlexServer>, val problem: Problem? = null) : State
-        data class PickLibrary(val libraries: List<PlexLibrary>) : State
+
+        /** [otherServers]: there are more to go back to. */
+        data class PickLibrary(val libraries: List<PlexLibrary>, val otherServers: Boolean = false) : State
         data class Failed(val problem: Problem) : State
     }
 

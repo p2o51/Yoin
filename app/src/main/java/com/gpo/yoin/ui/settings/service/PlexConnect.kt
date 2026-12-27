@@ -28,6 +28,7 @@ import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.toUserMessageText
+import com.gpo.yoin.ui.settings.ServiceMarks
 import com.gpo.yoin.ui.settings.SettingsGroup
 import com.gpo.yoin.ui.settings.SettingsItem
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -41,6 +42,7 @@ class PlexSignInActions(
     val cancel: () -> Unit = {},
     val pickServer: (String) -> Unit = {},
     val pickLibrary: (String) -> Unit = {},
+    val otherServers: () -> Unit = {},
 )
 
 internal fun ServiceSetupViewModel.plexActions() = PlexSignInActions(
@@ -49,6 +51,7 @@ internal fun ServiceSetupViewModel.plexActions() = PlexSignInActions(
     cancel = ::cancelPlexSignIn,
     pickServer = ::pickPlexServer,
     pickLibrary = ::pickPlexLibrary,
+    otherServers = ::otherPlexServers,
 )
 
 /** Settings › the account's page: connect, or sign in again. */
@@ -109,7 +112,7 @@ internal fun PlexChoices(step: State, actions: PlexSignInActions) {
                 step.servers.forEach { server ->
                     item(key = server.id) {
                         SettingsItem(
-                            icon = YoinSymbols.Cloud,
+                            icon = ServiceMarks.Plex,
                             title = server.name,
                             summary = if (server.owned) null else stringResource(R.string.settings_plex_shared_server),
                             onClick = { actions.pickServer(server.id) },
@@ -120,16 +123,24 @@ internal fun PlexChoices(step: State, actions: PlexSignInActions) {
             step.problem?.let {
                 StatusRow(YoinSymbols.Error, it.text().asString(), MaterialTheme.colorScheme.error)
             }
+            PlexButtons(actions.cancel)
         }
-        is State.PickLibrary -> SettingsGroup(title = stringResource(R.string.settings_plex_pick_library)) {
-            step.libraries.forEach { library ->
-                item(key = library.id) {
-                    SettingsItem(
-                        icon = YoinSymbols.Library,
-                        title = library.title,
-                        onClick = { actions.pickLibrary(library.id) },
-                    )
+        is State.PickLibrary -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsGroup(title = stringResource(R.string.settings_plex_pick_library)) {
+                step.libraries.forEach { library ->
+                    item(key = library.id) {
+                        SettingsItem(
+                            icon = YoinSymbols.Library,
+                            title = library.title,
+                            onClick = { actions.pickLibrary(library.id) },
+                        )
+                    }
                 }
+            }
+            if (step.otherServers) {
+                PlexButtons(actions.cancel, R.string.settings_plex_other_servers, actions.otherServers)
+            } else {
+                PlexButtons(actions.cancel)
             }
         }
         else -> Unit
@@ -137,13 +148,20 @@ internal fun PlexChoices(step: State, actions: PlexSignInActions) {
 }
 
 @Composable
-internal fun PlexBrowserButtons(actions: PlexSignInActions) {
+internal fun PlexBrowserButtons(actions: PlexSignInActions) =
+    PlexButtons(actions.cancel, R.string.settings_plex_open_again, actions.openAgain)
+
+/** Out of the sign-in, and the step's other way on if it has one. */
+@Composable
+private fun PlexButtons(cancel: () -> Unit, other: Int? = null, onOther: () -> Unit = {}) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(onClick = actions.cancel, modifier = Modifier.weight(1f).handPointer()) {
+        OutlinedButton(onClick = cancel, modifier = Modifier.weight(1f).handPointer()) {
             Text(stringResource(R.string.settings_plex_cancel))
         }
-        OutlinedButton(onClick = actions.openAgain, modifier = Modifier.weight(1f).handPointer()) {
-            Text(stringResource(R.string.settings_plex_open_again))
+        if (other != null) {
+            OutlinedButton(onClick = onOther, modifier = Modifier.weight(1f).handPointer()) {
+                Text(stringResource(other))
+            }
         }
     }
 }
@@ -192,6 +210,6 @@ private fun PlexInBrowserPreview() {
 @Composable
 private fun PlexPickLibraryPreview() {
     YoinTheme {
-        PlexChoices(State.PickLibrary(listOf(PlexLibrary("1", "Music"), PlexLibrary("2", "Scores"))), PlexSignInActions())
+        PlexChoices(State.PickLibrary(listOf(PlexLibrary("1", "Music"), PlexLibrary("2", "Scores")), true), PlexSignInActions())
     }
 }
