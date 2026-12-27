@@ -47,6 +47,8 @@ final class InboxLeavings {
 
     private struct Held {
         var undo: InboxUndo
+        /// Its own, until it is done or taken back: leaving Yoin right after doesn't stop what was asked for.
+        var awake: InboxAwake
         var back: () -> Void
         var settle: () async -> Void
     }
@@ -58,6 +60,7 @@ final class InboxLeavings {
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var serial = 0
     @ObservationIgnored var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    @ObservationIgnored var stayAwake: @MainActor () -> InboxAwake = { InboxAwake() }
     /// Said when what was asked for didn't happen.
     @ObservationIgnored var notify: @MainActor (String) -> Void = { PlaylistActions.shared.show($0) }
     /// Saves a playlist itself in one account; makes one of its found songs there.
@@ -170,6 +173,7 @@ final class InboxLeavings {
         self.undo = nil
         held.back()
         forget(undo.id)
+        held.awake.end()
     }
 
     /// Ends the time of what is held: it is done now.
@@ -178,29 +182,27 @@ final class InboxLeavings {
         guard let held else { return }
         self.held = nil
         undo = nil
+        await finish(held)
+    }
+
+    private func finish(_ held: Held) async {
         await held.settle()
         forget(held.undo.id)
+        held.awake.end()
     }
 
     private func hold(_ piece: InboxPiece, _ way: InboxUndo.Way, back: @escaping () -> Void, settle: @escaping () async -> Void) {
         // The one before is over.
-        if held != nil {
-            let before = held
+        if let before = held {
             held = nil
-            Task {
-                await before?.settle()
-                if let id = before?.undo.id { forget(id) }
-            }
+            Task { await finish(before) }
         }
         clock?.cancel()
         serial += 1
         let undo = InboxUndo(piece: piece, way: way, serial: serial)
-        held = Held(undo: undo, back: back, settle: settle)
+        held = Held(undo: undo, awake: stayAwake(), back: back, settle: settle)
         self.undo = undo
-        // Leaving Yoin right after doesn't stop the time: what was asked for is still done.
-        let awake = UIApplication.shared.beginBackgroundTask(withName: "Inbox undo")
         clock = Task { [weak self] in
-            defer { UIApplication.shared.endBackgroundTask(awake) }
             guard let self else { return }
             do {
                 try await sleep(Self.time)
@@ -208,12 +210,10 @@ final class InboxLeavings {
                 self.undo = nil
                 try await sleep(Self.slack)
             } catch { return }
-            guard held?.undo == undo else { return }
             // Not [settle], which would end this very task.
-            let mine = held
+            guard let mine = held, mine.undo == undo else { return }
             held = nil
-            await mine?.settle()
-            forget(undo.id)
+            await finish(mine)
         }
     }
 
@@ -244,5 +244,28 @@ final class InboxLeavings {
         defaults.removeObject(forKey: Self.addsKey)
         defaults.removeObject(forKey: Self.deletesKey)
         if !deleted.isEmpty { Task { sweep() } }
+    }
+}
+
+/// Background time for one thing that leaves, given back once: when that is done, or when the system wants it back (what
+/// is held is written down, so what didn't get done is made good at the next launch).
+@MainActor
+final class InboxAwake {
+    private var id = UIBackgroundTaskIdentifier.invalid
+    private let giveBack: @MainActor (UIBackgroundTaskIdentifier) -> Void
+
+    init(ask: @MainActor (@escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier = {
+             UIApplication.shared.beginBackgroundTask(withName: "Inbox undo", expirationHandler: $0)
+         },
+         giveBack: @escaping @MainActor (UIBackgroundTaskIdentifier) -> Void = { UIApplication.shared.endBackgroundTask($0) }) {
+        self.giveBack = giveBack
+        id = ask { self.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        let mine = id
+        id = .invalid
+        giveBack(mine)
     }
 }

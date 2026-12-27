@@ -162,6 +162,92 @@ final class InboxWallTests: XCTestCase {
         XCTAssertNil(InboxPlaylistAdd.of(entry(.song), provider: "spotify", match: nil, savable: true))
     }
 
+    // MARK: What the add panel sends
+
+    private func wallPiece(_ id: String, _ kind: InboxKind = .song) -> InboxPiece {
+        var e = entry(kind)
+        e.id = id
+        return InboxPiece(row: InboxRowUI(entry: e, accounts: []), palette: AppleMusicMapping.palette(nil, key: id))
+    }
+
+    private func take(_ stage: InboxStage, _ pieces: [InboxPiece], still: Bool = false) {
+        let plan = InboxWallPlan.make(metrics(2), days: [(today, pieces.map(\.id))], today: today, shelves: stage.wall.shelves)
+        stage.wall.take(plan, Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0) }), still: still, seen: 0...2_000, stage: stage)
+    }
+
+    private func advance(_ seconds: Double) { for _ in 0..<Int(seconds * 60) { GlideClock.shared.advance(1.0 / 60) } }
+
+    func test_should_keepAPlaceFree_untilThePanelsFlightIsThere() throws {
+        GlideClock.shared.driven = false
+        defer { GlideClock.shared.driven = true }
+        let stage = InboxStage()
+        stage.wallOrigin = CGPoint(x: 0, y: 100)
+        var coming: Set<String> = ["new"]
+        stage.takeLandings { coming.contains($0) }
+        take(stage, [wallPiece("old")], still: true)
+        take(stage, [wallPiece("new"), wallPiece("old")])
+        let node = try XCTUnwrap(stage.wall["new"])
+        XCTAssertTrue(node.awaited)
+        XCTAssertFalse(node.live, "neither seen nor touched yet")
+        XCTAssertEqual(stage.wall["old"]?.awaited, false)
+        // The flight goes to the cover itself, in the square's lower corner.
+        let place = try XCTUnwrap(InboxLandings.shared.place("new"))
+        XCTAssertEqual(place.rect.width, 76, accuracy: 0.01)
+        XCTAssertEqual(place.rect.maxX, node.slot.x + 100, accuracy: 0.01)
+        XCTAssertEqual(place.rect.maxY, 100 + node.slot.y + 100, accuracy: 0.01)
+        XCTAssertNil(InboxLandings.shared.place("nobody"))
+        coming = []
+        InboxLandings.shared.arrived("new", true)
+        XCTAssertTrue(node.live)
+        XCTAssertEqual(node.grown.value, 1, "whole at once")
+        XCTAssertEqual(node.shape.value, 1)
+        XCTAssertEqual(node.words.value, 0, "its words come in now")
+        advance(3)
+        XCTAssertEqual(node.words.value, 1)
+    }
+
+    func test_should_growIn_whenNothingBringsIt() throws {
+        GlideClock.shared.driven = false
+        defer { GlideClock.shared.driven = true }
+        let stage = InboxStage()
+        var coming: Set<String> = ["a", "b"]
+        stage.takeLandings { coming.contains($0) }
+        take(stage, [], still: true)
+        take(stage, [wallPiece("a"), wallPiece("b")])
+        InboxLandings.shared.arrived("a", false)
+        let a = try XCTUnwrap(stage.wall["a"]), b = try XCTUnwrap(stage.wall["b"])
+        XCTAssertFalse(a.awaited)
+        XCTAssertEqual(a.grown.value, 0)
+        // The panel went on to something else: b is simply there as well.
+        coming = []
+        stage.expect(nil, awaits: { coming.contains($0) }) {}
+        XCTAssertFalse(b.awaited)
+        advance(3)
+        XCTAssertEqual([a.grown.value, b.grown.value], [1, 1])
+    }
+
+    func test_should_flyToThePlaceAsItWillBe_whileThePageGoesToItsTop() throws {
+        let stage = InboxStage()
+        var down: CGFloat = 300, asked = 0
+        stage.wallOrigin = CGPoint(x: 0, y: 100 - down)
+        stage.scrolled = { down }
+        stage.takeLandings { $0 == "new" }
+        take(stage, [wallPiece("new")])
+        stage.expect("new", awaits: { $0 == "new" }) { asked += 1 }
+        XCTAssertEqual(asked, 1)
+        let first = try XCTUnwrap(InboxLandings.shared.place("new"))
+        down = 120
+        stage.wallOrigin.y = 100 - down
+        XCTAssertEqual(InboxLandings.shared.place("new"), first, "nothing to run after")
+        down = 0
+        stage.wallOrigin.y = 100
+        XCTAssertEqual(InboxLandings.shared.place("new"), first)
+        // There, and scrolled by hand: it follows the page.
+        down = 40
+        stage.wallOrigin.y = 60
+        XCTAssertEqual(try XCTUnwrap(InboxLandings.shared.place("new")).rect.minY, first.rect.minY - 40, accuracy: 0.01)
+    }
+
     // MARK: Leaving, and Undo
 
     /// Undo's time, passed by hand.
@@ -286,6 +372,56 @@ final class InboxWallTests: XCTestCase {
         XCTAssertEqual(listed(b), [], "its time is over")
         b.leavings.take(b.leavings.undo!)
         XCTAssertEqual(listed(b), ["B"])
+    }
+
+    /// Background time, given by hand.
+    private final class Awake {
+        var given: [Int] = [], back: [Int] = []
+        var takeBack: [@MainActor @Sendable () -> Void] = []
+        @MainActor func make() -> InboxAwake {
+            InboxAwake(ask: { expired in
+                self.given.append(self.given.count + 1)
+                self.takeBack.append(expired)
+                return UIBackgroundTaskIdentifier(rawValue: self.given.count)
+            }, giveBack: { self.back.append($0.rawValue) })
+        }
+    }
+
+    func test_should_giveBackgroundTimeBack_once() {
+        let awake = Awake()
+        let time = awake.make()
+        awake.takeBack[0]()
+        XCTAssertEqual(awake.back, [1], "the system wants it back")
+        time.end()
+        XCTAssertEqual(awake.back, [1], "done after that: not twice")
+        awake.make().end()
+        awake.takeBack[1]()
+        XCTAssertEqual(awake.back, [1, 2])
+    }
+
+    func test_should_stayAwakeForEachWrite_alsoWhenTheNextLeaves() async {
+        let b = bench()
+        let awake = Awake()
+        b.leavings.stayAwake = awake.make
+        let write = Time()
+        b.leavings.saveOriginal = { _, _ in await write.sleep() }
+        var list = entry(.playlist, link: "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+        list.id = "list"
+        b.store.mutate { [list] in $0.entries["list"] = list }
+        let first = InboxPiece(row: InboxRowUI(entry: list, accounts: []), palette: AppleMusicMapping.palette(nil, key: "x"), playlistAdd: .original)
+        let second = keep("B", in: b)
+        b.leavings.add(first, provider: "spotify")
+        b.leavings.archive(second)
+        await Self.settle()
+        XCTAssertEqual(awake.given, [1, 2], "each its own")
+        XCTAssertEqual(awake.back, [], "the first is still being written")
+        await write.pass()
+        await Self.settle()
+        XCTAssertEqual(awake.back, [1])
+        b.leavings.take(b.leavings.undo!)
+        XCTAssertEqual(awake.back, [1, 2], "taken back: nothing left to do")
+        await b.time.pass()
+        XCTAssertEqual(awake.back, [1, 2])
     }
 
     func test_should_keepEverythingOfADeletedOne_untilItsTimeIsOver() async {
