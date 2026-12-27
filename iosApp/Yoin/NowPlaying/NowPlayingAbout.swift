@@ -74,16 +74,18 @@ struct AboutSong: Equatable {
     var askable: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty && !artist.trimmingCharacters(in: .whitespaces).isEmpty
     }
-    /// The song on Genius (YOI-154, `:shared` YoinGeniusLink): its search page. Nil without a title.
-    var geniusUrl: URL? { YoinGeniusLink.shared.searchUrl(title: title, artist: artist).flatMap(URL.init(string:)) }
+    /// The song on other sites (YOI-154, YOI-169, `:shared` YoinAboutLinks): their search pages. None without a title.
+    func links(language: String = AboutLinks.currentLanguage) -> [YoinAboutLink] {
+        YoinAboutLinks.shared.forSong(title: title, artist: artist, language: language)
+    }
 }
 
 extension AboutSong {
     init(_ t: PlayableTrack) { self.init(title: t.title, artist: t.artist, album: t.album) }
 
-    /// The song About links to on Genius: [t], unless it is a podcast episode (Android `isSpotifyNonSong`).
+    /// The song About links to on other sites: [t], unless it is a podcast episode (Android `isSpotifyNonSong`).
     @MainActor
-    static func onGenius(_ t: PlayableTrack) -> AboutSong? { SpotifyEpisodes.isEpisode(t) ? nil : AboutSong(t) }
+    static func linked(_ t: PlayableTrack) -> AboutSong? { SpotifyEpisodes.isEpisode(t) ? nil : AboutSong(t) }
 }
 
 extension NowPlayingData {
@@ -153,8 +155,8 @@ struct NowPlayingAboutView: View {
     /// The credits the lyrics source wrote into the lyrics (Android `credits`): they answer lyricist,
     /// composer and producer before Gemini, with or without it; expanded, the rest sit behind "N more".
     var credits: SongCredits? = nil
-    /// The song Gemini's review links to on Genius (YOI-154), expanded only; nil for no link (a podcast episode).
-    var geniusSong: AboutSong? = nil
+    /// The song Gemini's review links to on other sites (YOI-154), expanded only; nil for no link (a podcast episode).
+    var linkedSong: AboutSong? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
     /// The long-pressed row whose sheet is up.
@@ -669,43 +671,45 @@ struct NowPlayingAboutView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Where [item] links to on Genius: Gemini's review on the expanded page, not its answers, the listener's own
+    /// Where [item] links to: Gemini's review on the expanded page, not its answers, the listener's own
     /// entries or the small window's read-only rows.
-    static func geniusUrl(_ item: Item, song: AboutSong?, expanded: Bool) -> URL? {
+    static func links(_ item: Item, song: AboutSong?, expanded: Bool) -> [YoinAboutLink] {
         guard expanded, item.entry?.kind == SongAboutStore.Kind.canonical,
-              item.entry?.entryKey == SongAboutStore.Canon.review else { return nil }
-        return song?.geniusUrl
+              item.entry?.entryKey == SongAboutStore.Canon.review else { return [] }
+        return song?.links() ?? []
     }
 
-    /// Android `AboutParagraphSection`: the paragraph, ending in 「Genius ↗」 where it has a link.
+    /// Android `AboutParagraphSection`: the paragraph, ending in 「Genius ↗」 and the others where it has links.
     private func paragraphView(_ item: Item) -> some View {
         let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
         return VStack(alignment: .leading, spacing: 0) {
             paragraphText(item, thinking: thinking)
-            if let url = Self.geniusUrl(item, song: geniusSong, expanded: expanded) {
-                // Beside the text's own reveal, so VoiceOver reads it as a button of its own; it comes and goes with it.
-                AboutReveal(generating: thinking) { Color.clear.frame(height: 0) } content: { geniusLink(url) }
+            let links = Self.links(item, song: linkedSong, expanded: expanded)
+            if !links.isEmpty {
+                // Beside the text's own reveal, so VoiceOver reads each as a button of its own; they come and go with it.
+                AboutReveal(generating: thinking) { Color.clear.frame(height: 0) } content: {
+                    SyncMetaFlow(spacing: 16) { ForEach(links, id: \.id) { linkButton($0) } }.padding(.top, 8)
+                }
             }
         }
     }
 
-    /// labelLarge in the primary, 8 under the text; a finger may land 12 around it.
-    private func geniusLink(_ url: URL) -> some View {
-        Button { openURL(url) } label: {
+    /// labelLarge in the primary; a finger may land 8 beside it and 12 over and under.
+    private func linkButton(_ link: YoinAboutLink) -> some View {
+        Button { URL(string: link.url).map { openURL($0) } } label: {
             HStack(spacing: 2) {
-                Text(verbatim: "Genius").yoinRole(Tokens.type.labelLarge)
+                Text(verbatim: link.name).yoinRole(Tokens.type.labelLarge)
                 // The font has no ↗ of its own: the symbol, turned to point out.
                 YoinIcon("north_west", size: 16).scaleEffect(x: -1)
             }
             .foregroundStyle(scheme.primary)
-            .padding(12)
+            .padding(.horizontal, 8).padding(.vertical, 12)
             .contentShape(.rect)
-            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 8, style: .continuous).inset(by: 8))
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 8, style: .continuous).inset(by: 4))
         }
         .buttonStyle(.plain).pointerHighlight()
-        .padding(-12)
-        .padding(.top, 8)
-        .accessibilityIdentifier("np.about.genius")
+        .padding(.horizontal, -8).padding(.vertical, -12)
+        .accessibilityIdentifier("np.about.\(link.id)")
     }
 
     /// A small heading (labelLarge, primary) over the text (bodyMedium, onSurface).

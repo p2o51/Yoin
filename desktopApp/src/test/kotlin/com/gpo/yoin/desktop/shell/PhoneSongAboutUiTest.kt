@@ -42,8 +42,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The right panel's About with the phone's rows: 「Genius ↗」 at the end of the review (YOI-154, Android's
- * AboutGeniusLinkTest), opening Genius's search in the browser, and nowhere else. PNGs, light and dark.
+ * The right panel's About with the phone's rows: 「Genius ↗」 and the other sites at the end of the review
+ * (YOI-154, YOI-169, Android's AboutLinksTest), opening each site's search in the browser, and nowhere else. PNGs, light and dark.
  */
 @OptIn(ExperimentalTestApi::class)
 class PhoneSongAboutUiTest {
@@ -99,7 +99,7 @@ class PhoneSongAboutUiTest {
         }
     }
 
-    private fun DesktopComposeUiTest.links() = onAllNodesWithTag(PhoneSongAboutTags.GENIUS, useUnmergedTree = true).fetchSemanticsNodes().size
+    private fun DesktopComposeUiTest.links() = onAllNodesWithTag(PhoneSongAboutTags.link("genius"), useUnmergedTree = true).fetchSemanticsNodes().size
 
     @Test
     fun should_openGeniusSearch_when_theLinkUnderTheReviewIsClicked() {
@@ -112,9 +112,22 @@ class PhoneSongAboutUiTest {
                 val question = onNodeWithText("Where was it written?").fetchSemanticsNode().boundsInRoot
                 assertEquals(true, link.bottom < question.top, "under the review, over the questions")
                 ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(shots, "about-genius-${if (dark) "dark" else "light"}.png"))
-                onNodeWithTag(PhoneSongAboutTags.GENIUS, useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
+                onNodeWithTag(PhoneSongAboutTags.link("genius"), useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
                 waitForIdle()
-                assertEquals(listOf("https://genius.com/search?q=Harbor%20Lights%20Lin%20Jian"), opened)
+                for (site in listOf("wikipedia", "whosampled")) {
+                    val tag = onNodeWithTag(PhoneSongAboutTags.link(site), useUnmergedTree = true)
+                    assertEquals(link.top, tag.fetchSemanticsNode().boundsInRoot.top, 4f, "one row")
+                    tag.performMouseInput { moveTo(center); press(); release() }
+                    waitForIdle()
+                }
+                assertEquals(
+                    listOf(
+                        "https://genius.com/search?q=Harbor%20Lights%20Lin%20Jian",
+                        "https://en.wikipedia.org/w/index.php?search=Harbor%20Lights%20Lin%20Jian",
+                        "https://www.whosampled.com/search/?q=Harbor%20Lights%20Lin%20Jian",
+                    ),
+                    opened,
+                )
             }
         }
     }

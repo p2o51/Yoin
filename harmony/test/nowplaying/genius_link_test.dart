@@ -19,7 +19,7 @@ import '../support/fake_ai_client.dart';
 import '../support/link_fakes.dart';
 import '../support/nowplaying_fakes.dart';
 
-/// About's 「Genius ↗」 (YOI-154, Android AboutGeniusLinkTest): a search link at the end of the review, and nowhere else.
+/// About's 「Genius ↗ Wikipedia ↗ WhoSampled ↗」 (YOI-154, YOI-169, Android AboutLinksTest): search links at the end of the review, and nowhere else.
 SongAboutEntry _entry(String kind, String key, String? title, String answer) => SongAboutEntry(
   titleKey: 'harbour lights',
   artistKey: 'night qa band',
@@ -67,6 +67,31 @@ void main() {
     expect(geniusSearchUrl('  ', 'Radiohead'), isNull);
   });
 
+  test('should_followTheSongsLanguage_when_linkingTheOtherSites', () {
+    // The same cases as `:shared` YoinAboutLinksTest.
+    List<String> urls(String title, String? artist, [String language = 'en']) => [
+      for (final l in aboutLinks(title, artist, language)) l.url,
+    ];
+    const sunny = '%E6%99%B4%E5%A4%A9';
+    const jay = '%E5%91%A8%E6%9D%B0%E4%BC%A6';
+    expect(urls('Karma Police (Remastered)', 'Radiohead feat. Someone'), [
+      'https://genius.com/search?q=Karma%20Police%20Radiohead',
+      'https://en.wikipedia.org/w/index.php?search=Karma%20Police%20Radiohead',
+      'https://www.whosampled.com/search/?q=Karma%20Police%20Radiohead',
+    ]);
+    expect(urls('Karma Police', 'Radiohead', 'zh')[1], startsWith('https://zh.wikipedia.org/'));
+    expect(urls('晴天', '周杰伦').skip(1), [
+      'https://zh.wikipedia.org/w/index.php?search=$sunny%20$jay',
+      'https://www.whosampled.com/search/?q=$sunny',
+    ]);
+    expect(urls('晴天', 'Jay Chou')[2], 'https://www.whosampled.com/search/?q=$sunny%20Jay%20Chou');
+    for (final (title, artist) in [('夜に駆ける', 'YOASOBI'), ('感電', 'ヨルシカ'), ('봄날', 'BTS')]) {
+      expect(urls(title, artist)[1], startsWith('https://en.wikipedia.org/'), reason: title);
+    }
+    expect(aboutLinks('Karma Police', 'Radiohead', 'zh').map((l) => l.name), ['Genius', '维基百科', 'WhoSampled']);
+    expect(aboutLinks('  ', 'Radiohead', 'en'), isEmpty);
+  });
+
   test('should_keepTheAddress_when_itIsParsedToOpen', () {
     final url = geniusSearchUrl('A&B+C (Intro) x', '周杰伦')!;
     expect(Uri.parse(url).queryParameters['q'], 'A&B+C (Intro) x 周杰伦');
@@ -81,7 +106,8 @@ void main() {
             state: state,
             onRetry: () {},
             onOpenSettings: () {},
-            onOpenGenius: link ? () => opened++ : null,
+            links: link ? aboutLinks('Harbour Lights', 'Night QA Band', 'en') : const [],
+            onOpenLink: (_) => opened++,
           ),
         ),
       ),
@@ -143,7 +169,8 @@ void main() {
               state: AboutReady([long]),
               onRetry: () {},
               onOpenSettings: () {},
-              onOpenGenius: link ? () => opened++ : null,
+              links: link ? aboutLinks('Harbour Lights', 'Night QA Band', 'en') : const [],
+            onOpenLink: (_) => opened++,
             ),
           ),
         ),
@@ -211,6 +238,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Genius ↗'));
     await tester.pumpAndSettle();
-    expect(opener.opened.map((u) => '$u'), ['https://genius.com/search?q=Blue%20Joni']);
+    await tester.tap(find.text('WhoSampled ↗'));
+    await tester.pumpAndSettle();
+    expect(opener.opened.map((u) => '$u'), [
+      'https://genius.com/search?q=Blue%20Joni',
+      'https://www.whosampled.com/search/?q=Blue%20Joni',
+    ]);
   });
 }

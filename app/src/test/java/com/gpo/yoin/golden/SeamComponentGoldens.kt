@@ -19,6 +19,7 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredit
 import com.gpo.yoin.data.model.LyricCreditRole
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
 import com.gpo.yoin.ui.component.ExpressiveBackdropPaletteCache
 import com.gpo.yoin.ui.component.LyricsDisplay
 import com.gpo.yoin.ui.component.NoteMarkupText
@@ -174,8 +175,11 @@ private fun Receipt(zh: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AboutReceipt(rows = rows, credits = credits)
         DashedRule(modifier = Modifier.fillMaxWidth())
-        // Gemini's paragraph ends in the song's Genius link (YOI-154).
-        AboutParagraphSection(paragraph = paragraph, onOpenGenius = {})
+        // Gemini's paragraph ends in the song's links to other sites (YOI-154, YOI-169).
+        AboutParagraphSection(
+            paragraph = paragraph,
+            links = YoinAboutLinks.forSong("Night Bus", "Hiro Sato", if (zh) "zh" else "en"),
+        )
     }
 }
 

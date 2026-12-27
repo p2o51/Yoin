@@ -415,7 +415,6 @@ class _AboutPage extends ConsumerWidget {
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
     final track = state.track;
-    final genius = geniusSearchUrl(track.title ?? '', track.artist);
     void onNavigator(void Function(BuildContext navigator) open) {
       final navigator = appNavigatorKey.currentContext;
       if (navigator != null) open(navigator);
@@ -427,7 +426,8 @@ class _AboutPage extends ConsumerWidget {
       onOpenSettings: () => onNavigator(openSettings),
       credits: state.lyricCredits,
       facts: AboutSourceFacts.of(track),
-      onOpenGenius: genius == null ? null : () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(genius))),
+      links: aboutLinks(track.title ?? '', track.artist, Localizations.localeOf(context).languageCode),
+      onOpenLink: (link) => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(link.url))),
       actions: AboutEntryActions(
         regenerating: about.regenerating,
         canManage: () => track.albumId != null,
