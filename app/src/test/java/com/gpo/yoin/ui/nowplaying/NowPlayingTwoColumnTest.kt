@@ -386,6 +386,62 @@ class NowPlayingTwoColumnTest {
         )
     }
 
+    // YOI-180 (51): 「点击about那一块没有展开动画」. The page opens out of the shelf's line, the cover flying
+    // between its place and the header's; before, the whole column only cross-faded.
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test
+    fun should_flyTheCoverToTheHeader_when_theLeftPageOpensAndCloses() {
+        val progress = NowPlayingStageProgress(initialDetail = 0f, initialImmersive = 0f)
+        val stage = androidx.compose.runtime.mutableStateOf(NowPlayingStageMode.Compact)
+        setPlayer(
+            1280, 800, NowPlayingPresentation.DualPane,
+            page = NowPlayingDetailPage.About,
+            progress = progress,
+            stageNow = { stage.value },
+        )
+        val rest = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
+        fun at(detail: Float) {
+            kotlinx.coroutines.runBlocking { progress.snapDetail(detail) }
+            rule.mainClock.advanceTimeBy(64L)
+        }
+        fun flight(): DpRect = rule.onNodeWithTag(CoverFlightTag, useUnmergedTree = true).getBoundsInRoot()
+        stage.value = NowPlayingStageMode.Expanded
+        at(0.02f)
+        val start = flight()
+        at(1f)
+        val docked = rule.onNodeWithTag(StageDockedCoverTag, useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(rule.onAllNodesWithTag(CoverFlightTag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        at(0.98f)
+        val end = flight()
+        assertEquals("starts at the cover", rest.left.value, start.left.value, 3f)
+        assertEquals("starts at the cover", rest.top.value, start.top.value, 4f)
+        assertEquals("starts at its size", rest.width.value, start.width.value, 10f)
+        assertEquals("lands on the header's", docked.left.value, end.left.value, 3f)
+        assertEquals("lands on the header's", docked.top.value, end.top.value, 4f)
+        assertEquals("lands at its size", docked.width.value, end.width.value, 10f)
+        // Closing takes the same way back.
+        stage.value = NowPlayingStageMode.Compact
+        at(0.5f)
+        val half = flight()
+        assertTrue("$half between $rest and $docked", half.width in docked.width..rest.width)
+        at(0f)
+        assertTrue(rule.onAllNodesWithTag(CoverFlightTag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun should_openFromTheLineToTheWholePage_when_thePageGrows() {
+        val line = 500f..540f
+        assertEquals(line, leftPageWindow(line, height = 700f, feather = 32f, opened = 0f))
+        val spans = (0..20).map { leftPageWindow(line, height = 700f, feather = 32f, opened = it / 20f) }
+        spans.zipWithNext { a, b -> assertTrue("$b inside $a", b.start <= a.start && b.endInclusive >= a.endInclusive) }
+        assertTrue(spans.last().start <= -32f && spans.last().endInclusive >= 732f)
+        // What rests has gone before the page's text is half there.
+        assertEquals(1f, leftPageRestAway(0.5f))
+        assertTrue(leftPageCame(0.5f) < 0.5f)
+        assertEquals(0f, leftPageCame(0f))
+        assertEquals(1f, leftPageCame(1f))
+    }
+
     @Config(qualifiers = "w860dp-h500dp-land")
     @Test
     fun should_keepAboutAndNotesAsTabs_when_theWindowIsTooShortForTheShelf() {
@@ -639,6 +695,8 @@ class NowPlayingTwoColumnTest {
         shelf: NowPlayingShelf? = null,
         // The page as it changes in place, for its motion.
         pageNow: () -> NowPlayingDetailPage = { page },
+        stageNow: () -> NowPlayingStageMode = { stage },
+        progress: NowPlayingStageProgress? = null,
         onDetailPageChange: (NowPlayingDetailPage) -> Unit = {},
         onStageModeChange: (NowPlayingStageMode) -> Unit = {},
     ) {
@@ -674,7 +732,8 @@ class NowPlayingTwoColumnTest {
                             onSkipToQueueItem = {},
                             aboutUiState = if (about) AboutUiState.Ready(listOf(about())) else AboutUiState.Idle,
                             askState = ask,
-                            stageMode = stage,
+                            stageMode = stageNow(),
+                            stageProgress = progress,
                             detailPage = pageNow(),
                             onDetailPageChange = onDetailPageChange,
                             onStageModeChange = onStageModeChange,

@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.nowplaying
+import coil3.SingletonImageLoader
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
+import com.gpo.yoin.ui.component.artworkRequestSize
 import com.gpo.yoin.ui.component.leaving
+import com.gpo.yoin.ui.image.artworkRequest
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSoloAboutHeight
 import com.gpo.yoin.ui.nowplaying.focusink.FocusSpineMinWindow
@@ -171,6 +174,7 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -195,6 +199,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -3920,6 +3925,12 @@ private fun TwoColumnPlayingContent(
                 val leftPageNow: () -> Float = {
                     if (shelf != null) resolvedStageProgress.detail.coerceIn(0f, 1f) else 0f
                 }
+                // YOI-180: the page opens out of the shelf's line as the phone's does out of its block. What
+                // rests goes first, what comes follows it, and the cover flies to the header between them.
+                val restAway: () -> Float = { leftPageRestAway(leftPageNow()) }
+                if (shelf != null) WarmCoverFlight(state.coverArtUrl, budget.rest.cover)
+                val frame = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                var shelfSpan by remember { mutableStateOf<ClosedFloatingPointRange<Float>?>(null) }
                 val centred = (1f - lyricsLaid) * focus
                 val centredNow by rememberUpdatedState(centred)
                 val restPose = budget.rest
@@ -3951,7 +3962,8 @@ private fun TwoColumnPlayingContent(
                             end = WideFramePadding,
                             top = budget.frameTop,
                             bottom = budget.frameBottom,
-                        ),
+                        )
+                        .onPlaced { frame[0] = it },
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // Full-width "NOW PLAYING" row spanning both columns.
@@ -3969,7 +3981,7 @@ private fun TwoColumnPlayingContent(
                                 onPlaylistClick = onPlaylistClick,
                                 onBlendClick = onBlendClick,
                                 // The left page brings the phone's own header (back, docked cover, label).
-                                leadingAway = leftPageNow,
+                                leadingAway = restAway,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
@@ -4014,7 +4026,7 @@ private fun TwoColumnPlayingContent(
                                     .padding(end = WideColumnGap)
                                     // Clears the nav bar like the right column's tools.
                                     .windowInsetsPadding(bottomBar.only(WindowInsetsSides.Bottom))
-                                    .graphicsLayer { alpha = 1f - leftPageNow() }
+                                    .graphicsLayer { alpha = 1f - restAway() }
                                     .retreatInput(leftPageNow),
                                 horizontalAlignment = Alignment.Start,
                             ) {
@@ -4026,7 +4038,9 @@ private fun TwoColumnPlayingContent(
                                         lerpDp(restPose.cover, focusPose.cover, focus),
                                         lerpDp(restPose.ratingSide, focusPose.ratingSide, focus),
                                         restPose.slot - restPose.cover - DualPaneRatingColumn,
-                                        soloArtwork(solo.cover, contentLeft, coverTop, centred),
+                                        soloArtwork(solo.cover, contentLeft, coverTop, centred)
+                                            // The flight carries the cover from its first frame to the header.
+                                            .graphicsLayer { alpha = if (leftPageShown) 0f else 1f },
                                     )
                                 }
                                 Spacer(
@@ -4077,6 +4091,11 @@ private fun TwoColumnPlayingContent(
                                         modifier = Modifier
                                             .weight(shelfShare)
                                             .width(slotWidth)
+                                            .onGloballyPositioned { c ->
+                                                val box = frame[0]?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+                                                val top = box.localPositionOf(c, Offset.Zero).y
+                                                shelfSpan = top..(top + c.size.height)
+                                            }
                                             .clipToBounds()
                                             .graphicsLayer { alpha = 1f - chromeNow() }
                                             .retreatInput(chromeNow),
@@ -4184,7 +4203,8 @@ private fun TwoColumnPlayingContent(
                             dismissFraction = dismissFraction,
                             onBack = { if (!onStageBack()) onStageModeChange(NowPlayingStageMode.Compact) },
                             arrowPreview = { backPreview.collapseArrow.value },
-                            arrowDock = leftPageNow,
+                            opened = leftPageNow,
+                            origin = { shelfSpan },
                             onSelect = onDetailPageChange,
                             onAlbumClick = onAlbumClick,
                             onArtistClick = onArtistClick,
@@ -4204,9 +4224,27 @@ private fun TwoColumnPlayingContent(
                                 .width(restPose.slot)
                                 .fillMaxHeight()
                                 .backPreviewTransform(backPreview)
-                                .graphicsLayer { alpha = leftPageNow() }
                                 .retreatInput { 1f - leftPageNow() },
                         )
+                        // On the page's own layer, so a back preview moves the two as one.
+                        Box(
+                            modifier = Modifier
+                                .width(restPose.slot)
+                                .fillMaxHeight()
+                                .backPreviewTransform(backPreview),
+                        ) {
+                            CoverTransitionOverlay(
+                                coverArtUrl = state.coverArtUrl,
+                                progress = leftPageNow,
+                                startX = { 0.dp },
+                                startY = WideTopBarHeight + budget.barGap,
+                                startSize = restPose.cover,
+                                endX = { WideDockedCoverX },
+                                // The docked cover's 48dp slot is as tall as this bar.
+                                endY = (WideTopBarHeight - DockedCoverSlot) / 2,
+                                endSize = 44.dp,
+                            )
+                        }
                     }
                 }
             }
@@ -4752,6 +4790,9 @@ internal const val TwoColumnShelfTag = "np_two_column_shelf"
  * and the page's action row (Ask, or the write bar, with Share) at the foot. [pageContent] and
  * [actions] are the same page and bar the phone shows; [actionsHeight] the row's animated height;
  * [writing] the write bar is an open card, not its resting pill.
+ *
+ * It opens as the phone's does (YOI-180): out of the shelf's line ([origin]) to the whole column as [opened]
+ * goes to 1, its tabs and page rising from there, while the cover flies to the header.
  */
 @Composable
 private fun TwoColumnLeftPage(
@@ -4760,7 +4801,9 @@ private fun TwoColumnLeftPage(
     dismissFraction: () -> Float,
     onBack: () -> Unit,
     arrowPreview: () -> Float,
-    arrowDock: () -> Float,
+    // How open the page is (0..1), and the shelf's span down the column it opens from, in px: read as it draws.
+    opened: () -> Float,
+    origin: () -> ClosedFloatingPointRange<Float>?,
     onSelect: (NowPlayingDetailPage) -> Unit,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
@@ -4777,11 +4820,15 @@ private fun TwoColumnLeftPage(
     modifier: Modifier = Modifier,
 ) {
     val metrics = rememberStageColumnMetrics(width = DualPaneStackWidth, controlSize = YoinTokens.NowPlaying.CONTROL_SIZE.dp)
+    // The line as the block under the header has it.
+    val belowBar: Density.() -> ClosedFloatingPointRange<Float>? = {
+        origin()?.let { it.start - WideTopBarHeight.toPx()..it.endInclusive - WideTopBarHeight.toPx() }
+    }
     Column(modifier = modifier.testTag(TwoColumnLeftPageTag)) {
         StageTopBar(
             state = state,
             stageMode = NowPlayingStageMode.Expanded,
-            detailProgress = { 1f },
+            detailProgress = opened,
             dismissFraction = dismissFraction,
             onBack = onBack,
             onAlbumClick = onAlbumClick,
@@ -4790,89 +4837,103 @@ private fun TwoColumnLeftPage(
             onBlendClick = onBlendClick,
             height = { WideTopBarHeight },
             arrowPreview = arrowPreview,
-            arrowDock = arrowDock,
+            labelAlpha = { leftPageLabelCame(opened()) },
             // The bar's arrow sits where the resting player's does.
-            modifier = Modifier.offset(x = (-4).dp),
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        FullscreenTabGroup(
-            selected = page,
-            onSelect = onSelect,
-            pages = LeftPages,
-        )
-        Spacer(modifier = Modifier.height(ExpandedTabGap))
-        AnimatedContent(
-            targetState = page,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "twoColumnLeftPage",
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) { tab ->
-            pageContent(tab)
-        }
-        CompactBottomHero(
-            state = state,
-            heroBoundsSpec = YoinMotion.slowSpatialSpec<Rect>(
-                role = YoinMotionRole.Expressive,
-                expressiveScheme = MaterialTheme.motionScheme,
-            ),
-            titleStretchScale = { 1f },
-            artistStretchScale = { 1f },
-            titleRouteInteraction = albumRoute,
-            artistRouteInteraction = artistRoute,
-            sharedTransitionScope = null,
-            animatedVisibilityScope = null,
-            height = { metrics.hero },
-            alpha = { 1f },
+                .offset(x = (-4).dp)
+                .graphicsLayer { alpha = leftPageRestAway(opened()) },
         )
-        StageHeightSlot(
-            height = actionsHeight,
-            alpha = { 1f },
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding(),
-        ) {
-            // One pill for both pages: its colour goes from one to the other under them, and only what stands on
-            // it goes and comes. Share stays where it is.
-            PageActionRow(share = share(page), showShare = showsShare(page), modifier = Modifier.fillMaxSize()) { lead ->
-                val turn = updateTransition(page, label = "twoColumnLeftActions")
-                // A colour alone, in the time the words take.
-                val toNote by turn.animateFloat({ YoinMotion.fillInPlaceSpec() }, label = "twoColumnLeftPlate") { tab ->
-                    if (tab == NowPlayingDetailPage.Note) 1f else 0f
-                }
-                // An open write card goes without a pill, for the whole turn: it closes a frame into it.
-                val wrote = heldWhile(live = !turn.isRunning, value = writing)
-                val scheme = MaterialTheme.colorScheme
-                turn.AnimatedContent(
-                    transitionSpec = { YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS) },
-                    modifier = lead.drawBehind {
-                        if (wrote || writing || !turn.isRunning) return@drawBehind
-                        // As tall as what stands on it: an open Ask card fills the row as it comes down, the bars at
-                        // rest leave their gap above.
-                        val rest = AskBarRestHeight.toPx()
-                        val gap = NoteWriteBarDefaults.TopGap.toPx()
-                        val ask = minOf(AskBarFocusedHeight.toPx(), size.height, 2f * (size.height - gap) - rest)
-                        val height = (ask + (size.height - gap - ask) * toNote).coerceIn(0f, size.height)
-                        drawRoundRect(
-                            color = lerp(scheme.tertiaryContainer, scheme.primary, toNote),
-                            topLeft = Offset(0f, size.height - height),
-                            size = Size(size.width, height),
-                            cornerRadius = CornerRadius(minOf(rest, height) / 2f),
-                        )
+        // The tabs and the page rise out of the line; the foot comes where it stands.
+        Box(modifier = Modifier.weight(1f).clipToBounds().opensFrom(opened, belowBar)) {
+            Column(
+                modifier = Modifier.graphicsLayer {
+                    val from = origin()?.start ?: return@graphicsLayer
+                    translationY = (from - WideTopBarHeight.toPx()) * (1f - opened())
+                },
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FullscreenTabGroup(
+                    selected = page,
+                    onSelect = onSelect,
+                    pages = LeftPages,
+                )
+                Spacer(modifier = Modifier.height(ExpandedTabGap))
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = {
+                        YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
                     },
+                    label = "twoColumnLeftPage",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                 ) { tab ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (tab != page) Modifier.retreatInput { 1f } else Modifier),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        actions(tab, Modifier.fillMaxSize())
+                    pageContent(tab)
+                }
+            }
+        }
+        Column(modifier = Modifier.graphicsLayer { alpha = leftPageCame(opened()) }) {
+            CompactBottomHero(
+                state = state,
+                heroBoundsSpec = YoinMotion.slowSpatialSpec<Rect>(
+                    role = YoinMotionRole.Expressive,
+                    expressiveScheme = MaterialTheme.motionScheme,
+                ),
+                titleStretchScale = { 1f },
+                artistStretchScale = { 1f },
+                titleRouteInteraction = albumRoute,
+                artistRouteInteraction = artistRoute,
+                sharedTransitionScope = null,
+                animatedVisibilityScope = null,
+                height = { metrics.hero },
+                alpha = { 1f },
+            )
+            StageHeightSlot(
+                height = actionsHeight,
+                alpha = { 1f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
+                // One pill for both pages: its colour goes from one to the other under them, and only what stands on
+                // it goes and comes. Share stays where it is.
+                PageActionRow(share = share(page), showShare = showsShare(page), modifier = Modifier.fillMaxSize()) { lead ->
+                    val turn = updateTransition(page, label = "twoColumnLeftActions")
+                    // A colour alone, in the time the words take.
+                    val toNote by turn.animateFloat({ YoinMotion.fillInPlaceSpec() }, label = "twoColumnLeftPlate") { tab ->
+                        if (tab == NowPlayingDetailPage.Note) 1f else 0f
+                    }
+                    // An open write card goes without a pill, for the whole turn: it closes a frame into it.
+                    val wrote = heldWhile(live = !turn.isRunning, value = writing)
+                    val scheme = MaterialTheme.colorScheme
+                    turn.AnimatedContent(
+                        transitionSpec = { YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS) },
+                        modifier = lead.drawBehind {
+                            if (wrote || writing || !turn.isRunning) return@drawBehind
+                            // As tall as what stands on it: an open Ask card fills the row as it comes down, the bars at
+                            // rest leave their gap above.
+                            val rest = AskBarRestHeight.toPx()
+                            val gap = NoteWriteBarDefaults.TopGap.toPx()
+                            val ask = minOf(AskBarFocusedHeight.toPx(), size.height, 2f * (size.height - gap) - rest)
+                            val height = (ask + (size.height - gap - ask) * toNote).coerceIn(0f, size.height)
+                            drawRoundRect(
+                                color = lerp(scheme.tertiaryContainer, scheme.primary, toNote),
+                                topLeft = Offset(0f, size.height - height),
+                                size = Size(size.width, height),
+                                cornerRadius = CornerRadius(minOf(rest, height) / 2f),
+                            )
+                        },
+                    ) { tab ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (tab != page) Modifier.retreatInput { 1f } else Modifier),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            actions(tab, Modifier.fillMaxSize())
+                        }
                     }
                 }
             }
@@ -5344,9 +5405,9 @@ internal fun StageTopBar(
     height: () -> Dp = { ExpandedTopBarHeight },
     // YOI-62: the back preview's turn of the arrow (StageBackPreview.collapseArrow), read at draw time.
     arrowPreview: () -> Float = { 0f },
-    // How expanded the page is for the arrow's turn (1 = pointing left), read at draw time. Defaults to
-    // [detailProgress]; the two-column left page keeps its layout docked and fades out on its own progress.
-    arrowDock: (() -> Float)? = null,
+    // The "playing from" label's own fade, read at draw time: the two-column left page's follows the resting
+    // bar's out, never one text over the other.
+    labelAlpha: () -> Float = { 1f },
     // Writing a note with the keyboard up: the song's title and artist take
     // the "playing from" slot beside the docked cover (0 → 1, read at draw
     // time). Null = never.
@@ -5411,7 +5472,7 @@ internal fun StageTopBar(
                             .graphicsLayer {
                                 rotationZ = stageBackArrowRotation(
                                     dismiss = dismissFraction(),
-                                    dock = arrowDock?.invoke() ?: detailProgress(),
+                                    dock = detailProgress(),
                                     preview = arrowPreview(),
                                 )
                             },
@@ -5452,6 +5513,7 @@ internal fun StageTopBar(
                     .weight(1f)
                     .graphicsLayer {
                         translationX = 10.dp.toPx() * detailProgress()
+                        alpha = labelAlpha()
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -5537,6 +5599,27 @@ internal fun coverFlightShown(progress: Float, startSize: Dp, requestSize: Dp): 
         startSize > 0.dp &&
         requestSize > 0.dp
 
+/**
+ * Decodes the flight's picture while the player rests. The flight asks at its own fixed size, which the
+ * resting cover never puts in memory, so the first flight of a song used to start as an empty square.
+ */
+@Composable
+private fun WarmCoverFlight(coverArtUrl: String?, requestSize: Dp) {
+    val context = LocalContext.current
+    val sizePx = artworkRequestSize(with(LocalDensity.current) { requestSize.roundToPx() }) ?: return
+    val url = coverArtUrl?.takeIf { it.isNotBlank() } ?: return
+    LaunchedEffect(context, url, sizePx) {
+        // After the resting cover's own load, so this one reads the disk instead of downloading it twice.
+        delay(CoverFlightWarmDelayMs)
+        SingletonImageLoader.get(context).enqueue(artworkRequest(context, url, sizePx))
+    }
+}
+
+private const val CoverFlightWarmDelayMs = 600L
+
+/** Test tag of the cover on its way between the resting player's cover and the header's. */
+internal const val CoverFlightTag = "np_cover_flight"
+
 @Composable
 private fun CoverTransitionOverlay(
     coverArtUrl: String?,
@@ -5564,6 +5647,7 @@ private fun CoverTransitionOverlay(
     val shown by remember(startSize, requestSize) {
         derivedStateOf { coverFlightShown(currentProgress(), startSize = startSize, requestSize = requestSize) }
     }
+    WarmCoverFlight(coverArtUrl, requestSize)
     if (!shown) return
     val interactionSource = remember { MutableInteractionSource() }
     // Decode the bitmap ONCE at the flight's large end (fixed requestSizePx):
@@ -5603,7 +5687,9 @@ private fun CoverTransitionOverlay(
                 val corner = CornerSize(visualRadiusPx / s)
                 shape = ContinuousRoundedCornerShape(corner, corner, corner, corner)
                 alpha = 1f
-            },
+            }
+            // After the transform: its bounds are the cover as drawn.
+            .testTag(CoverFlightTag),
     )
 }
 
@@ -6733,6 +6819,9 @@ private const val InkNearSquare = 1.3f
 /** The standard rating column beside the two-pane cover (the side minus its gap). */
 private val DualPaneRatingColumn = 56.dp
 private val WideTopBarHeight = 48.dp
+
+/** The docked cover's left edge in the two-column left page: past the back arrow's target and its 4dp gap. */
+private val WideDockedCoverX = StageBackArrowTarget + 4.dp
 private const val HiddenLayerVisibilityThreshold = 0.01f
 
 internal data class NowPlayingRouteInteraction(
