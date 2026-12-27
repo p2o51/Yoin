@@ -336,19 +336,19 @@ enum WidgetLink: Equatable, Sendable {
     case open(entity: WidgetSnapshot.Play.Entity, provider: String, id: String)
     case play(entity: WidgetSnapshot.Play.Entity, provider: String, id: String)
     case memory(provider: String, albumId: String)
-    /// The Inbox widget's keys (Android #530): Library › Inbox, then the "+" sheet's way in.
+    /// The Inbox widget's keys (Android #530): Library › Inbox, then the add panel at that way's place.
     case inbox(InboxWay)
     /// Continue playing while a song is loaded: Now Playing.
     case nowPlaying
     case app
 
-    /// A way into the Inbox from its widget: the "+" sheet (`add`, the Lock Screen's), or straight to one of its
-    /// ways in.
+    /// A way into the Inbox from its widget: the add panel (`add`, the Lock Screen's), or straight to one of its
+    /// places. `paste` and `scan` are the keys of widgets drawn before Inbox v3: they go where those things are now.
     enum InboxWay: String, Sendable, CaseIterable {
-        case add, paste, identify, scan
+        case add, image, identify, text, paste, scan
 
-        /// The widget's keys, in order (Android InboxWidget): Paste link, Identify song, Scan barcode.
-        static let keys: [InboxWay] = [.paste, .identify, .scan]
+        /// The widget's keys, in order (Android InboxWidget): a picture, 听歌识曲, a link or some words.
+        static let keys: [InboxWay] = [.image, .identify, .text]
     }
 
     var url: URL {
