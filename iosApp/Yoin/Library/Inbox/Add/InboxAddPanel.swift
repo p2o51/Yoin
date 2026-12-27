@@ -167,12 +167,9 @@ struct InboxAddPanel: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.cameBack() } }
         // 拍照: the camera runs while the viewfinder shows.
-        .onChange(of: model.mode == .camera && model.camera == .granted && model.open, initial: true) { _, on in
-            if on {
-                finder.start(model.doors.camera) { model.cameraUnavailable() }
-            } else if model.mode != .shot || !model.open {
-                finder.stop()
-            }
+        .onChange(of: model.mode == .camera && model.open ? model.camera : nil, initial: true) { _, access in
+            if access == nil, model.mode == .shot, model.open { return }
+            finder.follow(access, model.doors.camera) { model.cameraAway($0) }
         }
         .task(id: model.shot?.picture.id) {
             alone = true

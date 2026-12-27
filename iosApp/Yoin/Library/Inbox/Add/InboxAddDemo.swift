@@ -6,7 +6,8 @@ import YoinShared
 
 /// Debug: the add panel without a camera, a service or a song playing. `-inboxCameraDemo page|album|link|tide|failed|denied|
 /// unavailable` draws what the viewfinder shows and what it comes to rest on (`page`: a gig poster, nothing to take hold
-/// of); `-inboxSongsDemo found|none|failed|sent` is what the words on it, or typed ones, name. Release builds have none of it.
+/// of; `interrupted`: something else has it for a while); `-inboxSongsDemo found|none|failed|sent` is what the words on it,
+/// or typed ones, name. Release builds have none of it.
 @MainActor
 enum InboxAddDemo {
     static var cameraMode: String? { UserDefaults.standard.string(forKey: "inboxCameraDemo") }
@@ -141,7 +142,7 @@ enum InboxDemoBarcode {
 final class InboxStillCamera: InboxCameraSource {
     var onSighting: (InboxSighting?) -> Void = { _ in }
     var onLit: () -> Void = {}
-    var onUnavailable: () -> Void = {}
+    var onAway: (Bool) -> Void = { _ in }
     private let mode: String
     private var task: Task<Void, Never>?
 
@@ -159,6 +160,16 @@ final class InboxStillCamera: InboxCameraSource {
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled else { return }
             onLit()
+            if self.mode == "interrupted" {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                onAway(true)
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                onAway(false)
+                try? await Task.sleep(for: .milliseconds(180))
+                if !Task.isCancelled { onLit() }
+            }
             let code: InboxPictureCode? = switch self.mode {
             case "album", "failed": .barcode(InboxAddDemo.barcode)
             case "link": .link(InboxAddDemo.link)

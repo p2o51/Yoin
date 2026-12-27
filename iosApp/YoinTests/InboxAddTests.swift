@@ -369,6 +369,153 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(model.camera, .granted)
     }
 
+    // MARK: The camera taken away
+
+    private func note(_ name: Notification.Name, _ why: AVCaptureSession.InterruptionReason? = nil) -> Notification {
+        Notification(name: name, userInfo: why.map { [AVCaptureSessionInterruptionReasonKey: NSNumber(value: $0.rawValue)] })
+    }
+
+    func test_should_readWhatTheSystemSaysOfTheCamera() {
+        typealias Event = InboxCameraWatch.Event
+        let taken = AVCaptureSession.wasInterruptedNotification
+        XCTAssertEqual(Event(note(taken, .videoDeviceNotAvailableInBackground)), .interrupted(background: true))
+        for why in [AVCaptureSession.InterruptionReason.videoDeviceInUseByAnotherClient, .audioDeviceInUseByAnotherClient,
+                    .videoDeviceNotAvailableWithMultipleForegroundApps, .videoDeviceNotAvailableDueToSystemPressure] {
+            XCTAssertEqual(Event(note(taken, why)), .interrupted(background: false))
+        }
+        XCTAssertEqual(Event(note(taken)), .interrupted(background: false), "no reason given")
+        XCTAssertEqual(Event(note(AVCaptureSession.interruptionEndedNotification)), .ended)
+        XCTAssertEqual(Event(note(AVCaptureSession.runtimeErrorNotification)), .broke)
+        XCTAssertNil(Event(note(AVCaptureSession.didStartRunningNotification)))
+    }
+
+    func test_should_sayTheCameraIsGone_andBackOnceTheInterruptionEnds() {
+        var watch = InboxCameraWatch()
+        XCTAssertEqual(watch.on(.interrupted(background: false)), .init(dropsPhoto: true, away: true))
+        XCTAssertEqual(watch.on(.interrupted(background: false)), .init(dropsPhoto: true), "said once")
+        XCTAssertEqual(watch.on(.interrupted(background: true)), .init(dropsPhoto: true))
+        XCTAssertTrue(watch.away)
+        XCTAssertEqual(watch.on(.ended), .init(starts: true, away: false))
+        XCTAssertFalse(watch.away)
+    }
+
+    func test_should_sayNothing_whenOnlyYoinWentToTheBackground() {
+        var watch = InboxCameraWatch()
+        XCTAssertEqual(watch.on(.interrupted(background: true)), .init(dropsPhoto: true), "the shutter isn't left waiting")
+        XCTAssertFalse(watch.away)
+        XCTAssertEqual(watch.on(.ended), .init(starts: true))
+    }
+
+    func test_should_startABrokenCameraAgainOnce_beforeSayingItIsGone() {
+        var watch = InboxCameraWatch()
+        XCTAssertEqual(watch.on(.broke), .init(dropsPhoto: true, starts: true))
+        XCTAssertFalse(watch.away)
+        XCTAssertEqual(watch.on(.broke), .init(dropsPhoto: true, away: true), "once")
+        XCTAssertEqual(watch.on(.notStarted), .init(dropsPhoto: true), "and said once")
+        // An interruption come and gone is a new chance.
+        XCTAssertEqual(watch.on(.ended), .init(starts: true, away: false))
+        XCTAssertEqual(watch.on(.broke), .init(dropsPhoto: true, starts: true))
+        XCTAssertEqual(watch.on(.notStarted), .init(dropsPhoto: true, away: true), "started again, it doesn't run")
+    }
+
+    func test_should_waitForTheEnd_whenItBreaksWhileInterrupted() {
+        var watch = InboxCameraWatch()
+        _ = watch.on(.interrupted(background: false))
+        XCTAssertEqual(watch.on(.broke), .init(dropsPhoto: true))
+        XCTAssertEqual(watch.on(.ended), .init(starts: true, away: false))
+    }
+
+    func test_should_answerAPhotoOnce_whateverComesLate() async {
+        let wait = InboxPhotoWait()
+        let first = await wait.photo(1) { wait.drop() }
+        XCTAssertNil(first, "interrupted in the middle")
+        let second = await wait.photo(2) {
+            wait.answer(1, Data([1]))
+            XCTAssertTrue(wait.waits(for: 2), "the one given up on answers nobody")
+            wait.answer(2, Data([2]))
+        }
+        XCTAssertEqual(second, Data([2]))
+        wait.answer(2, nil)
+        wait.drop()
+        XCTAssertFalse(wait.waits(for: 2))
+    }
+
+    /// A camera whose interruptions are said by hand, decided on as the live one's are.
+    @MainActor private final class HandCamera: InboxCameraSource {
+        var onSighting: (InboxSighting?) -> Void = { _ in }
+        var onLit: () -> Void = {}
+        var onAway: (Bool) -> Void = { _ in }
+        var watch = InboxCameraWatch()
+        let wait = InboxPhotoWait()
+        var stopped = false, resumed = 0
+        var view: AnyView { AnyView(Color.black) }
+        func start() { onLit() }
+        func stop() { stopped = true; wait.drop() }
+        func resume() { resumed += 1 }
+        func take() async -> InboxShotPicture? {
+            _ = await wait.photo(1) {}
+            return nil
+        }
+        func on(_ event: InboxCameraWatch.Event) {
+            let answer = watch.on(event)
+            if answer.dropsPhoto { wait.drop() }
+            if let away = answer.away { onAway(away) }
+        }
+    }
+
+    func test_should_goBackToTheViewfinder_byItself() async throws {
+        let model = make(Kept())
+        var made: [HandCamera] = []
+        model.doors.camera.make = { made.append(HandCamera()); return made.last! }
+        let finder = InboxFinderState()
+        func follow() { finder.follow(model.mode == .camera && model.open ? model.camera : nil, model.doors.camera) { model.cameraAway($0) } }
+        model.open(.image)
+        follow()
+        let camera = try XCTUnwrap(made.first)
+        XCTAssertTrue(finder.lit)
+        model.onSight(.tide("42"))
+
+        // Taken away with the shutter pressed.
+        finder.take { _ in XCTFail("no photo came") }
+        await settle()
+        XCTAssertTrue(finder.taking)
+        camera.on(.interrupted(background: false))
+        follow()
+        await settle()
+        XCTAssertEqual(model.camera, .unavailable)
+        XCTAssertEqual(model.sight, .none, "what it rested on is gone with it")
+        XCTAssertFalse(finder.taking, "the shutter isn't stuck")
+        XCTAssertEqual(camera.resumed, 1)
+        XCTAssertFalse(camera.stopped, "it waits for the end")
+        XCTAssertFalse(finder.lit)
+
+        camera.on(.ended)
+        follow()
+        XCTAssertEqual(model.camera, .granted)
+        XCTAssertEqual(made.count, 1, "the same camera goes on")
+        XCTAssertFalse(camera.stopped)
+        XCTAssertFalse(finder.lit, "until its first real picture")
+        camera.onLit()
+        XCTAssertTrue(finder.lit)
+
+        // 重试 while it is away: a new one.
+        camera.on(.interrupted(background: false))
+        follow()
+        model.openCamera()
+        follow()
+        XCTAssertEqual(made.count, 2)
+        XCTAssertTrue(camera.stopped)
+        XCTAssertEqual(model.camera, .granted)
+
+        // Closed while away: it stops, and coming back opens nothing.
+        made[1].on(.interrupted(background: false))
+        model.close()
+        follow()
+        XCTAssertTrue(made[1].stopped)
+        made[1].on(.ended)
+        XCTAssertEqual(model.camera, .unavailable)
+    }
+
     func test_should_keepSeveralPictures_andReadOneForACode() async throws {
         let kept = Kept()
         let model = make(kept)

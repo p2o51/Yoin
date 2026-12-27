@@ -53,6 +53,24 @@ final class InboxAddUITests: XCTestCase {
         XCTAssertTrue(plus.waitForExistence(timeout: 3) && plus.isHittable, "the button is back after \(how)")
     }
 
+    /// Something else takes the camera for a while (`-inboxCameraDemo interrupted`): the panel says so, and goes back to the
+    /// viewfinder by itself.
+    func test_should_goBackToTheViewfinder_whenTheCameraIsBack() {
+        launch(["-inboxCameraDemo", "interrupted"])
+        open()
+        key("camera").tap()
+        let finder = app.descendants(matching: .any)["inbox-viewfinder"].firstMatch
+        XCTAssertTrue(finder.waitForExistence(timeout: 5))
+        XCTAssertTrue(finder.waitForNonExistence(timeout: 8), "taken away")
+        usleep(700_000)
+        shot("add-camera-away")
+        XCTAssertTrue(finder.waitForExistence(timeout: 8), "back by itself")
+        sleep(1)
+        shot("add-camera-back")
+        close.tap()
+        assertClosed("✕")
+    }
+
     func test_should_growOutOfItsButton_andGoBackIntoIt() {
         launch()
         open()

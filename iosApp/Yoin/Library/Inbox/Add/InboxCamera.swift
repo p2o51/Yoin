@@ -22,8 +22,8 @@ protocol InboxCameraSource: AnyObject {
     var onSighting: (InboxSighting?) -> Void { get set }
     /// Its first real picture is there (a camera's first frames are black).
     var onLit: () -> Void { get set }
-    /// No camera answered, or another app took it.
-    var onUnavailable: () -> Void { get set }
+    /// true: no camera answered, or something else has it (another app, a call). false: it is back, by itself.
+    var onAway: (Bool) -> Void { get set }
     func start()
     func stop()
     /// Its picture, filling what it is given.
@@ -66,20 +66,41 @@ final class InboxFinderState {
     /// The shutter was pressed; the photo is being written.
     private(set) var taking = false
     private(set) var lit = false
+    /// Something else has the camera. The source stays, and comes back by itself.
+    private(set) var away = false
 
-    func start(_ door: InboxCameraDoor, onUnavailable: @escaping @MainActor () -> Void) {
+    /// [access]: whether the viewfinder may show; nil when it isn't up. One that came back by itself goes on; 重试 while it
+    /// is away makes a new one.
+    func follow(_ access: InboxCameraAccess?, _ door: InboxCameraDoor, onAway: @escaping @MainActor (Bool) -> Void) {
+        switch access {
+        case .granted: if source == nil || away || taking { start(door, onAway: onAway) }
+        case .unavailable: break
+        case .denied, nil: stop()
+        }
+    }
+
+    private func start(_ door: InboxCameraDoor, onAway: @escaping @MainActor (Bool) -> Void) {
         stop()
         let made = door.make()
         source = made
         sighting = nil
         taking = false
         lit = false
+        away = false
         made.onSighting = { [weak self] seen in
-            guard let self, !taking else { return }
+            guard let self, !taking, !away else { return }
             if sighting != seen { sighting = seen }
         }
         made.onLit = { [weak self] in self?.lit = true }
-        made.onUnavailable = onUnavailable
+        made.onAway = { [weak self] now in
+            guard let self else { return }
+            away = now
+            if now {
+                sighting = nil
+                lit = false
+            }
+            onAway(now)
+        }
         made.start()
     }
 
@@ -89,10 +110,12 @@ final class InboxFinderState {
     }
 
     func take(_ done: @escaping @MainActor (InboxShotPicture) -> Void) {
-        guard let source, !taking else { return }
+        guard let source, !taking, !away else { return }
         taking = true
         Task {
-            if let photo = await source.take() {
+            let photo = await source.take()
+            guard self.source === source else { return }
+            if let photo {
                 done(photo)
             } else {
                 source.resume()
@@ -102,6 +125,96 @@ final class InboxFinderState {
     }
 }
 
+// MARK: - What an interruption comes to
+
+/// What the live camera does about what the system tells it, apart from the camera itself.
+struct InboxCameraWatch {
+    enum Event: Equatable, Sendable {
+        /// Taken away; [background]: only because Yoin isn't in front.
+        case interrupted(background: Bool)
+        case ended
+        /// The session broke (the media services were reset, say).
+        case broke
+        /// It was started, and doesn't run.
+        case notStarted
+
+        init?(_ note: Notification) {
+            switch note.name {
+            case AVCaptureSession.wasInterruptedNotification:
+                let why = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init)
+                self = .interrupted(background: why == .videoDeviceNotAvailableInBackground)
+            case AVCaptureSession.interruptionEndedNotification: self = .ended
+            case AVCaptureSession.runtimeErrorNotification: self = .broke
+            default: return nil
+            }
+        }
+    }
+
+    struct Answer: Equatable {
+        /// A photo being taken won't come.
+        var dropsPhoto = false
+        var starts = false
+        /// To say: gone, or back; nil: nothing new.
+        var away: Bool?
+    }
+
+    private(set) var away = false
+    /// It was started again after breaking: once, until an interruption has come and gone.
+    private var again = false
+
+    mutating func on(_ event: Event) -> Answer {
+        switch event {
+        // Yoin in the background: nobody is looking, and it comes back with Yoin.
+        case .interrupted(background: true): return Answer(dropsPhoto: true)
+        case .interrupted(background: false): return gone()
+        case .ended:
+            defer { away = false }
+            again = false
+            // The system starts it again itself, but for one that broke meanwhile.
+            return Answer(starts: true, away: away ? false : nil)
+        case .broke:
+            if away || again { return gone() }
+            again = true
+            return Answer(dropsPhoto: true, starts: true)
+        case .notStarted: return gone()
+        }
+    }
+
+    private mutating func gone() -> Answer {
+        defer { away = true }
+        return Answer(dropsPhoto: true, away: away ? nil : true)
+    }
+}
+
+/// The photo being waited for: answered once, by its own capture or by none coming.
+@MainActor
+final class InboxPhotoWait {
+    private var id: Int64?
+    private var next: CheckedContinuation<Data?, Never>?
+
+    func photo(_ id: Int64, _ capture: () -> Void) async -> Data? {
+        drop()
+        return await withCheckedContinuation { next in
+            self.id = id
+            self.next = next
+            capture()
+        }
+    }
+
+    func waits(for id: Int64) -> Bool { self.id == id }
+
+    /// [id]'s photo is there (nil: it failed). One given up on earlier answers nobody.
+    func answer(_ id: Int64, _ data: Data?) {
+        guard self.id == id else { return }
+        let next = next
+        self.id = nil
+        self.next = nil
+        next?.resume(returning: data)
+    }
+
+    func drop() { if let id { answer(id, nil) } }
+}
+
 // MARK: - The live camera
 
 /// AVFoundation's camera. The preview, the photo and what is read are one view: the preview layer's own mapping cuts the
@@ -109,13 +222,13 @@ final class InboxFinderState {
 final class InboxLiveCamera: NSObject, InboxCameraSource {
     @MainActor var onSighting: (InboxSighting?) -> Void = { _ in }
     @MainActor var onLit: () -> Void = {}
-    @MainActor var onUnavailable: () -> Void = {}
+    @MainActor var onAway: (Bool) -> Void = { _ in }
 
     static var device: AVCaptureDevice? {
         AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video)
     }
 
-    // Set up and run on [work] alone.
+    // Set up, run and asked on [work] alone, once the preview has the session.
     nonisolated(unsafe) private let session = AVCaptureSession()
     nonisolated(unsafe) private let photo = AVCapturePhotoOutput()
     nonisolated(unsafe) private let codes = AVCaptureMetadataOutput()
@@ -128,7 +241,10 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
     @MainActor private var watching: [NSKeyValueObservation] = []
     @MainActor private var notes: [NSObjectProtocol] = []
     @MainActor private var forget: Task<Void, Never>?
-    @MainActor private var waiting: CheckedContinuation<Data?, Never>?
+    @MainActor private let waiting = InboxPhotoWait()
+    @MainActor private var watch = InboxCameraWatch()
+    /// How often it was started: only the last one's word counts.
+    @MainActor private var starts = 0
     @MainActor private var stopped = false
 
     @MainActor var view: AnyView { AnyView(InboxPreview(camera: self)) }
@@ -140,22 +256,23 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         made.preview.session = session
         made.preview.videoGravity = .resizeAspectFill
         preview = made
-        follow()
         return made
     }
 
     @MainActor
     func start() {
-        guard let device = Self.device else { return onUnavailable() }
+        guard let device = Self.device else { return on(.notStarted) }
         let center = NotificationCenter.default
-        for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
+        for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification,
+                     AVCaptureSession.interruptionEndedNotification] {
             notes.append(center.addObserver(forName: name, object: session, queue: .main) { [weak self] note in
-                let why = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int).flatMap(AVCaptureSession.InterruptionReason.init)
-                // Yoin in the background: it comes back by itself.
-                if why == .videoDeviceNotAvailableInBackground { return }
-                MainActor.assumeIsolated { self?.onUnavailable() }
+                guard let event = InboxCameraWatch.Event(note) else { return }
+                MainActor.assumeIsolated { self?.on(event) }
             })
         }
+        // Before [work] has it: a layer taking a session changes the session, which mustn't happen while that is set up
+        // or started elsewhere.
+        _ = makePreview()
         reader.onLit = { [weak self] in Task { @MainActor in self?.onLit() } }
         reader.onTide = { [weak self] seen, frame in
             Task { @MainActor in
@@ -169,8 +286,30 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
             if ok { session.startRunning() }
             Task { @MainActor [self] in
                 guard !stopped else { return }
-                if ok { follow() } else { onUnavailable() }
+                if ok { follow() } else { on(.notStarted) }
             }
+        }
+    }
+
+    @MainActor
+    private func on(_ event: InboxCameraWatch.Event) {
+        guard !stopped else { return }
+        let answer = watch.on(event)
+        if answer.dropsPhoto { waiting.drop() }
+        if answer.starts { startAgain() }
+        if let away = answer.away { onAway(away) }
+    }
+
+    @MainActor
+    private func startAgain() {
+        starts += 1
+        let mine = starts
+        reading.async { [reader] in reader.again() }
+        work.async { [self] in
+            if !session.isRunning { session.startRunning() }
+            // Interrupted, it is only waiting.
+            guard !session.isRunning, !session.isInterrupted else { return }
+            Task { @MainActor [self] in if starts == mine { on(.notStarted) } }
         }
     }
 
@@ -200,10 +339,10 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         return true
     }
 
-    /// The picture stays upright as the device turns: the preview, the frames read and the photo.
+    /// The picture stays upright as the device turns: the preview, the frames read and the photo. Once it is set up.
     @MainActor
     private func follow() {
-        guard let preview, turns == nil, let device = Self.device, !session.inputs.isEmpty else { return }
+        guard let preview, turns == nil, let device = Self.device else { return }
         let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview.preview)
         turns = coordinator
         turn()
@@ -216,10 +355,13 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
     private func turn() {
         guard let turns else { return }
         let angle = turns.videoRotationAngleForHorizonLevelPreview
-        for connection in [preview?.preview.connection, frames.connection(with: .video)].compactMap({ $0 })
-        where connection.isVideoRotationAngleSupported(angle) {
-            connection.videoRotationAngle = angle
-        }
+        Self.turn(preview?.preview.connection, to: angle)
+        work.async { [self] in Self.turn(frames.connection(with: .video), to: angle) }
+    }
+
+    nonisolated private static func turn(_ connection: AVCaptureConnection?, to angle: CGFloat) {
+        guard let connection, connection.isVideoRotationAngleSupported(angle) else { return }
+        connection.videoRotationAngle = angle
     }
 
     @MainActor
@@ -229,8 +371,7 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         notes = []
         watching = []
         forget?.cancel()
-        waiting?.resume(returning: nil)
-        waiting = nil
+        waiting.drop()
         let session = session
         work.async { session.stopRunning() }
     }
@@ -240,20 +381,30 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
 
     @MainActor
     func take() async -> InboxShotPicture? {
-        guard session.isRunning, let layer = preview?.preview, waiting == nil else { return nil }
+        // Set up, and nobody else has it.
+        guard let turns, !watch.away, let layer = preview?.preview else { return nil }
         // What the viewfinder shows, across the picture the camera takes.
         let shown = layer.metadataOutputRectConverted(fromLayerRect: layer.bounds)
-        if let connection = photo.connection(with: .video), let turns {
-            let angle = turns.videoRotationAngleForHorizonLevelCapture
-            if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
-        }
+        let angle = turns.videoRotationAngleForHorizonLevelCapture
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.photoQualityPrioritization = .balanced
-        let data: Data? = await withCheckedContinuation { next in
-            waiting = next
-            photo.capturePhoto(with: settings, delegate: self)
-            // The frame it was pressed on stays until the photo itself is there.
-            layer.connection?.isEnabled = false
+        let id = settings.uniqueID
+        let data = await waiting.photo(id) {
+            nonisolated(unsafe) let settings = settings
+            work.async { [self] in
+                let connection = photo.connection(with: .video)
+                // Without a running one, asking for a photo is an exception.
+                let ok = session.isRunning && connection?.isActive == true
+                if ok {
+                    Self.turn(connection, to: angle)
+                    photo.capturePhoto(with: settings, delegate: self)
+                }
+                Task { @MainActor [self] in
+                    guard ok else { return waiting.answer(id, nil) }
+                    // The frame it was pressed on stays until the photo itself is there.
+                    if waiting.waits(for: id) { preview?.preview.connection?.isEnabled = false }
+                }
+            }
         }
         guard let data else { return nil }
         return await Task.detached(priority: .userInitiated) { Self.cut(data, to: shown) }.value
@@ -339,10 +490,15 @@ extension InboxLiveCamera: AVCaptureMetadataOutputObjectsDelegate {
 extension InboxLiveCamera: AVCapturePhotoCaptureDelegate {
     nonisolated func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         let data = error == nil ? photo.fileDataRepresentation() : nil
-        Task { @MainActor in
-            waiting?.resume(returning: data)
-            waiting = nil
-        }
+        let id = photo.resolvedSettings.uniqueID
+        Task { @MainActor in waiting.answer(id, data) }
+    }
+
+    /// One that failed before there was a photo to hand over.
+    nonisolated func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor settings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        guard error != nil else { return }
+        let id = settings.uniqueID
+        Task { @MainActor in waiting.answer(id, nil) }
     }
 }
 
@@ -357,6 +513,9 @@ private final class InboxFrameReader: NSObject, AVCaptureVideoDataOutputSampleBu
     /// Darker than this (of 255) is no picture yet, for this many frames at most: a room can be dark too.
     private static let black = 14, darkFrames = 12
     private static let across = 720
+
+    /// It starts over: black frames first, again.
+    func again() { dark = 0 }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sample) else { return }

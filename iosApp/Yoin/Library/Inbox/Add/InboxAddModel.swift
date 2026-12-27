@@ -676,7 +676,18 @@ final class InboxAddModel {
         shot = nil
     }
 
-    func cameraUnavailable() { if mode == .camera { camera = .unavailable } }
+    /// Something else has the camera, or it is back.
+    func cameraAway(_ away: Bool) {
+        guard open, mode == .camera else { return }
+        if away {
+            // What it rested on is gone with it.
+            sightTask?.cancel()
+            sight = .none
+            camera = .unavailable
+        } else if camera == .unavailable {
+            camera = .granted
+        }
+    }
 
     /// Back from Settings with what was missing allowed: on without another tap.
     func cameBack() {
