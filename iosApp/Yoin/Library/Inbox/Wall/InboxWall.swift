@@ -99,10 +99,13 @@ struct InboxWall<Tool: View, Foot: View>: View {
         }
         .accessibilityHidden(stage.open != nil)
         .onChange(of: arrangement, initial: true) { _, next in take(next, byId) }
-        .onChange(of: pieces) { _, _ in wall.refresh(byId) }
+        .onChange(of: pieces) { _, _ in
+            wall.refresh(byId)
+            // The list has dropped it: back from Undo it is a piece like any other.
+            wall.gone.formIntersection(byId.keys)
+        }
         // What was let go of is out of the plan at once; it is taken back if the list still has it a while later.
         .onChange(of: wall.gone.intersection(byId.keys), initial: true) { _, still in
-            wall.gone.formIntersection(still)
             guard !still.isEmpty else { return }
             Task {
                 try? await Task.sleep(for: .seconds(3))

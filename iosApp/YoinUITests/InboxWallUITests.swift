@@ -56,7 +56,7 @@ final class InboxWallUITests: XCTestCase {
         XCTAssertTrue(piece(0).waitForNonExistence(timeout: 4), "it has left the wall")
         shot("undo-added")
         undo.tap()
-        XCTAssertTrue(piece(0).waitForExistence(timeout: 4), "back on the wall")
+        XCTAssertTrue(piece(0).waitForExistence(timeout: 2), "back on the wall at once")
         sleep(2)
         XCTAssertEqual(piece(0).frame.minX, home.minX, accuracy: 1)
         XCTAssertEqual(piece(0).frame.minY, home.minY, accuracy: 1)
@@ -201,6 +201,21 @@ final class InboxWallUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["inboxEmpty"].firstMatch.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["inboxAdd"].exists)
         shot("empty")
+    }
+
+    func test_theLastPiece_leavesTheDrawing_andUndoBringsItBack() {
+        launch("few")
+        for i in 0..<3 {
+            pull(piece(i), 0.7)
+            XCTAssertTrue(piece(i).waitForNonExistence(timeout: 5))
+        }
+        let drawing = app.descendants(matching: .any)["inboxEmpty"].firstMatch
+        XCTAssertTrue(drawing.waitForExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(piece(2).waitForExistence(timeout: 2), "at once")
+        XCTAssertTrue(drawing.waitForNonExistence(timeout: 5))
+        sleep(1)
+        shot("first-again")
     }
 
     func test_aPicture_opensItsPage_andArchivingThereLeavesFromTheWall() {

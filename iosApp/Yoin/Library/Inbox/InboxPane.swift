@@ -195,10 +195,10 @@ struct InboxPane: View {
             songsPage = InboxPlaylistPageRequest(entryId: first.id)
         }
         // `-inboxExpand YES` (or an entry of `originals`): opened, once the wall is there.
-        if let id = InboxOriginalsDemo.expandId ?? (InboxDemo.expandFirst ? stage.wall.pieces.first?.entryId : nil) {
-            try? await Task.sleep(for: .milliseconds(1_000))
-            if let node = stage.wall[id], node.live { stage.open(node) }
-        }
+        guard InboxOriginalsDemo.expandId != nil || InboxDemo.expandFirst else { return }
+        try? await Task.sleep(for: .milliseconds(1_500))
+        if !Task.isCancelled, let id = InboxOriginalsDemo.expandId ?? stage.wall.pieces.first?.entryId,
+           let node = stage.wall[id], node.live { stage.open(node) }
     }
     #endif
 
