@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.YoinAboutLink
+import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
@@ -111,10 +113,10 @@ fun AboutFullscreenPane(
     facts: SpineSourceFacts? = null,
     contentBottomPadding: androidx.compose.ui.unit.Dp = 96.dp,
     /**
-     * The song on Genius ([geniusSearchUrl], YOI-154): 「Genius ↗」 at the end of the 关于 paragraph, only while that
-     * paragraph shows. Null for no link (no title, or not a song).
+     * The song on other sites ([YoinAboutLinks], YOI-154, YOI-169): 「Genius ↗」 and the others at the end of the 关于
+     * paragraph, only while that paragraph shows. Empty for none (no title, or not a song).
      */
-    geniusUrl: String? = null,
+    links: List<YoinAboutLink> = emptyList(),
 ) {
     val context = LocalContext.current
     // Credits / server facts already in hand: show them while Gemini is
@@ -169,7 +171,7 @@ fun AboutFullscreenPane(
                     credits = credits,
                     facts = facts,
                     bottomPadding = contentBottomPadding,
-                    geniusUrl = geniusUrl,
+                    links = links,
                 )
             }
             is AboutBody -> ReadyContent(
@@ -178,7 +180,7 @@ fun AboutFullscreenPane(
                 credits = credits,
                 facts = facts,
                 bottomPadding = contentBottomPadding,
-                geniusUrl = geniusUrl,
+                links = links,
             )
             AboutUiState.Idle -> Box(modifier = Modifier.fillMaxSize())
             AboutUiState.ApiKeyMissing -> Column(
@@ -275,7 +277,7 @@ private fun ReadyContent(
     facts: SpineSourceFacts?,
     bottomPadding: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
-    geniusUrl: String? = null,
+    links: List<YoinAboutLink> = emptyList(),
 ) {
     // Scroll-aware fade on the content itself (not the AnimatedContent
     // wrapper): releases at the end of the scroll so the last entry reads
@@ -303,7 +305,6 @@ private fun ReadyContent(
     val arrivals = remember { AboutArrivals() }
     arrivals.step(entries, paragraphs.map { it.entry.aboutRef() })
     val uriHandler = LocalUriHandler.current
-    val openGenius: (() -> Unit)? = geniusUrl?.let { url -> { runCatching { uriHandler.openUri(url) } } }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -355,7 +356,8 @@ private fun ReadyContent(
                                 thinking = ref in regenerating,
                                 onLongPress = longPressFor(paragraph.entry, paragraph.label),
                                 // Only Gemini's 关于, not its answers or the listener's own entries.
-                                onOpenGenius = openGenius?.takeIf { paragraph.entry.isReview() },
+                                links = if (paragraph.entry.isReview()) links else emptyList(),
+                                onOpenLink = { runCatching { uriHandler.openUri(it.url) } },
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
                         }

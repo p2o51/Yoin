@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,34 +23,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.SongAboutKey
 import com.gpo.yoin.desktop.data.SongAboutRecord
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.data.forSong
+import com.gpo.yoin.shared.nowplaying.YoinAboutLink
+import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.about_composer
-import com.gpo.yoin.desktop.res.about_genius
 import com.gpo.yoin.desktop.res.about_lyricist
 import com.gpo.yoin.desktop.res.about_producer
 import com.gpo.yoin.desktop.res.share_about_creation_location
 import com.gpo.yoin.desktop.res.share_about_creation_time
 import com.gpo.yoin.desktop.share.shareBold
-import com.gpo.yoin.shared.nowplaying.YoinGeniusLink
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
 
 object PhoneSongAboutTags {
     const val SECTION = "about.phone"
-    const val GENIUS = "about.phone.genius"
+    fun link(site: String) = "about.phone.$site"
 }
 
 /**
  * The phone's About for [item] under its receipt (cloud sync's `song_about`, read only): the AI's credits it found,
- * its review (ending in the song's 「Genius ↗」, YOI-154), the questions asked and their answers, and your own entries.
+ * its review (ending in the song's links to other sites, YOI-154, YOI-169), the questions asked and their answers, and your own entries.
  * Nothing when the phone wrote none.
  */
 @Composable
@@ -84,10 +86,17 @@ fun PhoneSongAbout(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier)
             }
         }
         review?.let { r ->
-            val genius = remember(t.title, t.artist) { YoinGeniusLink.searchUrl(t.title, t.artist) }
+            val language = Locale.current.language
+            val links = remember(t.title, t.artist, language) { YoinAboutLinks.forSong(t.title, t.artist, language) }
             Column {
                 Entry("", r)
-                if (genius != null) GeniusLink { app.openWebPage(genius) }
+                if (links.isNotEmpty()) {
+                    FlowRow(
+                        Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) { links.forEach { link -> AboutLinkText(link) { app.openWebPage(link.url) } } }
+                }
             }
         }
         asks.forEach { Entry(it.titleText?.takeIf(String::isNotBlank) ?: it.promptText.orEmpty(), it) }
@@ -95,20 +104,20 @@ fun PhoneSongAbout(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier)
 }
 
 /**
- * Android's link under the 关于 paragraph (AboutParagraphSection): labelLarge in the primary, the pointer's wash rounded.
+ * One of Android's links under the 关于 paragraph (AboutParagraphSection): labelLarge in the primary, the pointer's wash rounded.
  * Its ↗ is drawn from the symbols: as text, macOS shows that character as an emoji tile.
  */
 @Composable
-private fun GeniusLink(onOpen: () -> Unit) {
+private fun AboutLinkText(link: YoinAboutLink, onOpen: () -> Unit) {
     val ink = MaterialTheme.colorScheme.primary
     Row(
-        Modifier.padding(top = 8.dp).clip(YoinShapeTokens.Small)
+        Modifier.clip(YoinShapeTokens.Small)
             .desktopClickable(fire = ClickFire.Release, focusShape = YoinShapeTokens.Small, onClick = onOpen)
-            .testTag(PhoneSongAboutTags.GENIUS),
+            .testTag(PhoneSongAboutTags.link(link.id)),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(Res.string.about_genius), style = MaterialTheme.typography.labelLarge, color = ink)
+        Text(link.name, style = MaterialTheme.typography.labelLarge, color = ink)
         Icon(YoinSymbols.NorthWest, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp).graphicsLayer { scaleX = -1f })
     }
 }

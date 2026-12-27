@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import Yoin
 
-/// About's 「Genius ↗」 (YOI-154, Android AboutGeniusLinkTest): a search link at the end of Gemini's review on the
+/// About's 「Genius ↗ Wikipedia ↗ WhoSampled ↗」 (YOI-154, YOI-169, Android AboutLinksTest): search links at the end of Gemini's review on the
 /// expanded page, and nowhere else.
 @MainActor
 final class GeniusLinkTests: XCTestCase {
@@ -30,7 +30,7 @@ final class GeniusLinkTests: XCTestCase {
     private let song = AboutSong(title: "Harbour Lights", artist: "Night QA Band", album: "Tide")
 
     private func url(_ title: String, _ artist: String) -> String? {
-        AboutSong(title: title, artist: artist, album: "").geniusUrl?.absoluteString
+        AboutSong(title: title, artist: artist, album: "").links(language: "en").first?.url
     }
 
     private func track(_ id: String) -> PlayableTrack {
@@ -51,12 +51,23 @@ final class GeniusLinkTests: XCTestCase {
         XCTAssertNil(url("  ", "Radiohead"))
     }
 
+    func test_should_openThreeSites_when_theSongHasATitle() {
+        let chinese = AboutSong(title: "晴天", artist: "周杰伦", album: "").links(language: "zh")
+        XCTAssertEqual(chinese.map(\.name), ["Genius", "维基百科", "WhoSampled"])
+        XCTAssertEqual(chinese.map(\.url), [
+            "https://genius.com/search?q=%E6%99%B4%E5%A4%A9%20%E5%91%A8%E6%9D%B0%E4%BC%A6",
+            "https://zh.wikipedia.org/w/index.php?search=%E6%99%B4%E5%A4%A9%20%E5%91%A8%E6%9D%B0%E4%BC%A6",
+            "https://www.whosampled.com/search/?q=%E6%99%B4%E5%A4%A9",
+        ])
+        XCTAssertTrue(chinese.allSatisfy { URL(string: $0.url) != nil })
+    }
+
     // MARK: Where it shows
 
     /// The labels of the rows that end in the link.
     private func linked(_ entries: [SongAboutStore.Entry], song: AboutSong?, expanded: Bool = true) -> [String] {
         NowPlayingAboutView.rows(entries: entries, facts: nil, expanded: expanded)
-            .filter { NowPlayingAboutView.geniusUrl($0, song: song, expanded: expanded) != nil }
+            .filter { !NowPlayingAboutView.links($0, song: song, expanded: expanded).isEmpty }
             .map(\.label)
     }
 
@@ -79,9 +90,9 @@ final class GeniusLinkTests: XCTestCase {
 
     func test_should_hideTheLink_when_spotifyPlaysAnEpisode() {
         SpotifyEpisodes.note("spotify:episode:geniusLinkEpisode")
-        XCTAssertNil(AboutSong.onGenius(track("geniusLinkEpisode")))
-        XCTAssertEqual(linked([review], song: .onGenius(track("geniusLinkEpisode"))), [])
-        XCTAssertEqual(AboutSong.onGenius(track("geniusLinkSong")), song)
+        XCTAssertNil(AboutSong.linked(track("geniusLinkEpisode")))
+        XCTAssertEqual(linked([review], song: .linked(track("geniusLinkEpisode"))), [])
+        XCTAssertEqual(AboutSong.linked(track("geniusLinkSong")), song)
     }
 
     // MARK: On the page
@@ -94,7 +105,7 @@ final class GeniusLinkTests: XCTestCase {
             func height(_ song: AboutSong?, _ name: String?) throws -> CGFloat {
                 var measured: CGFloat = 0
                 let page = NowPlayingAboutView(state: .gemini([composer, review, ask], nil), expanded: true, scheme: scheme,
-                                               bottomPadding: 0, geniusSong: song)
+                                               bottomPadding: 0, linkedSong: song)
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, now in measured = now }
                     .padding(.horizontal, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

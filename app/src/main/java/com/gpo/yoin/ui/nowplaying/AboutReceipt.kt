@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.foundation.layout.FlowRow
+import com.gpo.yoin.shared.nowplaying.YoinAboutLink
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import androidx.compose.ui.draw.clip
 import com.gpo.yoin.ui.component.handPointer
@@ -422,8 +424,8 @@ internal fun DashedRule(modifier: Modifier = Modifier, color: Color = MaterialTh
 }
 
 /**
- * One paragraph section: a small heading and its text. [onOpenGenius] (the 关于 paragraph of a song, YOI-154) ends
- * it in 「Genius ↗」, a link under the text as the landing page's 「developer.apple.com/programs ↗」; it comes and goes
+ * One paragraph section: a small heading and its text. [links] (the 关于 paragraph of a song, YOI-154) end it in
+ * 「Genius ↗ Wikipedia ↗ WhoSampled ↗」, side by side under the text and wrapping where it is narrow; they come and go
  * with the text.
  */
 @Composable
@@ -432,7 +434,8 @@ internal fun AboutParagraphSection(
     modifier: Modifier = Modifier,
     thinking: Boolean = false,
     onLongPress: (() -> Unit)? = null,
-    onOpenGenius: (() -> Unit)? = null,
+    links: List<YoinAboutLink> = emptyList(),
+    onOpenLink: (YoinAboutLink) -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -464,28 +467,33 @@ internal fun AboutParagraphSection(
                     color = roomInk().strong,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                if (onOpenGenius != null) {
-                    val linkInteraction = remember { MutableInteractionSource() }
-                    Text(
-                        text = stringResource(R.string.np_about_genius),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = roomInk().accent,
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            // A link: no square ripple behind the words (a pointer's wash keeps rounded corners).
-                            .pointerPressPreview(linkInteraction, shape = YoinShapeTokens.Small)
-                            .clickable(
-                                interactionSource = linkInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = onOpenGenius,
-                            )
-                            .testTag(AboutGeniusTag),
-                    )
+                if (links.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        links.forEach { link -> AboutLinkText(link) { onOpenLink(link) } }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AboutLinkText(link: YoinAboutLink, onOpen: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Text(
+        text = "${link.name} ↗",
+        style = MaterialTheme.typography.labelLarge,
+        color = roomInk().accent,
+        modifier = Modifier
+            // A link: no square ripple behind the words (a pointer's wash keeps rounded corners).
+            .pointerPressPreview(interaction, shape = YoinShapeTokens.Small)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onOpen)
+            .testTag(aboutLinkTag(link.id)),
+    )
 }
 
 @Composable

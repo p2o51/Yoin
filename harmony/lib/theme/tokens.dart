@@ -516,6 +516,7 @@ abstract final class NowPlayingAboutTokens {
   /// The link at the end of the review: the gap over it, the pointer wash's corner.
   static const double linkGap = 8;
   static const double linkCorner = 8;
+  static const double linkSpacing = 16;
 
   /// The expanded pane: top padding, bottom room under the Ask bar, the scroll's bottom fade.
   static const double paneTop = 8;

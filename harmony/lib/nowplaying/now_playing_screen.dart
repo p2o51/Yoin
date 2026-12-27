@@ -2616,7 +2616,6 @@ class _AboutFullPage extends ConsumerWidget {
     final vm = ref.read(nowPlayingAboutProvider.notifier);
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
-    final genius = geniusSearchUrl(track.title ?? '', track.artist);
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: inset),
       child: AboutPane(
@@ -2625,7 +2624,8 @@ class _AboutFullPage extends ConsumerWidget {
         onOpenSettings: () => _leaveTo(controller, openSettings),
         credits: ref.watch(_lyricCreditsProvider),
         facts: AboutSourceFacts.of(track),
-        onOpenGenius: genius == null ? null : () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(genius))),
+        links: aboutLinks(track.title ?? '', track.artist, Localizations.localeOf(context).languageCode),
+        onOpenLink: (link) => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(link.url))),
         actions: AboutEntryActions(
           regenerating: about.regenerating,
           canManage: () => track.albumId != null,

@@ -14,9 +14,10 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.spotify.EXTRA_SPOTIFY_URI_TYPE
 import com.gpo.yoin.data.source.spotify.isSpotifyNonSong
+import com.gpo.yoin.shared.nowplaying.YoinAboutLink
+import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,16 +25,16 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** About's 「Genius ↗」 (YOI-154): a search link at the end of the 关于 paragraph, and nowhere else. */
+/** About's 「Genius ↗ Wikipedia ↗ WhoSampled ↗」 (YOI-154, YOI-169): search links at the end of the 关于 paragraph, and nowhere else. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w400dp-h800dp")
-class AboutGeniusLinkTest {
+class AboutLinksTest {
 
     @get:Rule
     val rule = createComposeRule()
 
     private val opened = mutableListOf<String>()
-    private val url = "https://genius.com/search?q=Harbour%20Lights%20Night%20QA%20Band"
+    private val links = YoinAboutLinks.forSong("Harbour Lights", "Night QA Band", "en")
 
     private fun entry(kind: String, key: String, title: String?, answer: String) = SongAboutEntry(
         titleKey = "harbour lights",
@@ -54,7 +55,7 @@ class AboutGeniusLinkTest {
     private val review = entry(SongAboutEntry.KIND_CANONICAL, SongAboutEntry.CANON_REVIEW, null, "A song for the last bus.")
     private val ask = entry(SongAboutEntry.KIND_ASK, "who sampled it", "Samples", "Nobody sampled it yet.")
 
-    private fun setPane(state: AboutUiState, geniusUrl: String? = url) {
+    private fun setPane(state: AboutUiState, links: List<YoinAboutLink> = this.links) {
         val handler = object : UriHandler {
             override fun openUri(uri: String) {
                 opened += uri
@@ -62,20 +63,28 @@ class AboutGeniusLinkTest {
         }
         rule.setContent {
             CompositionLocalProvider(LocalUriHandler provides handler) {
-                AboutFullscreenPane(aboutUiState = state, onRetryCanonical = {}, geniusUrl = geniusUrl)
+                AboutFullscreenPane(aboutUiState = state, onRetryCanonical = {}, links = links)
             }
         }
     }
 
     @Test
-    fun should_openGeniusSearch_when_theLinkUnderAboutIsTapped() {
+    fun should_openEachSitesSearch_when_itsLinkUnderAboutIsTapped() {
         setPane(AboutUiState.Ready(listOf(review, ask)))
 
-        rule.onNodeWithText("Genius ↗").assertIsDisplayed().performClick()
+        for (name in listOf("Genius ↗", "Wikipedia ↗", "WhoSampled ↗")) rule.onNodeWithText(name).assertIsDisplayed().performClick()
 
-        assertEquals(listOf(url), opened)
-        // One link, under the 关于 paragraph only (not under the answers).
-        assertEquals(1, rule.onAllNodesWithTag(AboutGeniusTag).fetchSemanticsNodes().size)
+        assertEquals(
+            listOf(
+                "https://genius.com/search?q=Harbour%20Lights%20Night%20QA%20Band",
+                "https://en.wikipedia.org/w/index.php?search=Harbour%20Lights%20Night%20QA%20Band",
+                "https://www.whosampled.com/search/?q=Harbour%20Lights%20Night%20QA%20Band",
+            ),
+            opened,
+        )
+        // One row, under the 关于 paragraph only (not under the answers).
+        val tops = links.map { rule.onAllNodesWithTag(aboutLinkTag(it.id)).fetchSemanticsNodes().single().boundsInRoot.top }
+        assertEquals(1, tops.toSet().size)
     }
 
     @Test
@@ -83,7 +92,7 @@ class AboutGeniusLinkTest {
         setPane(AboutUiState.Ready(listOf(ask)))
 
         rule.onNodeWithText("Nobody sampled it yet.").assertIsDisplayed()
-        rule.onNodeWithTag(AboutGeniusTag).assertDoesNotExist()
+        rule.onNodeWithTag(aboutLinkTag(YoinAboutLinks.GENIUS)).assertDoesNotExist()
     }
 
     @Test
@@ -91,31 +100,15 @@ class AboutGeniusLinkTest {
         setPane(AboutUiState.OnRequest)
 
         rule.onNodeWithTag(AboutGenerateTag).assertIsDisplayed()
-        rule.onNodeWithTag(AboutGeniusTag).assertDoesNotExist()
+        rule.onNodeWithTag(aboutLinkTag(YoinAboutLinks.GENIUS)).assertDoesNotExist()
     }
 
     @Test
     fun should_hideTheLink_when_thereIsNoUrl() {
-        setPane(AboutUiState.Ready(listOf(review)), geniusUrl = null)
+        setPane(AboutUiState.Ready(listOf(review)), links = emptyList())
 
         rule.onNodeWithText("A song for the last bus.").assertIsDisplayed()
-        rule.onNodeWithTag(AboutGeniusTag).assertDoesNotExist()
-    }
-
-    @Test
-    fun should_searchTitleAndFirstArtist_when_buildingTheUrl() {
-        assertEquals(
-            "https://genius.com/search?q=Harbour%20Lights%20Night%20QA%20Band",
-            geniusSearchUrl("Harbour Lights", "Night QA Band"),
-        )
-        assertEquals(
-            "https://genius.com/search?q=Karma%20Police%20Radiohead",
-            geniusSearchUrl("Karma Police (Remastered)", "Radiohead feat. Someone"),
-        )
-        assertEquals("https://genius.com/search?q=%E6%99%B4%E5%A4%A9%20%E5%91%A8%E6%9D%B0%E4%BC%A6", geniusSearchUrl("晴天", "周杰伦"))
-        assertEquals("https://genius.com/search?q=A%26B%2BC", geniusSearchUrl("A&B+C", null))
-        assertEquals("https://genius.com/search?q=%28Intro%29", geniusSearchUrl("(Intro)", " "))
-        assertNull(geniusSearchUrl("  ", "Radiohead"))
+        rule.onNodeWithTag(aboutLinkTag(YoinAboutLinks.GENIUS)).assertDoesNotExist()
     }
 
     @Test

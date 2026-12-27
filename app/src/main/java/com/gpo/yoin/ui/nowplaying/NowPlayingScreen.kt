@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 import coil3.SingletonImageLoader
+import androidx.compose.ui.platform.LocalConfiguration
+import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.artworkRequestSize
 import com.gpo.yoin.ui.component.leaving
@@ -6242,8 +6244,10 @@ private fun ExpandedDetailPage(
             credits = state.lyricCredits,
             facts = state.spineFacts,
             contentBottomPadding = aboutBottomPadding,
-            geniusUrl = remember(state.songTitle, state.artist, state.isSong) {
-                if (state.isSong) geniusSearchUrl(state.songTitle, state.artist) else null
+            links = LocalConfiguration.current.locales[0].language.let { language ->
+                remember(state.songTitle, state.artist, state.isSong, language) {
+                    if (state.isSong) YoinAboutLinks.forSong(state.songTitle, state.artist, language) else emptyList()
+                }
             },
             modifier = modifier,
         )
