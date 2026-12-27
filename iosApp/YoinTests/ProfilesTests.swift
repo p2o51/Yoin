@@ -87,6 +87,65 @@ final class ProfilesTests: XCTestCase {
                        ProfileStore.legacySubsonicId)
     }
 
+    // MARK: Accounts a later build added
+
+    /// A list as a build with one more service saves it: two accounts this one knows around one it doesn't.
+    private func saveListOfALaterBuild(active: String) {
+        defaults.set(Data("""
+        [{"id":"subsonic-1","service":"subsonic","baseUrl":"http://127.0.0.1:9","username":"51","createdAt":1},
+         {"id":"plex-1","service":"plex","createdAt":2,"plexServer":{"id":"m1","urls":["https://a.example"]},"owned":true},
+         {"id":"ios-applemusic","service":"appleMusic","createdAt":3}]
+        """.utf8), forKey: ProfileStore.profilesKey)
+        defaults.set(active, forKey: ProfileStore.activeKey)
+    }
+
+    private func savedAccounts() throws -> [[String: Any]] {
+        let data = try XCTUnwrap(defaults.data(forKey: ProfileStore.profilesKey))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    }
+
+    func test_should_keepTheOtherAccounts_when_oneIsOfAnUnknownService() throws {
+        saveListOfALaterBuild(active: "ios-applemusic")
+        let store = ProfileStore(defaults: defaults, credentials: FakeCredentials(), appleMusicAuthorized: false)
+        XCTAssertEqual(store.profiles.map(\.id), ["subsonic-1", "ios-applemusic"])
+        XCTAssertEqual(store.activeId, "ios-applemusic")
+        // Reading it writes nothing.
+        XCTAssertEqual(try savedAccounts().map { $0["id"] as? String }, ["subsonic-1", "plex-1", "ios-applemusic"])
+    }
+
+    func test_should_writeTheUnknownAccountBackAsItWas_when_theListChanges() throws {
+        saveListOfALaterBuild(active: "subsonic-1")
+        let before = try XCTUnwrap(savedAccounts().first { $0["id"] as? String == "plex-1" })
+        let store = ProfileStore(defaults: defaults, credentials: FakeCredentials(), appleMusicAuthorized: false)
+        store.setActive("ios-applemusic")
+        store.remove("subsonic-1")
+
+        XCTAssertEqual(try savedAccounts().count, 2)
+        let after = try XCTUnwrap(savedAccounts().first { $0["id"] as? String == "plex-1" })
+        XCTAssertEqual(after as NSDictionary, before as NSDictionary)
+        // And once more, by the next launch.
+        let next = ProfileStore(defaults: defaults, credentials: FakeCredentials(), appleMusicAuthorized: false)
+        XCTAssertEqual(next.profiles.map(\.id), ["ios-applemusic"])
+        next.setActive(nil)
+        XCTAssertEqual(try savedAccounts().compactMap { $0["id"] as? String }, ["ios-applemusic", "plex-1"])
+    }
+
+    func test_should_useTheFirstAccountItKnows_when_theOneInUseIsOfAnUnknownService() {
+        saveListOfALaterBuild(active: "plex-1")
+        let store = ProfileStore(defaults: defaults, credentials: FakeCredentials(), appleMusicAuthorized: false)
+        XCTAssertEqual(store.activeId, "subsonic-1")
+    }
+
+    func test_should_notMigrateAgain_when_everyAccountIsOfAnUnknownService() throws {
+        defaults.set(Data(#"[{"id":"plex-1","service":"plex","createdAt":2}]"#.utf8), forKey: ProfileStore.profilesKey)
+        defaults.set("plex-1", forKey: ProfileStore.activeKey)
+        let store = ProfileStore(defaults: defaults, credentials: legacyKeychain(), appleMusicAuthorized: true)
+        XCTAssertTrue(store.profiles.isEmpty)
+        XCTAssertNil(store.activeId)
+        XCTAssertNotNil(store.addAppleMusic())
+        XCTAssertEqual(try savedAccounts().compactMap { $0["id"] as? String }, ["ios-applemusic", "plex-1"])
+    }
+
     func test_should_keepAppleMusicInUse_when_itWasTheActiveSource() {
         defaults.set("appleMusic", forKey: SourceSelection.key)
         let store = ProfileStore(defaults: defaults, credentials: legacyKeychain(), appleMusicAuthorized: true)
