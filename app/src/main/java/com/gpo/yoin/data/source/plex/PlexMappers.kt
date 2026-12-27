@@ -62,7 +62,7 @@ internal fun SongInfo.toTrack(): Track = Track(
 )
 
 private fun SongInfo.audioFormat(): AudioFormat? {
-    val codec = AudioFormat.codecForSuffix(suffix, audio?.bitDepth)
+    val codec = AudioFormat.codecForMime(contentType) ?: AudioFormat.codecForSuffix(suffix, audio?.bitDepth)
     if (codec == null && bitRate == null && audio == null) return null
     return AudioFormat(
         codec = codec,

@@ -25,6 +25,7 @@ class PlexSessions(
     private val credentialsOf: suspend (profileId: String) -> ProfileCredentials.Plex?,
     private val onRenewed: suspend (profileId: String, credentials: ProfileCredentials.Plex) -> Unit,
     private val onSignedOut: suspend (profileId: String) -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
     private val sessions = HashMap<String, PlexSession>()
@@ -44,6 +45,7 @@ class PlexSessions(
             scope = scope,
             onRenewed = { onRenewed(profileId, it) },
             onSignedOut = { onSignedOut(profileId) },
+            clock = clock,
         ).also { sessions[profileId] = it }
     }
 

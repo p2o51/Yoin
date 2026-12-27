@@ -5,6 +5,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -47,7 +48,17 @@ class PlexConnectorTest {
     fun should_moveOnQuickly_when_theHomeAddressIsDead() = runTest {
         val server = PlexFixtures.server(localHttps, localHttp, remoteHttps)
         assertEquals(remoteHttps, connector(remoteHttps).connect(server))
-        assertEquals(PlexConnector.LOCAL_TIMEOUT_MS, currentTime, "both home addresses at once")
+        assertEquals(PlexConnector.GRACE_MS, currentTime, "the dead ones get only a moment more")
+    }
+
+    @Test
+    fun should_waitForHome_when_itAnswersALittleLater() = runTest {
+        val engine = plexEngine { request ->
+            if (request.url.host.startsWith("192")) delay(PlexConnector.GRACE_MS / 2)
+            json(PlexFixtures.identityAnswer)
+        }
+        val connector = PlexConnector(PlexFixtures.identity, engine)
+        assertEquals(localHttps, connector.connect(PlexFixtures.server(remoteHttps, localHttps)))
     }
 
     @Test

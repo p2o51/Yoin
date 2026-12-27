@@ -99,14 +99,18 @@ class PlexClient internal constructor(
     suspend fun artist(id: String): PlexArtist? {
         val key = ratingKey(id)
         val artist = get(metadataPath(id)).items().firstOrNull() ?: return null
-        val libraryId = artist.librarySectionID
-        val albums = if (libraryId == null) {
-            all("${metadataPath(id)}/children", emptyList())
-        } else {
-            all(sectionPath(libraryId), listOf("type" to ALBUM, "artist.id" to key))
-        }
         // Checked here too: a server that didn't know the filter would answer with the whole library.
-        val own = albums.filter { it.parentRatingKey == null || it.parentRatingKey == key }
+        fun List<MetadataDto>.own() = filter { it.parentRatingKey == null || it.parentRatingKey == key }
+        val byArtist = artist.librarySectionID?.let { libraryId ->
+            try {
+                all(sectionPath(libraryId), listOf("type" to ALBUM, "artist.id" to key)).own()
+            } catch (e: PlexException) {
+                if (e.kind != PlexErrorKind.HTTP && e.kind != PlexErrorKind.NOT_FOUND) throw e
+                null
+            }
+        }
+        // Some servers can't filter at all. The children always come, but may lack the singles and EPs.
+        val own = byArtist.orEmpty().ifEmpty { all("${metadataPath(id)}/children", emptyList()).own() }
         return artist.toArtist(server.id, own.mapNotNull { it.toAlbum(server.id) })
     }
 
@@ -189,13 +193,18 @@ class PlexClient internal constructor(
         val key = ratingKey(trackId)
         val cap = StreamQualityPolicy.plan(quality, sourceKbps).maxBitRateKbps
         if (cap == null) {
-            val decision = decide(directPlayParams(key, network, sessionId))
+            val decision = try {
+                decide(directPlayParams(key, network, sessionId))
+            } catch (e: PlexException) {
+                // A file just added, which the server hasn't looked into yet: it can still be sent as it is.
+                if (e.kind != PlexErrorKind.HTTP) throw e
+                track(trackId)?.partKey?.let { return fileStream(it, sessionId) }
+                throw e
+            }
             val part = decision.items().firstOrNull()?.media?.firstOrNull()?.parts?.firstOrNull()
             val direct = part?.decision?.let { it == "directplay" } ?: decision.directPlayDecisionCode.isYes()
             val file = if (direct) part?.key ?: track(trackId)?.partKey else null
-            if (file != null) {
-                return PlexStream(address(file, sessionId), false, bitRateKbps = null, sessionId, startsAtMs = 0)
-            }
+            if (file != null) return fileStream(file, sessionId)
         }
         val kbps = cap ?: PlexTranscode.FALLBACK_KBPS
         val startMs = offsetMs.coerceAtLeast(0)
@@ -208,6 +217,9 @@ class PlexClient internal constructor(
         val start = "$TRANSCODE/start.${StreamQualityPolicy.TRANSCODE_FORMAT}?" + plexQuery(params)
         return PlexStream(address(start, sessionId), true, kbps, sessionId, startMs)
     }
+
+    private fun fileStream(partKey: String, sessionId: String) =
+        PlexStream(address(partKey, sessionId), false, bitRateKbps = null, sessionId, startsAtMs = 0)
 
     private suspend fun decide(params: List<Pair<String, String>>): ContainerDto = get("$TRANSCODE/decision", params)
 

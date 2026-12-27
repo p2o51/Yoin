@@ -188,6 +188,7 @@ class PlexMusicSource internal constructor(
                     sourceKbps = track.audioFormat?.bitRateKbps,
                     sizeBytes = track.extras[EXTRA_SIZE]?.toLongOrNull(),
                     durationMs = track.durationSec?.let { it * 1000L },
+                    codec = track.audioFormat?.codec,
                 ),
             )
         }

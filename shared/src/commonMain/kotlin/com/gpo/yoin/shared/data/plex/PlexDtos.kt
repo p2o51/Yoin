@@ -173,6 +173,7 @@ internal class MediaDto(
     @Serializable(FlexInt::class) val bitrate: Int? = null,
     @Serializable(FlexInt::class) val audioChannels: Int? = null,
     val container: String? = null,
+    val audioCodec: String? = null,
     @SerialName("Part") val parts: List<PartDto> = emptyList(),
 )
 

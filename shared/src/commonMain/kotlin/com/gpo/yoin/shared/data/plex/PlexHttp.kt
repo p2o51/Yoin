@@ -109,7 +109,8 @@ internal class PlexHttp(private val identity: PlexIdentity, engine: HttpClientEn
 
     private fun httpFailure(reply: PlexReply): PlexException {
         val kind = when (reply.status) {
-            401 -> PlexErrorKind.UNAUTHORIZED
+            // 498: a token that ran out, as Plex's newer short-lived ones do.
+            401, 498 -> PlexErrorKind.UNAUTHORIZED
             403 -> PlexErrorKind.FORBIDDEN
             404 -> PlexErrorKind.NOT_FOUND
             429 -> PlexErrorKind.RATE_LIMITED

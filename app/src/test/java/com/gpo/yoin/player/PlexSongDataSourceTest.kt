@@ -153,6 +153,28 @@ class PlexSongDataSourceTest {
     }
 
     @Test
+    fun should_askForTheMp3_when_theDeviceCantDecodeTheFile() {
+        val wma = PlexUrls.song("p1", PlexItemId(SERVER_ID, "301", null), 128, 40_000, 240_000, codec = "wma")
+        val source = source()
+        source.open(DataSpec(Uri.parse(wma)))
+        assertArrayEquals(server.mp3Bytes, DataSourceUtil.readToEnd(source))
+        source.close()
+        assertEquals("320", server.asked("/music/:/transcode/universal/start.mp3").single().query["musicBitrate"])
+        assertTrue(file.isEmpty())
+    }
+
+    @Test
+    fun should_downloadTheFile_when_theServerCantStreamItYet() {
+        server.instead = {
+            val fresh = it.path.startsWith("/library/parts") && it.query["download"] == null
+            if (fresh || it.path.endsWith("/decision")) MockResponse().setResponseCode(500) else null
+        }
+        assertArrayEquals(server.songBytes, read())
+        assertArrayEquals(server.songBytes, read())
+        assertEquals(listOf(null, "1"), file.map { it.query["download"] })
+    }
+
+    @Test
     fun should_openAgainWithTheNewToken_when_theFileIsRefused() {
         read(position = 39_000)
         server.serverToken = "server-token-2"

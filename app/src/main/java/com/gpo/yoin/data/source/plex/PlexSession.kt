@@ -17,6 +17,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -49,6 +50,9 @@ class PlexSession internal constructor(
 
     private val lock = Any()
     private var client: PlexClient? = null
+
+    /** When a better address than [client]'s was last looked for. */
+    private var lookedAt = 0L
     private var attempt: Deferred<PlexClient>? = null
     private var failure: Failure? = null
 
@@ -61,7 +65,7 @@ class PlexSession internal constructor(
     suspend fun client(): PlexClient {
         val search = synchronized(lock) {
             if (credentials.revoked) throw signedOut()
-            client?.let { return it }
+            client?.let { return it.also(::lookForBetter) }
             // A screen of covers must not each spend the timeouts anew.
             failure?.takeIf { it.until > clock() }?.let { throw it.error }
             attempt ?: search().also { attempt = it }
@@ -139,6 +143,7 @@ class PlexSession internal constructor(
                 } else {
                     attempt = null
                     client = found.getOrNull()
+                    lookedAt = clock()
                     failure = (found.exceptionOrNull() as? PlexException)?.let { Failure(it, clock() + FAILED_FOR_MS) }
                     true
                 }
@@ -146,6 +151,24 @@ class PlexSession internal constructor(
             if (done) break
         }
         found.getOrThrow()
+    }
+
+    /**
+     * The relay nearly always answers, and the internet may too while home wakes up: from there, now and then, the way
+     * home is tried again beside the requests, which go on as they are.
+     */
+    private fun lookForBetter(now: PlexClient) {
+        if (now.connection.kind == PlexConnectionKind.LOCAL || clock() - lookedAt < LOOK_AGAIN_MS) return
+        lookedAt = clock()
+        scope.launch {
+            val best = try {
+                connector.connect(credentials.server.toPlex())
+            } catch (e: PlexException) {
+                return@launch
+            }
+            if (best.kind >= now.connection.kind) return@launch
+            synchronized(lock) { if (client === now) client = clients.client(now.server, best) }
+        }
     }
 
     private suspend fun find(): PlexClient {
@@ -213,6 +236,7 @@ class PlexSession internal constructor(
 
     private companion object {
         const val FAILED_FOR_MS = 5_000L
+        const val LOOK_AGAIN_MS = 5 * 60_000L
     }
 }
 

@@ -66,7 +66,7 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
     val song = SongInfo(
         ref = id.ref,
         id = id.rawId,
-        title = title,
+        title = title.orNull() ?: fileName(part?.file ?: part?.key),
         artist = trackArtist ?: albumArtist,
         // The only artist page Plex links is the album artist's: right for "A feat. B", wrong for another name.
         artistId = rawId(serverId, grandparentRatingKey).takeIf {
@@ -74,8 +74,9 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
         },
         album = parentTitle.orNull(),
         albumId = rawId(serverId, parentRatingKey),
-        track = index,
-        disc = absoluteIndex ?: parentIndex,
+        // -1 is a file with no number.
+        track = index?.takeIf { it > 0 },
+        disc = (absoluteIndex ?: parentIndex)?.takeIf { it > 0 },
         durationSec = seconds(duration),
         coverArtId = thumb.orNull() ?: parentThumb.orNull() ?: grandparentThumb.orNull(),
         year = year ?: parentYear,
@@ -84,7 +85,8 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
         starredAt = null,
         userRating = stars(score),
         suffix = extension(part?.key) ?: extension(part?.file) ?: (part?.container ?: file?.container).orNull(),
-        contentType = null,
+        // Its name doesn't say what is in an .m4a.
+        contentType = "audio/alac".takeIf { file?.audioCodec == "alac" },
         bitRate = file?.bitrate?.takeIf { it > 0 },
         size = part?.size,
         path = part?.file,
@@ -98,6 +100,10 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
 }
 
 private fun seconds(durationMs: Long?): Int? = durationMs?.let { ((it + 500) / 1000).toInt() }
+
+/** A song without tags goes by its file, as Plex's own apps show it. */
+private fun fileName(path: String?): String? =
+    path?.substringAfterLast('/')?.substringAfterLast('\\')?.substringBeforeLast('.').orNull()
 
 private fun extension(path: String?): String? = path?.substringAfterLast('/')
     ?.substringAfterLast('.', "")?.lowercase()?.takeIf { it.length in 1..5 }

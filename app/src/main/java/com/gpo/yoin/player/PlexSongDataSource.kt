@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.annotation.Keep
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -17,6 +18,7 @@ import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.session.MediaSession
 import com.gpo.yoin.data.remote.YoinNetworkCore
 import com.gpo.yoin.data.source.plex.PlexSession
@@ -45,6 +47,7 @@ internal class PlexSongStreams(
     private val settings: () -> StreamQualitySettings,
     private val isUnmetered: () -> Boolean,
     private val outputKind: () -> AudioOutputKind,
+    private val canDecode: (codec: String) -> Boolean = ::deviceDecodes,
 ) {
     /** How a song is asked for again, and what the player was given. */
     private class Pin(val quality: SharedStreamQuality, val sourceKbps: Int?, val delivery: StreamDelivery)
@@ -82,8 +85,11 @@ internal class PlexSongStreams(
         val session = sessions.of(song.owner.profileId) ?: throw IOException("No Plex account for this song")
         val pinned = pins[song.rawId]
         files[song.rawId]?.let { if (it.client === session.client()) return it }
-        val quality = pinned?.quality ?: settings().forNetwork(isUnmetered()).forOutput(outputKind()).toShared()
-        val sourceKbps = if (pinned != null) pinned.sourceKbps else song.sourceKbps
+        val playable = song.codec == null || canDecode(song.codec)
+        val chosen = pinned?.quality ?: settings().forNetwork(isUnmetered()).forOutput(outputKind()).toShared()
+        // A file this device can't decode is only good converted, however small it is.
+        val quality = if (playable || chosen != SharedStreamQuality.Original) chosen else SharedStreamQuality.Kbps320
+        val sourceKbps = if (!playable) null else if (pinned != null) pinned.sourceKbps else song.sourceKbps
         val offsetMs = pinned?.delivery?.maxBitRateKbps?.let { position * Byte.SIZE_BITS / it } ?: 0
         val opened = session.call { client ->
             if (client.server.id != song.owner.serverId) {
@@ -107,6 +113,13 @@ internal class PlexSongStreams(
         }
         if (!opened.stream.transcoded) files[song.rawId] = opened
         return opened
+    }
+
+    /** [opened]'s file by the server's download way from now on; null when that was it already. */
+    fun asDownload(song: PlexUrls.Song, opened: Opened): PlexStream? {
+        val stream = opened.stream.asDownload() ?: return null
+        files[song.rawId] = Opened(opened.session, opened.client, stream)
+        return stream
     }
 
     private fun networkOf(client: PlexClient): PlexNetwork = when {
@@ -168,6 +181,9 @@ internal class PlexSongDataSource(
         } catch (e: IOException) {
             close(current)
             val status = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            if (status == HTTP_SERVER_ERROR) {
+                streams.asDownload(song, opened)?.let { return open(song, dataSpec, it) }
+            }
             val kind = when {
                 status == HTTP_UNAUTHORIZED -> PlexErrorKind.UNAUTHORIZED
                 status != null || e is InterruptedIOException && Thread.currentThread().isInterrupted -> throw e
@@ -230,10 +246,24 @@ internal class PlexSongDataSource(
 
     private companion object {
         const val HTTP_UNAUTHORIZED = 401
+        const val HTTP_SERVER_ERROR = 500
 
         /** The encoder's own padding, so that the song's end isn't cut. */
         const val MP3_MARGIN_MS = 200L
     }
+}
+
+/** Media3 has no way into the first ones; ALAC is up to the device. */
+@OptIn(UnstableApi::class)
+private fun deviceDecodes(codec: String): Boolean = when (codec) {
+    "wma", "ape", "wavpack", "dsd", "aiff", "tta", "tak", "mpc" -> false
+    "alac" -> alacDecoder
+    else -> true
+}
+
+@get:OptIn(UnstableApi::class)
+private val alacDecoder: Boolean by lazy {
+    runCatching { MediaCodecUtil.getDecoderInfos(MimeTypes.AUDIO_ALAC, false, false).isNotEmpty() }.getOrDefault(false)
 }
 
 /**

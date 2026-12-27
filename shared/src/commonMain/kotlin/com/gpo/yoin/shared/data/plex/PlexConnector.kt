@@ -2,9 +2,11 @@ package com.gpo.yoin.shared.data.plex
 
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.http.HttpMethod
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -28,11 +30,12 @@ class PlexConnector internal constructor(identity: PlexIdentity, engine: HttpCli
     @Throws(PlexException::class, CancellationException::class)
     suspend fun connect(server: PlexServer): PlexConnection {
         val usable = server.connections.filter { PlexAddressRules.mayCarryToken(it.uri) }
-        for (kind in PlexConnectionKind.entries) {
-            // https first; the sort is stable, so the server's own order holds within each.
-            val candidates = usable.filter { it.kind == kind }.sortedByDescending { it.isSecure }
-            firstThatAnswers(server.id, candidates)?.let { return it }
-        }
+        // Home first, and https first in each; the sort is stable, so the server's own order holds within that.
+        val (relays, direct) = usable
+            .sortedWith(compareBy<PlexConnection> { it.kind }.thenByDescending { it.isSecure })
+            .partition { it.kind == PlexConnectionKind.RELAY }
+        // The relay is slow and narrow, and nearly always answers: only when nothing else does.
+        (bestThatAnswers(server.id, direct) ?: bestThatAnswers(server.id, relays))?.let { return it }
         throw if (server.connections.isNotEmpty() && usable.none { it.isSecure }) {
             PlexException(PlexErrorKind.NO_SECURE_CONNECTION, "The Plex server has no https address yet")
         } else {
@@ -40,13 +43,22 @@ class PlexConnector internal constructor(identity: PlexIdentity, engine: HttpCli
         }
     }
 
-    /** All asked at once, so one dead address costs one timeout and not one each; the first in order wins. */
-    private suspend fun firstThatAnswers(serverId: String, candidates: List<PlexConnection>): PlexConnection? =
+    /**
+     * All asked at once; the first in order wins. Once one has answered, those before it get only [GRACE_MS] more: a
+     * server in a container lists addresses nobody can reach, and away from home every home address is dead.
+     */
+    private suspend fun bestThatAnswers(serverId: String, candidates: List<PlexConnection>): PlexConnection? =
         coroutineScope {
-            val answers = candidates.map { candidate -> candidate to async { answers(serverId, candidate) } }
-            val found = answers.firstOrNull { (_, answer) -> answer.await() }?.first
+            val results = Channel<Pair<Int, Boolean>>(Channel.UNLIMITED)
+            candidates.forEachIndexed { i, candidate -> launch { results.send(i to answers(serverId, candidate)) } }
+            val said = arrayOfNulls<Boolean>(candidates.size)
+            suspend fun listenUntil(enough: () -> Boolean) {
+                while (!enough()) results.receive().let { (i, answered) -> said[i] = answered }
+            }
+            listenUntil { true in said || null !in said }
+            withTimeoutOrNull(GRACE_MS) { listenUntil { null !in said.takeWhile { it != true } } }
             coroutineContext.cancelChildren()
-            found
+            candidates.getOrNull(said.indexOfFirst { it == true })
         }
 
     private suspend fun answers(serverId: String, connection: PlexConnection): Boolean = try {
@@ -69,6 +81,7 @@ class PlexConnector internal constructor(identity: PlexIdentity, engine: HttpCli
     fun close() = http.close()
 
     internal companion object {
+        const val GRACE_MS = 1_000L
         const val LOCAL_TIMEOUT_MS = 3_000L
         const val REMOTE_TIMEOUT_MS = 5_000L
         const val RELAY_TIMEOUT_MS = 10_000L

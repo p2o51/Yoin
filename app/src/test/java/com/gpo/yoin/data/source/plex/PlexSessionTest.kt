@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.source.plex
 
 import com.gpo.yoin.data.profile.ProfileCredentials
+import com.gpo.yoin.shared.data.plex.PlexConnectionKind
 import com.gpo.yoin.shared.data.plex.PlexErrorKind
 import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.testutil.FakePlexServer
@@ -12,7 +13,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -145,6 +148,24 @@ class PlexSessionTest {
 
         assertNotSame(before, after)
         assertEquals(2, server.asked("/identity").size)
+    }
+
+    @Test
+    fun should_goHome_when_itAnswersAgain() = runBlocking {
+        val relay = ProfileCredentials.Plex.Connection(server.url.replace("localhost", "127.0.0.1"), "RELAY")
+        val away = stored.getValue("p1").let { it.copy(server = it.server.copy(connections = it.server.connections + relay)) }
+        var atHome = false
+        server.instead = { if (it.path == "/identity" && !atHome && it.host == "localhost") MockResponse().setResponseCode(502) else null }
+        var now = 0L
+        val sessions = PlexSessions(server.http, scope, { away }, { _, _ -> }, {}, clock = { now })
+        val session = sessions.open("p3", away)
+        assertEquals(PlexConnectionKind.RELAY, session.client().connection.kind)
+
+        atHome = true
+        assertEquals("not at every request", PlexConnectionKind.RELAY, session.client().connection.kind)
+        now += 6 * 60_000L
+
+        withTimeout(5_000) { while (session.client().connection.kind != PlexConnectionKind.LOCAL) delay(10) }
     }
 
     @Test

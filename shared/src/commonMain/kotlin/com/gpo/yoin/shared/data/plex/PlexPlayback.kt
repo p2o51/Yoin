@@ -35,6 +35,20 @@ class PlexStream internal constructor(
     /** Where in the song the stream starts: the offset asked for when [transcoded], else 0. */
     val startsAtMs: Long,
 ) {
+    /**
+     * The same file by the server's download way, which also sends one it can't stream yet (HTTP 500 for a file just
+     * added). Only then: the server gives downloads less bandwidth. Null when this is one, or no file.
+     */
+    fun asDownload(): PlexStream? {
+        if (transcoded || DOWNLOAD in address.url) return null
+        val url = address.url + (if ('?' in address.url) "&" else "?") + DOWNLOAD
+        return PlexStream(PlexMediaAddress(url, address.headers), false, bitRateKbps, sessionId, startsAtMs)
+    }
+
+    private companion object {
+        const val DOWNLOAD = "download=1"
+    }
+
     override fun toString(): String = "PlexStream($address, transcoded=$transcoded, bitRateKbps=$bitRateKbps)"
 }
 

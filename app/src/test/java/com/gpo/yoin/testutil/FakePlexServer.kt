@@ -17,7 +17,14 @@ import okio.Buffer
  * playlist. It checks the tokens as they do. Everything it is asked is in [requests].
  */
 class FakePlexServer : AutoCloseable {
-    class Seen(val method: String, val path: String, val query: Map<String, String>, val token: String?, val range: String?) {
+    class Seen(
+        val method: String,
+        val path: String,
+        val query: Map<String, String>,
+        val token: String?,
+        val range: String?,
+        val host: String = "",
+    ) {
         override fun toString() = "$method $path $query"
     }
 
@@ -94,6 +101,7 @@ class FakePlexServer : AutoCloseable {
             url.queryParameterNames.associateWith { url.queryParameter(it).orEmpty() },
             request.getHeader("X-Plex-Token"),
             request.getHeader("Range"),
+            url.host,
         )
         requests += seen
         instead(seen)?.let { return it }

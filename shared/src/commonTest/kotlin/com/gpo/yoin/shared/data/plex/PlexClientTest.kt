@@ -186,6 +186,25 @@ class PlexClientTest {
     }
 
     @Test
+    fun should_takeTheChildren_when_theServerCantFilterByArtist() = runTest {
+        val artist = "/library/metadata/251" to container(""""Metadata":[${PlexFixtures.artist}]""")
+        val children = "/library/metadata/251/children" to container(""""Metadata":[${PlexFixtures.album}]""")
+        val nothing = "/library/sections/3/all" to container(""""Metadata":[]""")
+        listOf(client(artist, children), client(artist, children, nothing)).forEach { client ->
+            assertEquals(listOf("Harbour"), client.artist(id("251"))?.artist?.albums?.map { it.name })
+        }
+    }
+
+    @Test
+    fun should_goByTheFile_when_aSongHasNoTags() = runTest {
+        val bare = """{"ratingKey":"9","type":"track","index":-1,"Media":[{"audioCodec":"alac","Part":[{"file":"/m/03 Untitled.m4a"}]}]}"""
+        val song = assertNotNull(client("/library/metadata/9" to container(""""Metadata":[$bare]""")).track(id("9"))).song
+        assertEquals("03 Untitled", song.title)
+        assertNull(song.track)
+        assertEquals("audio/alac", song.contentType)
+    }
+
+    @Test
     fun should_groupByTheServersSortName_when_indexingArtists() = runTest {
         val body = container(
             """"Metadata":[${PlexFixtures.artist},{"ratingKey":"1","title":"4 Winds"},{"ratingKey":"2","title":"alder"},
