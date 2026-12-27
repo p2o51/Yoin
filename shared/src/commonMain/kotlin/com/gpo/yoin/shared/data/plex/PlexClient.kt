@@ -138,11 +138,12 @@ class PlexClient internal constructor(
             get("/hubs/search", listOf("query" to query.trim(), "sectionId" to libraryId, "limit" to "$limit")).hubs
         }
         // `sectionId` only puts the library's hits first; those of the others come too.
-        fun found(type: String): List<MetadataDto> = hubs.filter { it.type == type }
-            .flatMap { it.metadata + it.directory }
-            .filter { it.librarySectionID == null || it.librarySectionID == libraryId }
-            .distinctBy { it.ratingKey }
-        fun more(type: String): Boolean = hubs.any { it.type == type && it.more == true }
+        fun hits(type: String): List<MetadataDto> = hubs.filter { it.type == type }.flatMap { it.metadata + it.directory }
+        fun MetadataDto.isOurs() = librarySectionID == null || librarySectionID == libraryId
+        fun found(type: String): List<MetadataDto> = hits(type).filter { it.isOurs() }.distinctBy { it.ratingKey }
+        // Once another library's have begun, ours are all here.
+        fun more(type: String): Boolean =
+            hubs.any { it.type == type && it.more == true } && hits(type).all { it.isOurs() }
         return PlexSearchResult(
             artists = found("artist").mapNotNull { it.toArtist(server.id) },
             albums = found("album").mapNotNull { it.toAlbum(server.id) },
@@ -215,7 +216,8 @@ class PlexClient internal constructor(
             throw PlexException(PlexErrorKind.PLAYBACK_REFUSED, "The Plex server won't play this: $reason")
         }
         val start = "$TRANSCODE/start.${StreamQualityPolicy.TRANSCODE_FORMAT}?" + plexQuery(params)
-        return PlexStream(address(start, sessionId), true, kbps, sessionId, startMs)
+        val duration = decision.items().firstOrNull()?.duration?.takeIf { it > 0 }
+        return PlexStream(address(start, sessionId), true, kbps, sessionId, startMs, duration)
     }
 
     private fun fileStream(partKey: String, sessionId: String) =
@@ -358,8 +360,14 @@ class PlexClient internal constructor(
 
     private val tokenHeader = mapOf(PlexSecrets.TOKEN to server.accessToken.value)
 
+    /** Anything but a path from the root (`@other.host/a`) would send the token to another host. */
+    private fun onServer(path: String): String {
+        if (!path.startsWith('/')) throw PlexException(PlexErrorKind.PARSE, "Not a path on the Plex server")
+        return baseUrl + path
+    }
+
     private fun address(path: String, sessionId: String) = PlexMediaAddress(
-        baseUrl + path,
+        onServer(path),
         identity.headers + (SESSION_IDENTIFIER to sessionId) + tokenHeader,
     )
 
@@ -378,7 +386,7 @@ class PlexClient internal constructor(
         pathAndQuery: String,
         headers: Map<String, String> = emptyMap(),
         accept: String = "application/json",
-    ): PlexReply = http.send(method, baseUrl + pathAndQuery, server.accessToken, headers, accept)
+    ): PlexReply = http.send(method, onServer(pathAndQuery), server.accessToken, headers, accept)
 
     private suspend fun get(path: String, params: List<Pair<String, String>> = emptyList()): ContainerDto =
         send(HttpMethod.Get, withQuery(path, params)).container()
@@ -412,9 +420,14 @@ class PlexClient internal constructor(
 
     private suspend fun all(path: String, params: List<Pair<String, String>>): List<MetadataDto> {
         val items = mutableListOf<MetadataDto>()
+        var last = emptyList<String?>()
         var next: Int? = 0
         while (next != null) {
             val page = page(path, params, next, PAGE)
+            // A server that doesn't know paging sends the same one for ever.
+            val keys = page.items.map { it.ratingKey }
+            if (keys == last) break
+            last = keys
             items += page.items
             next = page.nextStart
         }

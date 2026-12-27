@@ -28,12 +28,18 @@ class PlexStream internal constructor(
     val address: PlexMediaAddress,
     /** False: the file as it is, seekable by byte. True: an mp3 made on the way; seek by asking again with an offset. */
     val transcoded: Boolean,
-    /** The mp3's bit rate; null for the file. */
+    /**
+     * About the mp3's bit rate; null for the file. It varies from frame to frame whatever was asked for (the server
+     * runs LAME by quality), so bytes say nothing about time: seek by asking again, and take the length from
+     * [durationMs], not from a player that reads the first frame's rate.
+     */
     val bitRateKbps: Int?,
     /** Pass to [PlexClient.timeline], so the server sees one playback. */
     val sessionId: String,
     /** Where in the song the stream starts: the offset asked for when [transcoded], else 0. */
     val startsAtMs: Long,
+    /** The whole song's length as the server gives it with a [transcoded] stream; null when it doesn't. */
+    val durationMs: Long? = null,
 ) {
     /**
      * The same file by the server's download way, which also sends one it can't stream yet (HTTP 500 for a file just

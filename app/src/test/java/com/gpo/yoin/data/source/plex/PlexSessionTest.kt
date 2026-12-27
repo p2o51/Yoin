@@ -72,13 +72,37 @@ class PlexSessionTest {
     }
 
     @Test
-    fun should_endTheSignIn_when_plexTvStillGivesTheRefusedToken() = runBlocking {
+    fun should_waitForTheServer_when_itRefusesTheTokenPlexTvStillGives() = runBlocking {
+        // As one just restarted does until it reaches plex.tv: signing in again would bring the same token.
+        val token = server.serverToken
         server.serverToken = "another"
+
+        val error = runCatching { session.call { it.libraries() } }.exceptionOrNull() as PlexException
+
+        assertFalse(error.isAuthFailure || error.isAboutTheItem)
+        assertTrue(signedOut.isEmpty())
+        server.serverToken = token
+        assertEquals(listOf("Music"), session.call { it.libraries() }.map { it.title })
+    }
+
+    @Test
+    fun should_keepTheSignIn_when_plexTvListsNoServerAtAll() = runBlocking {
+        server.serverToken = "another"
+        server.servers = emptyList()
+
+        failure { session.call { it.libraries() } }
+
+        assertTrue(signedOut.isEmpty())
+    }
+
+    @Test
+    fun should_sendNothingMore_when_theSignInIsOver() = runBlocking {
+        server.serverToken = "another"
+        server.accountToken = "another"
 
         val error = failure { session.call { it.libraries() } }
 
         assertTrue(error.isAuthFailure)
-        assertEquals(listOf("p1"), signedOut)
         assertTrue(session.credentials.revoked)
         // Over is over: nothing more is sent.
         val asked = server.requests.size

@@ -2,6 +2,7 @@ package com.gpo.yoin.player
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSourceUtil
@@ -125,9 +126,8 @@ class PlexSongDataSourceTest {
         read()
         unmetered = true
 
-        read(position = 16_000)
+        read(position = PlexMp3Position.at(1_000))
 
-        // 16 000 bytes at 128 kbit/s are one second.
         val again = server.asked("/music/:/transcode/universal/start.mp3").last()
         assertEquals("1.000", again.query["offset"])
         assertEquals("128", again.query["musicBitrate"])
@@ -135,13 +135,13 @@ class PlexSongDataSourceTest {
     }
 
     @Test
-    fun should_giveTheConvertedSongALength_when_itsDurationIsKnown() {
+    fun should_sayHowLongTheConvertedSongIs_when_itsDurationIsKnown() {
         unmetered = false
         val source = source()
-        val length = source.open(spec())
+        // Its bytes don't: the rate varies.
+        assertEquals(C.LENGTH_UNSET.toLong(), source.open(spec()))
+        assertEquals(listOf("240000"), source.responseHeaders[PlexMp3ExtractorsFactory.DURATION_HEADER])
         source.close()
-        // 240.2 s at 128 kbit/s.
-        assertEquals(3_843_200L, length)
     }
 
     @Test
@@ -187,6 +187,7 @@ class PlexSongDataSourceTest {
     @Test
     fun should_sayTheSignInIsOver_when_plexTurnsItDown() {
         server.serverToken = "another"
+        server.accountToken = "another"
         val error = assertThrows(PlexSignInOverException::class.java) { read() }
         // As a media session passes a player's error on.
         val passed = PlaybackException.fromBundle(PlaybackException("Source error", error, 2000).toBundle())

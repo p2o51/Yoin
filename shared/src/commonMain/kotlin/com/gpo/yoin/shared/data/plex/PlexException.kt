@@ -64,6 +64,10 @@ class PlexException(
     /** Only a 401 says a token is bad; any other failure says nothing about it (developer.plex.tv). */
     val isAuthFailure: Boolean get() = kind == PlexErrorKind.UNAUTHORIZED
 
+    /** The item is why: gone, another server's or not allowed. The same request for another item may go well. */
+    val isAboutTheItem: Boolean
+        get() = kind == PlexErrorKind.NOT_FOUND || kind == PlexErrorKind.WRONG_SERVER || kind == PlexErrorKind.FORBIDDEN
+
     /** Worth asking again unchanged. */
     val isTransient: Boolean
         get() = when (kind) {

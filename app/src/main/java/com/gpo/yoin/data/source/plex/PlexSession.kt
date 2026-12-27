@@ -10,6 +10,7 @@ import com.gpo.yoin.shared.data.plex.PlexErrorKind
 import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.shared.data.plex.PlexServer
 import com.gpo.yoin.shared.data.plex.PlexToken
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -28,8 +29,9 @@ import kotlinx.coroutines.sync.withLock
  * - The server is looked for when first needed, once for everyone waiting, and again after [reconnect] (the network
  *   changed) or a lost connection. Where no address answers, plex.tv is asked for the current ones.
  * - A 401 means the server's token may have changed: plex.tv's list is read again before anyone bothers the user. Only
- *   when plex.tv turns the account down, no longer lists the server, or gives the same token and the server takes it
- *   for nothing at all is the sign-in over ([onSignedOut]).
+ *   when plex.tv turns the account down or no longer lists the server is the sign-in over ([onSignedOut]). A server
+ *   that refuses the very token plex.tv gives for it (one just restarted, without internet) is waited for: signing in
+ *   again would bring the same token.
  */
 class PlexSession internal constructor(
     val profileId: String,
@@ -60,6 +62,9 @@ class PlexSession internal constructor(
     private var generation = 0
     private var closed = false
     private val renewing = Mutex()
+
+    /** What a refusal means while plex.tv says the token is right: a screen of covers must not each ask it anew. */
+    private var refusal: Failure? = null
 
     /** The server at the address that answers now. */
     suspend fun client(): PlexClient {
@@ -187,14 +192,28 @@ class PlexSession internal constructor(
 
     private suspend fun renew(used: PlexClient): Boolean = renewing.withLock {
         // Someone else's 401 already brought a new token.
-        if (credentials.server.accessToken != used.server.accessToken.value) return true
+        if (credentials.server.accessToken != used.server.accessToken.value) {
+            forgetOldToken()
+            return true
+        }
+        refusal?.takeIf { it.until > clock() }?.let { throw it.error }
         val listed = readServer() ?: return false
         if (listed.accessToken == used.server.accessToken) {
-            if (opensNothing(used)) endSignIn()
-            throw PlexException(PlexErrorKind.FORBIDDEN, "The Plex server refused this one request", httpStatus = 401)
+            val error = if (opensNothing(used)) {
+                PlexException(PlexErrorKind.HTTP, "The Plex server lets nobody in just now", httpStatus = 401)
+            } else {
+                PlexException(PlexErrorKind.FORBIDDEN, "The Plex server refused this one request", httpStatus = 401)
+            }
+            refusal = Failure(error, clock() + TOKEN_GOOD_MS)
+            throw error
         }
-        forget(used)
+        forgetOldToken()
         true
+    }
+
+    /** The client may be a newer one than the refused one, made with the same old token after the network changed. */
+    private fun forgetOldToken() = synchronized(lock) {
+        if (client?.server?.accessToken?.value != credentials.server.accessToken) client = null
     }
 
     /** Whether [used]'s token is refused for the libraries too, which any account on the server may read. */
@@ -206,7 +225,7 @@ class PlexSession internal constructor(
         true
     }
 
-    /** The server as plex.tv lists it now, kept; null when plex.tv can't be asked. */
+    /** The server as plex.tv lists it now, kept; null when plex.tv can't say. */
     private suspend fun readServer(): PlexServer? {
         val account = clients.account()
         val servers = try {
@@ -217,18 +236,21 @@ class PlexSession internal constructor(
         } finally {
             account.close()
         }
+        // No server at all is more often plex.tv's bad moment than the last one taken away.
+        if (servers.isEmpty()) return null
         val listed = servers.firstOrNull { it.id == credentials.server.id } ?: endSignIn()
         val renewed = credentials.copy(server = listed.toCredentials())
         if (renewed != credentials) {
             credentials = renewed
-            if (!synchronized(lock) { closed }) onRenewed(renewed)
+            // Kept or not (a full disk, a keystore error), it works for as long as the app runs.
+            if (!synchronized(lock) { closed }) runSuspendCatching { onRenewed(renewed) }
         }
         return listed
     }
 
     private suspend fun endSignIn(): Nothing {
         credentials = credentials.copy(revoked = true)
-        if (!synchronized(lock) { closed }) onSignedOut()
+        if (!synchronized(lock) { closed }) runSuspendCatching { onSignedOut() }
         throw signedOut()
     }
 
@@ -237,6 +259,7 @@ class PlexSession internal constructor(
     private companion object {
         const val FAILED_FOR_MS = 5_000L
         const val LOOK_AGAIN_MS = 5 * 60_000L
+        const val TOKEN_GOOD_MS = 30_000L
     }
 }
 

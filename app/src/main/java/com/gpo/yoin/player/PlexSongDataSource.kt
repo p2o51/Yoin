@@ -6,6 +6,8 @@ import androidx.annotation.Keep
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -17,6 +19,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.session.MediaSession
@@ -32,6 +35,7 @@ import com.gpo.yoin.shared.data.plex.PlexNetwork
 import com.gpo.yoin.shared.data.plex.PlexStream
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
@@ -78,10 +82,10 @@ internal class PlexSongStreams(
     }
 
     /**
-     * [song]'s stream from byte [position] of what the player already has of it. An mp3 made on the way is constant bit
-     * rate, so there a byte is a time and the server starts at it.
+     * [song]'s stream from [position], which the player got from an earlier one. An mp3 begins where [mp3Ms] says that
+     * is.
      */
-    suspend fun open(song: PlexUrls.Song, position: Long): Opened {
+    suspend fun open(song: PlexUrls.Song, position: Long, mp3Ms: () -> Long): Opened {
         val session = sessions.of(song.owner.profileId) ?: throw IOException("No Plex account for this song")
         val pinned = pins[song.rawId]
         files[song.rawId]?.let { if (it.client === session.client()) return it }
@@ -90,7 +94,7 @@ internal class PlexSongStreams(
         // A file this device can't decode is only good converted, however small it is.
         val quality = if (playable || chosen != SharedStreamQuality.Original) chosen else SharedStreamQuality.Kbps320
         val sourceKbps = if (!playable) null else if (pinned != null) pinned.sourceKbps else song.sourceKbps
-        val offsetMs = pinned?.delivery?.maxBitRateKbps?.let { position * Byte.SIZE_BITS / it } ?: 0
+        val offsetMs = if (pinned?.delivery?.transcoded == true) mp3Ms() else 0
         val opened = session.call { client ->
             if (client.server.id != song.owner.serverId) {
                 throw PlexException(PlexErrorKind.WRONG_SERVER, "The song is on another Plex server")
@@ -103,7 +107,7 @@ internal class PlexSongStreams(
         val delivery = StreamDelivery(kbps, SubsonicServerTraits.FORMAT_MP3.takeIf { opened.stream.transcoded })
         if (position > 0 && pinned != null && pinned.delivery != delivery) {
             // The halves of a file and of an mp3 make no song.
-            throw IOException("The Plex server changed how it sends this song")
+            throw PlexStreamChangedException()
         }
         pins[song.rawId] = if (kbps == null) {
             Pin(quality, sourceKbps, delivery)
@@ -133,7 +137,8 @@ internal class PlexSongStreams(
 
 /**
  * Plays a [PlexUrls] song. The file as it is goes through the stream [cache] under a name of its own, and once all of
- * it is there it plays with no server to ask. An mp3 made on the way isn't kept: it starts wherever the player asked.
+ * it is there it plays with no server to ask. An mp3 made on the way isn't kept: it starts wherever the player asked
+ * ([PlexMp3Position]).
  *
  * Opens on the player's loader thread, so it may wait for the server there.
  */
@@ -151,6 +156,10 @@ internal class PlexSongDataSource(
     private var current: DataSource? = null
     private var song: PlexUrls.Song? = null
     private var uri: Uri? = null
+
+    /** Follows the mp3 being read, and stays after it is closed: the player opens this source again to go on. */
+    private var clock: PlexMp3Clock? = null
+    private var mp3Headers: Map<String, List<String>>? = null
 
     override fun addTransferListener(transferListener: TransferListener) {
         network.addTransferListener(transferListener)
@@ -175,7 +184,7 @@ internal class PlexSongDataSource(
     }
 
     private suspend fun openFromServer(song: PlexUrls.Song, dataSpec: DataSpec): Long {
-        val opened = streams.open(song, dataSpec.position)
+        val opened = open(song, dataSpec.position)
         try {
             return open(song, dataSpec, opened.stream)
         } catch (e: IOException) {
@@ -184,28 +193,67 @@ internal class PlexSongDataSource(
             if (status == HTTP_SERVER_ERROR) {
                 streams.asDownload(song, opened)?.let { return open(song, dataSpec, it) }
             }
-            val kind = when {
-                status == HTTP_UNAUTHORIZED -> PlexErrorKind.UNAUTHORIZED
-                status != null || e is InterruptedIOException && Thread.currentThread().isInterrupted -> throw e
-                else -> PlexErrorKind.NETWORK
-            }
+            if (e.isSkip()) throw e
             streams.forget(song)
+            if (status == HTTP_NOT_FOUND && !opened.stream.transcoded) {
+                // Tagged again or replaced, a file gets another address.
+                val now = open(song, dataSpec.position).stream
+                if (now.address.url != opened.stream.address.url) return open(song, dataSpec, now)
+            }
+            val kind = when (status) {
+                HTTP_UNAUTHORIZED -> PlexErrorKind.UNAUTHORIZED
+                null -> PlexErrorKind.NETWORK
+                else -> throw e
+            }
             opened.session.recover(opened.client, PlexException(kind, "The song didn't open", status))
-            return open(song, dataSpec, streams.open(song, dataSpec.position).stream)
+            return open(song, dataSpec, open(song, dataSpec.position).stream)
         }
     }
+
+    private suspend fun open(song: PlexUrls.Song, position: Long) = streams.open(song, position) { mp3Ms(position) }
+
+    private fun mp3Ms(position: Long): Long {
+        val seekMs = PlexMp3Position.startMs(position)
+        val bytes = PlexMp3Position.bytes(position)
+        if (bytes == 0L) return seekMs
+        return clock?.takeIf { it.seekMs == seekMs }?.msAt(bytes) ?: throw IOException("Nothing says where this mp3 goes on")
+    }
+
+    /** The listener went on while the song was opening: the player interrupts its loader, which Media3 wraps. */
+    private fun IOException.isSkip(): Boolean =
+        generateSequence<Throwable>(this) { it.cause }.any { it is InterruptedIOException && it !is SocketTimeoutException }
 
     private fun open(song: PlexUrls.Song, dataSpec: DataSpec, stream: PlexStream): Long {
         val real = dataSpec.buildUpon()
             .setUri(Uri.parse(stream.address.url))
             .setHttpRequestHeaders(stream.address.headers)
-        val kbps = stream.bitRateKbps ?: return cached.openAs(real.setKey(song.fileCacheKey).build())
-        // The mp3 begins at the asked position, so it is read from its own start.
-        val length = network.openAs(real.setPosition(0).setLength(C.LENGTH_UNSET.toLong()).build())
-        if (length != C.LENGTH_UNSET.toLong() || song.durationMs == null) return length
-        // Its length is its time, which gives the player a duration and a way to seek.
-        val whole = (song.durationMs + MP3_MARGIN_MS) * kbps / Byte.SIZE_BITS
-        return (whole - dataSpec.position).takeIf { it > 0 } ?: C.LENGTH_UNSET.toLong()
+        if (!stream.transcoded) {
+            dropOtherFile(song.fileCacheKey, stream)
+            return cached.openAs(real.setKey(song.fileCacheKey).build())
+        }
+        // It begins at the asked time, so it is read from its own start, and to its end: no length is better than a guess.
+        network.openAs(real.setPosition(0).setLength(C.LENGTH_UNSET.toLong()).build())
+        val position = dataSpec.position
+        clock = PlexMp3Clock(PlexMp3Position.startMs(position), PlexMp3Position.bytes(position), stream.startsAtMs)
+        val duration = stream.durationMs ?: song.durationMs
+        mp3Headers = mapOf(PlexMp3ExtractorsFactory.DURATION_HEADER to listOf(duration?.toString().orEmpty()))
+        return C.LENGTH_UNSET.toLong()
+    }
+
+    /**
+     * Plex names a file by its part and when it last changed: what [cache] holds of another file under the same id
+     * goes, since the halves of two make no song.
+     */
+    private fun dropOtherFile(key: String, stream: PlexStream) {
+        val file = Uri.parse(stream.address.url).path.orEmpty()
+        val known = cache.getContentMetadata(key).get(FILE, null as String?)
+        if (known == file) return
+        val now = ContentMetadataMutations().set(FILE, file)
+        if (known != null) {
+            cache.removeResource(key)
+            now.remove(ContentMetadata.KEY_CONTENT_LENGTH)
+        }
+        cache.applyContentMetadataMutations(key, now)
     }
 
     private fun isStored(key: String): Boolean {
@@ -219,7 +267,9 @@ internal class PlexSongDataSource(
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int = try {
-        checkNotNull(current) { "read before open" }.read(buffer, offset, length)
+        checkNotNull(current) { "read before open" }.read(buffer, offset, length).also { read ->
+            if (read > 0 && mp3Headers != null) clock?.read(buffer, offset, read)
+        }
     } catch (e: IOException) {
         song?.let(streams::forget)
         throw e
@@ -228,7 +278,8 @@ internal class PlexSongDataSource(
     /** The song's own address, not the server's: the player reports it in errors and logs. */
     override fun getUri(): Uri? = uri
 
-    override fun getResponseHeaders(): Map<String, List<String>> = current?.responseHeaders ?: emptyMap()
+    override fun getResponseHeaders(): Map<String, List<String>> =
+        current?.responseHeaders.orEmpty() + mp3Headers.orEmpty()
 
     override fun close() {
         try {
@@ -241,15 +292,15 @@ internal class PlexSongDataSource(
 
     private fun close(source: DataSource?) {
         current = null
+        mp3Headers = null
         source?.close()
     }
 
     private companion object {
         const val HTTP_UNAUTHORIZED = 401
+        const val HTTP_NOT_FOUND = 404
         const val HTTP_SERVER_ERROR = 500
-
-        /** The encoder's own padding, so that the song's end isn't cut. */
-        const val MP3_MARGIN_MS = 200L
+        const val FILE = "plex_file"
     }
 }
 
@@ -272,6 +323,27 @@ private val alacDecoder: Boolean by lazy {
  */
 @Keep
 class PlexSignInOverException(message: String?) : IOException(message)
+
+/** Midway through the file the server only sends an mp3, or the other way round: their halves make no song. */
+internal class PlexStreamChangedException : IOException("The Plex server changed how it sends this song")
+
+/**
+ * Leaving home mid-song may turn the file into an mp3 ([PlexStreamChangedException]). Prepared again, the player opens
+ * the song anew and goes on where it was. Once: it must play before it is helped again.
+ */
+internal class PlexPlayOnListener(private val player: Player) : Player.Listener {
+    private var helped = false
+
+    override fun onPlayerError(error: PlaybackException) {
+        if (helped || generateSequence<Throwable>(error) { it.cause }.none { it is PlexStreamChangedException }) return
+        helped = true
+        player.prepare()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) helped = false
+    }
+}
 
 /** Opens [PlexUrls] addresses with [plex] and everything else with [others], which never sees them. */
 @OptIn(UnstableApi::class)

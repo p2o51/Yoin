@@ -95,7 +95,10 @@ internal class PlexCoverInterceptor(private val sessions: PlexSessions) : Interc
                 first.close()
                 session.recover(used, PlexException(PlexErrorKind.UNAUTHORIZED, "Refused a picture", first.code))
                 chain.proceed(picture.on(session.client(), request))
-            } catch (e: PlexException) {
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                // OkHttp ends the app over any other kind.
                 throw IOException(e.message, e)
             }
         }

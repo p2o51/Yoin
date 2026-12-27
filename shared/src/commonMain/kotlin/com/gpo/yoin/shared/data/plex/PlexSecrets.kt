@@ -5,15 +5,18 @@ object PlexSecrets {
     internal const val TOKEN = "X-Plex-Token"
     private const val BLANK = "REDACTED"
 
+    // Around a name or value: JSON's quotes, also escaped inside a string, a shell's, a list's bracket.
+    private const val QUOTES = """[\\"'\[\]]*"""
+
     // As a parameter, a header line, or encoded once or twice inside another address (the photo transcoder's `url`).
     private val tokenParam = Regex(
-        """(X-Plex-Token"?\s*(?:=|:|%3D|%253D)\s*"?)((?:(?!%26|%2526)[^&\s"'<>#,;)\]}])*)""",
+        """(X-Plex-Token$QUOTES\s*(?:=|:|%3D|%253D)\s*$QUOTES)((?:(?!%26|%2526)[^&\s"'<>#,;)\]}\\])*)""",
         RegexOption.IGNORE_CASE,
     )
 
     // plex.tv's answers: JSON `"authToken":"…"`, XML `authToken="…"`.
     private val tokenField = Regex(
-        """((?:authToken|accessToken|authenticationToken)"?\s*[=:]\s*"?)([^"&\s,}]*)""",
+        """((?:authToken|accessToken|authenticationToken)$QUOTES\s*[=:]\s*$QUOTES)([^"'&\s,}\]\\]*)""",
         RegexOption.IGNORE_CASE,
     )
 

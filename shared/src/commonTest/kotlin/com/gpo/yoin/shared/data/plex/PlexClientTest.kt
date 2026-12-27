@@ -288,7 +288,7 @@ class PlexClientTest {
         assertEquals(1, requests.size)
         // The same first page whatever is asked for.
         val stuck = container(""""offset":0,"totalSize":900,"Metadata":[{"ratingKey":"1","title":"A"}]""")
-        assertEquals(2, client("/library/sections/3/all" to stuck).artistIndex("3").sumOf { it.artists.size })
+        assertEquals(1, client("/library/sections/3/all" to stuck).artistIndex("3").sumOf { it.artists.size })
         assertEquals(3, requests.size)
     }
 

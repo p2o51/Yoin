@@ -255,6 +255,8 @@ class ProfileManager(
 
     suspend fun update(id: String, displayName: String? = null, credentials: ProfileCredentials? = null) {
         val existing = profileDao.getById(id) ?: return
+        // First: the old sign-in's session, which covers use for an inactive account too, must not write over the new one.
+        if (credentials is ProfileCredentials.Plex) plexSessions().open(id, credentials)
         if (credentials != null) credentialsStore.write(id, credentials)
         val updated = existing.copy(
             provider = credentials?.providerId ?: existing.provider,

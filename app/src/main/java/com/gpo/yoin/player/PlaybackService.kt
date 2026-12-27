@@ -76,8 +76,8 @@ internal fun mediaCacheKey(spec: DataSpec): String {
 internal fun localMediaSourceFactory(context: Context, streams: DataSource.Factory): DefaultMediaSourceFactory =
     DefaultMediaSourceFactory(
         DefaultDataSource.Factory(context, streams),
-        // A transcoded mp3 is constant bit rate with no seek table of its own.
-        DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
+        // A transcoded mp3 is constant bit rate with no seek table of its own. Not Plex's.
+        PlexMp3ExtractorsFactory(DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)),
     )
 
 class PlaybackService : MediaSessionService() {
@@ -183,6 +183,7 @@ class PlaybackService : MediaSessionService() {
         // applies the user's current mode whenever Yoin starts a queue.
         player.repeatMode = Player.REPEAT_MODE_ALL
         player.addListener(StreamFormatListener(player, resolver, plexSongs))
+        player.addListener(PlexPlayOnListener(player))
         player.addAnalyticsListener(AudioOutputLog)
         singSwitcher = SingPlaybackSwitcher(
             player = player,

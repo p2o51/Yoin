@@ -88,7 +88,7 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
         // Its name doesn't say what is in an .m4a.
         contentType = "audio/alac".takeIf { file?.audioCodec == "alac" },
         bitRate = file?.bitrate?.takeIf { it > 0 },
-        size = part?.size,
+        size = part?.size?.takeIf { it > 0 },
         path = part?.file,
         playCount = viewCount,
         played = iso(lastViewedAt),
@@ -99,7 +99,8 @@ internal fun MetadataDto.toTrack(serverId: String): PlexTrack? {
     return PlexTrack(id, song, score, part?.key.orNull())
 }
 
-private fun seconds(durationMs: Long?): Int? = durationMs?.let { ((it + 500) / 1000).toInt() }
+/** 0 is a file the server hasn't read yet. */
+private fun seconds(durationMs: Long?): Int? = durationMs?.takeIf { it > 0 }?.let { ((it + 500) / 1000).toInt() }
 
 /** A song without tags goes by its file, as Plex's own apps show it. */
 private fun fileName(path: String?): String? =

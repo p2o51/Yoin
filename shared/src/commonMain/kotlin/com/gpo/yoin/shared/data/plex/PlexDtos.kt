@@ -7,11 +7,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.listSerialDescriptor
 import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -45,6 +48,31 @@ internal object FlexInt : FlexSerializer<Int>("PlexInt", { it.toIntOrNull() ?: i
 internal object FlexDouble : FlexSerializer<Double>("PlexDouble", { it.toDoubleOrNull() })
 internal object FlexBoolean : FlexSerializer<Boolean>("PlexBoolean", { it == "1" || it.equals("true", ignoreCase = true) })
 
+/** A list without the items that can't be read, so one odd item never costs a whole page. A lone item is a list of one. */
+@OptIn(ExperimentalSerializationApi::class)
+internal class LenientList<T : Any>(private val item: KSerializer<T>) : KSerializer<List<T>> {
+    override val descriptor: SerialDescriptor = listSerialDescriptor(item.descriptor)
+
+    override fun deserialize(decoder: Decoder): List<T> {
+        val json = decoder as JsonDecoder
+        val items = when (val element = json.decodeJsonElement()) {
+            is JsonArray -> element
+            is JsonObject -> listOf(element)
+            else -> emptyList()
+        }
+        return items.mapNotNull {
+            try {
+                json.json.decodeFromJsonElement(item, it)
+            } catch (e: IllegalArgumentException) {
+                // SerializationException is one too.
+                null
+            }
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: List<T>) = throw UnsupportedOperationException("Read only")
+}
+
 // ------------------------------------------------------------------- plex.tv
 
 @Serializable
@@ -75,7 +103,7 @@ internal class ResourceDto(
     val productVersion: String? = null,
     val accessToken: String? = null,
     @Serializable(FlexBoolean::class) val owned: Boolean? = null,
-    val connections: List<ConnectionDto> = emptyList(),
+    @Serializable(LenientList::class) val connections: List<ConnectionDto> = emptyList(),
 )
 
 @Serializable
@@ -104,9 +132,9 @@ internal class ContainerDto(
     val grandparentRatingKey: String? = null,
     val grandparentTitle: String? = null,
     val grandparentThumb: String? = null,
-    @SerialName("Metadata") val metadata: List<MetadataDto> = emptyList(),
-    @SerialName("Directory") val directory: List<MetadataDto> = emptyList(),
-    @SerialName("Hub") val hubs: List<HubDto> = emptyList(),
+    @SerialName("Metadata") @Serializable(LenientList::class) val metadata: List<MetadataDto> = emptyList(),
+    @SerialName("Directory") @Serializable(LenientList::class) val directory: List<MetadataDto> = emptyList(),
+    @SerialName("Hub") @Serializable(LenientList::class) val hubs: List<HubDto> = emptyList(),
     @Serializable(FlexInt::class) val generalDecisionCode: Int? = null,
     val generalDecisionText: String? = null,
     @Serializable(FlexInt::class) val directPlayDecisionCode: Int? = null,
@@ -118,8 +146,8 @@ internal class ContainerDto(
 internal class HubDto(
     val type: String? = null,
     @Serializable(FlexBoolean::class) val more: Boolean? = null,
-    @SerialName("Metadata") val metadata: List<MetadataDto> = emptyList(),
-    @SerialName("Directory") val directory: List<MetadataDto> = emptyList(),
+    @SerialName("Metadata") @Serializable(LenientList::class) val metadata: List<MetadataDto> = emptyList(),
+    @SerialName("Directory") @Serializable(LenientList::class) val directory: List<MetadataDto> = emptyList(),
 )
 
 /** An artist, album, track, playlist or library. */
@@ -159,10 +187,10 @@ internal data class MetadataDto(
     @Serializable(FlexInt::class) val childCount: Int? = null,
     @Serializable(FlexBoolean::class) val smart: Boolean? = null,
     val playlistType: String? = null,
-    @SerialName("Genre") val genres: List<TagDto> = emptyList(),
-    @SerialName("Format") val formats: List<TagDto> = emptyList(),
-    @SerialName("Subformat") val subformats: List<TagDto> = emptyList(),
-    @SerialName("Media") val media: List<MediaDto> = emptyList(),
+    @SerialName("Genre") @Serializable(LenientList::class) val genres: List<TagDto> = emptyList(),
+    @SerialName("Format") @Serializable(LenientList::class) val formats: List<TagDto> = emptyList(),
+    @SerialName("Subformat") @Serializable(LenientList::class) val subformats: List<TagDto> = emptyList(),
+    @SerialName("Media") @Serializable(LenientList::class) val media: List<MediaDto> = emptyList(),
 )
 
 @Serializable
@@ -174,7 +202,7 @@ internal class MediaDto(
     @Serializable(FlexInt::class) val audioChannels: Int? = null,
     val container: String? = null,
     val audioCodec: String? = null,
-    @SerialName("Part") val parts: List<PartDto> = emptyList(),
+    @SerialName("Part") @Serializable(LenientList::class) val parts: List<PartDto> = emptyList(),
 )
 
 @Serializable
@@ -184,7 +212,7 @@ internal class PartDto(
     val container: String? = null,
     val decision: String? = null,
     @Serializable(FlexLong::class) val size: Long? = null,
-    @SerialName("Stream") val streams: List<StreamDto> = emptyList(),
+    @SerialName("Stream") @Serializable(LenientList::class) val streams: List<StreamDto> = emptyList(),
 )
 
 @Serializable

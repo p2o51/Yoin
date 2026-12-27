@@ -13,6 +13,7 @@ import com.gpo.yoin.data.source.FavoriteStatesIncompleteException
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
+import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.source.spotify.toSpotifyLibraryArtistCache
 import com.gpo.yoin.data.source.spotify.toSpotifyLibraryTrackCache
@@ -661,7 +662,7 @@ internal class FavoritesAndRatingsRepository(
                         null -> failuresInARow = 0
                         is CancellationException -> throw error
                         is UnsupportedOperationException -> return@withLock false
-                        else -> failuresInARow++
+                        else -> if ((error as? PlexException)?.isAboutTheItem != true) failuresInARow++
                     }
                     failuresInARow < RATING_RETRY_MAX_FAILURES
                 }

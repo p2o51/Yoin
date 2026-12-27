@@ -206,8 +206,8 @@ class PlexMusicSource internal constructor(
                     session.call(repeatable = false) { it.scrobble(play.trackId.requirePlex()) }
                 }
             } catch (e: PlexException) {
-                // The song is gone, or was another server's: sending it again won't help.
-                if (e.kind == PlexErrorKind.NOT_FOUND || e.kind == PlexErrorKind.WRONG_SERVER) {
+                // Gone, another server's or not allowed: sent again it would only keep the later plays waiting.
+                if (e.isAboutTheItem) {
                     throw PlayReportRejectedException(e.message, e)
                 }
                 throw e

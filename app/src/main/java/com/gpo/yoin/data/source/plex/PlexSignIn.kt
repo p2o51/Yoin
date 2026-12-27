@@ -103,8 +103,7 @@ class PlexSignIn(
             try {
                 connect(account, server)
             } catch (e: PlexException) {
-                if (e.isAuthFailure) throw e
-                // Off or out of reach: another may not be, and the sign-in still holds.
+                // Off, out of reach or refusing: another may not be, and the sign-in still holds.
                 _state.value = State.PickServer(account.servers, Problem.Plex(e))
             }
         }
