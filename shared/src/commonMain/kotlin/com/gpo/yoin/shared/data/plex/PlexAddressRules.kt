@@ -22,11 +22,7 @@ object PlexAddressRules {
         val name = host.lowercase()
         if (name == "localhost") return true
         if (name.startsWith("[")) return isPrivateIpv6(name.removeSurrounding("[", "]"))
-        val parts = name.split('.')
-        // A leading zero means octal to some parsers: not an address we can be sure of.
-        if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || (it.length > 1 && it[0] == '0') }) return false
-        val octets = parts.map { part -> part.takeIf { p -> p.all { it in '0'..'9' } }?.toInt() ?: return false }
-        if (octets.any { it > 255 }) return false
+        val octets = octets(name.split('.')) ?: return false
         return when (octets[0]) {
             10, 127 -> true
             172 -> octets[1] in 16..31
@@ -34,6 +30,25 @@ object PlexAddressRules {
             169 -> octets[1] == 254
             else -> false
         }
+    }
+
+    /**
+     * The IPv4 address a `192-0-2-10.<hash>.plex.direct` name spells out, as four numbers; null for any other name.
+     * Such a name always means that address, but many routers drop a private one from DNS answers, and the server at
+     * home would then only be reached over the internet. Connecting to it directly is no weaker: the certificate is
+     * still checked against the name.
+     */
+    fun plexDirectIpv4(host: String): List<Int>? {
+        val labels = host.lowercase().removeSuffix(".").split('.')
+        if (labels.size != 4 || labels[1].isEmpty() || labels[2] != "plex" || labels[3] != "direct") return null
+        return octets(labels[0].split('-'))
+    }
+
+    private fun octets(parts: List<String>): List<Int>? {
+        // A leading zero means octal to some parsers: not an address we can be sure of.
+        if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || (it.length > 1 && it[0] == '0') }) return null
+        return parts.map { part -> part.takeIf { p -> p.all { it in '0'..'9' } }?.toInt() ?: return null }
+            .takeIf { octets -> octets.all { it <= 255 } }
     }
 
     private fun isPrivateIpv6(host: String): Boolean {
