@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// 加入收件箱 in the menus (YOI-63 part 3, Android #531) on the signed-out demo library: the song sheet's row, the album
@@ -75,7 +76,8 @@ final class InboxMenusUITests: XCTestCase {
         sleep(1)
     }
 
-    func test_3_libraryAlbum_hold_opensTheMenu() {
+    func test_3_libraryAlbum_hold_opensTheMenu() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "On an iPad a hold lifts the album to drag it")
         launch(["-screen", "library-albums"])
         sleep(4)
         let window = app.windows.firstMatch.frame
