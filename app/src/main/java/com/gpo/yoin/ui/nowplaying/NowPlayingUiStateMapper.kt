@@ -4,7 +4,6 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.CoverSizes
 import com.gpo.yoin.data.model.LibraryMembership
-import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.data.source.spotify.isSpotifyNonSong
@@ -147,11 +146,7 @@ internal fun applyAudioFormatToUiState(
     val song = state.currentTrack
     if (base !is NowPlayingUiState.Playing || song == null) return base
     val decoded = playing?.takeIf { !dlna && it.mediaId == song.id.toString() }?.decoded
-    val delivery = if (dlna || song.id.provider != MediaId.PROVIDER_SUBSONIC) {
-        null
-    } else {
-        PlaybackService.streamDeliveryFor(song.id.rawId)?.takeIf { it.transcoded }
-    }
+    val delivery = if (dlna) null else PlaybackService.streamDeliveryFor(song.id)?.takeIf { it.transcoded }
     return base.copy(
         formatTags = playingFormatTags(
             source = song.audioFormat,

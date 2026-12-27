@@ -25,9 +25,11 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.remote.SubsonicCacheKey
 import com.gpo.yoin.data.remote.SubsonicStreamUrls
 import com.gpo.yoin.data.remote.YoinNetworkCore
+import com.gpo.yoin.data.source.plex.PlexUrls
 import com.gpo.yoin.player.sing.SingMixerAudioProcessor
 import com.gpo.yoin.player.sing.SingPlaybackSwitcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,6 +133,24 @@ class PlaybackService : MediaSessionService() {
                 )
             },
         )
+        // Plex songs have a way of their own; nothing above ever sees one.
+        val plexSongs = PlexSongStreams(
+            sessions = container.plexSessions,
+            settings = { StreamQualityPreference.current(this) },
+            isUnmetered = { connectivity?.activeNetworkUnmetered() ?: false },
+            outputKind = { audioManager?.currentOutputKind() ?: AudioOutputKind.Speaker },
+        )
+        plexStreams = plexSongs
+        val songSourceFactory = PlexOrOtherDataSource.Factory(
+            plex = {
+                PlexSongDataSource(
+                    plexSongs,
+                    simpleCache,
+                    OkHttpDataSource.Factory(container.plexSessions.http.media),
+                )
+            },
+            others = dataSourceFactory,
+        )
         // Volume leveling, per song at the sample where it begins (ReplayGainAudioProcessor.kt).
         // A download whose page the cache no longer has still carries its gain.
         val replayGain = ReplayGainAudioProcessor(
@@ -154,7 +174,7 @@ class PlaybackService : MediaSessionService() {
 
         val player = ExoPlayer.Builder(this)
             .setRenderersFactory(replayGainRenderersFactory(this, singMixer, replayGain))
-            .setMediaSourceFactory(localMediaSourceFactory(this, dataSourceFactory))
+            .setMediaSourceFactory(localMediaSourceFactory(this, songSourceFactory))
             .setAudioAttributes(musicAudioAttributes(spatialMode), true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -162,7 +182,7 @@ class PlaybackService : MediaSessionService() {
         // Default play mode is repeat all (see PlayMode). PlaybackManager also
         // applies the user's current mode whenever Yoin starts a queue.
         player.repeatMode = Player.REPEAT_MODE_ALL
-        player.addListener(StreamFormatListener(player, resolver))
+        player.addListener(StreamFormatListener(player, resolver, plexSongs))
         player.addAnalyticsListener(AudioOutputLog)
         singSwitcher = SingPlaybackSwitcher(
             player = player,
@@ -179,6 +199,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(OpenNowPlayingActivity.pendingIntent(this))
             .setCallback(actions.callback)
+            .setBitmapLoader(sessionBitmapLoader(this, container.plexSessions))
             .build()
             .also(actions::attach)
         _audioSessionId.value = player.audioSessionId
@@ -229,6 +250,7 @@ class PlaybackService : MediaSessionService() {
         localPlayer?.release()
         localPlayer = null
         streamResolver = null
+        plexStreams = null
         _playingFormat.value = null
         mediaSession = null
         _usingDlna.value = false
@@ -243,13 +265,15 @@ class PlaybackService : MediaSessionService() {
     private class StreamFormatListener(
         private val player: ExoPlayer,
         private val resolver: SubsonicStreamResolver,
+        private val plexSongs: PlexSongStreams,
     ) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val keep = listOfNotNull(
                 mediaItem,
                 player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt),
-            ).mapNotNull { it.localConfiguration?.uri?.toString()?.let(SubsonicStreamUrls::songIdOf) }
-            resolver.retainOnly(keep.toSet())
+            ).mapNotNull { it.localConfiguration?.uri?.toString() }
+            resolver.retainOnly(keep.mapNotNull(SubsonicStreamUrls::songIdOf).toSet())
+            plexSongs.retainOnly(keep.mapNotNull { PlexUrls.songOf(it)?.rawId }.toSet())
             _playingFormat.value = null
         }
 
@@ -281,8 +305,15 @@ class PlaybackService : MediaSessionService() {
         @Volatile
         private var streamResolver: SubsonicStreamResolver? = null
 
-        /** The stream the local player opened for a Subsonic song, by its raw id; null before it opens. */
-        internal fun streamDeliveryFor(songRawId: String): StreamDelivery? = streamResolver?.deliveryFor(songRawId)
+        @Volatile
+        private var plexStreams: PlexSongStreams? = null
+
+        /** The stream the local player opened for a Subsonic or Plex song; null before it opens, and for any other. */
+        internal fun streamDeliveryFor(song: MediaId): StreamDelivery? = when (song.provider) {
+            MediaId.PROVIDER_SUBSONIC -> streamResolver?.deliveryFor(song.rawId)
+            MediaId.PROVIDER_PLEX -> plexStreams?.deliveryFor(song.rawId)
+            else -> null
+        }
 
         private val _playingFormat = MutableStateFlow<PlayingFormat?>(null)
 
