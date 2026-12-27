@@ -282,11 +282,11 @@ class BlendPlaybackCoordinatorTest {
         val activeProfileId = MutableStateFlow<String?>("prof-apple")
         val appleWriteActions = mockk<MusicWriteActions>(relaxed = true)
         coEvery { appleWriteActions.setFavorite(any(), any()) } returns Result.success(Unit)
-        coEvery { appleWriteActions.setRating(any(), any()) } returns Result.success(Unit)
+        coEvery { appleWriteActions.setScore(any(), any(), any()) } returns Result.success(Unit)
 
         val navWriteActions = mockk<MusicWriteActions>(relaxed = true)
         coEvery { navWriteActions.setFavorite(any(), any()) } returns Result.success(Unit)
-        coEvery { navWriteActions.setRating(any(), any()) } returns Result.success(Unit)
+        coEvery { navWriteActions.setScore(any(), any(), any()) } returns Result.success(Unit)
 
         val navPlayback = mockk<MusicPlayback>(relaxed = true)
         coEvery { navPlayback.handleFor(any()) } returns PlaybackHandle.DirectStream("https://nav.test/stream/s1")
@@ -422,7 +422,7 @@ class BlendPlaybackCoordinatorTest {
             val storedRating = db.localRatingDao().getRating("s1", MediaId.PROVIDER_SUBSONIC, "prof-nav").first()
             assertEquals(9.0f, storedRating?.rating ?: 0f, 0.01f)
             assertNull(db.localRatingDao().getRating("s1", MediaId.PROVIDER_SUBSONIC, "prof-apple").first())
-            coVerify(exactly = 1) { navWriteActions.setRating(MediaId.subsonic("s1"), 5) }
+            coVerify(exactly = 1) { navWriteActions.setScore(MediaId.subsonic("s1"), 9f, 5) }
 
             val note = repository.addNoteForProfile(navTrack.track, "Heard inside Blend", "prof-nav")
             assertNotNull(note)
