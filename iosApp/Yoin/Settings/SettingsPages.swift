@@ -142,8 +142,8 @@ struct SettingsRowIcon: View {
     }
 }
 
-/// Settings › Help and about › About Yoin (Settings IA v4): single 4-row segmented group — version, website,
-/// privacy policy, and open source licenses (Spotoolfy recap removed from Settings).
+/// Settings › Help and about › About Yoin (Settings IA v4): one segmented group — version, website,
+/// privacy policy, Yoin Symbols, and open source licenses (Spotoolfy recap removed from Settings).
 struct AboutYoinView: View {
     var body: some View {
         SettingsPage(title: String(localized: "About Yoin")) { app, row in
@@ -153,25 +153,30 @@ struct AboutYoinView: View {
 
     private func about(_ app: CoverScheme, _ row: Color) -> some View {
         VStack(spacing: 2) {
-            // Android About Yoin: Info, then Launch on the two links, Code on the licenses.
+            // Android About Yoin: Info, then Launch on the links, Code on the licenses.
             SettingsRowLabel(title: String(localized: "Version \(AboutLinks.versionName())"), summary: nil, app: app,
                              icon: "info")
-            .background(row, in: CloudSyncView.segment(0, 4))
+            .background(row, in: CloudSyncView.segment(0, 5))
             .accessibilityElement(children: .combine)
             Link(destination: AboutLinks.website(language: AboutLinks.currentLanguage)) {
                 SettingsRowLabel(title: String(localized: "Website"), summary: nil, app: app, icon: "launch")
             }
             .buttonStyle(.plain).pointerHighlight()
-            .background(row, in: CloudSyncView.segment(1, 4))
+            .background(row, in: CloudSyncView.segment(1, 5))
             Link(destination: AboutLinks.privacyPolicy) {
                 SettingsRowLabel(title: String(localized: "Privacy policy"), summary: nil, app: app, icon: "launch")
             }
             .buttonStyle(.plain).pointerHighlight()
-            .background(row, in: CloudSyncView.segment(2, 4))
+            .background(row, in: CloudSyncView.segment(2, 5))
+            Link(destination: AboutLinks.yoinSymbols) {
+                SettingsRowLabel(title: String(localized: "Icons: Yoin Symbols"), summary: nil, app: app, icon: "launch")
+            }
+            .buttonStyle(.plain).pointerHighlight()
+            .background(row, in: CloudSyncView.segment(3, 5))
             SettingsNavRow(title: String(localized: "Open source licenses"), summary: nil, app: app, icon: "code") {
                 OpenSourceLicensesView()
             }
-            .background(row, in: CloudSyncView.segment(3, 4))
+            .background(row, in: CloudSyncView.segment(4, 5))
         }
     }
 }

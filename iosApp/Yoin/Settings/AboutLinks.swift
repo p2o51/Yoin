@@ -8,6 +8,8 @@ enum AboutLinks {
     static let websiteZh = URL(string: "https://yoin.gojyuplus.com/zh/")!
     static let docsZh = URL(string: "https://yoin.gojyuplus.com/zh/docs")!
     static let privacyPolicy = URL(string: "https://yoin.gojyuplus.com/privacy")!
+    /// The icon library Yoin draws with, on GitHub.
+    static let yoinSymbols = URL(string: "https://github.com/p2o51/yoin-symbols")!
     /// The public Notion form that files into the bug tracker; anyone with the link can answer.
     static let feedback = URL(string: "https://conscious-snapper-b16.notion.site/3f5d1115e921807aaa7be5c39223f00f?pvs=105")!
 

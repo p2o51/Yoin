@@ -40,6 +40,7 @@
     <string name="settings_about_docs_open_failed">无法打开使用文档</string>
     <string name="settings_about_privacy_policy">隐私政策</string>
     <string name="settings_about_privacy_open_failed">无法打开隐私政策</string>
+    <string name="settings_about_symbols">图标：Yoin Symbols</string>
     <string name="settings_about_feedback">发送反馈</string>
     <string name="settings_about_feedback_open_failed">无法打开反馈表单</string>
     <string name="settings_about_export_log">导出日志</string>

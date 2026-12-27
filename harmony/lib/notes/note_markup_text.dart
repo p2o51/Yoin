@@ -204,7 +204,7 @@ double _glyphBaselineDrift(List<ui.LineMetrics> lines, double baseline) {
   return line.ascent.roundToDouble() - line.height + line.descent;
 }
 
-/// A drawn mention's pill: its name's style and size (the text scale applied), its width and its baseline
+/// A drawn mention's pill: its name's style and size (before the text scale), its width and its baseline
 /// ([mentionPillBaselineEm]) in ems, how far its name's glyphs are drawn off its laid-out baseline (the
 /// engine rounds it to a whole pixel), and the scale the text applies to it as an inline widget.
 final class _PillSpec {
@@ -225,29 +225,34 @@ final class _PillSpec {
     double scale,
     double lineWidth,
   ) {
-    // The pill is laid out at the text's scaled size; its name draws at that size unscaled.
+    // The pill is laid out at the text's own size: the text enlarges it with its words ([inlineScale]), as it does
+    // every inline widget (at the scaled size it grew twice, YOI-152).
     final fontSize = (base.fontSize ?? kDefaultFontSize) * scale;
-    final scaledFont = MediaQuery.textScalerOf(context).scale(fontSize);
+    final inlineScale = fontSize == 0 ? 1.0 : MediaQuery.textScalerOf(context).scale(fontSize) / fontSize;
     final direction = Directionality.of(context);
     final nameStyle = base
         .merge(_weighted(base, noteMentionWeight))
-        .copyWith(color: tint, fontSize: scaledFont, fontStyle: FontStyle.normal, height: 1);
+        .copyWith(color: tint, fontSize: fontSize, fontStyle: FontStyle.normal, height: 1);
     final painter = TextPainter(
       text: TextSpan(text: mention.title, style: nameStyle),
       textDirection: direction,
       maxLines: 1,
       textHeightBehavior: DefaultTextStyle.of(context).textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
     )..layout();
-    final geometry = mentionPillGeometry(fontPx: scaledFont, nameWidthPx: painter.width, lineWidthPx: lineWidth);
+    final geometry = mentionPillGeometry(
+      fontPx: fontSize,
+      nameWidthPx: painter.width,
+      lineWidthPx: lineWidth / inlineScale,
+    );
     final nameBaseline = painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
     painter.dispose();
     return _PillSpec(
       nameStyle: nameStyle,
-      fontPx: scaledFont,
+      fontPx: fontSize,
       widthEm: geometry.widthEm,
-      baselineEm: mentionPillBaselineEm(nameStyle, scaledFont, direction),
+      baselineEm: mentionPillBaselineEm(nameStyle, fontSize, direction),
       nameRounding: nameBaseline.roundToDouble() - nameBaseline,
-      inlineScale: fontSize == 0 ? 0 : scaledFont / fontSize,
+      inlineScale: inlineScale,
     );
   }
 
@@ -497,7 +502,7 @@ class MentionPill extends StatefulWidget {
   final Color tint;
   final TextStyle nameStyle;
 
-  /// The name's laid-out size (the text scale applied): every em of the pill is this.
+  /// The name's laid-out size (before the text scale): every em of the pill is this.
   final double fontPx;
 
   /// The name's baseline from the pill's top ([mentionPillBaselineEm]); the pill's baseline on the line.

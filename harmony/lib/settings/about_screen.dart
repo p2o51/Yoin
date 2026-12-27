@@ -91,8 +91,8 @@ class HelpAndFeedbackScreen extends ConsumerWidget {
   }
 }
 
-/// Settings › Help and about › About Yoin (v4): single 4-row group — version,
-/// website, privacy policy, and open source licenses.
+/// Settings › Help and about › About Yoin (v4): single group — version,
+/// website, privacy policy, Yoin Symbols, and open source licenses.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key, this.inPane = false});
 
@@ -124,6 +124,12 @@ class AboutScreen extends StatelessWidget {
               title: strings.aboutPrivacyPolicy,
               url: YoinLinks.privacyPolicy,
               openFailed: strings.aboutPrivacyOpenFailed,
+            ),
+            ExternalPageItem(
+              icon: YoinSymbols.launch,
+              title: strings.aboutSymbols,
+              url: YoinLinks.yoinSymbols,
+              openFailed: strings.aboutWebsiteOpenFailed,
             ),
             SettingsItem(
               icon: YoinSymbols.code,

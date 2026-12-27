@@ -93,6 +93,25 @@ class TrackMatcherTest {
     }
 
     @Test
+    fun should_offerTheSong_when_itsArtistIsSpelledInAnotherScript() {
+        // YOI-179: a text playlist's 周杰伦 on a Japanese Apple Music account.
+        val source = track("s", "晴天", "周杰伦", null)
+        val song = track("jay", "晴天", "Jay Chou", 269)
+        val other = track("other", "晴天娃娃", "Jay Chou", 200)
+
+        assertEquals(MatchDecision.Ambiguous(listOf(song)), TrackMatcher.choose(source, listOf(other, song)))
+    }
+
+    @Test
+    fun should_notOfferTheSong_when_onlyTheTitleAgrees() {
+        // Two Chinese names that differ are two artists; a Latin title says too little; a live take is another recording.
+        assertEquals(MatchDecision.NotFound, TrackMatcher.choose(track("s", "晴天", "周杰伦", null), listOf(track("t", "晴天", "刘若英", 269))))
+        assertEquals(MatchDecision.NotFound, TrackMatcher.choose(track("s", "Hello", "周杰伦", null), listOf(track("t", "Hello", "Adele", 295))))
+        assertEquals(MatchDecision.NotFound, TrackMatcher.choose(track("s", "晴天", "周杰伦", null), listOf(track("t", "晴天 (Live)", "Jay Chou", 269))))
+        assertEquals(MatchDecision.NotFound, TrackMatcher.choose(track("s", "晴天", "周杰伦", 269), listOf(track("t", "晴天", "Jay Chou", 120))))
+    }
+
+    @Test
     fun should_returnNotFound_when_thereAreNoCandidates() {
         assertEquals(MatchDecision.NotFound, TrackMatcher.choose(track("s", "Creep", "Radiohead", 238), emptyList()))
     }

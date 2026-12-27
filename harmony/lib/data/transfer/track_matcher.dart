@@ -75,7 +75,7 @@ abstract final class TrackMatcher {
       if (byGap != 0) return byGap;
       return a.index.compareTo(b.index);
     });
-    if (scored.isEmpty) return const MatchNotFound();
+    if (scored.isEmpty) return _spelledApart(source, candidates);
     final best = scored.first;
     final gap = _durationGap(source, best.track);
     final withinDuration = gap == null || gap <= durationToleranceSec;
@@ -86,8 +86,32 @@ abstract final class TrackMatcher {
     if (best.score >= ambiguousScore) {
       return MatchAmbiguous([for (final e in scored.takeWhile((e) => e.score >= ambiguousScore).take(3)) e.track]);
     }
-    return const MatchNotFound();
+    return _spelledApart(source, candidates);
   }
+
+  /// The songs with [source]'s very title whose artist is written in another script: 「晴天 周杰伦」 is Jay Chou's on
+  /// an account whose service spells names in Latin letters (YOI-179). The names can't be compared, so a cover may be
+  /// among them: offered for the user to check, never a match. Only for a title in Chinese characters, kana or
+  /// hangul: 「Hello」 under a Chinese name would bring every other Hello.
+  static MatchDecision _spelledApart(Track source, List<Track> candidates) {
+    final title = normalizeTitle(source.title ?? '');
+    final artist = source.artist?.trim() ?? '';
+    if (!_eastAsian.hasMatch(title) || artist.isEmpty) return const MatchNotFound();
+    final tags = versionTags(source.title);
+    final offered = [
+      for (final (i, c) in candidates.indexed)
+        if (normalizeTitle(c.title ?? '') == title &&
+            setEquals(tags, versionTags(c.title)) &&
+            (c.artist?.trim() ?? '').isNotEmpty &&
+            _eastAsian.hasMatch(c.artist!) != _eastAsian.hasMatch(artist) &&
+            (_durationGap(source, c) ?? 0) <= durationRejectSec)
+          (index: i, track: c, gap: _durationGap(source, c) ?? 0),
+    ]..sort((a, b) => a.gap != b.gap ? a.gap.compareTo(b.gap) : a.index.compareTo(b.index));
+    if (offered.isEmpty) return const MatchNotFound();
+    return MatchAmbiguous([for (final e in offered.take(3)) e.track]);
+  }
+
+  static final _eastAsian = RegExp('[\u3400-\u4DBF\u4E00-\u9FFF\u3041-\u30FF\uAC00-\uD7A3]');
 
   /// [source]'s counterpart among tracks that share its ISRC: the same
   /// recording, so only a duration far off (a different edit filed under one

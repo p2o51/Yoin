@@ -7,7 +7,7 @@ import android.content.Context
 internal object AppleMusicNativeMemoryPolicy {
     private const val Property = "org.bytedeco.javacpp.maxPhysicalBytes"
     private const val LegacyProperty = "org.bytedeco.javacpp.maxphysicalbytes"
-    private const val MaximumIncreaseBytes = 1024L * 1024 * 1024
+    private const val MaximumBudgetBytes = 2048L * 1024 * 1024
 
     fun initialize(context: Context) {
         if (System.getProperty(Property) != null || System.getProperty(LegacyProperty) != null) return
@@ -24,10 +24,10 @@ internal object AppleMusicNativeMemoryPolicy {
         require(maxHeapBytes > 0)
         val vendorDefault = scaledHeap(maxHeapBytes, 2)
         if (totalMemoryBytes <= 0) return vendorDefault
-        // Newer JavaCPP uses four heaps for whole-process memory. Bound our increase by
-        // one GiB and one quarter of device RAM; never lower the bundled vendor default.
-        val boundedIncrease = minOf(scaledHeap(maxHeapBytes, 4), MaximumIncreaseBytes, totalMemoryBytes / 4)
-        return maxOf(vendorDefault, boundedIncrease)
+        // The SDK counts the whole process, not its own objects, and throws on its playback thread when the
+        // count is over. Yoin's screens alone reach 0.9–1.4 GiB on a tablet (window buffers, GPU caches,
+        // covers), so the budget follows the device's RAM, not the heap; never lower than the vendor default.
+        return maxOf(vendorDefault, minOf(MaximumBudgetBytes, totalMemoryBytes / 4))
     }
 
     private fun scaledHeap(bytes: Long, factor: Long): Long =

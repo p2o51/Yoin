@@ -3183,6 +3183,16 @@
         }
       }
     },
+    "Icons: Yoin Symbols": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图标：Yoin Symbols"
+          }
+        }
+      }
+    },
     "In Apple Music library": {
       "localizations": {
         "zh-Hans": {

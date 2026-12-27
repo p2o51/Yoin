@@ -2242,7 +2242,7 @@ private fun AboutYoinItem(
     }
 }
 
-/** The About Yoin page (v4): single 4-row group (Version, Website, Privacy policy, Open source licenses). */
+/** The About Yoin page (v4): single group (Version, Website, Privacy policy, Yoin Symbols, Open source licenses). */
 @Composable
 internal fun AboutYoinPageContent(snackbarHostState: SnackbarHostState) {
     val context = LocalContext.current
@@ -2255,6 +2255,7 @@ internal fun AboutYoinPageContent(snackbarHostState: SnackbarHostState) {
         }
         item(key = "website") { WebsiteItem(snackbarHostState) }
         item(key = "privacy") { PrivacyPolicyItem(snackbarHostState) }
+        item(key = "symbols") { YoinSymbolsItem(snackbarHostState) }
         item(key = SettingsFeature.Licenses) {
             LicensesItem(
                 listDetail = false,
@@ -2359,6 +2360,18 @@ private fun PrivacyPolicyItem(snackbarHostState: SnackbarHostState) {
         title = stringResource(R.string.settings_about_privacy_policy),
         url = YoinLinks.PRIVACY_POLICY,
         openFailed = stringResource(R.string.settings_about_privacy_open_failed),
+        snackbarHostState = snackbarHostState,
+    )
+}
+
+/** Settings › About › Icons: the icon library's page (YOI-10). */
+@Composable
+private fun YoinSymbolsItem(snackbarHostState: SnackbarHostState) {
+    ExternalPageItem(
+        icon = YoinSymbols.Launch,
+        title = stringResource(R.string.settings_about_symbols),
+        url = YoinLinks.YOIN_SYMBOLS,
+        openFailed = stringResource(R.string.settings_about_website_open_failed),
         snackbarHostState = snackbarHostState,
     )
 }

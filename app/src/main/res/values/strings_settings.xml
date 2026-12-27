@@ -51,6 +51,7 @@
     <string name="settings_about_docs_open_failed">Couldn\'t open the docs</string>
     <string name="settings_about_privacy_policy">Privacy policy</string>
     <string name="settings_about_privacy_open_failed">Couldn\'t open the privacy policy</string>
+    <string name="settings_about_symbols">Icons: Yoin Symbols</string>
     <string name="settings_about_feedback">Send feedback</string>
     <string name="settings_about_feedback_open_failed">Couldn\'t open the feedback form</string>
     <string name="settings_about_export_log">Export log</string>

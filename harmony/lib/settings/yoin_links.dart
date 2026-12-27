@@ -10,6 +10,9 @@ abstract final class YoinLinks {
 
   static const privacyPolicy = 'https://yoin.gojyuplus.com/privacy';
 
+  // The icon library Yoin draws with, on GitHub.
+  static const yoinSymbols = 'https://github.com/p2o51/yoin-symbols';
+
   // The public Notion form that files into "Bug 反馈、收集"; anyone with the link can answer.
   static const feedbackForm = 'https://conscious-snapper-b16.notion.site/3f5d1115e921807aaa7be5c39223f00f?pvs=105';
 

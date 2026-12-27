@@ -42,6 +42,16 @@ class PrivacyPolicyEntryTest {
     }
 
     @Test
+    fun should_openTheIconLibrary_when_theYoinSymbolsRowIsTapped() {
+        val opened = mutableListOf<String>()
+        showYoinPage(openUri = opened::add)
+
+        rule.onNodeWithText("Icons: Yoin Symbols").performScrollTo().assertIsDisplayed().performClick()
+
+        rule.runOnIdle { assertEquals(listOf("https://github.com/p2o51/yoin-symbols"), opened) }
+    }
+
+    @Test
     fun should_showAnErrorWithoutCrashing_when_noAppCanOpenThePolicy() {
         val snackbar = SnackbarHostState()
         showYoinPage(snackbar) { throw IllegalArgumentException("No handler") }

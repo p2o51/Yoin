@@ -6,7 +6,12 @@ import org.junit.Test
 class AppleMusicNativeMemoryPolicyTest {
     @Test
     fun should_allowWholeProcessHeadroom_when_tabletHasEightGiBAnd256MiBHeap() {
-        assertEquals(GiB, AppleMusicNativeMemoryPolicy.physicalMemoryBudget(256 * MiB, 8 * GiB))
+        assertEquals(2 * GiB, AppleMusicNativeMemoryPolicy.physicalMemoryBudget(256 * MiB, 8 * GiB))
+    }
+
+    @Test
+    fun should_stopAtTwoGiB_when_deviceHasMoreRam() {
+        assertEquals(2 * GiB, AppleMusicNativeMemoryPolicy.physicalMemoryBudget(256 * MiB, 16 * GiB))
     }
 
     @Test
@@ -16,13 +21,13 @@ class AppleMusicNativeMemoryPolicyTest {
     }
 
     @Test
-    fun should_boundIncreaseByDeviceRam_when_quarterRamIsBelowOneGiB() {
+    fun should_boundBudgetByDeviceRam_when_quarterRamIsBelowTwoGiB() {
         assertEquals(768 * MiB, AppleMusicNativeMemoryPolicy.physicalMemoryBudget(256 * MiB, 3 * GiB))
     }
 
     @Test
     fun should_preserveLargerVendorDefault_when_heapAlreadyNeedsMoreHeadroom() {
-        assertEquals(2 * GiB, AppleMusicNativeMemoryPolicy.physicalMemoryBudget(GiB, 8 * GiB))
+        assertEquals(4 * GiB, AppleMusicNativeMemoryPolicy.physicalMemoryBudget(2 * GiB, 8 * GiB))
     }
 
     @Test
