@@ -143,7 +143,8 @@ fun ServiceSetupScreen(
                 is ServiceSetupEvent.Done -> onDone(event.activateProfileId)
                 is ServiceSetupEvent.OpenPlexPage -> if (!context.openPlexPage(event.url)) {
                     viewModel.cancelPlexSignIn()
-                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.settings_plex_no_browser)) }
+                    val message = UiText.Res(R.string.settings_plex_no_browser)
+                    scope.launch { snackbarHostState.showSnackbar(message.asString(context)) }
                 }
                 ServiceSetupEvent.PlexPageDone -> (context as? Activity)?.returnFromPlexPage()
             }
