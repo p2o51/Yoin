@@ -496,11 +496,14 @@ final class InboxTests: XCTestCase {
     func test_should_offerTheSameCodeAgain_when_theLookUpCouldNotConnect() async throws {
         final class Net: @unchecked Sendable { var down = true; var asked: [String] = [] }
         let net = Net()
-        let sheet = InboxSheetModel(lookup: { code in
+        var doors = InboxAddModel.Doors()
+        doors.barcode = { code in
             net.asked.append(code)
             if net.down { throw URLError(.notConnectedToInternet) }
             return BarcodeRelease(title: "OK Computer", artist: "Radiohead", year: 1997, trackCount: 12, coverUrl: nil)
-        })
+        }
+        let sheet = InboxAddModel(doors: doors)
+        sheet.open()
         func settle() async { for _ in 0..<200 { if case .looking = sheet.barcode { try? await Task.sleep(for: .milliseconds(5)) } } }
         sheet.onBarcode("0724385522925")
         await settle()
@@ -520,69 +523,20 @@ final class InboxTests: XCTestCase {
     }
 
     func test_should_keepAScannedAlbum_asAScannedEntry() {
-        let hit = InboxSheetModel.barcodeHit("0724385522925", BarcodeRelease(title: "OK Computer", artist: "Radiohead",
-                                                                             year: 1997, trackCount: 12, coverUrl: nil))
+        let hit = InboxAddModel.barcodeHit("0724385522925", BarcodeRelease(title: "OK Computer", artist: "Radiohead",
+                                                                           year: 1997, trackCount: 12, coverUrl: nil))
         XCTAssertEqual(hit.draft.kind, .album)
         XCTAssertEqual(hit.draft.origin, .scanned)
         XCTAssertEqual(hit.draft.upc, "0724385522925")
     }
 
-    /// Rebecca's review of #497: the scanner only where the camera works, read again as access changes, the digits
-    /// field otherwise; its button says what it does.
-    func test_should_offerTheScanner_onlyWhereTheCameraWorks() {
-        XCTAssertEqual(InboxCameraGate.state(supported: false, status: .authorized, available: true), .digits)
-        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .authorized, available: true), .scanner)
-        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .authorized, available: false), .digits)
-        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .notDetermined, available: false), .asking)
-        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .denied, available: false), .digits)
-        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .restricted, available: true), .digits)
-    }
-
-    func test_should_fallBackToDigits_when_theCameraIsDenied_andComeBack_whenAllowedLater() async {
-        var status = AVAuthorizationStatus.notDetermined
-        var asked = 0
-        var answer = AVAuthorizationStatus.denied
-        let gate = InboxCameraGate(supported: { true }, available: { status == .authorized },
-                                   status: { status },
-                                   requestAccess: { asked += 1; status = answer; return answer == .authorized })
-        XCTAssertEqual(gate.now, .asking)
-        let notAsked = await gate.check(ask: false)
-        XCTAssertEqual(notAsked, .digits, "undecided and not asked: the digits, never a scanner that can't start")
-        XCTAssertEqual(asked, 0)
-
-        // Asked when the barcode pane opens; the user says no.
-        let denied = await gate.check(ask: true)
-        XCTAssertEqual(denied, .digits)
-        XCTAssertEqual(asked, 1)
-        let again = await gate.check(ask: true)
-        XCTAssertEqual(again, .digits)
-        XCTAssertEqual(asked, 1, "asked once")
-
-        // Turned on in Settings, read again on coming back.
-        status = .authorized
-        let allowed = await gate.check(ask: false)
-        XCTAssertEqual(allowed, .scanner)
-
-        // Granted at the prompt.
-        status = .notDetermined
-        answer = .authorized
-        let granted = await gate.check(ask: true)
-        XCTAssertEqual(granted, .scanner)
-    }
-
-    func test_should_labelTheTypedBarcodesButton_lookUp() throws {
-        func copy(_ key: String, _ lang: String, table: String? = nil) throws -> String {
+    func test_should_sayWhatTheCameraIsFor() throws {
+        func copy(_ lang: String) throws -> String {
             let path = try XCTUnwrap(Bundle.main.path(forResource: lang, ofType: "lproj"), lang)
-            return try XCTUnwrap(Bundle(path: path)).localizedString(forKey: key, value: "?", table: table)
+            return try XCTUnwrap(Bundle(path: path)).localizedString(forKey: "NSCameraUsageDescription", value: "?", table: "InfoPlist")
         }
-        XCTAssertEqual(try copy("inbox.sheet.barcode_lookup", "en"), "Look up")
-        XCTAssertEqual(try copy("inbox.sheet.barcode_lookup", "zh-Hans"), "查找")
-        XCTAssertEqual(try copy("inbox.sheet.barcode_type", "en"), "Enter barcode digits")
-        XCTAssertEqual(try copy("inbox.sheet.barcode_type", "zh-Hans"), "输入条码数字")
-        XCTAssertEqual(try copy("NSCameraUsageDescription", "zh-Hans", table: "InfoPlist"), "Yoin 使用相机扫描专辑条码，以加入收件箱。")
-        XCTAssertEqual(try copy("NSCameraUsageDescription", "en", table: "InfoPlist"),
-                       "Yoin uses the camera to read an album's barcode for your Inbox.")
-        XCTAssertNotEqual(InboxCopy.barcodeLookup, InboxCopy.scan)
+        XCTAssertEqual(try copy("zh-Hans"), "Yoin 使用相机拍照、识别专辑条码和音乐二维码，以加入收件箱。")
+        XCTAssertEqual(try copy("en"), "Yoin uses the camera to take photos and read album barcodes and music QR codes for your Inbox.")
     }
 
     // MARK: Open in Yoin card

@@ -2,9 +2,8 @@ import XCTest
 import YoinShared
 @testable import Yoin
 
-/// The "+" sheet's 粘贴链接 (YOI-63, Android #528: InboxViewModelPasteTest, LinkSourcesLineTest, InboxPastedReceiptTest):
-/// an empty clipboard opens the field; text without a link says the right thing; a link goes in through Share to
-/// Yoin's pipeline and the receipt follows its read; the sources line follows the Magic links switches.
+/// A link or words handed to the add panel's field (Android InboxViewModelPasteTest): an empty clipboard says so; a link
+/// goes in through Share to Yoin's pipeline and the panel follows its read, then leaves; other words are looked for songs.
 @MainActor
 final class InboxPasteTests: XCTestCase {
     private var clock: Int64 = 1_000_000
@@ -19,7 +18,7 @@ final class InboxPasteTests: XCTestCase {
     private let playlist = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
     private let album = "https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa"
 
-    private func makeSheet(_ lookup: FakeLookup = FakeLookup()) -> (InboxSheetModel, ShareToInbox) {
+    private func makePanel(_ lookup: FakeLookup = FakeLookup(), look: InboxLook = InboxLook()) -> (InboxAddModel, ShareToInbox) {
         let defaults = UserDefaults(suiteName: "inbox-paste-tests-\(UUID().uuidString)")!
         let store = InboxStore(fileURL: nil, entitlement: InboxEntitlement(defaults: defaults, mode: .cap10))
         store.clock = { [unowned self] in clock += 1_000; return clock }
@@ -30,8 +29,13 @@ final class InboxPasteTests: XCTestCase {
         let share = ShareToInbox(coordinator: coordinator)
         share.lookup = lookup
         share.serviceEnabled = { _ in true }
-        let sheet = InboxSheetModel(lookup: { _ in nil }, keep: { share.keep($0) })
-        return (sheet, share)
+        var doors = InboxAddModel.Doors()
+        doors.keep = { share.keep($0) }
+        doors.entry = { store.entry($0) }
+        doors.lookAtWords = { _ in look }
+        let panel = InboxAddModel(doors: doors)
+        panel.open()
+        return (panel, share)
     }
 
     private func settle() async {
@@ -39,144 +43,115 @@ final class InboxPasteTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(50))
     }
 
-    // MARK: Paste
-
-    func test_should_openTheField_when_theClipboardIsEmpty() {
-        let (sheet, share) = makeSheet()
-        sheet.paste(nil)
-        XCTAssertTrue(sheet.pasteField)
-        XCTAssertEqual(sheet.pasteProblem, .clipboardHasNoLink)
-        XCTAssertEqual(sheet.mode, .pick)
+    func test_should_sayTheClipboardIsEmpty_andClearItOnTyping() {
+        let (panel, share) = makePanel()
+        panel.pasteIn(nil)
+        XCTAssertEqual(panel.problem, .clipboardEmpty)
+        XCTAssertEqual(panel.mode, .pick)
+        XCTAssertEqual(panel.fieldFocus, 1)
         XCTAssertTrue(share.coordinator.store.items.isEmpty)
+        panel.typing()
+        XCTAssertNil(panel.problem)
     }
 
-    func test_should_sayTheClipboardHadNoLink_when_itHeldOtherText() {
-        let (sheet, share) = makeSheet()
-        sheet.paste("see you at the show tonight")
-        XCTAssertTrue(sheet.pasteField)
-        XCTAssertEqual(sheet.pasteProblem, .clipboardHasNoLink)
-        XCTAssertTrue(share.coordinator.store.items.isEmpty)
+    func test_should_sayNothing_when_anEmptyFieldIsHandedOn() {
+        let (panel, _) = makePanel()
+        panel.typed = "   "
+        panel.submit()
+        XCTAssertNil(panel.problem)
+        XCTAssertEqual(panel.mode, .pick)
     }
 
-    func test_should_sayNoLinkFound_when_theFieldHeldNone_andClearItOnTyping() {
-        let (sheet, _) = makeSheet()
-        sheet.paste("   ", fromField: true)
-        XCTAssertTrue(sheet.pasteField)
-        XCTAssertNil(sheet.pasteProblem, "an empty field says nothing")
-        sheet.paste("not a link", fromField: true)
-        XCTAssertEqual(sheet.pasteProblem, .noLink)
-        sheet.clearPasteProblem()
-        XCTAssertNil(sheet.pasteProblem)
+    func test_should_lookForSongs_when_theWordsAreNoLink() async {
+        let (panel, share) = makePanel()
+        panel.paste("see you at the show tonight")
+        XCTAssertEqual(panel.mode, .text)
+        XCTAssertEqual(panel.words, .reading("see you at the show tonight"))
+        await settle()
+        XCTAssertEqual(panel.words, .none("see you at the show tonight"))
+        XCTAssertTrue(share.coordinator.store.items.isEmpty)
+        panel.typing()
+        XCTAssertEqual(panel.mode, .pick, "typing on goes back to the ways in")
+    }
+
+    func test_should_offerRetry_notNoneFound_when_noAccountAnswered() async {
+        let (panel, _) = makePanel(look: InboxLook(unreached: true, textSent: true))
+        panel.paste("Low Tide Static - Kiri Ono")
+        await settle()
+        XCTAssertEqual(panel.words, .failed("Low Tide Static - Kiri Ono"))
+        XCTAssertTrue(panel.wordsSent)
     }
 
     func test_should_keepALink_asAShare_andFollowItsRead() async {
         let lookup = FakeLookup()
         lookup.meta[playlist] = MusicLinkMetadata(kind: .playlist, title: "Peaceful Piano", artist: "Spotify")
-        let (sheet, share) = makeSheet(lookup)
-        sheet.paste("Listen to this \(playlist)?si=abc")
-        XCTAssertEqual(sheet.mode, .link)
-        let pasted = try? XCTUnwrap(sheet.pasted)
-        XCTAssertEqual(pasted?.again, false)
-        XCTAssertEqual(pasted?.reading, true, "kept before it is read")
-        XCTAssertEqual(share.coordinator.store.entry(pasted?.entryId ?? "")?.origin, .shared)
-        XCTAssertEqual(share.coordinator.store.entry(pasted?.entryId ?? "")?.linkUrl, playlist)
-        XCTAssertFalse(sheet.pasteField)
+        let (panel, share) = makePanel(lookup)
+        let store = share.coordinator.store
+        panel.paste("Listen to this \(playlist)?si=abc")
+        XCTAssertEqual(panel.mode, .link)
+        XCTAssertEqual(panel.pasted?.again, false)
+        XCTAssertEqual(panel.pasted?.reading, true, "kept before it is read")
+        let id = panel.pasted?.entryId ?? ""
+        XCTAssertEqual(store.entry(id)?.origin, .shared)
+        XCTAssertEqual(store.entry(id)?.linkUrl, playlist)
+        XCTAssertTrue(panel.awaits(id), "its place in the Inbox is kept free until it flies there")
         await settle()
-        XCTAssertEqual(sheet.pasted?.reading, false)
-        let entry = share.coordinator.store.entry(sheet.pasted?.entryId ?? "")
-        XCTAssertEqual(entry?.title, "Peaceful Piano")
-        XCTAssertEqual(entry?.kind, .playlist)
-        XCTAssertEqual(share.coordinator.store.items.count, 1, "a playlist is one entry")
+        XCTAssertEqual(panel.pasted?.reading, false)
+        XCTAssertEqual(panel.linkHit(panel.pasted!).title, "Peaceful Piano")
+        XCTAssertEqual(store.entry(id)?.kind, .playlist)
+        XCTAssertEqual(store.items.count, 1, "a playlist is one entry")
+        try? await Task.sleep(for: InboxAddModel.linkShown + .milliseconds(100))
+        XCTAssertTrue(panel.leaving, "shown for a moment, then it goes to its place")
+        XCTAssertFalse(panel.open)
+        panel.landed()
+        XCTAssertFalse(panel.awaits(id))
     }
 
-    func test_should_sayAlreadyInYourInbox_when_theSameLinkIsPastedAgain() async {
-        let (sheet, share) = makeSheet()
-        sheet.paste(album)
+    func test_should_sayItIsInAlready_when_theSameLinkIsPastedAgain() async {
+        let (panel, share) = makePanel()
+        panel.paste(album)
         await settle()
-        sheet.paste("again \(album)?si=2")
-        XCTAssertEqual(sheet.pasted?.again, true)
+        panel.paste("again \(album)?si=2")
+        XCTAssertEqual(panel.pasted?.again, true)
+        XCTAssertEqual(panel.linkHit(panel.pasted!).line, InboxCopy.sheetAdded)
         XCTAssertEqual(share.coordinator.store.items.count, 1)
+        XCTAssertFalse(panel.awaits(panel.pasted!.entryId), "it is on the wall as it was")
     }
 
     func test_should_followTheRow_when_theReadJoinsAnEntryKeptAnotherWay() async {
         let lookup = FakeLookup()
         lookup.meta[album] = MusicLinkMetadata(kind: .album, title: "Low Tide Static", artist: "Kiri Ono")
-        let (sheet, share) = makeSheet(lookup)
+        let (panel, share) = makePanel(lookup)
         let store = share.coordinator.store
         let other = store.add(InboxDraft(kind: .album, title: "Low Tide Static", artist: "Kiri Ono", origin: .scanned))
-        sheet.paste(album)
-        let first = sheet.pasted?.entryId
+        panel.paste(album)
+        let first = panel.pasted?.entryId
         await settle()
         XCTAssertNotEqual(first, other.entryId)
-        XCTAssertEqual(sheet.pasted?.entryId, other.entryId, "the receipt shows the row the link joined")
+        XCTAssertEqual(panel.pasted?.entryId, other.entryId, "the panel shows the row the link joined")
         XCTAssertEqual(store.items.count, 1)
     }
 
     func test_should_notKeepALink_whenItsServiceIsOff() {
-        let (sheet, share) = makeSheet()
+        let (panel, share) = makePanel()
         share.serviceEnabled = { $0 != .spotify }
-        sheet.paste(album)
-        XCTAssertEqual(sheet.mode, .pick)
-        XCTAssertEqual(sheet.pasteProblem, .clipboardHasNoLink)
+        panel.paste(album)
+        XCTAssertNotEqual(panel.mode, .link)
         XCTAssertTrue(share.coordinator.store.items.isEmpty)
     }
 
-    // MARK: Sources line
-
-    func test_should_nameTheBigFourFirst_thenCountTheRest() {
-        let all = InboxLinkSources(enabled: OpenInLink.Service.allCases)
-        XCTAssertEqual(all.named, [.spotify, .appleMusic, .qqMusic, .netEaseMusic])
-        XCTAssertEqual(all.more, OpenInLink.Service.allCases.count - 4)
-        XCTAssertEqual(all.total, OpenInLink.Service.allCases.count)
-    }
-
-    func test_should_followTheMagicLinksSwitches() {
-        let noQQ = InboxLinkSources(enabled: OpenInLink.Service.allCases.filter { $0 != .qqMusic })
-        XCTAssertEqual(noQQ.named, [.spotify, .appleMusic, .netEaseMusic, .tidal], "the parser's order fills in")
-        XCTAssertEqual(noQQ.more, OpenInLink.Service.allCases.count - 5)
-        let few = InboxLinkSources(enabled: [.deezer, .appleMusic])
-        XCTAssertEqual(few.named, [.appleMusic, .deezer])
-        XCTAssertEqual(few.more, 0)
-        XCTAssertNil(InboxLinkSources(enabled: []).text, "every service off: no line")
-    }
-
-    func test_should_spellTheLine_inEnglish_andChinese() throws {
-        let all = InboxLinkSources(enabled: OpenInLink.Service.allCases)
-        let more = OpenInLink.Service.allCases.count - 4
-        // In the language the tests run in: the parts as InboxCopy spells them.
-        let names = [OpenInLink.Service.spotify, .appleMusic, .qqMusic, .netEaseMusic].map(\.displayName)
-            .joined(separator: InboxCopy.sourcesSeparator)
-        XCTAssertEqual(all.text, InboxCopy.sourcesMore(names, more: more, total: all.total))
-        // English counts the rest; Chinese counts them all (inbox.sheet.paste_sources_count).
-        func line(_ language: String, _ names: [String]) throws -> String {
-            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
-            let bundle = try XCTUnwrap(Bundle(path: path))
-            func s(_ key: String) -> String { bundle.localizedString(forKey: key, value: nil, table: nil) }
-            let count = s("inbox.sheet.paste_sources_count") == "all" ? all.total : more
-            return String(format: s("inbox.sheet.paste_sources_more %1$@ %2$lld"),
-                          names.joined(separator: s("inbox.sheet.paste_sources_separator")), count)
-        }
-        XCTAssertEqual(try line("en", ["Spotify", "Apple Music", "QQ Music", "NetEase Cloud Music"]),
-                       "Works with links from Spotify, Apple Music, QQ Music, NetEase Cloud Music and \(more) more")
-        XCTAssertEqual(try line("zh-Hans", ["Spotify", "Apple Music", "QQ 音乐", "网易云音乐"]),
-                       "支持 Spotify、Apple Music、QQ 音乐、网易云音乐等 \(all.total) 个平台的链接")
-        XCTAssertEqual(InboxLinkSources(enabled: [.spotify, .deezer]).text,
-                       InboxCopy.sources(["Spotify", "Deezer"].joined(separator: InboxCopy.sourcesSeparator)))
-    }
-
-    // MARK: Receipt
-
-    func test_should_nameTheLinkByItsService_untilRead_thenItsTitle() throws {
-        let link = try XCTUnwrap(OpenInLink.findFirst(playlist))
-        XCTAssertEqual(InboxPastedReceipt.title(nil, link: link), InboxCopy.origin(.link, service: "Spotify"))
-        XCTAssertEqual(InboxPastedReceipt.subtitle(nil, reading: true), InboxCopy.receiptReading)
-        XCTAssertNil(InboxPastedReceipt.subtitle(nil, reading: false))
-        XCTAssertEqual(InboxPastedReceipt.kindLine(nil, link: link), "\(InboxCopy.playlistKind) · Spotify")
-        let read = InboxEntry(id: "e1", kind: .playlist, title: "Peaceful Piano", artist: "Spotify", origin: .shared,
-                              linkUrl: playlist, dedupeKey: "k", state: .inbox, addedAt: 1, listedAt: 1, updatedAt: 1)
-        XCTAssertEqual(InboxPastedReceipt.title(read, link: link), "Peaceful Piano")
-        XCTAssertEqual(InboxPastedReceipt.subtitle(read, reading: false), "Spotify")
-        let song = try XCTUnwrap(OpenInLink.findFirst("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"))
-        XCTAssertEqual(InboxPastedReceipt.kindLine(nil, link: song), "\(InboxCopy.songKind) · Spotify")
+    /// Where there is no camera, an album's barcode is typed into the same field.
+    func test_should_takeABarcodesDigits_andOnlyThose() {
+        XCTAssertEqual(InboxAddModel.digits("0 724385 522925"), "0724385522925")
+        XCTAssertEqual(InboxAddModel.digits("7243-8552-2925"), "724385522925")
+        XCTAssertEqual(InboxAddModel.digits("12345670"), "12345670")
+        XCTAssertNil(InboxAddModel.digits("1989"), "an album's name, not its barcode")
+        XCTAssertNil(InboxAddModel.digits("99 Luftballons"))
+        let (panel, _) = makePanel()
+        panel.doors.barcode = { _ in nil }
+        panel.typed = "0724385522925"
+        panel.submit()
+        XCTAssertEqual(panel.mode, .barcode)
+        XCTAssertEqual(panel.barcode, .looking("0724385522925"))
     }
 }
