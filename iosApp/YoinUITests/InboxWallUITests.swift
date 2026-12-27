@@ -218,6 +218,20 @@ final class InboxWallUITests: XCTestCase {
         shot("first-again")
     }
 
+    func test_theArchiveTool_goesToWhatIsArchived_andItComesBack() {
+        launch("unlimited")
+        app.buttons["inboxArchiveTool"].tap()
+        sleep(2)
+        shot("archive")
+        let back = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inboxUnarchive'")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        XCTAssertTrue(back.isHittable, "the page has gone to it")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5))
+        sleep(1)
+        shot("archive-back")
+    }
+
     func test_aPicture_opensItsPage_andArchivingThereLeavesFromTheWall() {
         launch("pictures")
         let picture = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inboxPiece-demo-image' OR identifier BEGINSWITH 'inboxPiece-demo-pic'")).firstMatch
