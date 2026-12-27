@@ -94,7 +94,7 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Yoin plays and shows your Apple Music library.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Yoin uses the camera to read an album's barcode for your Inbox.</string>
+	<string>Yoin uses the camera to take photos and read album barcodes and music QR codes for your Inbox.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Yoin streams music from servers on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
