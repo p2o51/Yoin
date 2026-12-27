@@ -248,6 +248,23 @@ void main() {
     expect(_picker, findsOneWidget);
   });
 
+  testWidgets('should_growTheChipOnce_when_theSystemTextIsLarger', (tester) async {
+    // YOI-152: the text enlarges its inline widgets, and the chip's own words did it again.
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final link = NoteMarkup.serializeMention(_mention('Andromeda', null));
+    Future<Size> chip(double scale) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await _pump(tester, _FakePicker(), stored: 'a $link');
+      await tester.pumpAndSettle();
+      return tester.getRect(find.byType(NoteEditorChip)).size;
+    }
+
+    final plain = await chip(1);
+    final large = await chip(1.3);
+    expect(large.width / plain.width, moreOrLessEquals(1.3, epsilon: 0.02));
+    expect(large.height / plain.height, moreOrLessEquals(1.3, epsilon: 0.02));
+  });
+
   testWidgets('should_drawAStoredMentionAsOneChip_andTakeItWholeOnBackspace', (tester) async {
     final link = NoteMarkup.serializeMention(_mention('Andromeda', null));
     final (controller, _) = await _pump(tester, _FakePicker(), stored: 'a $link');

@@ -3108,7 +3108,7 @@ struct NowPlayingView: View, Equatable {
             }
         case .about:
             NowPlayingAboutView(state: aboutState(p), expanded: true, scheme: scheme, bottomPadding: 48,
-                                credits: engineTrack.flatMap { data.lyricCredits($0) }, geniusSong: geniusSong(p))
+                                credits: engineTrack.flatMap { data.lyricCredits($0) }, linkedSong: linkedSong(p))
                 .frame(height: height, alignment: .top)
         case .note:
             notePage
@@ -3121,12 +3121,12 @@ struct NowPlayingView: View, Equatable {
         return data.aboutState(t)
     }
 
-    /// The song About links to on Genius (the mock's when nothing plays); nil for a podcast episode.
-    private func geniusSong(_ p: PlaybackSnapshot) -> AboutSong? {
+    /// The song About links to on other sites (the mock's when nothing plays); nil for a podcast episode.
+    private func linkedSong(_ p: PlaybackSnapshot) -> AboutSong? {
         guard let t = engineTrack else {
             return AboutSong(title: p.track.title, artist: p.track.artist ?? p.album.artist, album: p.album.title)
         }
-        return .onGenius(t)
+        return .linked(t)
     }
 
     /// Android NoteFullscreenPane over the store: seek, align and delete go

@@ -397,6 +397,7 @@ class SettingsStrings {
       _zh ? '无法打开官网' : "Couldn't open the website"; // settings_about_website_open_failed
   String get aboutDocs => _zh ? '使用文档' : 'Docs'; // settings_about_docs
   String get aboutDocsOpenFailed => _zh ? '无法打开使用文档' : "Couldn't open the docs"; // settings_about_docs_open_failed
+  String get aboutSymbols => _zh ? '图标：Yoin Symbols' : 'Icons: Yoin Symbols'; // settings_about_symbols
   String get aboutPrivacyPolicy => _zh ? '隐私政策' : 'Privacy policy'; // settings_about_privacy_policy
   String get aboutPrivacyOpenFailed =>
       _zh ? '无法打开隐私政策' : "Couldn't open the privacy policy"; // settings_about_privacy_open_failed

@@ -91,6 +91,10 @@ void main() {
   testWidgets('should_putThePillNameOnTheLineBaseline_when_aMentionIsDrawn', (tester) async {
     await _check(tester, TextScaler.noScaling, 'note-mention');
   });
+
+  testWidgets('should_growThePillOnceWithItsLine_when_theSystemTextIsLarger', (tester) async {
+    await _check(tester, const TextScaler.linear(1.3), 'note-mention-large');
+  });
 }
 
 /// Draws the cases with [scaler], measures the pill names against the plain copies, and writes [file]-*.
@@ -163,8 +167,8 @@ Future<void> _check(WidgetTester tester, TextScaler scaler, String file) async {
     // The note's own paragraph (the pill's slot in it): the outermost.
     final line = tester.renderObject<RenderParagraph>(find.descendant(of: root, matching: find.byType(RichText)).first);
     final lineRect = (line.localToGlobal(Offset.zero) - origin) & line.size;
-    // The pill keeps its size (an inline widget the text scales again, as it always has).
-    final em = scaler.scale(c.style.fontSize! * (c.heading ? 1.15 : 1)) * scaler.scale(1);
+    // The pill is as tall as its line's words ask, scaled once with them (YOI-152).
+    final em = scaler.scale(c.style.fontSize! * (c.heading ? 1.15 : 1));
     expect(pill.height, moreOrLessEquals(em * NoteMentionTokens.pillHeightEm, epsilon: 0.01), reason: c.tag);
 
     // The name in the pill starts after its lead, cover and gap; the plain copy closes the line.

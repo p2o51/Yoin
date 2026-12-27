@@ -73,6 +73,25 @@ void main() {
     expect(TrackMatcher.choose(source, [candidate]), isA<MatchMatched>());
   });
 
+  test('should_offerTheSong_when_itsArtistIsSpelledInAnotherScript', () {
+    // YOI-179: a text playlist's 周杰伦 on a Japanese Apple Music account.
+    final song = _track('jay', '晴天', 'Jay Chou', 269);
+    final decision = TrackMatcher.choose(_track('s', '晴天', '周杰伦', null), [_track('o', '晴天娃娃', 'Jay Chou', 200), song]);
+    expect((decision as MatchAmbiguous).candidates, [same(song)]);
+  });
+
+  test('should_notOfferTheSong_when_onlyTheTitleAgrees', () {
+    // Two Chinese names that differ are two artists; a Latin title says too little; a live take is another recording.
+    for (final (source, candidate) in [
+      (_track('s', '晴天', '周杰伦', null), _track('t', '晴天', '刘若英', 269)),
+      (_track('s', 'Hello', '周杰伦', null), _track('t', 'Hello', 'Adele', 295)),
+      (_track('s', '晴天', '周杰伦', null), _track('t', '晴天 (Live)', 'Jay Chou', 269)),
+      (_track('s', '晴天', '周杰伦', 269), _track('t', '晴天', 'Jay Chou', 120)),
+    ]) {
+      expect(TrackMatcher.choose(source, [candidate]), isA<MatchNotFound>(), reason: candidate.title);
+    }
+  });
+
   test('should_returnNotFound_when_thereAreNoCandidates', () {
     expect(TrackMatcher.choose(_track('s', 'Creep', 'Radiohead', 238), const []), isA<MatchNotFound>());
   });

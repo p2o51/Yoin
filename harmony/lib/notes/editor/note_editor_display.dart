@@ -169,15 +169,18 @@ InlineSpan buildNoteEditorSpan({
   return TextSpan(style: style, children: children);
 }
 
+/// The text enlarges its inline widgets with its words, so the ones drawn here take no text scale of their own (they
+/// grew twice, YOI-152), and they stand on the line's baseline.
 WidgetSpan _placeholder(_Shown shown, TextStyle style, NoteEditorColors colors) => switch (shown) {
   _Chip(:final mention) => WidgetSpan(
-    alignment: PlaceholderAlignment.middle,
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
     child: NoteEditorChip(mention: mention, style: style, colors: colors),
   ),
   _Glyph(:final glyph) => WidgetSpan(
     alignment: PlaceholderAlignment.baseline,
     baseline: TextBaseline.alphabetic,
-    child: Text(glyph, style: style),
+    child: Text(glyph, style: style, textScaler: TextScaler.noScaling),
   ),
   _Hidden() => const WidgetSpan(child: SizedBox.shrink()),
 };
@@ -201,6 +204,7 @@ class NoteEditorChip extends StatelessWidget {
         maxLines: 1,
         softWrap: false,
         overflow: TextOverflow.ellipsis,
+        textScaler: TextScaler.noScaling,
         style: style.merge(_weight(style, 500)).copyWith(color: colors.chipText, decoration: TextDecoration.none),
       ),
     ),

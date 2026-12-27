@@ -7,6 +7,7 @@ final class AboutLinksTests: XCTestCase {
         XCTAssertEqual(AboutLinks.website.absoluteString, "https://yoin.gojyuplus.com/")
         XCTAssertEqual(AboutLinks.docs.absoluteString, "https://yoin.gojyuplus.com/docs")
         XCTAssertEqual(AboutLinks.privacyPolicy.absoluteString, "https://yoin.gojyuplus.com/privacy")
+        XCTAssertEqual(AboutLinks.yoinSymbols.absoluteString, "https://github.com/p2o51/yoin-symbols")
         XCTAssertEqual(AboutLinks.feedback.absoluteString,
                        "https://conscious-snapper-b16.notion.site/3f5d1115e921807aaa7be5c39223f00f?pvs=105")
     }

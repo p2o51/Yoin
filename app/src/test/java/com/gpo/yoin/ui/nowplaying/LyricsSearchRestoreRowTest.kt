@@ -1,7 +1,12 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.material3.rememberContainedSearchBarState
+import androidx.compose.material3.SearchBarState
+import androidx.compose.animation.core.snap
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,6 +24,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -202,6 +208,49 @@ class LyricsSearchRestoreRowTest {
             provider,
             List(count) { LyricsSearchResultUi(provider, "$it", "$provider $it", "Night Band") },
         )
+    }
+
+    /** YOI-178: portrait and landscape each lay out their own sheet, so turning the tablet makes a new one. */
+    @Test
+    fun should_stayOpen_when_theTabletTurns() {
+        state = state.copy(canRestoreOriginal = true, providers = results)
+        var landscape by mutableStateOf(false)
+        var dismissals = 0
+        lateinit var bar: SearchBarState
+        rule.setContent {
+            YoinTheme {
+                key(landscape) {
+                    bar = rememberContainedSearchBarState()
+                    LyricsSearchSheet(
+                        state = state,
+                        searchBarState = bar,
+                        onQueryChange = {},
+                        onSearch = {},
+                        onSelect = {},
+                        onDismiss = {
+                            dismissals++
+                            state = state.copy(isOpen = false)
+                        },
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText(ROW).assertIsDisplayed()
+
+        rule.runOnIdle { landscape = true }
+        rule.waitForIdle()
+
+        rule.onNodeWithText(ROW).assertIsDisplayed()
+        rule.onNodeWithText("Harbour Lights").assertIsDisplayed()
+        assertEquals(0, dismissals)
+        // What M3 saves is how far the page and its results are shown; a "displayed" row can still be invisible.
+        val saver = SearchBarState.Saver(snap(), snap())
+        assertEquals(listOf(1f, 1f), with(saver) { SaverScope { true }.save(bar) })
+
+        // Closing it still says so, once.
+        rule.onNodeWithContentDescription("Close lyrics search").performClick()
+        rule.waitForIdle()
+        assertEquals(1, dismissals)
     }
 
     private fun show() {

@@ -53,7 +53,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,17 +126,32 @@ internal fun LyricsSearchSheet(
     // Field text → the live provider search, and outside resets of the query → field.
     BindSearchFieldToQuery(textFieldState, state.query, onQueryChange)
     // The lyrics "search" action toggles isOpen → expand/collapse the surface.
+    // A sheet that starts open was open before the tablet turned (portrait and landscape each lay out their own,
+    // YOI-178): it is simply there again, without opening a second time.
+    val startsOpen = remember { state.isOpen }
     LaunchedEffect(state.isOpen) {
-        if (state.isOpen) {
-            searchBarState.animateToExpanded()
-        } else {
-            searchBarState.animateToCollapsed()
+        when {
+            !state.isOpen -> searchBarState.animateToCollapsed()
+            else -> {
+                if (startsOpen && searchBarState.currentValue == SearchBarValue.Collapsed) searchBarState.snapTo(1f)
+                // Also after the snap, which leaves M3's results invisible: they have a fade of their own.
+                searchBarState.animateToExpanded()
+            }
         }
     }
-    // Collapsing (back / leading arrow) reports the dismissal upward.
-    LaunchedEffect(searchBarState.currentValue) {
-        if (searchBarState.currentValue == SearchBarValue.Collapsed && state.isOpen) {
-            onDismiss()
+    // Collapsing (back / leading arrow) reports the dismissal upward. Only after it has been open: a sheet laid out
+    // anew is collapsed for a moment while the search is already on, and that is not a dismissal.
+    val isOpen by rememberUpdatedState(state.isOpen)
+    val dismiss by rememberUpdatedState(onDismiss)
+    LaunchedEffect(searchBarState) {
+        var expanded = false
+        snapshotFlow { searchBarState.currentValue }.collect { value ->
+            if (value == SearchBarValue.Expanded) {
+                expanded = true
+            } else if (expanded) {
+                expanded = false
+                if (isOpen) dismiss()
+            }
         }
     }
 

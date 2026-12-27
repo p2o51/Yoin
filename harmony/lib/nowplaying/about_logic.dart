@@ -483,6 +483,45 @@ String? geniusSearchUrl(String title, String? artist) {
   return 'https://genius.com/search?q=${Uri.encodeQueryComponent(query).replaceAll('+', '%20')}';
 }
 
+/// One site About links to: [name] as shown, before the ↗.
+class AboutLink {
+  const AboutLink(this.name, this.url);
+
+  final String name;
+  final String url;
+}
+
+/// The links at the end of a song's About (YOI-154, YOI-169; `:shared` YoinAboutLinks.forSong), in the order shown.
+/// [language] is the app's. Empty without a title.
+List<AboutLink> aboutLinks(String title, String? artist, String language) {
+  final genius = geniusSearchUrl(title, artist);
+  if (genius == null) return const [];
+  final name = NeoDbVoicesParsing.withoutTrailingBrackets(title);
+  final by = NeoDbVoicesParsing.artistNames(artist).firstOrNull;
+  final chineseApp = language.toLowerCase().startsWith('zh');
+  // A song written in Chinese is on the Chinese Wikipedia, whatever the app speaks; the rest are looked up in the
+  // app's language.
+  final chineseSong = _han.hasMatch(name) && !_kanaOrHangul.hasMatch('$name${by ?? ''}');
+  final wiki = chineseApp || chineseSong ? 'zh' : 'en';
+  // WhoSampled lists most Chinese, Japanese and Korean artists under Latin names: with one, the title alone.
+  final eastAsian = by != null && (_han.hasMatch(by) || _kanaOrHangul.hasMatch(by));
+  String encode(String query) => Uri.encodeQueryComponent(query).replaceAll('+', '%20');
+  return [
+    AboutLink('Genius', genius),
+    AboutLink(
+      chineseApp ? '维基百科' : 'Wikipedia',
+      'https://$wiki.wikipedia.org/w/index.php?search=${encode(NeoDbVoicesParsing.query(name, by))}',
+    ),
+    AboutLink(
+      'WhoSampled',
+      'https://www.whosampled.com/search/?q=${encode(NeoDbVoicesParsing.query(name, eastAsian ? null : by))}',
+    ),
+  ];
+}
+
+final _han = RegExp('[\u3400-\u4DBF\u4E00-\u9FFF]');
+final _kanaOrHangul = RegExp('[\u3041-\u30FF\uAC00-\uD7A3]');
+
 /// One page of the collapsed About: a few receipt lines, or one paragraph.
 sealed class AboutCarouselPage {
   const AboutCarouselPage();

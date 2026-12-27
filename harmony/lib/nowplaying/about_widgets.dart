@@ -449,29 +449,31 @@ class _OtherCreditLine extends StatelessWidget {
   }
 }
 
-/// One paragraph: a small heading in the primary and its text. [onOpenGenius] (the review of a song, YOI-154) ends it
-/// in 「Genius ↗」, a link under the text that comes and goes with it.
+/// One paragraph: a small heading in the primary and its text. [links] (the review of a song, YOI-154, YOI-169) end it
+/// in 「Genius ↗」 and the others, side by side under the text; they come and go with it.
 class AboutParagraphSection extends StatelessWidget {
   const AboutParagraphSection({
     super.key,
     required this.paragraph,
     this.thinking = false,
     this.onLongPress,
-    this.onOpenGenius,
+    this.links = const [],
+    this.onOpenLink,
   });
 
   final AboutParagraph paragraph;
   final bool thinking;
   final VoidCallback? onLongPress;
-  final VoidCallback? onOpenGenius;
+  final List<AboutLink> links;
+  final ValueChanged<AboutLink>? onOpenLink;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final openGenius = onOpenGenius;
-    // With a link, the section's foot is the link's to be tapped on.
-    final foot = openGenius == null ? 0.0 : NowPlayingAboutTokens.paragraphPadV;
+    final links = onOpenLink == null ? const <AboutLink>[] : this.links;
+    // With links, the section's foot is theirs to be tapped on.
+    final foot = links.isEmpty ? 0.0 : NowPlayingAboutTokens.paragraphPadV;
     return _LongPressable(
       onLongPress: onLongPress,
       child: Padding(
@@ -499,7 +501,14 @@ class AboutParagraphSection extends StatelessWidget {
                       markdownBoldSpan(paragraph.text),
                       style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
                     ),
-                    if (openGenius != null) _GeniusLink(onOpen: openGenius),
+                    if (links.isNotEmpty)
+                      Wrap(
+                        spacing: NowPlayingAboutTokens.linkSpacing,
+                        children: [
+                          for (final link in links)
+                            _AboutLinkText(name: link.name, onOpen: () => onOpenLink?.call(link)),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -511,11 +520,12 @@ class AboutParagraphSection extends StatelessWidget {
   }
 }
 
-/// 「Genius ↗」 (Android AboutParagraphSection): labelLarge in the primary, no ripple behind the words (a pointer's
-/// wash keeps rounded corners). A finger may land in the gap over it or the section's foot under it.
-class _GeniusLink extends StatelessWidget {
-  const _GeniusLink({required this.onOpen});
+/// 「Genius ↗」 or another site (Android AboutLinkText): labelLarge in the primary, no ripple behind the words (a
+/// pointer's wash keeps rounded corners). A finger may land in the gap over it or the section's foot under it.
+class _AboutLinkText extends StatelessWidget {
+  const _AboutLinkText({required this.name, required this.onOpen});
 
+  final String name;
   final VoidCallback onOpen;
 
   @override
@@ -537,7 +547,7 @@ class _GeniusLink extends StatelessWidget {
               splashColor: Colors.transparent,
               highlightColor: Colors.transparent,
               child: Text(
-                NowPlayingStrings.of(context).aboutGenius,
+                '$name ↗',
                 style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
               ),
             ),
@@ -907,7 +917,8 @@ class AboutPane extends StatelessWidget {
     this.credits,
     this.facts,
     this.actions,
-    this.onOpenGenius,
+    this.links = const [],
+    this.onOpenLink,
     this.bottomPadding = NowPlayingAboutTokens.paneBottom,
   });
 
@@ -920,9 +931,9 @@ class AboutPane extends StatelessWidget {
   final AboutSourceFacts? facts;
   final AboutEntryActions? actions;
 
-  /// Opens the song on Genius ([geniusSearchUrl], YOI-154): 「Genius ↗」 at the end of the review, only while the review
-  /// shows. Null for no link (no title).
-  final VoidCallback? onOpenGenius;
+  /// The song on other sites ([aboutLinks], YOI-154, YOI-169), at the end of the review, only while the review shows.
+  final List<AboutLink> links;
+  final ValueChanged<AboutLink>? onOpenLink;
   final double bottomPadding;
 
   @override
@@ -961,7 +972,8 @@ class AboutPane extends StatelessWidget {
             credits: credits,
             facts: facts,
             actions: actions,
-            onOpenGenius: onOpenGenius,
+            links: links,
+            onOpenLink: onOpenLink,
             bottomPadding: bottomPadding,
           )
         : switch (state) {
@@ -1007,7 +1019,8 @@ class _ReadyAbout extends StatefulWidget {
     required this.credits,
     required this.facts,
     required this.actions,
-    required this.onOpenGenius,
+    required this.links,
+    required this.onOpenLink,
     required this.bottomPadding,
   });
 
@@ -1016,7 +1029,8 @@ class _ReadyAbout extends StatefulWidget {
   final LyricCredits? credits;
   final AboutSourceFacts? facts;
   final AboutEntryActions? actions;
-  final VoidCallback? onOpenGenius;
+  final List<AboutLink> links;
+  final ValueChanged<AboutLink>? onOpenLink;
   final double bottomPadding;
 
   @override
@@ -1146,7 +1160,8 @@ class _ReadyAboutState extends State<_ReadyAbout> with TickerProviderStateMixin 
                       thinking: regenerating.contains(p.entry.ref),
                       onLongPress: actions == null ? null : () => _open(p.entry, p.label),
                       // Only the AI's review, not its answers or the listener's own entries.
-                      onOpenGenius: p.entry.isCanonical ? widget.onOpenGenius : null,
+                      links: p.entry.isCanonical ? widget.links : const [],
+                      onOpenLink: widget.onOpenLink,
                     ),
                   ),
                 ],

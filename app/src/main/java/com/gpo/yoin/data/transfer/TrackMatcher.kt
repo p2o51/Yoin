@@ -42,7 +42,7 @@ object TrackMatcher {
                 compareByDescending<Pair<Track, Double>> { it.second }
                     .thenBy { durationGap(source, it.first) ?: Int.MAX_VALUE }
             )
-        val best = scored.firstOrNull() ?: return MatchDecision.NotFound
+        val best = scored.firstOrNull() ?: return spelledApart(source, candidates)
         val withinDuration = durationGap(source, best.first)?.let { it <= DURATION_TOLERANCE_SEC } ?: true
         // A live take, a remix or an acoustic cut of the song is another
         // recording: never added unasked, only offered for the user to check.
@@ -51,9 +51,35 @@ object TrackMatcher {
             best.second >= MATCH_SCORE && withinDuration && sameVersion -> MatchDecision.Matched(best.first, MatchMethod.Search)
             best.second >= AMBIGUOUS_SCORE ->
                 MatchDecision.Ambiguous(scored.takeWhile { it.second >= AMBIGUOUS_SCORE }.map { it.first }.take(3))
-            else -> MatchDecision.NotFound
+            else -> spelledApart(source, candidates)
         }
     }
+
+    /**
+     * The songs with [source]'s very title whose artist is written in another script: 「晴天 周杰伦」 is Jay Chou's on
+     * an account whose service spells names in Latin letters (YOI-179). The names can't be compared, so a cover may
+     * be among them: offered for the user to check, never a match. Only for a title in Chinese characters, kana or
+     * hangul: 「Hello」 under a Chinese name would bring every other Hello.
+     */
+    private fun spelledApart(source: Track, candidates: List<Track>): MatchDecision {
+        val title = normalizeTitle(source.title.orEmpty())
+        if (!title.any(::isEastAsian) || source.artist.isNullOrBlank()) return MatchDecision.NotFound
+        val eastAsianArtist = source.artist.orEmpty().any(::isEastAsian)
+        val offered = candidates
+            .filter { candidate ->
+                normalizeTitle(candidate.title.orEmpty()) == title &&
+                    versionTags(source.title) == versionTags(candidate.title) &&
+                    !candidate.artist.isNullOrBlank() &&
+                    candidate.artist.orEmpty().any(::isEastAsian) != eastAsianArtist &&
+                    (durationGap(source, candidate) ?: 0) <= DURATION_REJECT_SEC
+            }
+            .sortedBy { durationGap(source, it) ?: 0 }
+            .take(3)
+        return if (offered.isEmpty()) MatchDecision.NotFound else MatchDecision.Ambiguous(offered)
+    }
+
+    private fun isEastAsian(c: Char): Boolean =
+        c in '\u3400'..'\u4DBF' || c in '\u4E00'..'\u9FFF' || c in '\u3041'..'\u30FF' || c in '\uAC00'..'\uD7A3'
 
     /**
      * [source]'s counterpart among tracks that share its ISRC: the same

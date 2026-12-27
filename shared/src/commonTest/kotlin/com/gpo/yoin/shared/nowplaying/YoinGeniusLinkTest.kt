@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** The same cases as Android's AboutGeniusLinkTest, iOS's GeniusLinkTests and HarmonyOS's genius_link_test.dart. */
+/** The same cases as Android's AboutLinksTest, iOS's GeniusLinkTests and HarmonyOS's genius_link_test.dart. */
 class YoinGeniusLinkTest {
     @Test
     fun should_searchTitleAndFirstArtist_when_buildingTheUrl() {

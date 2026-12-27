@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.golden.GoldenTest
 import com.gpo.yoin.golden.Goldens
+import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
 import com.gpo.yoin.ui.detail.AlbumAboutCard
 import com.gpo.yoin.ui.detail.ScrapPiece
 import com.gpo.yoin.ui.detail.rememberScrapbookColors
@@ -160,8 +161,8 @@ class AboutMotionRenders {
                             aboutUiState = state,
                             onRetryCanonical = {},
                             contentBottomPadding = 24.dp,
-                            // The 关于 paragraph ends in the song's Genius link (YOI-154).
-                            geniusUrl = "https://genius.com/search?q=%E4%B8%9C%E4%BA%AC%E6%99%9A%E5%AE%89",
+                            // The 关于 paragraph ends in the song's links to other sites (YOI-154, YOI-169).
+                            links = YoinAboutLinks.forSong("东京晚安", null, "zh"),
                         )
                     }
                 }
