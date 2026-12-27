@@ -27,8 +27,8 @@ import kotlinx.coroutines.sync.withLock
  * - The server is looked for when first needed, once for everyone waiting, and again after [reconnect] (the network
  *   changed) or a lost connection. Where no address answers, plex.tv is asked for the current ones.
  * - A 401 means the server's token may have changed: plex.tv's list is read again before anyone bothers the user. Only
- *   when plex.tv turns the account down, no longer lists the server, or gives the same refused token is the sign-in
- *   over ([onSignedOut]).
+ *   when plex.tv turns the account down, no longer lists the server, or gives the same token and the server takes it
+ *   for nothing at all is the sign-in over ([onSignedOut]).
  */
 class PlexSession internal constructor(
     val profileId: String,
@@ -94,8 +94,8 @@ class PlexSession internal constructor(
     }
 
     /**
-     * After [error] from [used]: true when asking [client] again may go better. Throws when the sign-in is over, which a
-     * 401 for the very token plex.tv still gives says too.
+     * After [error] from [used]: true when asking [client] again may go better. Throws when the sign-in is over, or
+     * when the token is still good and only this request was refused.
      */
     suspend fun recover(used: PlexClient, error: PlexException): Boolean = when (error.kind) {
         PlexErrorKind.UNAUTHORIZED -> renew(used)
@@ -166,8 +166,20 @@ class PlexSession internal constructor(
         // Someone else's 401 already brought a new token.
         if (credentials.server.accessToken != used.server.accessToken.value) return true
         val listed = readServer() ?: return false
-        if (listed.accessToken == used.server.accessToken) endSignIn()
+        if (listed.accessToken == used.server.accessToken) {
+            if (opensNothing(used)) endSignIn()
+            throw PlexException(PlexErrorKind.FORBIDDEN, "The Plex server refused this one request", httpStatus = 401)
+        }
         forget(used)
+        true
+    }
+
+    /** Whether [used]'s token is refused for the libraries too, which any account on the server may read. */
+    private suspend fun opensNothing(used: PlexClient): Boolean = try {
+        used.libraries()
+        false
+    } catch (e: PlexException) {
+        if (!e.isAuthFailure) throw e
         true
     }
 

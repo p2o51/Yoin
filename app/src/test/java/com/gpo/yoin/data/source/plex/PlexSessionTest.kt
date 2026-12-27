@@ -84,6 +84,17 @@ class PlexSessionTest {
     }
 
     @Test
+    fun should_keepTheSignIn_when_onlyOneRequestIsRefused() = runBlocking {
+        server.instead = { if (it.path == "/:/rate") MockResponse().setResponseCode(401) else null }
+
+        val error = runCatching { session.call { it.rate(FakePlexServer.rawId("301"), 7f) } }.exceptionOrNull()
+
+        assertEquals(PlexErrorKind.FORBIDDEN, (error as? PlexException)?.kind)
+        assertTrue(signedOut.isEmpty())
+        assertEquals(listOf("Music"), session.call { it.libraries() }.map { it.title })
+    }
+
+    @Test
     fun should_endTheSignIn_when_plexTvTurnsTheAccountDown() = runBlocking {
         server.serverToken = "another"
         server.accountToken = "another"
