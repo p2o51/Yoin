@@ -127,7 +127,15 @@ struct InboxPane: View {
             // Pictures not read yet (shared while Yoin was away, a read cut short) are read now.
             InboxImages.shared.poke()
         }
-        .onDisappear { stage.leftPage() }
+        .onAppear {
+            stage.there = true
+            if let what = InboxOpened.shared.came() { reopen(what) }
+        }
+        .onDisappear {
+            InboxOpened.shared.left()
+            stage.leftPage()
+        }
+        .onChange(of: opened) { _, what in if stage.there { InboxOpened.shared.say(what) } }
         .task {
             // Accounts an entry has no answer from yet (one added since, a search cut short) are looked for now.
             coordinator.pruneProfiles()
@@ -195,6 +203,28 @@ struct InboxPane: View {
     #endif
 
     // MARK: Opening and leaving
+
+    private var opened: InboxOpened.What? {
+        songsPage.map { .songs($0.entryId) } ?? imagePage.map { .picture($0.entryId) } ?? stage.open.map { .card($0.entryId) }
+    }
+
+    /// Opens again what was open on the Inbox this one stands in for: a page as it was, a card out of its piece.
+    private func reopen(_ what: InboxOpened.What) {
+        Task {
+            var still = Transaction()
+            still.disablesAnimations = true
+            switch what {
+            case .songs(let id): withTransaction(still) { songsPage = InboxPlaylistPageRequest(entryId: id) }
+            case .picture(let id): withTransaction(still) { imagePage = InboxImagePageRequest(entryId: id) }
+            case .card(let id):
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard stage.open == nil else { return }
+                    if let node = stage.wall[id], node.live { return stage.open(node) }
+                }
+            }
+        }
+    }
 
     /// Opens [node]: its page, grown out of its cover or its print, or a card where it has none.
     private func open(_ node: InboxWallNode) {

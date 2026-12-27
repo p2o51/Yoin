@@ -38,7 +38,7 @@ struct InboxStageLayer: View {
                     ForEach(stage.flying) { node in
                         InboxInTheAir(node: node, stage: stage, scheme: scheme, origin: frame.origin, direction: direction)
                     }
-                    if let open = stage.open { edge(open, width: geo.size.width) }
+                    if let open = stage.open { BackEdge(card: open, stage: stage, width: geo.size.width, rtl: direction == .rightToLeft) }
                 }
                 .environment(\.layoutDirection, .leftToRight)
             }
@@ -53,35 +53,45 @@ struct InboxStageLayer: View {
                              middle: size.width >= InboxCardRoom.inTheMiddle ? CGPoint(x: size.width / 2, y: size.height / 2) : nil)
     }
 
-    /// The system's back gesture, for a piece that is no page: from the leading edge the card draws back with the
-    /// finger, and goes when that is let go of.
-    private func edge(_ card: InboxCard, width: CGFloat) -> some View {
-        let rtl = direction == .rightToLeft
-        return Color.clear
-            .frame(width: 20)
-            .contentShape(.rect)
-            .gesture(SwipePan(
-                changed: { dx in
-                    let p = (rtl ? -dx : dx) / max(1, min(width, 400) * 0.6)
-                    card.back.snap(min(1, max(0, p)))
-                },
-                ended: { velocity, cancelled in
-                    let v = rtl ? -velocity : velocity
-                    if !cancelled, card.back.value > 0.35 || (v > 500 && card.back.value > 0.02) {
-                        stage.close(card)
-                    } else {
-                        card.back.go(0, stage.springs.place)
-                    }
-                }))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: rtl ? .trailing : .leading)
-            .accessibilityHidden(true)
-    }
-
     private struct Wash: View {
         var stage: InboxStage
         var color: Color
         var body: some View { color.opacity(0.7 * (stage.cards.map(\.shade).max() ?? 0)) }
     }
+}
+
+/// The system's back gesture, for a piece that is no page: from the leading edge the card draws back with the finger,
+/// and goes when that is let go of. (SwiftUI's own drag: a UIKit pan isn't asked for touches that begin at the edge
+/// of a navigation stack.)
+private struct BackEdge: View {
+    var card: InboxCard
+    var stage: InboxStage
+    var width: CGFloat
+    var rtl: Bool
+
+    @GestureState private var held = false
+
+    var body: some View {
+        Color.clear
+            .frame(width: 20)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                .updating($held) { _, held, _ in held = true }
+                .onChanged { drag in
+                    let p = (rtl ? -1 : 1) * drag.translation.width / max(1, min(width, 400) * 0.6)
+                    card.back.snap(min(1, max(0, p)))
+                }
+                .onEnded { drag in
+                    let velocity = (rtl ? -1 : 1) * drag.velocity.width
+                    if card.back.value > 0.35 || (velocity > 500 && card.back.value > 0.02) { stage.close(card) } else { home() }
+                })
+            // Taken out of the hand.
+            .onChange(of: held) { _, held in if !held, stage.open === card { home() } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: rtl ? .trailing : .leading)
+            .accessibilityHidden(true)
+    }
+
+    private func home() { card.back.go(0, stage.springs.place) }
 }
 
 /// A picture on its way: drawn round its middle, wherever that is now.

@@ -257,7 +257,12 @@ final class InboxStage {
     }
 
     /// The page goes (another chip): what is open goes with it.
-    func leftPage() { if let open { close(open, away: true) } }
+    func leftPage() {
+        there = false
+        if let open { close(open, away: true) }
+    }
+    /// The wall is on the page.
+    @ObservationIgnored var there = false
 }
 
 /// The chip an entry's category has: a picture's songs go to Songs. The names are the chips' own (`libraryChip.…`).
@@ -317,4 +322,35 @@ final class InboxCard: Identifiable {
     var shade: CGFloat { min(1, max(0, open.value)) * (1 - 0.2 * back.value) * (1 - gone.value) }
     /// A back gesture makes all of it smaller, and so does going where it is.
     var held: CGFloat { 1 - 0.1 * max(back.value, gone.value) }
+}
+
+/// What is open on the Inbox, for the Library that takes this one's place: iPad's one column and its two are different
+/// shells, and turning it with a page or a card open would lose that.
+@MainActor
+final class InboxOpened {
+    static let shared = InboxOpened()
+
+    enum What: Equatable {
+        case card(String), songs(String), picture(String)
+    }
+
+    private(set) var what: What?
+    private var panes = 0
+
+    func say(_ what: What?) { self.what = what }
+
+    /// An Inbox has come: what was open on the one before.
+    func came() -> What? {
+        panes += 1
+        return what
+    }
+
+    /// An Inbox has gone; with none in its place, nothing is open any more.
+    func left() {
+        panes -= 1
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if panes <= 0 { what = nil }
+        }
+    }
 }

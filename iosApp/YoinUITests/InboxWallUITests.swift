@@ -14,7 +14,7 @@ final class InboxWallUITests: XCTestCase {
     private func shot(_ name: String) {
         let image = XCUIScreen.main.screenshot()
         if let dir = env["RECORD_SHOT_DIR"] {
-            try? image.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            try? image.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(env["SHOT_TAG"] ?? "")\(name).png"))
         } else {
             let a = XCTAttachment(screenshot: image)
             a.name = name
@@ -23,6 +23,7 @@ final class InboxWallUITests: XCTestCase {
     }
 
     private func launch(_ demo: String = "YES", _ more: [String] = []) {
+        XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launchArguments = ["-silentAudio", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                "-inboxDemo", demo, "-screen", "library-inbox"] + more
@@ -33,6 +34,10 @@ final class InboxWallUITests: XCTestCase {
     }
 
     private func piece(_ i: Int) -> XCUIElement { app.buttons["inboxPiece-demo-\(i)"] }
+    /// The page beside an open card, in its own column on a wide iPad.
+    private func beside() {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: 90)).tap()
+    }
     private var undo: XCUIElement { app.buttons["inboxUndo"] }
     private var card: XCUIElement { app.descendants(matching: .any)["inboxCard"].firstMatch }
 
@@ -99,7 +104,7 @@ final class InboxWallUITests: XCTestCase {
         sleep(2)
         shot("card")
         // Beside it.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        beside()
         reopened("beside")
         // Down.
         piece(0).tap()
@@ -112,13 +117,44 @@ final class InboxWallUITests: XCTestCase {
         piece(0).tap()
         XCTAssertTrue(card.waitForExistence(timeout: 3))
         sleep(1)
-        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.4))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.4)).withOffset(CGVector(dx: 12, dy: 0))
         edge.press(forDuration: 0.02, thenDragTo: edge.withOffset(CGVector(dx: 230, dy: 0)), withVelocity: .default, thenHoldForDuration: 0)
         reopened("back")
         // In the middle of opening.
         piece(0).tap()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        beside()
         reopened("interrupted")
+    }
+
+    /// Both ways up: the card stays inside the window and finds its piece again after the window has turned.
+    func test_aCard_fitsTheWindow_alsoAfterATurn() {
+        launch()
+        defer { XCUIDevice.shared.orientation = .portrait }
+        func fits(_ name: String) {
+            sleep(2)
+            shot(name)
+            XCTAssertTrue(card.exists, name)
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(window.insetBy(dx: -1, dy: -1).contains(card.frame), "\(name): \(card.frame) in \(window)")
+        }
+        piece(0).tap()
+        fits("card-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        fits("card-turned")
+        beside()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 4))
+        sleep(1)
+        shot("wall-landscape")
+        XCTAssertTrue(piece(1).isHittable)
+        piece(1).tap()
+        fits("card-landscape")
+        beside()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 4))
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        shot("wall-portrait")
+        // (An iPad shows its album over the one column.)
+        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertTrue(piece(0).isHittable && piece(1).isHittable) }
     }
 
     func test_cardMore_turnsItOver_andArchiveLeavesFromTheWall() {
@@ -228,6 +264,16 @@ final class InboxWallUITests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
+    func test_playlist_bothWaysUp() {
+        openPlaylist()
+        defer { XCUIDevice.shared.orientation = .portrait }
+        shot("playlist-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        shot("playlist-landscape")
+        XCTAssertTrue(app.buttons["inboxPlaylistPlay"].isHittable)
+    }
+
     func test_playlist_missing_takenRemovedOrLookedForByHand() {
         openPlaylist()
         app.buttons["inboxTake-6"].tap()
@@ -270,9 +316,9 @@ final class InboxWallUITests: XCTestCase {
 
     /// The queue's rows are pulled away the same way.
     func test_queue_aSongPulledLeft_isTakenOut() {
+        XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launchArguments = ["-silentAudio", "YES", "-AppleLanguages", "(en)", "-screen", "np-queue", "-queueDemo", "YES"]
-            + (env["INBOX_ARGS"]?.split(separator: " ").map(String.init) ?? [])
         app.launch()
         let queue = app.buttons["Queue"].firstMatch
         XCTAssertTrue(queue.waitForExistence(timeout: 20))
@@ -286,5 +332,17 @@ final class InboxWallUITests: XCTestCase {
                    withVelocity: .slow, thenHoldForDuration: 0.2)
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "it has left the queue")
         shot("queue-after")
+        // A row held still is still picked up to change places.
+        let rows = app.collectionViews.buttons.matching(NSPredicate(format: "label != ''"))
+        func order() -> [String] { rows.allElementsBoundByIndex.map { $0.label } }
+        let before = order()
+        let carried = rows.element(boundBy: 2)
+        let hand = carried.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        hand.press(forDuration: 1, thenDragTo: hand.withOffset(CGVector(dx: 0, dy: carried.frame.height * 2.2)),
+                   withVelocity: .slow, thenHoldForDuration: 0.4)
+        sleep(1)
+        shot("queue-moved")
+        let after = order()
+        XCTAssertGreaterThan(after.firstIndex(of: before[2]) ?? 0, 2, "\(before) \(after)")
     }
 }
