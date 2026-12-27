@@ -73,8 +73,8 @@ final class SpotifyLibraryListsTests: XCTestCase {
     }
 
     func test_should_say_how_many_songs_without_a_dot_chain_when_labelling_a_playlist() {
-        XCTAssertEqual(SpotifyMapping.playlistSubtitle(nil), String(localized: "Playlist"))
-        XCTAssertFalse(SpotifyMapping.playlistSubtitle(12).contains("·"))
+        XCTAssertEqual(AppLibraryItem.playlistSubtitle(nil), String(localized: "Playlist"))
+        XCTAssertFalse(AppLibraryItem.playlistSubtitle(12).contains("·"))
     }
 
     func test_should_mark_a_spotify_made_playlist_unavailable_when_spotify_answers_404() {
