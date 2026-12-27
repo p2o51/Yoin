@@ -2,6 +2,7 @@ package com.gpo.yoin.player
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.Keep
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -154,7 +155,7 @@ internal class PlexSongDataSource(
         return try {
             runBlocking { openFromServer(song, dataSpec) }
         } catch (e: PlexException) {
-            throw IOException(e.message, e)
+            throw if (e.isAuthFailure) PlexSignInOverException(e.message) else IOException(e.message, e)
         } catch (e: InterruptedException) {
             throw InterruptedIOException().apply { initCause(e) }
         }
@@ -234,6 +235,13 @@ internal class PlexSongDataSource(
         const val MP3_MARGIN_MS = 200L
     }
 }
+
+/**
+ * The song's Plex account must be signed in to again. A type of its own, with only a message: the player's error
+ * reaches the app through a media session, which makes the cause anew from its class name and that.
+ */
+@Keep
+class PlexSignInOverException(message: String?) : IOException(message)
 
 /** Opens [PlexUrls] addresses with [plex] and everything else with [others], which never sees them. */
 @OptIn(UnstableApi::class)

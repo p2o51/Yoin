@@ -147,6 +147,22 @@ class PlexSignInTest {
     }
 
     @Test
+    fun should_keepTheChoice_when_thePickedServerIsAway() = runBlocking {
+        server.servers = listOf("fedcba9876543210" to "Cellar", SERVER_ID to "Attic")
+        val signIn = signIn()
+
+        signIn.start()
+        signIn.settled()
+        signIn.pickServer("fedcba9876543210")
+        val again = withTimeout(20_000) { signIn.state.first { (it as? State.PickServer)?.problem != null } } as State.PickServer
+        assertTrue(again.problem is Problem.Plex)
+
+        signIn.pickServer(SERVER_ID)
+        withTimeout(20_000) { signIn.state.first { it == State.Idle } }
+        assertEquals("Attic", saved.single().server.name)
+    }
+
+    @Test
     fun should_sayWhatIsWrong_when_theAccountHasNoServer() = runBlocking {
         server.servers = emptyList()
         val signIn = signIn()

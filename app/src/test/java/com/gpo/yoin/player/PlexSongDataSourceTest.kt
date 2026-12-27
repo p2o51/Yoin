@@ -2,6 +2,7 @@ package com.gpo.yoin.player
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.PlaybackException
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
@@ -159,6 +160,15 @@ class PlexSongDataSourceTest {
 
         assertArrayEquals(server.songBytes, read())
         assertEquals("server-token-2", file.last().token)
+    }
+
+    @Test
+    fun should_sayTheSignInIsOver_when_plexTurnsItDown() {
+        server.serverToken = "another"
+        val error = assertThrows(PlexSignInOverException::class.java) { read() }
+        // As a media session passes a player's error on.
+        val passed = PlaybackException.fromBundle(PlaybackException("Source error", error, 2000).toBundle())
+        assertTrue("${passed.cause}", passed.cause is PlexSignInOverException)
     }
 
     @Test

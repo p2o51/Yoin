@@ -81,7 +81,15 @@ class PlexSignIn(
     fun pickServer(id: String) {
         val account = account ?: return
         val server = account.servers.firstOrNull { it.id == id } ?: return
-        launch(State.Connecting) { connect(account, server) }
+        launch(State.Connecting) {
+            try {
+                connect(account, server)
+            } catch (e: PlexException) {
+                if (e.isAuthFailure) throw e
+                // Off or out of reach: another may not be, and the sign-in still holds.
+                _state.value = State.PickServer(account.servers, Problem.Plex(e))
+            }
+        }
     }
 
     fun pickLibrary(id: String) {
