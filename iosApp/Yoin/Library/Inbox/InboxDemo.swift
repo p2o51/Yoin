@@ -105,6 +105,7 @@ enum InboxDemo {
                          year: entry.kind == .album ? 2024 : nil, trackCount: entry.kind == .album ? 9 : nil)
                 : .notFound))
         }
+        installPlaylist(InboxPlaylistMatcher.shared)
         c.write = { _, _, _, _ in try? await Task.sleep(for: .milliseconds(400)) }
     }
 
@@ -115,6 +116,11 @@ enum InboxDemo {
         if mode == "pictures" {
             var book = book("few")
             InboxImagesDemo.add(to: &book, accounts: accounts)
+            return book
+        }
+        if mode == "playlist" {
+            var book = book("few")
+            addPlaylist(to: &book)
             return book
         }
         if mode == "originals" {
@@ -164,6 +170,98 @@ enum InboxDemo {
                 addedAt: at, listedAt: at, updatedAt: at)
         }
         return book
+    }
+
+    // MARK: `playlist`: a kept playlist on top of the few rows
+
+    static let playlistId = "demo-playlist"
+    private static let playlistCap = 22
+
+    /// Two songs of each mock album.
+    private static var playlistSongs: [(album: Album, track: Track)] {
+        MockLibrary.allAlbums.prefix(13).flatMap { album in album.tracks.prefix(2).map { (album, $0) } }
+    }
+
+    private static func demoMatch(_ position: Int, _ account: InboxAccount, _ status: InboxPlaylistTrackMatch.Status = .matched)
+        -> InboxPlaylistTrackMatch {
+        let song = playlistSongs[position]
+        return InboxPlaylistTrackMatch(position: position, status: status, trackId: "\(account.provider):demo-\(position)",
+                                       title: song.track.title, artist: song.album.artist, album: song.album.title,
+                                       albumId: song.album.id.rawId, durationSec: song.track.durationSec)
+    }
+
+    /// Looked at in the first account but for its last songs, three not found and one not for sure; the other account
+    /// is looked in as the page opens.
+    private static func addPlaylist(to book: inout InboxBook) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let songs = playlistSongs.map { InboxPlaylistTrack(title: $0.track.title, artists: [$0.album.artist], album: $0.album.title,
+                                                           durationSec: $0.track.durationSec) }
+        book.entries[playlistId] = InboxEntry(
+            id: playlistId, kind: .playlist, title: "Late Trains and Long Roads", artist: "Mina", album: nil, artworkUrl: nil,
+            coverKey: nil, coverProfileId: nil, isrc: nil, upc: nil, durationSec: nil, origin: .link, originService: "网易云音乐",
+            originProvider: nil, originId: nil, linkUrl: "https://music.163.com/playlist?id=2829883282",
+            dedupeKey: "demo-playlist", state: .inbox, addedAt: now, listedAt: now, updatedAt: now)
+        book.playlists[playlistId] = InboxPlaylist(service: OpenInLink.Service.netEaseMusic.rawValue, owner: "Mina", totalTracks: songs.count,
+                                                   tracks: songs, readAt: now)
+        let tracks = (0..<playlistCap).map { i in
+            switch i {
+            case 3, 9, 14: InboxPlaylistTrackMatch(position: i, status: .notFound)
+            case 6: demoMatch(i, accounts[0], .uncertain)
+            default: demoMatch(i, accounts[0])
+            }
+        }
+        book.playlistMatches[playlistId] = [accounts[0].id: InboxPlaylistMatch(
+            profileId: accounts[0].id, provider: accounts[0].provider, checkedCount: playlistCap, totalTracks: songs.count,
+            tracks: tracks, completed: false, updatedAt: now)]
+    }
+
+    /// The demo's searches: a song every so often; all but one are found when looked for again.
+    private static func installPlaylist(_ matcher: InboxPlaylistMatcher) {
+        matcher.accounts = { accounts }
+        matcher.autoCap = playlistCap
+        matcher.write = { _, _ in
+            try? await Task.sleep(for: .milliseconds(1_400))
+            return true
+        }
+        matcher.resolve = { tracks, account, onResolved in
+            for (i, track) in tracks.enumerated() {
+                try await Task.sleep(for: .milliseconds(140))
+                let position = Int(track.id.split(separator: ":").last ?? "") ?? 0
+                let m = demoMatch(position, account)
+                let missing = position == 9 || (account.id == accounts[1].id && position % 7 == 2)
+                let found = MatchTrack(id: m.trackId ?? "", title: m.title, artist: m.artist, album: m.album, durationSec: nil, isrc: nil)
+                onResolved(TrackResolution(position: Int32(i), source: track, decision: missing ? MatchDecisionNotFound.shared
+                                               : MatchDecisionMatched(track: found, method: .search)),
+                           CatalogTrack(track: found, albumProvider: nil, albumId: m.albumId))
+            }
+            return true
+        }
+    }
+
+    /// The demo's replace search: the mock library's own songs.
+    static func search(_ query: String) -> [CatalogTrack]? {
+        guard mode == "playlist" else { return nil }
+        let words = query.lowercased().split(separator: " ").map(String.init)
+        return playlistSongs.enumerated().filter { _, song in
+            let text = "\(song.track.title) \(song.album.artist)".lowercased()
+            return words.contains { text.contains($0) }
+        }.map { i, song in
+            CatalogTrack(track: MatchTrack(id: "demo:\(i)", title: song.track.title, artist: song.album.artist, album: song.album.title,
+                                           durationSec: KotlinInt(int: Int32(song.track.durationSec)), isrc: nil),
+                         albumProvider: nil, albumId: song.album.id.rawId)
+        }
+    }
+
+    /// A demo match's cover: its mock album's.
+    static func palette(_ match: InboxPlaylistTrackMatch) -> CoverPalette? {
+        guard mode == "playlist", let id = match.albumId else { return nil }
+        return MockLibrary.allAlbums.first { $0.id.rawId == id }?.palette
+    }
+
+    /// The mock album a demo entry names, for its page.
+    static func album(_ entry: InboxEntry) -> Album? {
+        guard mode != nil, entry.originProvider == "mock", let id = entry.originId else { return nil }
+        return MockLibrary.allAlbums.first { $0.id.rawId == id }
     }
 
     /// The mock album's own palette for a demo entry (its mesh cover).

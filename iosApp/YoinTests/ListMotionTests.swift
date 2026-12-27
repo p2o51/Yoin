@@ -120,7 +120,8 @@ final class ListMotionTests: XCTestCase {
         }
         let time = try await settling(settle: 0.6, change: { gate.value = true }) { [scheme] in
             InboxPlaylistReplaceSheet(request: .init(position: 0, title: "Paper", artist: "", profileId: "p", provider: "subsonic"),
-                                      scheme: scheme, onPick: { _ in }, search: search)
+                                      scheme: scheme, palette: { _ in CoverPalette(a: .gray, b: .gray, c: .gray) },
+                                      onPick: { _ in }, search: search)
         }
         XCTAssertGreaterThan(time, Self.cut)
     }

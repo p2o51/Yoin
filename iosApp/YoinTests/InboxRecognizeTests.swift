@@ -39,7 +39,7 @@ final class InboxRecognizeTests: XCTestCase {
             defaults: UserDefaults(suiteName: "rec-\(UUID().uuidString)")!, mode: .cap10))
         let coordinator = InboxCoordinator(store: store)
         coordinator.accounts = { [] }
-        model.addToInbox(coordinator)
+        coordinator.add(InboxRecognizeModel.draft(song))
         let entry = store.items.first?.entry
         XCTAssertEqual(entry?.title, "Get Lucky")
         XCTAssertEqual(entry?.origin, .recognized)

@@ -563,22 +563,6 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(days.map { $0.rows.map(\.id) }, [["a", "b", "c", "d"], ["e"]])
         XCTAssertEqual(InboxDays.label(days[0].key, now: now, calendar: calendar), InboxImageCopy.today)
         XCTAssertEqual(InboxDays.label(days[1].key, now: now, calendar: calendar), InboxImageCopy.yesterday)
-        // The same piece leans the same way every time, a little.
-        XCTAssertEqual(ScrapLean("b"), ScrapLean("b"))
-        XCTAssertLessThanOrEqual(abs(ScrapLean("b").tilt), 1.66)
-    }
-
-    func test_should_dropEachPieceIntoTheShortestLane_andSpanThemWhenOpened() {
-        typealias Spot = InboxLanes.Spot
-        // Two lanes: the first two side by side, the third under the shorter, ties to the first lane.
-        let laid = InboxLanes.place([(false, 100), (false, 60), (false, 50), (false, 30)], lanes: 2)
-        XCTAssertEqual(laid.spots, [Spot(lane: 0, y: 0), Spot(lane: 1, y: 0), Spot(lane: 1, y: 60), Spot(lane: 0, y: 100)])
-        XCTAssertEqual(laid.height, 130)
-        // An opened entry goes under both lanes, and the lanes go on below it.
-        let opened = InboxLanes.place([(false, 100), (false, 60), (true, 80), (false, 40), (false, 20)], lanes: 2)
-        XCTAssertEqual(opened.spots, [Spot(lane: 0, y: 0), Spot(lane: 1, y: 0), Spot(lane: nil, y: 100),
-                                      Spot(lane: 0, y: 180), Spot(lane: 1, y: 180)])
-        XCTAssertEqual(opened.height, 220)
     }
 
     // MARK: The page

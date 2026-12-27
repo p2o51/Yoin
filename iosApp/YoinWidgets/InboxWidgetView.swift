@@ -2,12 +2,12 @@ import SwiftUI
 import WidgetKit
 
 /*
- * Inbox (Android InboxWidget, #530 / YOI-63): the "+" sheet's three ways in, a tap from the Home Screen. Each key
- * opens Yoin on Library › Inbox and goes straight to its way (OpenInboxIntent → WidgetLink.inbox): Paste link reads
- * the clipboard once Yoin is in front, Identify song starts listening, Scan barcode opens the scanner.
+ * Inbox (Android InboxWidget, #530 / YOI-63; its three keys since YOI-146): the add panel's ways in, a tap from the Home
+ * Screen. Each key opens Yoin on Library › Inbox with the panel at its place (OpenInboxIntent → WidgetLink.inbox): the
+ * camera up, listening, or the field ready to type or paste into (iOS lets no app read the clipboard unasked).
  *
  * iOS sizes: Small = Android's 2×2 (the name, then three stacked pills); Medium = 4×2 (the name, then three tiles,
- * icon above word). On the Lock Screen a circle opens the "+" sheet. The neutral colours of the other widgets.
+ * icon above word). On the Lock Screen a circle opens the panel. The neutral colours of the other widgets.
  */
 struct InboxWidget: Widget {
     var body: some WidgetConfiguration {
@@ -41,21 +41,21 @@ struct InboxWidgetKey: Identifiable {
     var title: LocalizedStringKey
     var id: String { way.rawValue }
 
-    /// Paste link, Identify song, Scan barcode (Android widget_inbox_*).
+    /// Image, Identify song, Links and text (Android widget_inbox_*).
     static var all: [InboxWidgetKey] { WidgetLink.InboxWay.keys.map(InboxWidgetKey.init) }
 
     init(_ way: WidgetLink.InboxWay) {
         self.way = way
         switch way {
-        case .add, .paste:
+        case .add, .text, .paste:
             symbol = "yoin.link"
-            title = "widget.inbox.paste"
+            title = "widget.inbox.text"
         case .identify:
             symbol = "yoin.mic"
             title = "widget.inbox.identify"
-        case .scan:
-            symbol = "yoin.qr"
-            title = "widget.inbox.scan"
+        case .image, .scan:
+            symbol = "yoin.camera"
+            title = "widget.inbox.image"
         }
     }
 }
@@ -165,7 +165,7 @@ private struct InboxWidgetTiles: View {
     }
 }
 
-/// Lock Screen: the Inbox's mark; a tap opens the "+" sheet.
+/// Lock Screen: the Inbox's mark; a tap opens the add panel.
 private struct InboxWidgetCircle: View {
     var body: some View {
         Image(systemName: "tray.and.arrow.down.fill")

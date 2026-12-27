@@ -97,14 +97,14 @@ final class InboxTextListTests: XCTestCase {
         XCTAssertTrue(InboxTextListDraft.fallbackName().contains(Date().formatted(date: .abbreviated, time: .omitted)))
     }
 
-    // MARK: The "+" sheet's paste
+    // MARK: Pasted into the add panel
 
     private final class NoLookup: MusicLinkLookup {
         func resolve(_ link: OpenInLink) async -> OpenInLink? { link }
         func metadata(_ link: OpenInLink) async -> MusicLinkMetadata? { nil }
     }
 
-    private func makeSheet() -> (InboxSheetModel, ShareToInbox, () -> [(String, String, [InboxPlaylistTrack])]) {
+    private func makeSheet() -> (InboxAddModel, ShareToInbox, () -> [(String, String, [InboxPlaylistTrack])]) {
         let defaults = UserDefaults(suiteName: "inbox-text-tests-\(UUID().uuidString)")!
         let store = InboxStore(fileURL: nil, entitlement: InboxEntitlement(defaults: defaults, mode: .cap10))
         let coordinator = InboxCoordinator(store: store)
@@ -114,13 +114,18 @@ final class InboxTextListTests: XCTestCase {
         let share = ShareToInbox(coordinator: coordinator)
         share.serviceEnabled = { _ in true }
         share.lookup = NoLookup()
-        let sheet = InboxSheetModel(lookup: { _ in nil }, keep: { share.keep($0) })
         final class Box { var kept: [(String, String, [InboxPlaylistTrack])] = [] }
         let box = Box()
-        sheet.keepText = { name, artists, tracks in
+        var doors = InboxAddModel.Doors()
+        doors.keep = { share.keep($0) }
+        doors.entry = { store.entry($0) }
+        doors.lookAtWords = { _ in InboxLook() }
+        doors.keepText = { name, artists, tracks in
             box.kept.append((name, artists, tracks))
-            coordinator.keepTextPlaylist(name: name, artistLine: artists, tracks: tracks)
+            return coordinator.keepTextPlaylist(name: name, artistLine: artists, tracks: tracks)?.entryId
         }
+        let sheet = InboxAddModel(doors: doors)
+        sheet.open()
         return (sheet, share, { box.kept })
     }
 
@@ -128,15 +133,14 @@ final class InboxTextListTests: XCTestCase {
         let (sheet, share, kept) = makeSheet()
         sheet.paste("今晚的歌单：\n晴天 - 周杰伦\n后来 - 刘若英")
         XCTAssertEqual(sheet.mode, .textList)
-        XCTAssertFalse(sheet.pasteField)
-        XCTAssertNil(sheet.pasteProblem)
+        XCTAssertNil(sheet.problem)
         XCTAssertEqual(sheet.textList?.name, "今晚的歌单")
         XCTAssertTrue(share.coordinator.store.items.isEmpty, "nothing is kept before it is confirmed")
         sheet.textList?.toggle(1)
-        XCTAssertTrue(sheet.keepTextList(name: "今晚", artistLine: "周杰伦"))
+        sheet.keepTextList(name: "今晚", artistLine: "周杰伦")
+        XCTAssertFalse(sheet.open, "done: the panel goes")
         XCTAssertEqual(kept().count, 1)
         XCTAssertEqual(kept().first?.2.map(\.title), ["晴天"])
-        XCTAssertNil(sheet.textList)
         let entry = share.coordinator.store.items.first?.entry
         XCTAssertEqual(entry?.title, "今晚")
         XCTAssertEqual(entry?.artist, "周杰伦")
@@ -147,19 +151,19 @@ final class InboxTextListTests: XCTestCase {
 
     func test_should_keepNothing_when_everySongIsUnticked() {
         let (sheet, _, kept) = makeSheet()
-        sheet.paste("1. 晴天\n2. 后来", fromField: true)
+        sheet.paste("1. 晴天\n2. 后来")
         XCTAssertEqual(sheet.mode, .textList)
         sheet.textList?.toggle(0)
         sheet.textList?.toggle(1)
-        XCTAssertFalse(sheet.keepTextList(name: "x", artistLine: ""))
+        sheet.keepTextList(name: "x", artistLine: "")
+        XCTAssertTrue(sheet.open)
         XCTAssertTrue(kept().isEmpty)
     }
 
-    func test_should_stillSayNoLink_when_theTextIsNotAList() {
+    func test_should_lookForSongs_when_theTextIsNotAList() {
         let (sheet, _, _) = makeSheet()
-        sheet.paste("hey listen to these\nthey are so good", fromField: true)
-        XCTAssertEqual(sheet.mode, .pick)
-        XCTAssertEqual(sheet.pasteProblem, .noLink)
+        sheet.paste("hey listen to these\nthey are so good")
+        XCTAssertEqual(sheet.mode, .text)
         XCTAssertNil(sheet.textList)
     }
 
