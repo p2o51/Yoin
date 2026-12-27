@@ -37,6 +37,8 @@ struct LibraryView: View {
     @State private var inboxCapacity = false
     /// What the Inbox draws over the whole page: pictures in the air, opened pieces (Android InboxStage).
     @State private var inboxStage = InboxStage()
+    /// What the bars leave of the page.
+    @State private var inboxHeight: CGFloat = 0
     /// Now, a minute at a time, for the Inbox's days and ages.
     @State private var inboxNow = Date()
     /// True only during the brief grid ↔ list morph transition so settled scrolling uses fast native stacks.
@@ -190,7 +192,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // The Inbox chip on (Android #472): the collection's place takes the Inbox's own view.
                 if memory.inbox {
-                    InboxPane(width: width, height: gridViewport, scheme: scheme, stage: inboxStage, now: inboxNow,
+                    InboxPane(width: width, height: max(0, inboxHeight - Tokens.library.GRID_TOP_PADDING.cg), scheme: scheme, stage: inboxStage, now: inboxNow,
                               kindFilter: inboxKindShown, onScroll: scrollInbox) { inboxCapacity = true }
                         .transition(.opacity)
                 } else {
@@ -213,10 +215,12 @@ struct LibraryView: View {
             .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
         }
         .offeredWidth { width = $0 }
-        .onGeometryChange(for: CGRect.self) { geo in
-            let f = geo.frame(in: .global), safe = geo.safeAreaInsets
-            return CGRect(x: f.minX, y: f.minY + safe.top, width: f.width, height: max(0, f.height - safe.top - safe.bottom))
-        } action: { inboxStage.pageFrame = $0 }
+        // Its own frame is what the bars leave of it.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global)
+        } action: { frame in
+            inboxStage.pageFrame = frame
+            if abs(inboxHeight - frame.height) > 0.5 { inboxHeight = frame.height }
+        }
         .contentMargins(.bottom, 24, for: .scrollContent)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .scrollPosition($position)
