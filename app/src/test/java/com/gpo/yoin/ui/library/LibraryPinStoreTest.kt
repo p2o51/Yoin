@@ -121,6 +121,22 @@ class LibraryPinStoreTest {
         }
     }
 
+    /** YOI-195: Android 8–11 read their own file; without it MusicKit's token and the downloads were backed up. */
+    @Test
+    fun should_backUpTheSameFiles_when_androidIsOlderThan12() {
+        assertEquals(includes("data_extraction_rules.xml", "cloud-backup"), includes("backup_rules.xml", "full-backup-content"))
+    }
+
+    private fun includes(file: String, section: String): Set<Pair<String, String>> {
+        val userDir = Paths.get(System.getProperty("user.dir")).toAbsolutePath().normalize()
+        val root = if (Files.exists(userDir.resolve("app/src/main"))) userDir else userDir.parent
+        val rules = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(root.resolve("app/src/main/res/xml/$file").toFile())
+        val includes = (rules.getElementsByTagName(section).item(0) as org.w3c.dom.Element).getElementsByTagName("include")
+        return (0 until includes.length).map { includes.item(it) as org.w3c.dom.Element }
+            .map { it.getAttribute("domain") to it.getAttribute("path") }.toSet()
+    }
+
     private companion object {
         const val FILE = "yoin_library_pins"
     }

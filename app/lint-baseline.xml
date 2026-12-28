@@ -1993,17 +1993,6 @@
     </issue>
 
     <issue
-        id="DataExtractionRules"
-        message="The attribute `android:dataExtractionRules` only applies for Android 12 and higher; since `minSdkVersion` is API 26 you should also set `android:fullBackupContent`"
-        errorLine1="        android:dataExtractionRules=&quot;@xml/data_extraction_rules&quot;"
-        errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="$HOME/Developer/Yoin/app/src/main/AndroidManifest.xml"
-            line="16"
-            column="38"/>
-    </issue>
-
-    <issue
         id="ObsoleteSdkInt"
         message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
         <location

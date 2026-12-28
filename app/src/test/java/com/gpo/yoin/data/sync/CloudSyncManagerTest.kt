@@ -15,6 +15,7 @@ import com.gpo.yoin.data.sync.engine.SnapshotCodec
 import com.gpo.yoin.data.sync.testing.FakeSeamStyleGateway
 import com.gpo.yoin.testutil.cancelAndAwait
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -759,6 +760,63 @@ class CloudSyncManagerTest {
         assertTrue("expected Unauthorized, got $thrown", thrown is SyncTransportException.Unauthorized)
     }
 
+    @Test
+    fun should_turnOffAtOnce_when_driveDoesNotAnswer() = runTest {
+        val phone = device("Pixel 9")
+        phone.addSubsonic("https://music.example.com", "alice")
+        phone.turnOn()
+        drive.answers = CompletableDeferred()
+        phone.manager.syncNow()
+        drive.asked.await()
+        assertEquals(CloudSyncPhase.Syncing, phone.phase)
+
+        phone.manager.turnOff()
+        phone.awaitIdle()
+
+        assertEquals(CloudSyncPhase.Off, phone.phase)
+    }
+
+    @Test
+    fun should_openCloudData_andKeepSyncing_when_driveDoesNotAnswer() = runTest {
+        val phone = device("Pixel 9")
+        phone.rate(phone.addSubsonic("https://music.example.com", "alice"), "song-1", 8f)
+        phone.turnOn()
+        val answers = CompletableDeferred<Unit>()
+        drive.answers = answers
+        phone.manager.syncNow()
+        drive.asked.await()
+
+        val summary = phone.manager.cloudDataSummary()
+
+        assertEquals(1, summary.scopes.size)
+        assertEquals(CloudSyncPhase.Syncing, phone.phase)
+        assertEquals(1, drive.listsWaiting)
+        answers.complete(Unit)
+        phone.awaitIdle()
+        assertEquals(CloudSyncPhase.UpToDate, phone.phase)
+    }
+
+    @Test
+    fun should_letABackupGoFirst_andSyncAfterIt_when_driveDoesNotAnswer() = runTest {
+        val phone = device("Pixel 9")
+        val p = phone.addSubsonic("https://music.example.com", "alice")
+        phone.turnOn()
+        phone.addNote(p, "n-late", "written before the backup")
+        val answers = CompletableDeferred<Unit>()
+        drive.answers = answers
+        phone.manager.syncNow()
+        drive.asked.await()
+
+        val enabled = phone.manager.withReplica { it?.enabled }
+
+        assertEquals(true, enabled)
+        assertFalse(drive.allContents().contains("written before the backup"))
+        answers.complete(Unit)
+        phone.awaitIdle()
+        assertTrue(drive.allContents().contains("written before the backup"))
+        assertEquals(CloudSyncPhase.UpToDate, phone.phase)
+    }
+
     private fun TestScope.device(name: String, on: FakeDrive = drive): Device =
         Device(name, on, clock, UnconfinedTestDispatcher(testScheduler)).also { devices += it }
 
@@ -963,7 +1021,25 @@ class CloudSyncManagerTest {
             }
         }
 
+        /** Lists wait for this: a network that doesn't answer. */
+        @Volatile var answers: CompletableDeferred<Unit>? = null
+
+        /** Done once a list waits for [answers]. */
+        val asked = CompletableDeferred<Unit>()
+
+        @Volatile var listsWaiting = 0
+            private set
+
         override suspend fun list(): List<RemoteFile> {
+            answers?.let {
+                listsWaiting++
+                asked.complete(Unit)
+                try {
+                    it.await()
+                } finally {
+                    listsWaiting--
+                }
+            }
             failListWith?.let { throw it }
             return files()
         }

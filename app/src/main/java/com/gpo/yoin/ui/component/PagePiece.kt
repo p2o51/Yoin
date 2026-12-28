@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -158,17 +159,50 @@ class PagePiece internal constructor(
         val at = Rect(Offset(place.left * left, place.top * left), Size(width, width * lerp(size.height / size.width, 1f, square)))
         val scale = maxOf(at.width / size.width, at.height / size.height, 0.001f)
         val part = Size(at.width / scale, at.height / scale)
+        val seen = Rect(Offset(((face?.center?.x ?: (size.width / 2)) - part.width / 2).coerceIn(0f, max(0f, size.width - part.width)), 0f), part)
         return Frame(
+            pivot = seen.center,
             center = at.center,
             scale = scale,
-            part = Rect(Offset(((face?.center?.x ?: (size.width / 2)) - part.width / 2).coerceIn(0f, max(0f, size.width - part.width)), 0f), part),
+            part = seen,
             corner = corner * at.width * square / scale,
             lean = lean * left,
         )
     }
 
-    /** [part] of the page, in its own px, seen at [scale] round [center]. */
-    internal class Frame(val center: Offset, val scale: Float, val part: Rect, val corner: Float, val lean: Float)
+    /** A print's page goes back with the print lying on the page's own picture all the way ([printFrame]). */
+    internal val keepsToFace: Boolean get() = rim > 0f
+
+    /** [frame] on the way back of a print whose picture the page shows at [face]. */
+    internal fun homeFrame(size: Size, left: Float, face: Rect): Frame? {
+        val place = (spot.place() ?: last ?: return null).also { last = it }
+        return printFrame(size, left, face, place, corner, lean)
+    }
+
+    /** [part] of the page, in its own px, seen at [scale], its [pivot] at [center]: what it leans round. */
+    internal class Frame(val pivot: Offset, val center: Offset, val scale: Float, val part: Rect, val corner: Float, val lean: Float)
+}
+
+/**
+ * How a page of [size] is seen [left] of the way back into its print at [place]: its picture ([face], the paper round
+ * it counted in) goes there in one straight, even move, and what is left of the page round it closes in on it.
+ *
+ * The way out goes by the frame instead ([PagePiece.frame]) and has the print slide from the picture to the frame
+ * between [Square] and [PrintLanded]. Run backwards that brakes: at [PrintLanded] the picture suddenly went down at
+ * half its speed, over a second one that went on without it (YOI-186).
+ */
+internal fun printFrame(size: Size, left: Float, face: Rect, place: Rect, corner: Float, lean: Float): PagePiece.Frame {
+    val picture = lerp(face, place, left)
+    val closed = squareAt(left).let { it * it * (3f - 2f * it) }
+    val part = lerp(Rect(Offset.Zero, size), face, closed)
+    return PagePiece.Frame(
+        pivot = face.center,
+        center = picture.center,
+        scale = (picture.width / face.width).coerceAtLeast(0.001f),
+        part = part,
+        corner = corner * part.width * closed,
+        lean = lean * left,
+    )
 }
 
 /** The pieces pages have grown out of, for the windows on both sides. */
@@ -213,24 +247,27 @@ fun Modifier.pagePieceFace(): Modifier {
 /**
  * A page growing out of [piece] and back into it; [left] is how much of that way lies ahead of the open page (1: the
  * piece). It fills the frame it grows in, from the page's top; the piece's picture lies over it, from the whole
- * piece to where the page shows it itself. A page that doesn't show it now has it fade over its top.
+ * piece to where the page shows it itself. A page that doesn't show it now has it fade over its top. [home]: an open
+ * page on its way back.
  */
 @Composable
-internal fun Modifier.growsFrom(piece: PagePiece, left: () -> Float): Modifier {
+internal fun Modifier.growsFrom(piece: PagePiece, home: () -> Boolean = { false }, left: () -> Float): Modifier {
     val look = remember(piece) { PieceLook() }
+
+    fun frame(size: Size, t: Float, face: Rect?): PagePiece.Frame? =
+        if (face != null && piece.keepsToFace && home()) piece.homeFrame(size, t, face) else piece.frame(size, t, face)
     return this
         .graphicsLayer {
             val t = left()
             if (t <= 0f || size.minDimension <= 0f) return@graphicsLayer
             look.take(piece.faceOnPage(), t)
-            val frame = piece.frame(size, t, look.face) ?: return@graphicsLayer
-            val middle = frame.part.center
-            transformOrigin = TransformOrigin(middle.x / size.width, middle.y / size.height)
+            val frame = frame(size, t, look.face) ?: return@graphicsLayer
+            transformOrigin = TransformOrigin(frame.pivot.x / size.width, frame.pivot.y / size.height)
             scaleX = frame.scale
             scaleY = frame.scale
             rotationZ = frame.lean
-            translationX = frame.center.x - middle.x
-            translationY = frame.center.y - middle.y
+            translationX = frame.center.x - frame.pivot.x
+            translationY = frame.center.y - frame.pivot.y
             shape = PartShape(frame.part, frame.corner)
             clip = true
         }
@@ -245,21 +282,29 @@ internal fun Modifier.growsFrom(piece: PagePiece, left: () -> Float): Modifier {
             val face = look.face
             val alpha = if (face != null) t / piece.landed else (t - PictureGone) / (PictureWhole - PictureGone)
             if (alpha <= 0f) return@drawWithContent
-            val part = piece.frame(size, t, face)?.part ?: return@drawWithContent
+            val part = frame(size, t, face)?.part ?: return@drawWithContent
             val whole = Rect(part.topLeft, Size(part.width, part.width))
-            val at = if (face != null) lerp(face, whole, ((t - piece.landed) / (Square - piece.landed)).coerceIn(0f, 1f)) else whole
+            val at = when {
+                face == null -> whole
+                piece.keepsToFace && home() -> face
+                else -> lerp(face, whole, ((t - piece.landed) / (Square - piece.landed)).coerceIn(0f, 1f))
+            }
             val cut = if (face != null) piece.cut(alpha) else 0f
             val from = (cut * piece.picture.width).roundToInt()
             val seen = at.deflate(cut * at.width)
-            drawImage(
-                image = piece.picture,
-                srcOffset = IntOffset(from, from),
-                srcSize = IntSize(piece.picture.width - 2 * from, piece.picture.height - 2 * from),
-                dstOffset = IntOffset(seen.left.roundToInt(), seen.top.roundToInt()),
-                dstSize = IntSize(seen.width.roundToInt(), seen.height.roundToInt()),
-                alpha = alpha.coerceAtMost(1f),
-                filterQuality = FilterQuality.Medium,
-            )
+            // What is left of a pixel is moved, not rounded off: on the page's own picture it would lie beside it.
+            val corner = IntOffset(seen.left.roundToInt(), seen.top.roundToInt())
+            translate(seen.left - corner.x, seen.top - corner.y) {
+                drawImage(
+                    image = piece.picture,
+                    srcOffset = IntOffset(from, from),
+                    srcSize = IntSize(piece.picture.width - 2 * from, piece.picture.height - 2 * from),
+                    dstOffset = corner,
+                    dstSize = IntSize(seen.width.roundToInt(), seen.height.roundToInt()),
+                    alpha = alpha.coerceAtMost(1f),
+                    filterQuality = FilterQuality.Medium,
+                )
+            }
         }
 }
 
