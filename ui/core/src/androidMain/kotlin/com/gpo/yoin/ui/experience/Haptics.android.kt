@@ -21,11 +21,7 @@ import androidx.compose.ui.platform.LocalView
 class AndroidYoinHaptics(private val view: View) : YoinHaptics {
 
     private val vibrator: Vibrator? by lazy(LazyThreadSafetyMode.NONE) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            view.context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            null
-        }
+        view.context.getSystemService(VibratorManager::class.java)?.defaultVibrator
     }
 
     /**
@@ -35,33 +31,32 @@ class AndroidYoinHaptics(private val view: View) : YoinHaptics {
      * roughly as long as the wave is still moving near the eye. [opening]
      * plucks a touch brighter than closing.
      *
-     * Composed primitives where the vibrator has them (API 31+); otherwise
+     * Composed primitives where the vibrator has them; otherwise
      * the lightest View tick, which every device maps to something gentle.
      */
     override fun performPluck(opening: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composePluck(opening)) return
+        if (composePluck(opening)) return
         performLightTick()
     }
 
     /** Crisp impulse when tapping the Tensor silicon die to add spin momentum. */
     override fun performTensorTap() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorTap()) return
+        if (composeTensorTap()) return
         performClick()
     }
 
     /** Weighty magnetic settle when the Tensor silicon die lands after spinning. */
     override fun performTensorLand() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorLand()) return
+        if (composeTensorLand()) return
         performConfirm()
     }
 
     /** Flowing dot-matrix ripple cascade after the Tensor die settles: five soft travelling micro-ticks. */
     override fun performTensorWave() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && composeTensorWave()) return
+        if (composeTensorWave()) return
         performLightTick()
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
     private fun composeTensorTap(): Boolean {
         if (!view.isHapticFeedbackEnabled) return true
         val v = vibrator ?: return false
@@ -80,7 +75,6 @@ class AndroidYoinHaptics(private val view: View) : YoinHaptics {
         }
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
     private fun composeTensorLand(): Boolean {
         if (!view.isHapticFeedbackEnabled) return true
         val v = vibrator ?: return false
@@ -104,7 +98,6 @@ class AndroidYoinHaptics(private val view: View) : YoinHaptics {
         }
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
     private fun composeTensorWave(): Boolean {
         if (!view.isHapticFeedbackEnabled) return true
         val v = vibrator ?: return false
@@ -145,7 +138,6 @@ class AndroidYoinHaptics(private val view: View) : YoinHaptics {
         }
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
     private fun composePluck(opening: Boolean): Boolean {
         if (!view.isHapticFeedbackEnabled) return true
         val v = vibrator ?: return false
@@ -191,19 +183,11 @@ class AndroidYoinHaptics(private val view: View) : YoinHaptics {
     }
 
     override fun performConfirm() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-        } else {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        }
+        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
     override fun performReject() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
-        } else {
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        }
+        view.performHapticFeedback(HapticFeedbackConstants.REJECT)
     }
 
     override fun performLongPress() {
@@ -215,11 +199,7 @@ class AndroidYoinHaptics(private val view: View) : YoinHaptics {
     }
 
     override fun performLightTick() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
-        } else {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        }
+        view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
     }
 
     /** Picking something up to drag it. */

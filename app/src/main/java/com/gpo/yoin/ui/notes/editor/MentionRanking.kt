@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.notes.editor
 
 import android.icu.text.Transliterator
-import android.os.Build
 import android.util.LruCache
 import com.gpo.yoin.shared.notes.YoinMentionRanking
 import com.gpo.yoin.shared.notes.YoinMentionRankRow
@@ -21,13 +20,12 @@ fun interface MentionRomanizer : YoinMentionRomanizer {
 }
 
 /**
- * Pinyin from the platform's ICU (`Han-Latin; Latin-ASCII`, Android 10+), so Yoin carries no pinyin table of
+ * Pinyin from the platform's ICU (`Han-Latin; Latin-ASCII`), so Yoin carries no pinyin table of
  * its own: the system's covers every Han character and reads common words as words (多音字 in context).
- * Below Android 10 there is none and names match by their own letters only. Answers are cached by name.
+ * Answers are cached by name.
  */
 object IcuMentionRomanizer : MentionRomanizer {
     private val transliterator: Transliterator? by lazy {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@lazy null
         try {
             Transliterator.getInstance("Han-Latin; Latin-ASCII")
         } catch (_: RuntimeException) {
@@ -37,7 +35,6 @@ object IcuMentionRomanizer : MentionRomanizer {
     private val cache = LruCache<String, String>(CacheSize)
 
     override fun romanize(text: String): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         if (text.none(::isHan)) return null
         cache.get(text)?.let { return it }
         val latin = transliterator ?: return null

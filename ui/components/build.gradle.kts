@@ -28,7 +28,7 @@ kotlin {
                 minorApiLevel = 1
             }
         }
-        minSdk = 26
+        minSdk = 31
         androidResources { enable = true }
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
         withHostTest {}

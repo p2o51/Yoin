@@ -920,7 +920,6 @@ internal fun ShareCardsDemo(playing: Boolean) {
                         windowHeight = 640.dp,
                         navBottom = 12.dp,
                         title = "",
-                        canSave = true,
                         saveStatus = SaveStatus.Idle,
                         sharing = false,
                         onTab = { next ->

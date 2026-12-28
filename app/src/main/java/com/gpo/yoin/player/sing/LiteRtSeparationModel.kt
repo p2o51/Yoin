@@ -230,7 +230,6 @@ class LiteRtSingBackend(
     private val threads: Int,
     private val socManufacturer: String? = socManufacturer(),
     private val socModel: String? = socModel(),
-    private val npuAllowed: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
 ) : SingSeparationBackend {
     /** The builds on the device and the router's order over them. */
     private class Resolved(val set: SingModelSet, val plan: List<LiteRtCandidate>)
@@ -245,7 +244,7 @@ class LiteRtSingBackend(
     /** "Google Tensor G6" (Build.SOC_MANUFACTURER, Build.SOC_MODEL), for the Labs row and logs. */
     private val soc: String? = listOfNotNull(socManufacturer, socModel).joinToString(" ").ifEmpty { null }
 
-    private val expected: String = SingLiteRtPlan.expectedSha256(socManufacturer, socModel, npuAllowed)?.take(12) ?: "none"
+    private val expected: String = SingLiteRtPlan.expectedSha256(socManufacturer, socModel)?.take(12) ?: "none"
 
     override val modelId: String = "litert:$expected"
 
@@ -282,7 +281,7 @@ class LiteRtSingBackend(
     }
 
     private fun resolve(set: SingModelSet): Resolved? {
-        val plan = SingLiteRtPlan.plan(set.catalog, socManufacturer, socModel, npuAllowed)
+        val plan = SingLiteRtPlan.plan(set.catalog, socManufacturer, socModel)
         Log.i(TAG, "Sing models from ${set.origin}; LiteRT plan for SoC $socManufacturer/$socModel: ${plan.joinToString(" → ").ifEmpty { "none" }}")
         if (plan.isEmpty()) return null
         if (!plan.first().model.sha256.lowercase().startsWith(expected)) {
@@ -372,9 +371,9 @@ class LiteRtSingBackend(
             return SingModelResolver(sources, log)
         }
 
-        fun socManufacturer(): String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else null
+        fun socManufacturer(): String? = Build.SOC_MANUFACTURER
 
-        fun socModel(): String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null
+        fun socModel(): String? = Build.SOC_MODEL
 
         /** "Tensor G5 AOT on NPU (Tensor TPU)", "fp16 on GPU", … */
         fun label(candidate: LiteRtCandidate): String {

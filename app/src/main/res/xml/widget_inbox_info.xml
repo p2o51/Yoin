@@ -3,7 +3,7 @@
      text) as keys.
      Default 4×1 (pills with their words); 2×1 shows round keys only, 2×2 a stack, 4×2 and up tiles under the name
      (SizeMode.Exact; InboxWidgetLayout). No data, so no update period. Picker: a generated preview on Android 15+
-     (InboxWidget.providePreview), previewLayout on 12–14, previewImage before. -->
+     (InboxWidget.providePreview), previewLayout on 12–14, previewImage in launchers that can't draw it. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_inbox_description"
     android:initialLayout="@layout/glance_default_loading_layout"

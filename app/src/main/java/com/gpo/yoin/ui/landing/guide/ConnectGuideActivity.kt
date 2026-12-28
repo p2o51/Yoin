@@ -253,9 +253,9 @@ class ConnectGuideActivity : ComponentActivity() {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(4, 3))
             .setActions(actions)
+            .setSeamlessResizeEnabled(false)
         // The shrink starts from the centred full-screen card (same 4:3 shape), not from the whole screen.
         cardBounds?.let { builder.setSourceRectHint(it) }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setSeamlessResizeEnabled(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             builder.setTitle(
                 getString(

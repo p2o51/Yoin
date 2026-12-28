@@ -57,9 +57,9 @@ class NowPlayingFrameWorkTest {
     @After
     fun stopTracing() = Composer.setTracer(null)
 
-    // (SDK 26: without the ink's shaders the stage leaves [FocusInkHost.armed] and drivesFocus as they are set here)
+    // (SDK 31: without the ink's shaders the stage leaves [FocusInkHost.armed] and drivesFocus as they are set here)
     @Test
-    @Config(sdk = [26], qualifiers = "en-w412dp-h915dp-mdpi")
+    @Config(sdk = [31], qualifiers = "en-w412dp-h915dp-mdpi")
     fun portraitFocus_doesNotRecomposeThePage_everyFrame() {
         show(412, 915, NowPlayingPresentation.Phone)
         mode = NowPlayingStageMode.Immersive

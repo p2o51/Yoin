@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
-import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -105,7 +104,7 @@ private fun Configuration.isNight(): Boolean =
  * The split opens and closes on demand, so the system animates panes growing
  * and shrinking. Whatever the panes don't cover reads as the Settings page
  * colour (the only Activity-Embedding split left; light or dark, the dynamic
- * scheme on API 31+) instead of the platform's default black.
+ * scheme) instead of the platform's default black.
  */
 @RequiresWindowSdkExtension(5)
 private fun appBackgroundAnimationParams(context: Context, configuration: Configuration): EmbeddingAnimationParams =

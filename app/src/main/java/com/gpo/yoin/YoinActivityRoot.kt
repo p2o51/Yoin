@@ -4,7 +4,6 @@ import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.ui.component.LocalAiProvider
 import android.content.res.Configuration
 import android.graphics.Color
-import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -130,8 +129,8 @@ private fun Configuration.isNightMode(): Boolean =
  * hint is exactly what those heuristics ignore.
  */
 private fun ComponentActivity.requestPeakRefreshRate() {
-    val display = if (Build.VERSION.SDK_INT >= 30) display else return
-    val current = display?.mode ?: return
+    val display = this.display ?: return
+    val current = display.mode ?: return
     val best = display.supportedModes
         .filter {
             it.physicalWidth == current.physicalWidth &&

@@ -4,7 +4,7 @@ import android.icu.text.BreakIterator
 import android.icu.util.ULocale
 
 /**
- * Word segmentation on the platform ICU (API 24+): dictionary-based, so Chinese and Japanese split into words and
+ * Word segmentation on the platform ICU: dictionary-based, so Chinese and Japanese split into words and
  * mixed Chinese, Japanese and English notes work in one pass. Spaces and punctuation are dropped.
  */
 class IcuWordSegmenter : WordSegmenter {

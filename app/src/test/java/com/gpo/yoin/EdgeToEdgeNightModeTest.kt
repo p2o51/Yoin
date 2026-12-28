@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.testutil.ActivityDisplayShadow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Before
@@ -21,12 +22,9 @@ import org.robolectric.annotation.Config
  * S25 report: switching the system between light and dark left the in-app status bar icons in the
  * old theme. MainActivity handles uiMode itself (no recreate), and SystemBarStyle.auto decides the
  * icons only once, in onCreate.
- *
- * API 26 as in DetailShellHandoffTest: enableYoinEdgeToEdge's display-mode request needs a display
- * Robolectric's activities lack from API 30.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26])
+@Config(shadows = [ActivityDisplayShadow::class])
 class EdgeToEdgeNightModeTest {
 
     /** An Activity set up like MainActivity: Yoin's edge-to-edge, uiMode handled without a recreate. */
@@ -67,7 +65,7 @@ class EdgeToEdgeNightModeTest {
         assertEquals(LightIcons, barsOf(activity))
     }
 
-    @Config(sdk = [26], qualifiers = "night")
+    @Config(qualifiers = "night")
     @Test
     fun should_switchToDarkIcons_when_theSystemTurnsLightWhileTheAppRuns() {
         val controller = Robolectric.buildActivity(UiModeHandlingActivity::class.java).setup()

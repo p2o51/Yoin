@@ -152,7 +152,7 @@ class SingModelSourceTest {
         assertEquals(1, client.fetches)
         assertEquals(listOf(0.5f, 1f), seen)
         assertEquals("other", set.catalog.group)
-        val plan = SingLiteRtPlan.plan(set.catalog, "Google", "Tensor G2", npuAllowed = true)
+        val plan = SingLiteRtPlan.plan(set.catalog, "Google", "Tensor G2")
         assertEquals(listOf(SingAccelerator.GPU, SingAccelerator.CPU), plan.map { it.accelerator })
     }
 
@@ -210,7 +210,7 @@ class SingModelSourceTest {
         // The G5 AOT build and fp16 once (every group has it).
         assertEquals(listOf("Tensor G5 AOT", "fp16"), set.catalog.models.map { SingLiteRtPlan.TRUSTED_SHA256.getValue(it.sha256) })
         set.catalog.models.forEach { SingModelFiles.verify(set.fileFor(it), it) }
-        val plan = SingLiteRtPlan.plan(set.catalog, "Google", "Tensor G5", npuAllowed = true)
+        val plan = SingLiteRtPlan.plan(set.catalog, "Google", "Tensor G5")
         assertEquals(
             listOf("Tensor G5 AOT" to SingAccelerator.NPU, "fp16" to SingAccelerator.GPU, "fp16" to SingAccelerator.CPU),
             plan.map { LiteRtSingBackend.buildName(it) to it.accelerator },
@@ -277,14 +277,13 @@ class SingModelSourceTest {
     fun should_nameExpectedBuild_beforeTheModelsAreHere() {
         val g5 = "10bd17fb365d"
         val fp16 = "176b9dd47bcc"
-        assertEquals(g5, SingLiteRtPlan.expectedSha256("Google", "Tensor G5", true)?.take(12))
-        assertEquals("0534f3d74f7f", SingLiteRtPlan.expectedSha256("Google", "Tensor G6", true)?.take(12))
-        assertEquals(fp16, SingLiteRtPlan.expectedSha256("Google", "Tensor G5", false)?.take(12))
-        assertEquals(fp16, SingLiteRtPlan.expectedSha256("Google", "Tensor G2", true)?.take(12))
-        assertEquals(fp16, SingLiteRtPlan.expectedSha256(null, null, false)?.take(12))
+        assertEquals(g5, SingLiteRtPlan.expectedSha256("Google", "Tensor G5")?.take(12))
+        assertEquals("0534f3d74f7f", SingLiteRtPlan.expectedSha256("Google", "Tensor G6")?.take(12))
+        assertEquals(fp16, SingLiteRtPlan.expectedSha256("Google", "Tensor G2")?.take(12))
+        assertEquals(fp16, SingLiteRtPlan.expectedSha256(null, null)?.take(12))
 
         val context = mockk<Context>(relaxed = true)
-        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(FakeAiPack()))), 2, "Google", "Tensor G5", true)
+        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(FakeAiPack()))), 2, "Google", "Tensor G5")
         assertEquals("litert:$g5", backend.modelId)
         assertNull(backend.readyModel)
         assertTrue(backend.plan.isEmpty())
@@ -295,7 +294,7 @@ class SingModelSourceTest {
         val context = mockk<Context>(relaxed = true)
         val assets = delivered("Google_Tensor_G6")
         val client = FakeAiPack { location = assets }
-        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(client))), 2, "Google", "Tensor G6", true)
+        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(client))), 2, "Google", "Tensor G6")
         val file = backend.ensure {}
         assertEquals(File(assets, "model/lyra_sing_lite.tflite").path, file.path)
         assertEquals(
@@ -314,7 +313,7 @@ class SingModelSourceTest {
         val onlyAot = meta("Google_Tensor_G5").let { it.copy(models = it.models.filter { m -> m.socModel != null }) }
         metaFile.writeText(Json.encodeToString(LiteRtCatalog.serializer(), onlyAot))
         val client = FakeAiPack(location = assets)
-        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(client))), 2, "Qualcomm", "SM8750", true)
+        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(client))), 2, "Qualcomm", "SM8750")
         val e = runCatching { backend.ensure {} }.exceptionOrNull()
         assertTrue(e.toString(), e is SingModelUnavailable)
     }
@@ -322,7 +321,7 @@ class SingModelSourceTest {
     @Test
     fun should_failAsModelUnavailable_when_packUnavailable() = runBlocking {
         val context = mockk<Context>(relaxed = true)
-        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(FakeAiPack()))), 2, "Google", "Tensor G2", true)
+        val backend = LiteRtSingBackend(context, SingModelResolver(listOf(AiPackSingModelSource(FakeAiPack()))), 2, "Google", "Tensor G2")
         // OnDeviceSingStreamProvider maps the IOException to SingFailure.ModelUnavailable.
         val e = runCatching { backend.ensure {} }.exceptionOrNull()
         assertTrue(e.toString(), e is IOException)

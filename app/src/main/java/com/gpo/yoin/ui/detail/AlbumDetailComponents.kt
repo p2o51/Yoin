@@ -1127,7 +1127,7 @@ internal fun albumNeoDbLabel(state: AlbumNeoDbSync, resources: Resources? = null
 
 /**
  * Album-level "last play" → (dayLabel, time), e.g. ("Yesterday", "16:04").
- * Pure local time; minSdk 26 so java.time is available without desugaring.
+ * Pure local time.
  */
 internal fun albumLastPlayLabels(epochMillis: Long, resources: Resources): Pair<String, String> {
     val zone = ZoneId.systemDefault()

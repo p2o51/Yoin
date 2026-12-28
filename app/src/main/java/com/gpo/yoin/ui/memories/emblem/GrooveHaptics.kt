@@ -7,7 +7,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -185,7 +184,7 @@ internal fun composeSchedule(beats: List<GrooveBeat>, durationsMs: IntArray): Li
 
 /** How a beat reached the user. */
 enum class GrooveHapticRoute {
-    /** Part of one `VibrationEffect.Composition` (API 31+, vibrator present, all primitives supported). */
+    /** Part of one `VibrationEffect.Composition` (vibrator present, all primitives supported). */
     Composition,
 
     /** `YoinHaptics` at the same time (View haptics; silent when the device has no vibrator). */
@@ -216,7 +215,7 @@ val LocalHapticTrace = staticCompositionLocalOf<GrooveHapticTrace?> { null }
 // ---------------------------------------------------------------- player
 
 /**
- * Plays a beat plan. With API 31+, a vibrator, and every primitive supported, the whole plan is ONE
+ * Plays a beat plan. With a vibrator and every primitive supported, the whole plan is ONE
  * `VibrationEffect.Composition` started on the award's first frame (USAGE_TOUCH on 33+, so the system's
  * touch-feedback switch mutes it; 31–32 read HAPTIC_FEEDBACK_ENABLED first). Otherwise each beat calls
  * [YoinHaptics] at its time. Needs the VIBRATE permission for the composition path.
@@ -227,11 +226,7 @@ class GrooveHapticPlayer internal constructor(
     private val trace: GrooveHapticTrace?,
 ) {
     private val vibrator: Vibrator? by lazy {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            null
-        }
+        context.getSystemService(VibratorManager::class.java)?.defaultVibrator
     }
 
     /** Starts [beats] now. The returned handle cancels, pauses (drops due beats) and resumes. */
@@ -240,7 +235,6 @@ class GrooveHapticPlayer internal constructor(
 
     internal fun routeFor(beats: List<GrooveBeat>): GrooveHapticRoute {
         if (beats.isEmpty()) return GrooveHapticRoute.Skipped
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return GrooveHapticRoute.ViewFallback
         val v = vibrator ?: return GrooveHapticRoute.ViewFallback
         if (!v.hasVibrator()) return GrooveHapticRoute.ViewFallback
         val ids = beats.map { primitiveId(it.primitive) }.distinct().toIntArray()
@@ -249,12 +243,7 @@ class GrooveHapticPlayer internal constructor(
 
     /** Vibrates [beats] (times relative to now) as one composition; false when it could not. */
     internal fun vibrateComposition(beats: List<GrooveBeat>): Boolean {
-        if (beats.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-        return compose31(beats)
-    }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun compose31(beats: List<GrooveBeat>): Boolean {
+        if (beats.isEmpty()) return false
         val v = vibrator ?: return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             val enabled = Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1)

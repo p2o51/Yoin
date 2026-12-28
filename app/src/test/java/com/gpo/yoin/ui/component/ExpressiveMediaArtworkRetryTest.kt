@@ -214,14 +214,14 @@ class ExpressiveMediaArtworkRetryTest {
 
     @Test
     fun should_dropTheStoredCopy_when_coverDidNotDecode() {
-        // Coil's BitmapFactory decoder (API 26-28, and any body it reads off the network).
+        // Coil's BitmapFactory decoder (any body it reads off the network).
         assertDropsTheStoredCopyAndWaitsForASignal(IllegalStateException("BitmapFactory returned a null bitmap."))
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun should_dropTheStoredCopy_when_imageDecoderRejectsTheCover() {
-        // API 29+: Coil decodes the stored file with ImageDecoder, whose failure is an IOException.
+        // Coil decodes the stored file with ImageDecoder, whose failure is an IOException.
         assertDropsTheStoredCopyAndWaitsForASignal(imageDecoderFailure())
     }
 

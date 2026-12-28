@@ -8,13 +8,4 @@
       Dark variant lives in values-night/colors.xml.
     -->
     <color name="yoin_window_background">#FFFFFBFE</color>
-
-    <!--
-      Cold-start splash background (Theme.Yoin.Splash). It has to be a static resource, so it stands in for
-      Home's first frame, which is the wallpaper's Expressive scheme (surfaceContainer -> background ->
-      surfaceContainerLow): the same lightness, so the splash fading into Home never flashes (YOI-74).
-      API 31+ (values-v31 / -v34) takes the system's own wallpaper neutrals; before that, Yoin's violet
-      scheme's. Light here, dark in values-night.
-    -->
-    <color name="yoin_splash_background">#FFF8F2FB</color>
 </resources>
