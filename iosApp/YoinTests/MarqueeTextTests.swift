@@ -51,4 +51,23 @@ final class MarqueeTextTests: XCTestCase {
         XCTAssertEqual(MarqueeText.lapDuration(natural: 0, box: 0, velocity: 30), 0)
         XCTAssertEqual(MarqueeText.lapDuration(natural: 300, box: 150, velocity: 0), 0)
     }
+
+    func test_should_keepFadedMarqueeFaceMountedAcrossPauseAndResume() {
+        // Overflowing marquees keep their faded-edge face mounted whenever Reduce Motion is off,
+        // even when motion is paused by Now Playing or scrolling (zero ellipsis ↔ fade jump on collapse).
+        XCTAssertTrue(MarqueeText.showsMarqueeFace(overflow: true, reduceMotion: false))
+        XCTAssertFalse(MarqueeText.showsMarqueeFace(overflow: false, reduceMotion: false))
+        XCTAssertFalse(MarqueeText.showsMarqueeFace(overflow: true, reduceMotion: true))
+        XCTAssertFalse(MarqueeText.showsMarqueeFace(overflow: false, reduceMotion: true))
+    }
+
+    @MainActor
+    func test_should_notPauseHomeMarqueesDuringTouchDownPrewarm() {
+        XCTAssertFalse(ShellMarqueePause.shouldPause(npMounted: true, npWarming: true,
+                                                     searchActive: false, memoriesOpen: false, sheetActive: false))
+        XCTAssertTrue(ShellMarqueePause.shouldPause(npMounted: true, npWarming: false,
+                                                    searchActive: false, memoriesOpen: false, sheetActive: false))
+        XCTAssertFalse(ShellMarqueePause.shouldPause(npMounted: false, npWarming: false,
+                                                     searchActive: false, memoriesOpen: false, sheetActive: false))
+    }
 }

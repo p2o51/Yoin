@@ -113,6 +113,7 @@ struct MarqueeText: View {
         let overflow = overflowSize != nil
         let box = overflowSize?.box ?? 0
         let natural = overflowSize?.natural ?? 0
+        let showMarqueeFace = Self.showsMarqueeFace(overflow: overflow, reduceMotion: reduceMotion)
         // Only read the scroll gate when this text actually overflows, so non-overflowing titles
         // never subscribe to scroll phase changes.
         let scrollActive = overflow ? (scrollGate?.scrolling ?? false) : false
@@ -123,10 +124,12 @@ struct MarqueeText: View {
                                 boxQ: Int(box), naturalQ: Int(natural))
         // Sized as a one-line Text is (its own width, no more than the room), so a frame read from it is
         // the words' (Now Playing's title morph); the full width is measured behind it.
-        // When not actively running a marquee, this primary `line` renders directly (avoiding a 3rd duplicate Text).
+        // Non-overflowing titles and Reduce Motion render this primary `line` directly; overflowing
+        // marquees keep their faded-edge strip mounted even while paused so pausing/resuming
+        // (e.g. Now Playing collapse or Home scroll) never blinks or swaps ellipsis ↔ faded edge.
         line
             .lineLimit(1)
-            .opacity(active ? 0 : 1)
+            .opacity(showMarqueeFace ? 0 : 1)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                 if abs(w - measure.box) > 0.5 {
                     measure.box = w
@@ -143,18 +146,21 @@ struct MarqueeText: View {
                     }
             }
             .overlay(alignment: .leading) {
-                if active {
-                    if scrollingLap {
-                        let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
-                        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
-                            let elapsed = max(0, ctx.date.timeIntervalSince(lapStart))
-                            let x = moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0
-                            marqueeStrip(box: box, offset: x, moving: true)
+                if showMarqueeFace {
+                    Group {
+                        if active && scrollingLap {
+                            let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
+                            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
+                                let elapsed = max(0, ctx.date.timeIntervalSince(lapStart))
+                                let x = moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0
+                                marqueeStrip(box: box, offset: x, moving: true, scrolling: true)
+                            }
+                        } else {
+                            // Resting during initialDelay / repeatDelay or paused: identical faded edge, zero 30 Hz ticks.
+                            marqueeStrip(box: box, offset: 0, moving: active && hasMoved, scrolling: false)
                         }
-                    } else {
-                        // Resting during initialDelay / repeatDelay: identical faded edge, zero 30 Hz ticks.
-                        marqueeStrip(box: box, offset: 0, moving: hasMoved)
                     }
+                    .transaction { $0.animation = nil }
                 }
             }
             .onScrollVisibilityChange(threshold: 0.01) { visible in
@@ -187,9 +193,9 @@ struct MarqueeText: View {
     }
 
     @ViewBuilder
-    private func marqueeStrip(box: CGFloat, offset x: CGFloat, moving: Bool) -> some View {
+    private func marqueeStrip(box: CGFloat, offset x: CGFloat, moving: Bool, scrolling: Bool) -> some View {
         let content = Group {
-            if scrollingLap {
+            if scrolling {
                 HStack(spacing: Self.spacing(box)) { line.fixedSize(); line.fixedSize() }
                     .offset(x: x)
             } else {
@@ -214,7 +220,13 @@ struct MarqueeText: View {
         }
     }
 
-    /// Whether a marquee should actively run its rest/scroll cycle and edge fade.
+    /// Whether the faded-edge marquee face should remain mounted (independent of transient pause
+    /// states like `envPaused` or active scrolling so the text never blinks or swaps ellipsis ↔ fade).
+    static func showsMarqueeFace(overflow: Bool, reduceMotion: Bool) -> Bool {
+        overflow && !reduceMotion
+    }
+
+    /// Whether a marquee should actively run its rest/scroll cycle and 30 Hz scroll timeline.
     static func isActive(overflow: Bool, reduceMotion: Bool, paused: Bool,
                          envPaused: Bool, scrollVisible: Bool, scrolling: Bool) -> Bool {
         overflow && !reduceMotion && !paused && !envPaused && scrollVisible && !scrolling

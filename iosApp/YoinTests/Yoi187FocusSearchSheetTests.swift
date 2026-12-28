@@ -164,7 +164,8 @@ final class Yoi187FocusSearchSheetTests: XCTestCase {
         np.stepSpringProgress(0.985, open: true)
         XCTAssertTrue(np.inFlight)
         XCTAssertTrue(np.focusEntryReady)
-        XCTAssertFalse(np.glassReady)
+        // Surface glass stays continuously live while mounted; nested controls stay deferred until settle + 36 ms.
+        XCTAssertTrue(np.glassReady)
         XCTAssertFalse(np.controlsGlassReady)
 
         np.finishOpenForFocus()
