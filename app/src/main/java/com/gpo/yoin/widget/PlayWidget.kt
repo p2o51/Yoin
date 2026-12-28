@@ -457,7 +457,7 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)
-                .widgetSegment(GlanceTheme.colors.widgetBackground, 8.dp, R.drawable.widget_segment_top)
+                .widgetSegment(GlanceTheme.colors.widgetBackground, 8.dp)
                 .padding(horizontal = 14.dp)
                 .clickable(ui.openAction(context)),
             verticalAlignment = Alignment.CenterVertically,
@@ -472,7 +472,7 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
             Spacer(modifier = GlanceModifier.height(2.dp))
             Row(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight()
-                    .widgetSegment(GlanceTheme.colors.secondaryContainer, 8.dp, R.drawable.widget_segment_bottom)
+                    .widgetSegment(GlanceTheme.colors.secondaryContainer, 8.dp)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -502,7 +502,7 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)
-                .widgetSegment(GlanceTheme.colors.widgetBackground, 8.dp, R.drawable.widget_segment_top)
+                .widgetSegment(GlanceTheme.colors.widgetBackground, 8.dp)
                 .padding(16.dp),
         ) {
             WidgetCover(art.lead, cover, "lead", bitmaps, ui.title, ui.entity, GlanceModifier.clickable(ui.openAction(context)))
@@ -517,7 +517,7 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
             Spacer(modifier = GlanceModifier.height(2.dp))
             Column(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight()
-                    .widgetSegment(GlanceTheme.colors.secondaryContainer, 8.dp, R.drawable.widget_segment_bottom)
+                    .widgetSegment(GlanceTheme.colors.secondaryContainer, 8.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

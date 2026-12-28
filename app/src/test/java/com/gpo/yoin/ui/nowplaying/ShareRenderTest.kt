@@ -143,7 +143,6 @@ class ShareRenderTest(
                                 windowHeight = 860.dp,
                                 navBottom = 0.dp,
                                 title = "",
-                                canSave = true,
                                 saveStatus = SaveStatus.Idle,
                                 sharing = false,
                                 onTab = {},

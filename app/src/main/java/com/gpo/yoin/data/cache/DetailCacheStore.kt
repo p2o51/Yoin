@@ -316,8 +316,7 @@ class DetailCacheStore(
         try {
             var total = dao.totalBytes()
             if (total <= maxBytes) return total
-            // SQLite (minSdk 26) has no guaranteed window functions, so accumulate
-            // victims in Kotlin and delete them in batched SQL statements per (profileId, kind).
+            // Accumulate victims in Kotlin and delete them in batched SQL statements per (profileId, kind).
             val victims = mutableListOf<DetailCacheSize>()
             for (row in dao.sizesOldestFirst()) {
                 if (total <= trimTargetBytes) break

@@ -277,32 +277,23 @@ internal object SpotifyAppRemoteCompat {
     @Suppress("DEPRECATION")
     private fun PackageManager.signingFingerprints(packageName: String): Set<String> =
         runCatching {
-            val packageInfo = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> getPackageInfo(
+            val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                getPackageInfo(
                     packageName,
                     PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
                 )
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> getPackageInfo(
-                    packageName,
-                    PackageManager.GET_SIGNING_CERTIFICATES,
-                )
-                else -> getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            } else {
+                getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
             }
-            val signatures = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
-                    val signingInfo = packageInfo.signingInfo ?: return@runCatching emptySet()
-                    val currentSigners = signingInfo.apkContentsSigners?.toList().orEmpty()
-                    val historicalSigners = if (signingInfo.hasMultipleSigners()) {
-                        emptyList()
-                    } else {
-                        signingInfo.signingCertificateHistory?.toList().orEmpty()
-                    }
-                    currentSigners + historicalSigners
-                }
-                else -> packageInfo.signatures?.toList().orEmpty()
+            val signingInfo = packageInfo.signingInfo ?: return@runCatching emptySet()
+            val currentSigners = signingInfo.apkContentsSigners?.toList().orEmpty()
+            val historicalSigners = if (signingInfo.hasMultipleSigners()) {
+                emptyList()
+            } else {
+                signingInfo.signingCertificateHistory?.toList().orEmpty()
             }
 
-            signatures
+            (currentSigners + historicalSigners)
                 .map { it.sha256Fingerprint() }
                 .toSet()
         }.getOrElse { error ->

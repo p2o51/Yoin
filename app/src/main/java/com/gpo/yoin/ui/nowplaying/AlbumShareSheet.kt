@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.nowplaying
 
-import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -123,7 +122,6 @@ internal fun AlbumShareSheet(
     // One layer per shown image: while one gives way to the next both draw, and neither may overwrite the other's recording.
     val layers = remember { mutableMapOf<Pair<AlbumShareTab, LyricsShareFormat>, GraphicsLayer>() }
     val couldntShare = stringResource(R.string.np_share_failed)
-    val canSave = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
     val windowWidth = with(density) { window.width.toDp() }
@@ -131,8 +129,6 @@ internal fun AlbumShareSheet(
     val wide = windowWidth >= WideSheetMinWidth && windowHeight >= WideSheetMinHeight
 
     val save: () -> Unit = save@{
-        // Save is only offered from Android 10 (MediaStore without a permission).
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@save
         if (saveStatus == SaveStatus.Saving || saveStatus == SaveStatus.Saved) return@save
         val layer = layers[tab to format] ?: return@save
         saveStatus = SaveStatus.Saving
@@ -177,7 +173,6 @@ internal fun AlbumShareSheet(
             windowHeight = windowHeight,
             navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             title = stringResource(R.string.np_share_sheet_title),
-            canSave = canSave,
             saveStatus = saveStatus,
             sharing = sharing,
             onTab = { picked ->
@@ -220,7 +215,6 @@ internal fun AlbumShareSheetBody(
     windowHeight: Dp,
     navBottom: Dp,
     title: String,
-    canSave: Boolean,
     saveStatus: SaveStatus,
     sharing: Boolean,
     onTab: (AlbumShareTab) -> Unit,
@@ -253,7 +247,7 @@ internal fun AlbumShareSheetBody(
             ShareToneSwatches(role = tab.role, selected = tone, onSelect = onTone)
         },
         actions = {
-            ShareActions(canSave = canSave, saveStatus = saveStatus, sharing = sharing, onSave = onSave, onShare = onShare)
+            ShareActions(saveStatus = saveStatus, sharing = sharing, onSave = onSave, onShare = onShare)
         },
     )
 }

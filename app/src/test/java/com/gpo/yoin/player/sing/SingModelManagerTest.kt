@@ -20,20 +20,20 @@ class SingModelManagerTest {
 
     @Test
     fun `baseline identifies Tensor G6 and G5 TPU targets before download`() {
-        val g6 = SingModelOverview.baseline("Google", "Tensor G6", npuAllowed = true, bundledInApk = false)
+        val g6 = SingModelOverview.baseline("Google", "Tensor G6", bundledInApk = false)
         assertTrue(g6.isTensorTpu)
         assertEquals(TensorGeneration.G6, g6.tensorGeneration)
         assertEquals("Tensor G6 AOT", g6.expectedBuildName)
         assertEquals(SingModelOverview.GROUP_TENSOR_G6, g6.expectedPackGroup)
         assertTrue(g6.distributionLine().contains("Google_Tensor_G6"))
 
-        val g5 = SingModelOverview.baseline("Google", "Tensor G5", npuAllowed = true, bundledInApk = false)
+        val g5 = SingModelOverview.baseline("Google", "Tensor G5", bundledInApk = false)
         assertTrue(g5.isTensorTpu)
         assertEquals(TensorGeneration.G5, g5.tensorGeneration)
         assertEquals("Tensor G5 AOT", g5.expectedBuildName)
         assertEquals(SingModelOverview.GROUP_TENSOR_G5, g5.expectedPackGroup)
 
-        val generic = SingModelOverview.baseline("Qualcomm", "SM8750", npuAllowed = true, bundledInApk = false)
+        val generic = SingModelOverview.baseline("Qualcomm", "SM8750", bundledInApk = false)
         assertFalse(generic.isTensorTpu)
         assertEquals(null, generic.tensorGeneration)
         assertEquals(null, generic.optimizedForTarget)
@@ -102,7 +102,6 @@ class SingModelManagerTest {
             scope = backgroundScope,
             socManufacturer = "Google",
             socModel = "Tensor G6",
-            npuAllowed = true,
             bundledInApk = false,
             ioDispatcher = dispatcher,
             onModelStorageChanged = { invalidated += 1 },
@@ -143,7 +142,6 @@ class SingModelManagerTest {
             scope = backgroundScope,
             socManufacturer = "Google",
             socModel = "GS201",
-            npuAllowed = true,
             bundledInApk = false,
             ioDispatcher = dispatcher,
         )

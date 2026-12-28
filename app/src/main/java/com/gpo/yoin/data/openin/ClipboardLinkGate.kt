@@ -7,7 +7,7 @@ import java.security.MessageDigest
  * shows Android's "Yoin pasted from your clipboard" notice (docs/open-in-yoin.md).
  *
  * [timestampMs]: when the clip was set (`ClipDescription.getTimestamp`). [urlConfidence]: the system's
- * confidence that the clip holds a URL (API 31+ `getConfidenceScore(TextClassifier.TYPE_URL)`), null when it
+ * confidence that the clip holds a URL (`getConfidenceScore(TextClassifier.TYPE_URL)`), null when it
  * hasn't classified the clip (yet) or can't. [sensitive]: the copying app marked it sensitive (a password).
  */
 data class ClipDescriptionFacts(

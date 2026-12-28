@@ -5,7 +5,6 @@ import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinRetrySymbol
 import android.content.Context
 import android.content.res.Resources
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -367,7 +366,6 @@ internal fun ShareSheet(
     // One layer per shown image: while one gives way to the next both draw, and neither may overwrite the other's recording.
     val layers = remember { mutableMapOf<Pair<ShareLayout, LyricsShareFormat>, GraphicsLayer>() }
     val couldntShare = stringResource(R.string.np_share_failed)
-    val canSave = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
     val windowWidth = with(density) { window.width.toDp() }
@@ -406,8 +404,6 @@ internal fun ShareSheet(
     }
     val keep: () -> Unit = { if (tab == ShareTab.Lyrics) onKept() }
     val save: () -> Unit = save@{
-        // Save is only offered from Android 10 (MediaStore without a permission).
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@save
         if (saveStatus == SaveStatus.Saving || saveStatus == SaveStatus.Saved) return@save
         val layer = layers[layout to format] ?: return@save
         saveStatus = SaveStatus.Saving
@@ -460,7 +456,6 @@ internal fun ShareSheet(
             windowHeight = windowHeight,
             navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
             title = title,
-            canSave = canSave,
             saveStatus = saveStatus,
             sharing = sharing,
             onTab = pickTab,
@@ -487,7 +482,6 @@ internal fun ShareSheetBody(
     windowHeight: Dp,
     navBottom: Dp,
     title: String,
-    canSave: Boolean,
     saveStatus: SaveStatus,
     sharing: Boolean,
     onTab: (ShareTab) -> Unit,
@@ -532,7 +526,6 @@ internal fun ShareSheetBody(
     }
     val actions: @Composable () -> Unit = {
         ShareActions(
-            canSave = canSave,
             saveStatus = saveStatus,
             sharing = sharing,
             onSave = onSave,
@@ -1033,25 +1026,22 @@ private fun Modifier.thumbnail(width: Dp, height: Dp, story: Boolean, onCardHeig
  */
 @Composable
 internal fun ShareActions(
-    canSave: Boolean,
     saveStatus: SaveStatus,
     sharing: Boolean,
     onSave: () -> Unit,
     onShare: () -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (canSave) {
-            val saving = saveStatus == SaveStatus.Saving
-            YoinFilledTonalButton(
-                onClick = onSave,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp)
-                    .semantics { if (saving) disabled() }
-                    .handPointer(enabled = !saving),
-            ) {
-                SaveLabel(saveStatus)
-            }
+        val saving = saveStatus == SaveStatus.Saving
+        YoinFilledTonalButton(
+            onClick = onSave,
+            modifier = Modifier
+                .weight(1f)
+                .height(56.dp)
+                .semantics { if (saving) disabled() }
+                .handPointer(enabled = !saving),
+        ) {
+            SaveLabel(saveStatus)
         }
         YoinButton(
             onClick = onShare,
@@ -1201,7 +1191,6 @@ private fun ShareSheetPreviewFrame(tab: ShareTab, layout: ShareLayout, wide: Boo
                         windowHeight = windowHeight,
                         navBottom = 0.dp,
                         title = "",
-                        canSave = true,
                         saveStatus = SaveStatus.Idle,
                         sharing = false,
                         onTab = {},

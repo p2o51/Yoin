@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.home
 
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -34,8 +35,7 @@ private fun Context.canShowTwoColumnHome(): Boolean {
     }.getOrElse {
         resources.configuration.screenWidthDp.toFloat() to resources.configuration.screenHeightDp.toFloat()
     }
-    // PackageManager.FEATURE_SENSOR_HINGE_ANGLE (API 30), by name: the constant is newer than minSdk.
-    val foldable = packageManager.hasSystemFeature("android.hardware.sensor.hinge_angle")
+    val foldable = packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
     return deviceCanShowTwoColumnHome(widthDp, heightDp, foldable)
 }
 

@@ -461,7 +461,6 @@ private fun DrawScope.glyph(b: GrooveBeat, at: Offset, color: Color, filled: Boo
 
 /** API level, vibrator presence and primitive support: which haptic route this device takes. */
 private fun deviceHaptics(context: Context): String {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "API ${Build.VERSION.SDK_INT} · View fallback"
     val v = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
     val has = v?.hasVibrator() == true
     val all = v != null && v.areAllPrimitivesSupported(

@@ -292,7 +292,7 @@ private fun KeyCap(text: String) {
  * the system takes every press in the caption (its buttons, or a drag of the window) unless the app
  * asks for that spot with a system gesture exclusion rect (developer.android.com, "Support desktop
  * windowing", Customizable header insets). Only the keys ask, so the empty stretches of the row still
- * drag the window. A no-op before Android 10 and where there is no caption.
+ * drag the window. A no-op where there is no caption.
  */
 internal fun Modifier.captionInteractive(): Modifier = systemGestureExclusion()
 

@@ -1,7 +1,6 @@
 package com.gpo.yoin.player.sing
 
 import android.content.Context
-import android.os.Build
 import com.gpo.yoin.BuildConfig
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -182,11 +181,10 @@ data class SingModelOverview(
         fun baseline(
             socManufacturer: String?,
             socModel: String?,
-            npuAllowed: Boolean,
             bundledInApk: Boolean,
             lastRun: SingBackendRun? = null,
         ): SingModelOverview {
-            val expectedSha = SingLiteRtPlan.expectedSha256(socManufacturer, socModel, npuAllowed)
+            val expectedSha = SingLiteRtPlan.expectedSha256(socManufacturer, socModel)
             val trusted = expectedSha?.let { SingLiteRtPlan.TRUSTED[it] }
             val buildName = trusted?.name ?: "fp16"
             val (group, estBytes) = when {
@@ -228,7 +226,6 @@ class SingModelManager(
     private val scope: CoroutineScope,
     private val socManufacturer: String? = LiteRtSingBackend.socManufacturer(),
     private val socModel: String? = LiteRtSingBackend.socModel(),
-    private val npuAllowed: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
     private val bundledInApk: Boolean = BuildConfig.SING_BUNDLED_MODELS,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val onModelStorageChanged: () -> Unit = {},
@@ -237,7 +234,6 @@ class SingModelManager(
         SingModelOverview.baseline(
             socManufacturer = socManufacturer,
             socModel = socModel,
-            npuAllowed = npuAllowed,
             bundledInApk = bundledInApk,
             lastRun = report?.last?.value,
         ),

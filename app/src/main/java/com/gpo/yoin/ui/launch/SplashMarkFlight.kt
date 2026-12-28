@@ -12,7 +12,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
@@ -77,19 +76,17 @@ internal object SplashMarkFlight {
      * then a wipe uncovers the app), which no splash the app draws can hide. With one, the system keeps
      * its splash up until the app has built a copy of it, and hands that over ([exit]).
      *
-     * API 31+: from its first frame the app also draws the splash itself underneath
+     * From its first frame the app also draws the splash itself underneath
      * ([SplashStandInView]), for the frame the system sometimes drops its window before the copy shows.
      */
     fun install(activity: Activity, splash: SplashScreen) {
         exitSeen = false
         removeStandIn()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (activity.window.decorView as? ViewGroup)?.let { decor ->
-                val view = SplashStandInView(activity)
-                val fill = ViewGroup.LayoutParams.MATCH_PARENT
-                decor.addView(view, ViewGroup.LayoutParams(fill, fill))
-                standIn = WeakReference(view)
-            }
+        (activity.window.decorView as? ViewGroup)?.let { decor ->
+            val view = SplashStandInView(activity)
+            val fill = ViewGroup.LayoutParams.MATCH_PARENT
+            decor.addView(view, ViewGroup.LayoutParams(fill, fill))
+            standIn = WeakReference(view)
         }
         splash.setOnExitAnimationListener { provider -> exit(activity, provider) }
     }
@@ -284,13 +281,13 @@ internal object SplashMarkFlight {
         icon.getLocationInWindow(loc)
         val drawn = (icon as? ImageView)?.drawable
         if (drawn != null && drawn.bounds.width() > 0) {
-            // An image view (the compat splash before API 31): exactly where it draws the icon.
+            // An image view: exactly where it draws the icon.
             val bounds = RectF(drawn.bounds)
             icon.imageMatrix.mapRect(bounds)
             bounds.offset(loc[0] + icon.paddingLeft.toFloat(), loc[1] + icon.paddingTop.toFloat())
             return RectF().also { markBoxIn(bounds.left, bounds.top, minOf(bounds.width(), bounds.height()), it) }
         }
-        // The system's own (API 31+, a surface): the view is the icon's visible circle, and the icon is drawn
+        // The system's own (a surface): the view is the icon's visible circle, and the icon is drawn
         // half as big again around it, as an adaptive icon's safe zone (288dp around a 192dp circle).
         val w = icon.width * icon.scaleX
         val h = icon.height * icon.scaleY
@@ -388,8 +385,8 @@ internal class SplashMarkFlightView(
 }
 
 /**
- * The splash's mark as the system draws it, standing in under the system splash from the first frame
- * (API 31+): when the system hands its splash over to the app, it sometimes takes its own window away a
+ * The splash's mark as the system draws it, standing in under the system splash from the first
+ * frame: when the system hands its splash over to the app, it sometimes takes its own window away a
  * frame before the app's copy has drawn, and for that frame the app's window showed — Home's header on a
  * bare page, a flash. With this beneath, that frame looks like the splash it sits between. Gone once the
  * copy is up ([SplashMarkFlight]).

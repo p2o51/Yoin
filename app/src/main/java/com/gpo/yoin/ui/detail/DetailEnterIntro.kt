@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.detail
 
-import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
@@ -289,8 +288,8 @@ internal suspend fun coordinateDetailEnter(
 internal suspend fun awaitNextFrameCommit(view: View): Boolean =
     withTimeoutOrNull(FRAME_COMMIT_TIMEOUT_MS) {
         if (!view.isAttachedToWindow) return@withTimeoutOrNull false
-        if (Build.VERSION.SDK_INT < 29 || !view.isHardwareAccelerated) {
-            // API 29 introduced frame-commit callbacks. A pre-29/software
+        if (!view.isHardwareAccelerated) {
+            // Frame-commit callbacks need hardware rendering. A software
             // window has no stronger public primitive; a posted draw is the
             // bounded best effort and still never releases on detach.
             suspendCancellableCoroutine { continuation ->

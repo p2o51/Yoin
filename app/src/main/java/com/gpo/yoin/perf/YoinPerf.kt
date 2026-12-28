@@ -1,6 +1,5 @@
 package com.gpo.yoin.perf
 
-import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.os.Trace
@@ -47,15 +46,15 @@ object YoinPerf {
     }
 
     /**
-     * Starts a timed span; null when disabled. The Trace side is an async slice
-     * (API 29+): spans cross suspension points and threads, which a
+     * Starts a timed span; null when disabled. The Trace side is an async
+     * slice: spans cross suspension points and threads, which a
      * begin/endSection pair cannot.
      */
     fun begin(event: String): Span? {
         if (!enabled) return null
         return runCatching {
             val span = Span(event, cookies.incrementAndGet(), SystemClock.elapsedRealtime())
-            if (Build.VERSION.SDK_INT >= 29) Trace.beginAsyncSection(event.take(MAX_SECTION_NAME), span.cookie)
+            Trace.beginAsyncSection(event.take(MAX_SECTION_NAME), span.cookie)
             span
         }.getOrNull()
     }
@@ -65,7 +64,7 @@ object YoinPerf {
         if (span == null) return
         runCatching {
             val t = SystemClock.elapsedRealtime()
-            if (Build.VERSION.SDK_INT >= 29) Trace.endAsyncSection(span.event.take(MAX_SECTION_NAME), span.cookie)
+            Trace.endAsyncSection(span.event.take(MAX_SECTION_NAME), span.cookie)
             sink(format(span.event, arrayOf(*kv, "ms" to t - span.startMs), t))
         }
     }

@@ -4,7 +4,6 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.view.Display
 import android.view.RoundedCorner
 import androidx.compose.runtime.Composable
@@ -29,7 +28,7 @@ object ScreenCorners {
     private const val PREFS_NAME = "yoin_ui_preferences"
     const val KEY_RADIUS = "screen_corner_radius_dp"
 
-    /** No display report (pre-31, or a display without rounded corners): the old stand-in. */
+    /** No display report (a display without rounded corners): the old stand-in. */
     val Fallback: Dp = 28.dp
 
     /** The slider's range. */
@@ -103,7 +102,6 @@ object ScreenCorners {
     }
 
     private fun deviceCornerDp(context: Context): Float? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         val display = context.getSystemService(DisplayManager::class.java)
             ?.getDisplay(Display.DEFAULT_DISPLAY)
             ?: return null

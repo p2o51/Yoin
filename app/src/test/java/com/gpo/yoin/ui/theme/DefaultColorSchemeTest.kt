@@ -15,9 +15,4 @@ class DefaultColorSchemeTest {
     fun should_startFromYoinViolet_when_wallpaperIsGrey() {
         assertEquals(YoinSeedArgb, pickDefaultSeed(0xFF777779.toInt()))
     }
-
-    @Test
-    fun should_startFromYoinViolet_when_thereIsNoSystemSeed() {
-        assertEquals(YoinSeedArgb, pickDefaultSeed(null))
-    }
 }

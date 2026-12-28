@@ -8,10 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -843,10 +841,9 @@ internal suspend fun shareImageFile(context: Context, image: ImageBitmap, captio
 
 /**
  * Saves [image] as a PNG in Pictures/Yoin through MediaStore — the app's own
- * contribution, so no storage permission (API 29+; below that the Save action
- * isn't offered). False when anything fails; a half-written entry is removed.
+ * contribution, so no storage permission. False when anything fails; a half-written
+ * entry is removed.
  */
-@RequiresApi(Build.VERSION_CODES.Q)
 internal suspend fun saveImageToGallery(context: Context, image: ImageBitmap, displayName: String): Boolean = try {
     withContext(Dispatchers.IO) {
         val resolver = context.contentResolver

@@ -55,7 +55,7 @@ class ClipboardLinkGateTest {
         assertFalse(ClipboardLinkGate.shouldRead(facts(url = 0f), true, null))
         assertFalse(ClipboardLinkGate.shouldRead(facts(url = 0.2f), true, null))
         assertTrue(ClipboardLinkGate.shouldRead(facts(url = 0.97f), true, null))
-        // Not classified (yet), or before API 31: the MIME type decides.
+        // Not classified (yet): the MIME type decides.
         assertTrue(ClipboardLinkGate.shouldRead(facts(url = null), true, null))
     }
 

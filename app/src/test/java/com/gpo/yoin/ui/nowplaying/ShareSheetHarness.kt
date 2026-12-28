@@ -52,7 +52,6 @@ internal class ShareSheetHarness(
                     windowHeight = 915.dp,
                     navBottom = 0.dp,
                     title = "",
-                    canSave = true,
                     saveStatus = status,
                     sharing = false,
                     onTab = {},

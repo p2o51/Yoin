@@ -30,8 +30,8 @@ class SingLiteRtPlanTest {
 
     private val catalog = SingLiteRtPlan.parse(meta)
 
-    private fun plan(maker: String?, model: String?, npu: Boolean = true) =
-        SingLiteRtPlan.plan(catalog, maker, model, npu).map { it.model.file to it.accelerator }
+    private fun plan(maker: String?, model: String?) =
+        SingLiteRtPlan.plan(catalog, maker, model).map { it.model.file to it.accelerator }
 
     @Test
     fun should_tryTensorG6Npu_then_fp16GpuAndCpu_when_socIsTensorG6() {
@@ -55,13 +55,8 @@ class SingLiteRtPlanTest {
     fun should_useGenericBuild_when_otherSocOrUnknown() {
         assertEquals(listOf(fp16 to GPU, fp16 to CPU), plan("Qualcomm", "SM8750"))
         assertEquals(listOf(fp16 to GPU, fp16 to CPU), plan("Mediatek", "Tensor G5")) // maker must match too
-        // Before API 31 there is no Build.SOC_*.
-        assertEquals(listOf(fp16 to GPU, fp16 to CPU), plan(null, null, npu = false))
-    }
-
-    @Test
-    fun should_skipNpu_when_npuNotAllowed() {
-        assertEquals(listOf(fp16 to GPU, fp16 to CPU), plan("Google", "Tensor G5", npu = false))
+        // A device that names no SoC.
+        assertEquals(listOf(fp16 to GPU, fp16 to CPU), plan(null, null))
     }
 
     @Test
@@ -77,8 +72,8 @@ class SingLiteRtPlanTest {
     @Test
     fun should_dropBuild_when_shaNotTrusted() {
         val tampered = catalog.copy(models = catalog.models.map { if (it.file == fp16) it.copy(sha256 = "0".repeat(64)) else it })
-        assertEquals(listOf(g5 to NPU), SingLiteRtPlan.plan(tampered, "Google", "Tensor G5", true).map { it.model.file to it.accelerator })
-        assertTrue(SingLiteRtPlan.plan(tampered, "Qualcomm", "SM8750", true).isEmpty())
+        assertEquals(listOf(g5 to NPU), SingLiteRtPlan.plan(tampered, "Google", "Tensor G5").map { it.model.file to it.accelerator })
+        assertTrue(SingLiteRtPlan.plan(tampered, "Qualcomm", "SM8750").isEmpty())
     }
 
     @Test
@@ -95,10 +90,10 @@ class SingLiteRtPlanTest {
         )
         assertEquals(
             listOf(g5 to NPU, fp16 to GPU, fp16 to CPU),
-            SingLiteRtPlan.plan(wrong, "Google", "Tensor G5", true).map { it.model.file to it.accelerator },
+            SingLiteRtPlan.plan(wrong, "Google", "Tensor G5").map { it.model.file to it.accelerator },
         )
         val int16 = catalog.copy(models = catalog.models.map { if (it.file == fp16) it.copy(precision = "int16x8") else it })
-        assertTrue(SingLiteRtPlan.plan(int16, "Qualcomm", "SM8750", true).isEmpty())
+        assertTrue(SingLiteRtPlan.plan(int16, "Qualcomm", "SM8750").isEmpty())
     }
 
     @Test
