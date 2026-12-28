@@ -303,13 +303,17 @@ struct HomeGridHandleView: View {
     }
 }
 
-/// The ⌟: down the right edge, round the corner, along the bottom.
+/// The ⌟: down the right edge, round the corner, along the bottom. Its corner is the plate's, as far in as the
+/// handle sits (Android HomeRowsGlyph).
 struct HomeCornerGlyph: Shape {
+    /// From the plate's edges to the glyph's.
+    private static let inset: CGFloat = 8
+
     func path(in r: CGRect) -> Path {
         var p = Path()
+        let radius = min(HomeListMorph.plateRadius - Self.inset, r.width, r.height)
         p.move(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - 5))
-        p.addQuadCurve(to: CGPoint(x: r.maxX - 5, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY), radius: radius)
         p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
         return p
     }
@@ -325,7 +329,7 @@ struct HomeSpanOutline: View {
     var body: some View {
         let half = resize.spanTarget != .full
         let w = half ? place.halfWidth : place.fullWidth
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
+        RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
             .strokeBorder(scheme.primary, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
             .opacity(resize.spanDragging ? 1 : 0.5)
             .frame(width: w)

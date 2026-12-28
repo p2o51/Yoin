@@ -414,6 +414,7 @@ struct MemoryBubbleOverlay: View {
         let fill = bubble.say.map { scheme.surfaceContainerHigh.mix(with: BackdropColors($0.album.palette).base, by: 0.30, in: .perceptual) }
             ?? scheme.surfaceContainerHigh
         let fly = bubble.flyAway
+        let inset = BubbleMetrics.lineInset(tip: bubble.sayTip != nil)
         let markHalf = BubbleMetrics.markSize / 2
         let markAt = CGPoint(x: lerpf(g.markStart.x, g.markEnd.x, s) - (1 - bubble.markIn) * BubbleMetrics.markSqueeze,
                              y: lerpf(g.markStart.y, g.markEnd.y, s))
@@ -427,10 +428,10 @@ struct MemoryBubbleOverlay: View {
             }
             .frame(width: size.width, height: size.height)
             BubbleLine(latest: bubble.say, tip: bubble.sayTip, notesOnly: bubble.saidNotesOnly, scheme: scheme,
-                       room: max(0, g.body.width - BubbleMetrics.coverInset - BubbleMetrics.trail))
-                .frame(width: max(0, g.body.width - BubbleMetrics.coverInset - BubbleMetrics.trail), alignment: .leading)
+                       room: max(0, g.body.width - inset - BubbleMetrics.trail))
+                .frame(width: max(0, g.body.width - inset - BubbleMetrics.trail), alignment: .leading)
                 .frame(height: g.body.height)
-                .offset(x: g.body.minX + BubbleMetrics.coverInset, y: g.body.minY)
+                .offset(x: g.body.minX + inset, y: g.body.minY)
                 .opacity(Double(smoothstep(0.55, 0.95, s)))
                 // Never past the body's right end as it unrolls.
                 .mask(alignment: .topLeading) {

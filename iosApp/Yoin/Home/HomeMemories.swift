@@ -190,7 +190,10 @@ enum BubbleMetrics {
     /// Fully round ends (owner 10-09, option B).
     static let corner: CGFloat = 30
     static let coverSize: CGFloat = 40
-    static let coverInset: CGFloat = 15
+    /// Where the line starts. A tip's round tile is as far from the end as from the top and bottom, so the two
+    /// curves share a centre (YOI-181); a memory's square cover sits further in, or its corners would crowd the
+    /// round end.
+    static func lineInset(tip: Bool) -> CGFloat { tip ? (bodyHeight - coverSize) / 2 : 15 }
     static let coverTitleGap: CGFloat = 12
     /// The title stops clear of the mark on the corner.
     static let trail: CGFloat = 48
