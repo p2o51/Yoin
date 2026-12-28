@@ -39,6 +39,11 @@ enum class PlexTrust {
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 class PlexClients(private val identity: PlexIdentity, reach: PlexReach) {
     private val engine = Darwin.create {
+        // Nothing on disk: the system's cache would keep each request with its token, and a sign-in's answer.
+        configureSession {
+            setURLCache(null)
+            setHTTPCookieStorage(null)
+        }
         configureRequest { reach.prepare(this) }
         handleChallenge { _, task, challenge, answer ->
             val trust = challenge.protectionSpace.serverTrust
