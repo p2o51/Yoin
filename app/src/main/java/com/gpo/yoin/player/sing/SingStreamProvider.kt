@@ -127,9 +127,10 @@ sealed interface SingSource {
     /**
      * The on-device engine's vocal stem, filling while the song plays (complete on a cache hit). Ready
      * means V covers the next few seconds from the playhead; no stream is swapped — the mixer takes V
-     * out of the original ([SingMixerAudioProcessor], live mode).
+     * out of the original ([SingMixerAudioProcessor], live mode). [reencoded]: the player may hear another
+     * encode of the song than the one [track] was made from.
      */
-    data class Live(val track: SingVocalTrack) : SingSource {
+    data class Live(val track: SingVocalTrack, val reencoded: Boolean = false) : SingSource {
         override val channelMap: IntArray get() = SingMixControl.IDENTITY
     }
 

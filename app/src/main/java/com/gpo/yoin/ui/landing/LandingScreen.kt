@@ -547,6 +547,7 @@ private fun LandingScene(
         LandingStep.Pick -> PickScene(picked = state.picked, onToggle = onToggleService)
         LandingStep.About -> AboutScene(picked = state.picked)
         LandingStep.Subsonic -> SubsonicConnectScene(container, SetupService.Subsonic in state.connected, reactions)
+        LandingStep.Plex -> PlexConnectScene(container, SetupService.Plex in state.connected, reactions)
         LandingStep.Spotoolfy -> SpotoolfyScene(container, spotoolfy, onPickFile = onPickSpotoolfyFile)
         LandingStep.Spotify -> SpotifyConnectScene(
             container = container,
@@ -606,6 +607,7 @@ private fun bubbleLines(step: LandingStep, noAccounts: Boolean): Pair<Int, Int?>
     LandingStep.Pick -> R.string.landing_pick_title to null
     LandingStep.About -> R.string.landing_about_title to null
     LandingStep.Subsonic -> R.string.landing_subsonic_title to null
+    LandingStep.Plex -> R.string.landing_plex_title to null
     LandingStep.Spotoolfy -> R.string.landing_spotoolfy_title to null
     LandingStep.Spotify -> R.string.landing_spotify_title to R.string.landing_spotify_body
     LandingStep.AppleMusic -> R.string.landing_apple_title to R.string.landing_apple_body

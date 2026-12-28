@@ -116,15 +116,16 @@ data class SpineSourceFacts(
     val path: String? = null,
 )
 
-/** The spine's Subsonic facts for [this] track; null for every other provider. */
+/** What the server says of [this] track's file, on Subsonic and Plex; null for every other provider. */
 internal fun Track.spineSourceFacts(): SpineSourceFacts? {
-    if (id.provider != MediaId.PROVIDER_SUBSONIC) return null
+    if (id.provider != MediaId.PROVIDER_SUBSONIC && id.provider != MediaId.PROVIDER_PLEX) return null
     return SpineSourceFacts(
         format = audioFormat?.codec?.let(::codecLabel),
         bitRateKbps = audioFormat?.bitRateKbps,
         samplingRateHz = audioFormat?.sampleRateHz,
         bitDepth = audioFormat?.bitDepth,
-        serverRating = userRating?.takeIf { it in 1..5 },
+        // Plex keeps the score itself, finer than these stars: Yoin's own rating says it.
+        serverRating = userRating?.takeIf { it in 1..5 && id.provider == MediaId.PROVIDER_SUBSONIC },
         genre = genre?.takeIf { it.isNotBlank() },
         year = year?.takeIf { it > 0 },
         trackNumber = trackNumber?.takeIf { it > 0 },

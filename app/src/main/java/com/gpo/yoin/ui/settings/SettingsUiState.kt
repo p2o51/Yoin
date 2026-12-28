@@ -38,6 +38,8 @@ data class ProfileCard(
     val avatarShape: Int = 0,
     /** The account's picture on its service (Spotify profile photo), when known. */
     val photoUrl: String? = null,
+    /** A Plex account's music library: said only where another account is on the same server ([tellingLibrariesApart]). */
+    val library: String? = null,
     /**
      * When non-null, this profile is configured but can't currently be used
      * (e.g. Spotify profile without a Client ID). UI renders it desaturated

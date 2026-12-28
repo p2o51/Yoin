@@ -11,6 +11,7 @@ import com.gpo.yoin.data.profile.ProviderKind
  */
 enum class SetupService(val key: String) {
     Subsonic("subsonic"),
+    Plex("plex"),
     Spotify("spotify"),
     AppleMusic("applemusic"),
     ;
@@ -20,6 +21,7 @@ enum class SetupService(val key: String) {
 
         fun forProvider(provider: ProviderKind): SetupService? = when (provider) {
             ProviderKind.SUBSONIC -> Subsonic
+            ProviderKind.PLEX -> Plex
             ProviderKind.SPOTIFY -> Spotify
             ProviderKind.APPLE_MUSIC -> AppleMusic
             ProviderKind.LOCAL -> null

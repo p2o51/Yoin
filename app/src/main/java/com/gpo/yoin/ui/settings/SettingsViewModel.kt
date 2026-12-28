@@ -174,7 +174,7 @@ class SettingsViewModel internal constructor(
                     spotifyStatus = spotifyStatus,
                     avatarShape = avatarShapes[it.id] ?: 0,
                 ).copy(photoUrl = avatarUrls[it.id])
-            },
+            }.tellingLibrariesApart(),
             activeProfileId = resolvedActiveId,
             canAddProfile = profiles.size < ProfileManager.MAX_PROFILES,
             cacheSizeBytes = cacheSize,

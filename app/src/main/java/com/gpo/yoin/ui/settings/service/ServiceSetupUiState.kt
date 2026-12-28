@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings.service
 
+import com.gpo.yoin.data.source.plex.PlexSignIn
 import com.gpo.yoin.ui.common.UiText
 
 data class ServiceSetupUiState(
@@ -12,6 +13,7 @@ data class ServiceSetupUiState(
     val canAddProfile: Boolean = true,
     val subsonic: SubsonicFormState = SubsonicFormState(),
     val spotify: SpotifySetupState = SpotifySetupState(),
+    val plex: PlexSetupState = PlexSetupState(),
 )
 
 /** How an account presents itself: the card title, where it lives, its avatar shape. */
@@ -21,6 +23,12 @@ data class AccountFace(
     val avatarShape: Int = 0,
     /** The account's picture on its service (Spotify profile photo), when known. */
     val photoUrl: String? = null,
+)
+
+data class PlexSetupState(
+    val step: PlexSignIn.State = PlexSignIn.State.Idle,
+    /** The stored sign-in is over or can't be read. */
+    val needsReconnect: Boolean = false,
 )
 
 data class SubsonicFormState(
@@ -57,6 +65,11 @@ data class SpotifySetupState(
 
 sealed interface ServiceSetupEvent {
     data class LaunchSpotifyOAuth(val targetProfileId: String?) : ServiceSetupEvent
+    /** Show Plex's sign-in page. */
+    data class OpenPlexPage(val url: String) : ServiceSetupEvent
+
+    /** Signed in there: bring this page back in front of it. */
+    data object PlexPageDone : ServiceSetupEvent
     data class ShowError(val message: UiText) : ServiceSetupEvent
     data class Done(val activateProfileId: String?) : ServiceSetupEvent
 }

@@ -221,7 +221,7 @@
     <string name="home_tip_memories_all_accounts_title">Memories across accounts</string>
     <string name="home_tip_memories_all_accounts">Memories includes all your accounts, and switches to that account first when you play or go to the album</string>
     <string name="home_tip_spotify_speakers_title">Connect more speakers</string>
-    <string name="home_tip_spotify_speakers">Tap More devices… in Now Playing &gt; Devices to switch Spotify to Sonos, PS5, and more; recently used speakers stay in the list</string>
+    <string name="home_tip_spotify_speakers">Tap More devices… in Now Playing › Devices to switch Spotify to Sonos, PS5, and more; recently used speakers stay in the list</string>
     <string name="home_tip_account_quick_switch_title">Switch accounts</string>
     <string name="home_tip_account_quick_switch">Long-press the avatar and slide to switch accounts</string>
     <string name="home_tip_mini_player_menu_title">Mini player options</string>
@@ -231,8 +231,8 @@
     <string name="home_tip_downloads_title">Offline downloads</string>
     <string name="home_tip_downloads">Subsonic accounts can download from song, album, or playlist menus; manage in Settings › Accounts › your active account › Storage › Downloads</string>
     <string name="home_tip_edit_home_title">Rearrange Home</string>
-    <string name="home_tip_edit_home">While editing Home, pinch to collapse into a list, long-press to drag, or drop beside a section on large screens.</string>
-    <string name="home_tip_edit_home_one_column">While editing Home, pinch to collapse into a list or long-press to drag.</string>
+    <string name="home_tip_edit_home">While editing Home, pinch to collapse into a list, long-press to drag, or drop beside a section on large screens</string>
+    <string name="home_tip_edit_home_one_column">While editing Home, pinch to collapse into a list or long-press to drag</string>
     <string name="home_tip_pull_memories_title">Memories</string>
     <string name="home_tip_pull_memories">Pull down on Home to open Memories</string>
     <string name="home_tip_song_menu_title">Song quick actions</string>
@@ -302,7 +302,7 @@
     <string name="home_tip_spotify_elsewhere_title">Switch to Spotify</string>
     <string name="home_tip_spotify_elsewhere">While in another account, if Spotify is playing or paused on a song, tap the pill at the top of Home to switch to that Spotify account</string>
     <string name="home_tip_ai_services_title">Online AI</string>
-    <string name="home_tip_ai_services">Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings &gt; Smart assist &gt; Online AI, switch between Good and Best, or tap Try a song to test it out</string>
+    <string name="home_tip_ai_services">Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings › Smart assist › Online AI, switch between Good and Best, or tap Try a song to test it out</string>
     <!-- 2026-12-04: the Inbox (copy: Rebecca). -->
     <string name="home_tip_inbox_title">Inbox</string>
     <string name="home_tip_inbox">Tap Inbox at the top of Library to save songs and albums for later — tap one to play or see which accounts have it, swipe left to add to Library, or swipe right to archive</string>

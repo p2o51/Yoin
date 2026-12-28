@@ -51,7 +51,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinTheme
 
 // Who an account is, at a glance. The service is its colour (Spotify green,
-// Apple Music rose, your Subsonic server blue), its Yoin Symbol on the
+// Apple Music rose, your Subsonic server blue, Plex violet), its Yoin Symbol on the
 // avatar's badge and its name on the line under the account; the avatar's
 // shape + letter say which account, so two logins on one service never look
 // alike. Each service owns its hue — no other Settings row uses it. Brand
@@ -73,6 +73,12 @@ internal val ProviderKind.serviceIdentity: ServiceIdentity
             YoinSymbols.Cloud,
             SettingsHue.Blue,
             R.string.settings_account_scope_subsonic,
+        )
+        ProviderKind.PLEX -> ServiceIdentity(
+            R.string.settings_service_name_plex,
+            ServiceMarks.Plex,
+            SettingsHue.Violet,
+            R.string.settings_account_scope_plex,
         )
         ProviderKind.SPOTIFY -> ServiceIdentity(
             R.string.settings_service_name_spotify,
@@ -96,6 +102,7 @@ internal val ProviderKind.serviceIdentity: ServiceIdentity
 internal val SetupService.provider: ProviderKind
     get() = when (this) {
         SetupService.Subsonic -> ProviderKind.SUBSONIC
+        SetupService.Plex -> ProviderKind.PLEX
         SetupService.Spotify -> ProviderKind.SPOTIFY
         SetupService.AppleMusic -> ProviderKind.APPLE_MUSIC
     }

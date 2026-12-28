@@ -15,6 +15,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 object AccountFingerprints {
     const val SUBSONIC_V1_PREFIX = "subsonic:v1:"
     const val SPOTIFY_V1_PREFIX = "spotify:v1:"
+    const val PLEX_V1_PREFIX = "plex:v1:"
     private const val SEPARATOR = '\u001F'
     private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
 
@@ -32,6 +33,15 @@ object AccountFingerprints {
     }
 
     fun spotify(userId: String): String = SPOTIFY_V1_PREFIX + userId
+
+    /**
+     * Plex: the server by its own id, wherever it is reached, then the Plex user's. Ratings belong to a user, song ids
+     * to a server. Null when either is missing.
+     */
+    fun plex(serverId: String, userId: String): String? {
+        if (serverId.isBlank() || userId.isBlank()) return null
+        return PLEX_V1_PREFIX + serverId + SEPARATOR + userId
+    }
 
     /** Sync id minted at first bind: "s-" + the first 24 hex chars of sha256(fingerprint). */
     fun deterministicId(fingerprint: String): String = "s-" + CanonicalJson.sha256Hex(fingerprint).take(24)

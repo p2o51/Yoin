@@ -68,7 +68,7 @@ internal class LyricsRepository(
 
     /**
      * Resolves lyrics in priority order: user-chosen local cache -> Subsonic server lyrics (when
-     * Subsonic is active) -> fresh automatic cache -> [LyricsProviderRegistry] lookup (with
+     * Subsonic or Plex is active; Subsonic ends there) -> fresh automatic cache -> [LyricsProviderRegistry] lookup (with
      * alternate/native/ISRC and optional [askAi] release-name fallback).
      *
      * An automatic row found under an older source order is looked up again, and still served when
@@ -93,6 +93,7 @@ internal class LyricsRepository(
             return cached.toLoadedLyrics()
         }
         if (usesServerLyrics(source, trackId)) return serverLyrics(source, trackId)
+        plexLyrics(source, trackId)?.let { return it }
         val usable = cached?.takeIf { LyricsCachePolicy.isUsable(it, now) }
         if (usable != null && (anyOrder || !usable.isFromOlderOrder(now))) return usable.toLoadedLyrics()
 
@@ -119,7 +120,7 @@ internal class LyricsRepository(
 
     /**
      * Drops the user's pick for [trackId] and goes back to the lyrics it gets on its own: the
-     * server's for Subsonic, a fresh automatic match elsewhere. The original is looked up first,
+     * server's for Subsonic, and for Plex when it has any, a fresh automatic match elsewhere. The original is looked up first,
      * so the pick stays when there is none to go back to or the lookup fails.
      */
     suspend fun restoreOriginalLyrics(
@@ -130,12 +131,16 @@ internal class LyricsRepository(
         album: String? = null,
     ): Result<YoinRepository.LoadedLyrics> = runSuspendCatching {
         val source = requireSource()
-        if (usesServerLyrics(source, trackId)) {
-            val original = serverLyrics(source, trackId) ?: throw NoSuchElementException("No lyrics found")
+        val ofServer = if (usesServerLyrics(source, trackId)) {
+            serverLyrics(source, trackId) ?: throw NoSuchElementException("No lyrics found")
+        } else {
+            plexLyrics(source, trackId)
+        }
+        if (ofServer != null) {
             lyricsCacheDao.get(trackId.provider, trackId.rawId)
                 ?.let { lyricsCacheDao.deleteIfUnchanged(it.trackProvider, it.trackRawId, it.cachedAt) }
             onLyricsReplaced(trackId)
-            original
+            ofServer
         } else {
             matchLyrics(source, trackId, title, artist, durationMs, album, askAi = true, replaced = true)
                 ?: throw NoSuchElementException("No lyrics found")
@@ -148,6 +153,14 @@ internal class LyricsRepository(
 
     private suspend fun serverLyrics(source: MusicSource, trackId: MediaId): YoinRepository.LoadedLyrics? =
         source.metadata().getLyrics(trackId)?.let { YoinRepository.LoadedLyrics(it, source.id, trackId.rawId) }
+
+    /** The Plex server's own lyrics: null when it has none or can't be reached, and the public sources are asked. */
+    private suspend fun plexLyrics(source: MusicSource, trackId: MediaId): YoinRepository.LoadedLyrics? =
+        if (source.id != MediaId.PROVIDER_PLEX || trackId.provider != MediaId.PROVIDER_PLEX) {
+            null
+        } else {
+            runSuspendCatching { serverLyrics(source, trackId) }.getOrNull()
+        }
 
     /** The automatic match, stored as the track's automatic row. */
     private suspend fun matchLyrics(

@@ -14,6 +14,9 @@ class SourceScrobbleTarget private constructor(
 ) : ScrobbleTarget {
     private val playback get() = source.playback()
 
+    override val playsPerSubmit: Int
+        get() = playback.playsPerReport.coerceIn(1, PendingScrobbles.BATCH_SIZE)
+
     private fun idOf(songId: String) = MediaId(source.id, songId)
 
     override suspend fun nowPlaying(songId: String) {
