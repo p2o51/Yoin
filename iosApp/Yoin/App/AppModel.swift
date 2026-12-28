@@ -179,10 +179,18 @@ final class AppModel {
     let openIn = OpenInCoordinator()
     /// The clipboard check on each return to the front (OpenIn/ClipboardLinks.swift).
     @ObservationIgnored let clipboardWatcher = ClipboardLinkWatcher()
-    /// Text Search opens with, taken once (Open in Yoin's shared text that holds no link).
+    /// Text Search opens with (Open in Yoin's shared text that holds no link, a picture's words).
     @ObservationIgnored var searchStartQuery: String?
-    /// Link metadata Search opens with, taken once alongside [searchStartQuery] to rank & pin the match.
+    /// Link metadata Search opens with, alongside [searchStartQuery], to rank & pin the match.
     @ObservationIgnored var searchStartMetadata: MusicLinkMetadata?
+
+    /// What Search opened with is done: it closed, or its field holds [query] now.
+    func dropSearchStart(unless query: String? = nil) {
+        guard let start = searchStartQuery, start != query else { return }
+        searchStartQuery = nil
+        searchStartMetadata = nil
+        searchStartsOnCatalog = false
+    }
     /// Non-nil when an unresolved Open in Yoin link opens Search empty so the user sees a note / browser option.
     var searchUnresolvedURL: URL?
     /// Queue sheet on Now Playing.

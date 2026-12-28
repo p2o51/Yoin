@@ -178,6 +178,7 @@ struct SearchView: View {
         .onChange(of: query) { _, newValue in
             if !savedOffsets.isEmpty { savedOffsets = [:] }
             if !newValue.isEmpty, model.searchUnresolvedURL != nil { model.searchUnresolvedURL = nil }
+            model.dropSearchStart(unless: newValue)
         }
         // Another query's rows start from their best (the ones before stayed where they were scrolled to).
         .onChange(of: rows.query) { _, _ in
@@ -231,6 +232,7 @@ struct SearchView: View {
                 }
                 return
             }
+            model.dropSearchStart()
             focused = false
             withAnimation(Yoin.spatial) { grown = false }
             // iPad's PadShell intentionally retains Search's query and results across visits (`onClose != nil`).
@@ -311,16 +313,15 @@ struct SearchView: View {
         }
     }
 
-    /// Open in Yoin's shared text or cross-service link keywords: the field opens holding it, taken once.
+    /// Open in Yoin's shared text, a picture's words or cross-service link keywords: the field opens holding it. It
+    /// stays the model's until the field says something else or Search closes: iPad's one stack (a window under 840)
+    /// builds Search twice as it first opens, and only the second one stays.
     private func takeStartQuery() {
         guard let start = model.searchStartQuery else { return }
-        model.searchStartQuery = nil
         let meta = model.searchStartMetadata
-        model.searchStartMetadata = nil
         if model.searchStartsOnCatalog {
             let canSearchCatalog = !model.store.isReal || model.store.searchesCatalog
             if canSearchCatalog { scope = .catalog }
-            model.searchStartsOnCatalog = false
         }
         let trimmedStart = start.trimmingCharacters(in: .whitespacesAndNewlines)
         activeLinkMatch = meta.flatMap { trimmedStart.isEmpty ? nil : (trimmedStart, $0) }

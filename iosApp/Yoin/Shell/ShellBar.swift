@@ -511,13 +511,14 @@ struct ShellNavFace: View {
 
 /// Lightweight gradient wash for the mini-player pill (`pillAmbient`),
 /// preserving the folded room's cover palette without mounting large live blurs.
-private struct PillAmbientWash: View {
+struct PillAmbientWash: View {
     var scheme: CoverScheme
     var dark: Bool
     var opacity: Double
+    var clipped = true
 
     var body: some View {
-        ZStack {
+        let wash = ZStack {
             scheme.background
             LinearGradient(
                 colors: [
@@ -538,7 +539,13 @@ private struct PillAmbientWash: View {
                 endRadius: 140
             )
         }
-        .clipShape(.capsule)
+        Group {
+            if clipped {
+                wash.clipShape(.capsule)
+            } else {
+                wash
+            }
+        }
         .opacity(opacity)
         .animation(Yoin.effects, value: scheme.primary)
         .allowsHitTesting(false)

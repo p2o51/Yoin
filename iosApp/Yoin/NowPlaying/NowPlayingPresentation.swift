@@ -27,10 +27,11 @@ final class NowPlayingPresentation {
     /// morph nears landing (`progress >= 0.72`, ~170 ms) so fade-in finishes right as the card arrives
     /// rather than popping after `inFlight` settles; always `true` when `fromPanel` or `snapOpen()`.
     private(set) var chromeReady = false
-    /// Background Liquid Glass + lyric edge mask are active: flips `true` once the card settles
-    /// (`to == 1` completion) so no GPU offscreen spike interrupts the final frames of the morph.
+    /// Background Liquid Glass is active while `mounted` (always on from Frame 0 through settle,
+    /// drag-in-hand, and collapse until unmount) so the morph surface never swaps between a flat tint
+    /// fill and Liquid Glass mid-gesture or at either endpoint (YOI-187).
     private(set) var glassReady = false
-    /// Nested button Liquid Glass + shadows are active: staggered ~36 ms after `glassReady` while
+    /// Nested button Liquid Glass + shadows are active: staggered ~36 ms after landing while
     /// the card is stationary so the handover never pauses motion.
     private(set) var controlsGlassReady = false
     /// Discrete gate for Focus entry (F7): flips `true` once the opening morph has visually landed
@@ -219,8 +220,8 @@ final class NowPlayingPresentation {
             if open {
                 if fromPanel || progress >= Self.chromeOpenThreshold { chromeReady = true }
                 if progress >= Self.focusReadyProgress && !closing { setFocusEntryReady(true) }
+                glassReady = true
                 if fromPanel || !spring.isRunning {
-                    glassReady = true
                     controlsGlassReady = true
                 }
             } else {
@@ -234,10 +235,10 @@ final class NowPlayingPresentation {
         inFlight = true
         controlsGlassTask?.cancel()
         controlsGlassTask = nil
+        glassReady = true
         if open {
             if fromPanel {
                 chromeReady = true
-                glassReady = true
                 controlsGlassReady = true
             } else if progress >= Self.chromeOpenThreshold {
                 chromeReady = true
@@ -246,7 +247,6 @@ final class NowPlayingPresentation {
         } else {
             setFocusEntryReady(false)
             controlsGlassReady = fromPanel
-            glassReady = fromPanel
             chromeReady = fromPanel
         }
         spring.run(from: progress, to: to, velocity: v, spring: springFor(open)) { [weak self] v in
@@ -334,7 +334,7 @@ final class NowPlayingPresentation {
         progress = 0
         target = 0
         chromeReady = fromPanel
-        glassReady = fromPanel
+        glassReady = true
         controlsGlassReady = fromPanel
         setFocusEntryReady(false)
         warming = true
@@ -402,6 +402,11 @@ final class NowPlayingPresentation {
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
+            // Drop nested button Liquid Glass for the duration of an active drag (just as
+            // `show(false)` does) so resizing the outer Liquid Glass sheet never stacks 100+
+            // nested offscreen passes; outer `glassReady` stays continuously true so the card
+            // backdrop and cover never flash or change color in hand.
+            if !fromPanel, controlsGlassReady { controlsGlassReady = false }
         }
         // The page's top edge follows the finger 1:1 (it moves with
         // `rise`, not `progress`); past either end a rubber band.
@@ -414,13 +419,6 @@ final class NowPlayingPresentation {
             progress = 1 - (1 - raw).squareRoot()
         }
         if !fromPanel {
-            if progress < 0.92 {
-                if controlsGlassReady { controlsGlassReady = false }
-                if glassReady { glassReady = false }
-            } else if progress >= 0.99 {
-                if !glassReady { glassReady = true }
-                if !controlsGlassReady { controlsGlassReady = true }
-            }
             if progress < 0.68 && chromeReady { chromeReady = false }
             else if progress >= Self.chromeOpenThreshold && !chromeReady { chromeReady = true }
         }
@@ -633,11 +631,12 @@ private struct NowPlayingMorphStage<Page: View>: View {
         let radius = max(0, lerp(fromPanel ? np.panelRadius : pill.height / 2, fullRadius, clamp01(q)))
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let scale = max(0.01, rect.width / max(screen.width, 1))
-        let settledGlass = np.mounted && !np.warming && (np.fromPanel || np.glassReady)
+        let liveGlass = np.mounted
 
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                surface(shape: shape, rect: rect, screen: screen, q: q, settledGlass: settledGlass)
+                surface(shape: shape, rect: rect, screen: screen, q: q,
+                        fromPanel: fromPanel, liveGlass: liveGlass)
 
                 if !fromPanel {
                     let pillLive = np.mounted && q < 0.25
@@ -686,21 +685,31 @@ private struct NowPlayingMorphStage<Page: View>: View {
 
     // MARK: Layers
 
-    /// One tinted ambient surface during the 360 ms open/close flight (zero full-screen resizing
-    /// Liquid Glass offscreen passes at 120 Hz), crossfading into the exact settled `npBackground`
-    /// Liquid Glass as the card lands (`settledGlass == true`).
+    /// Continuous Liquid Glass over the morphing ambient: at `q = 0` it matches `ShellBar`'s
+    /// `PillAmbientWash` + `miniPlayer` glass tint (zero collapse dark→bright or hue jump); as
+    /// `q` rises it crossfades into `NowPlayingAmbient` under the same `npBackground` glass (zero
+    /// flat↔glass color shift on open settle or drag-in-hand). Disabled only while hidden-resident.
     private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat,
-                         settledGlass: Bool) -> some View {
-        ZStack {
-            NowPlayingAmbient(scheme: scheme)
-                .equatable()
-                .frame(width: screen.width, height: screen.height)
-                .scaleEffect(x: max(0.001, rect.width / max(screen.width, 1)),
-                             y: max(0.001, rect.height / max(screen.height, 1)))
-                .frame(width: rect.width, height: rect.height)
-                .opacity(max(lab.extra("pillAmbient"), smooth(0.04, 0.55, q)))
+                         fromPanel: Bool, liveGlass: Bool) -> some View {
+        let dark = colorScheme == .dark
+        let ambientMix = fromPanel ? 1.0 : Double(smooth(0.04, 0.55, q))
+        let pillAmbient = fromPanel ? 0.0 : lab.extra("pillAmbient")
+        return ZStack {
+            if pillAmbient > 0.001, ambientMix < 0.999 {
+                PillAmbientWash(scheme: scheme, dark: dark, opacity: pillAmbient * (1 - ambientMix), clipped: false)
+                    .frame(width: rect.width, height: rect.height)
+            }
+            if ambientMix > 0.001 {
+                NowPlayingAmbient(scheme: scheme)
+                    .equatable()
+                    .frame(width: screen.width, height: screen.height)
+                    .scaleEffect(x: max(0.001, rect.width / max(screen.width, 1)),
+                                 y: max(0.001, rect.height / max(screen.height, 1)))
+                    .frame(width: rect.width, height: rect.height)
+                    .opacity(ambientMix)
+            }
             Color.clear
-                .morphGlass(q: q, scheme: scheme, brand: brand, in: shape, liveGlass: settledGlass)
+                .morphGlass(q: q, scheme: scheme, brand: brand, dark: dark, in: shape, liveGlass: liveGlass)
         }
         .frame(width: rect.width, height: rect.height)
         .allowsHitTesting(false)
@@ -719,10 +728,12 @@ private struct NowPlayingMorphStage<Page: View>: View {
         let fromCover = np.pillCoverFrame.offsetBy(dx: -origin.x - rect.minX, dy: -origin.y - rect.minY)
         if np.pillCoverFrame.width > 1, np.pageCoverFrame.width > 1 {
             let r = lerp(fromCover, inCard(np.pageCoverFrame), w)
+            let shadowAlpha = GlassLab.solidSurfaces ? 0 : lab.extra("coverContactShadow") * Double(w)
             CoverArt(palette: p.album.palette, cornerRadius: 0, seed: p.album.seed)
                 .frame(width: max(0, r.width), height: max(0, r.height))
                 .clipShape(.rect(cornerRadius: max(0, lerp(6, np.pageCoverRadius * s, w)),
                                  style: .continuous))
+                .shadow(color: .black.opacity(shadowAlpha), radius: 10 * s, y: 6 * s)
                 .offset(x: r.minX, y: r.minY)
                 .opacity(coverOpacity)
         }
@@ -850,16 +861,17 @@ private func smooth(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
 
 extension View {
     /// The morph's glass: the mini player's Glass Lab style at 0, the page
-    /// background's at 1, one consistent glass surface throughout (no mid-flight
-    /// `.regular` → `.clear` swap and no solid↔glass texture pop on landing).
+    /// background's at 1, one consistent Liquid Glass surface throughout (no
+    /// flat↔glass color shift on open settle, drag-in-hand, or pill unmount).
     @ViewBuilder
-    fileprivate func morphGlass(q: CGFloat, scheme: CoverScheme, brand: CoverScheme,
+    fileprivate func morphGlass(q: CGFloat, scheme: CoverScheme, brand: CoverScheme, dark: Bool,
                                 in shape: RoundedRectangle, liveGlass: Bool) -> some View {
         let lab = GlassLab.shared
         let a = lab.style("miniPlayer"), b = lab.style("npBackground")
         let ca = a.role.color(in: scheme, brand: brand, auto: scheme.primaryContainer)
         let cb = b.role.color(in: scheme, brand: brand, auto: scheme.background)
-        let oa = a.tintOn ? a.tintOpacity : 0, ob = b.tintOn ? b.tintOpacity : 0
+        let oa = a.tintOn ? lab.tintOpacity("miniPlayer", dark: dark) : 0
+        let ob = b.tintOn ? lab.tintOpacity("npBackground", dark: dark) : 0
         let t = Double(clamp01(q))
         let tint = ca.mix(with: cb, by: t).opacity(oa + (ob - oa) * t)
         if lab.solidSurfaces {
@@ -869,20 +881,10 @@ extension View {
         } else {
             switch b.variant {
             case .regular, .clear:
-                // Flight: lightweight tinted fill (zero resizing full-screen Liquid Glass backdrop blur
-                // at 120 Hz); Settled: exact `npBackground` Liquid Glass, fading in smoothly on land.
-                background {
-                    shape.fill(tint)
-                        .opacity(liveGlass ? 0 : 1)
-                }
-                .overlay {
-                    if liveGlass {
-                        Color.clear
-                            .yGlassEffect((b.variant == .clear ? Glass.clear : Glass.regular).tint(tint), in: shape)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(.easeOut(duration: 0.14), value: liveGlass)
+                // Single structural `.yGlassEffect` enabled whenever mounted (`.identity` while
+                // hidden-resident) so no branch swap or materialize transition can shift color.
+                yGlassEffect((b.variant == .clear ? Glass.clear : Glass.regular).tint(tint),
+                             in: shape, enabled: liveGlass)
             case .none, .material:
                 background {
                     ZStack {
