@@ -81,7 +81,8 @@ struct ServiceSetupView: View {
                     .foregroundStyle(app.onSurface)
                     .padding(.horizontal, 8)
                     .padding(.top, 8)
-                if adding {
+                // Which server, which library: the only question on the page, in sight.
+                if adding, plexSignIn?.isPicking != true {
                     servicePicker
                     intro
                 }
@@ -133,6 +134,7 @@ struct ServiceSetupView: View {
             apple.refreshAuthorization()
         }
         .onDisappear { if plexSignIn?.state != .done { plexSignIn?.cancel() } }
+        .onChange(of: plexSignIn?.state) { _, now in if now == .done, adding { dismiss() } }
         .onChange(of: address) { error = nil; testResult = nil }
         .onChange(of: username) { error = nil; testResult = nil }
         .onChange(of: password) { error = nil; testResult = nil }
@@ -695,7 +697,6 @@ struct ServiceSetupView: View {
         .buttonStyle(PressScale())
         .disabled(busy)
         .animation(Yoin.effects, value: busy)
-        .onChange(of: plexSignIn?.state) { _, now in if now == .done, adding { dismiss() } }
     }
 
     private func connectPlex() {

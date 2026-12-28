@@ -697,7 +697,9 @@ struct AlbumDetailView: View {
                     // its baseline sat apart from a digits-only group's ("专辑" vs "22.6.12").
                     HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
                         if let playlist {
-                            Text(playlist.owner).yoinRole(Tokens.type.bodyMedium).foregroundStyle(plain)
+                            if !playlist.owner.isEmpty {
+                                Text(playlist.owner).yoinRole(Tokens.type.bodyMedium).foregroundStyle(plain)
+                            }
                             Text("Playlist").yoinRole(Tokens.type.bodyMedium, weight: .medium).foregroundStyle(kind)
                         } else {
                             // The artist name is a link (Android #380): straight to the page for one artist, a
@@ -1366,13 +1368,16 @@ struct AlbumDetailView: View {
                         .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
                 }
                 Spacer()
-                VStack(alignment: .leading, spacing: 4) {
-                    sectionLabel(String(localized: "Owner"))
-                    Text(pl.owner).lineLimit(1)
-                        .yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
-                    if let isPublic = pl.isPublic {
-                        Text(isPublic ? String(localized: "Public") : String(localized: "Private"))
-                            .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
+                // Plex says nothing of who made a playlist.
+                if !pl.owner.isEmpty || pl.isPublic != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        sectionLabel(String(localized: "Owner"))
+                        Text(pl.owner).lineLimit(1)
+                            .yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                        if let isPublic = pl.isPublic {
+                            Text(isPublic ? String(localized: "Public") : String(localized: "Private"))
+                                .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
+                        }
                     }
                 }
             }
