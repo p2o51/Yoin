@@ -97,7 +97,7 @@ internal class LedgerTrackResolver(
         }
         val (servers, services) = wanted
             .filter { sources[it.profileId]?.id == it.provider }
-            .partition { it.provider == MediaId.PROVIDER_SUBSONIC }
+            .partition { it.provider == MediaId.PROVIDER_SUBSONIC || it.provider == MediaId.PROVIDER_PLEX }
         val results = coroutineScope {
             val gate = Semaphore(Parallel)
             val fromServers = servers.map { want -> async { gate.withPermit { ask(want) } } }
@@ -151,7 +151,7 @@ internal class LedgerTrackResolver(
     }
 
     private companion object {
-        /** Lookups in flight on Subsonic servers. */
+        /** Lookups in flight on Subsonic and Plex servers. */
         const val Parallel = 4
 
         /** A streaming service's songs asked in one pass, newest first. */

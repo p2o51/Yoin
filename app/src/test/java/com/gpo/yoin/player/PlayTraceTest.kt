@@ -77,4 +77,13 @@ class PlayTraceTest {
         assertTrue(file.readLines().filter { it.isNotEmpty() }.size <= 6)
         assertEquals(listOf("line 5", "line 6", "line 7"), file.readLines().filter { it.isNotEmpty() }.takeLast(3))
     }
+
+    @Test
+    fun should_cutPlexTokens_when_lineCarriesOne() {
+        val out = PlayTrace.redact(
+            "GET https://10-0-0-2.abc.plex.direct:32400/library/parts/7/1/file.flac?X-Plex-Token=plexsecret1 " +
+                "X-Plex-Token: plexsecret2 {\"authToken\":\"plexsecret3\"}",
+        )
+        assertFalse(out, out.contains("plexsecret"))
+    }
 }

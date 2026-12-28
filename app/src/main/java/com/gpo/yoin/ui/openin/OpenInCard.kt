@@ -504,6 +504,7 @@ private val MenuItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp
 private fun providerLogo(provider: String?): ImageVector = when (provider) {
     MediaId.PROVIDER_SPOTIFY -> ProviderKind.SPOTIFY.serviceIdentity.glyph
     MediaId.PROVIDER_APPLE_MUSIC -> ProviderKind.APPLE_MUSIC.serviceIdentity.glyph
+    MediaId.PROVIDER_PLEX -> ProviderKind.PLEX.serviceIdentity.glyph
     else -> ProviderKind.SUBSONIC.serviceIdentity.glyph
 }
 
@@ -618,6 +619,7 @@ private fun serviceName(provider: String?): String = stringResource(
     when (provider) {
         MediaId.PROVIDER_SPOTIFY -> R.string.settings_service_name_spotify
         MediaId.PROVIDER_APPLE_MUSIC -> R.string.settings_service_name_apple
+        MediaId.PROVIDER_PLEX -> R.string.settings_service_name_plex
         MediaId.PROVIDER_LOCAL -> R.string.settings_service_name_local
         else -> R.string.settings_service_name_subsonic
     },

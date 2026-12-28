@@ -55,4 +55,24 @@ class ServiceFeatureCatalogTest {
         assertFalse(ServiceFeatureCatalog.forProvider(MediaId.PROVIDER_SPOTIFY).songsByTitle)
         assertFalse(ServiceFeatureCatalog.forProvider(MediaId.PROVIDER_SUBSONIC).songsByTitle)
     }
+
+    @Test
+    fun should_offerOnlyWhatYoinDoesOnPlex_when_catalogRead() {
+        val plex = ServiceFeatureCatalog.forProvider(MediaId.PROVIDER_PLEX)
+
+        assertEquals(
+            setOf(
+                Capability.SEARCH,
+                Capability.RANDOM_SONGS,
+                Capability.PLAYLISTS_READ,
+                Capability.LYRICS,
+                Capability.STREAM_QUALITY,
+                Capability.PLAY_REPORTING,
+                Capability.SING,
+            ),
+            plex.capabilities,
+        )
+        assertFalse(plex.supportsFavorites)
+        assertFalse(plex.hasDevices)
+    }
 }

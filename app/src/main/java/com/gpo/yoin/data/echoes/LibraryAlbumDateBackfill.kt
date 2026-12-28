@@ -40,7 +40,7 @@ class LibraryAlbumDateBackfill(
     suspend fun fill(profileId: String, source: MusicSource): Outcome {
         val provider = source.id
         val (type, batch, pauseMs) = when (provider) {
-            MediaId.PROVIDER_SUBSONIC -> Triple(BY_NAME, SUBSONIC_BATCH, SUBSONIC_PAUSE_MS)
+            MediaId.PROVIDER_SUBSONIC, MediaId.PROVIDER_PLEX -> Triple(BY_NAME, SUBSONIC_BATCH, SUBSONIC_PAUSE_MS)
             MediaId.PROVIDER_APPLE_MUSIC -> Triple(BY_NAME, APPLE_BATCH, APPLE_PAUSE_MS)
             else -> return Outcome.NotHere
         }

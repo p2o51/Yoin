@@ -5,6 +5,7 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.repository.SubsonicException
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyAuthException
+import com.gpo.yoin.shared.data.plex.PlexException
 import retrofit2.HttpException
 
 /**
@@ -20,7 +21,9 @@ import retrofit2.HttpException
  *    [ProfileCredentials.Spotify.revoked]:
  *    [SpotifyProviderStatus.ReconnectReason.CredentialsRevoked]);
  *  - Spotify's grant predates a scope the app now requires
- *    ([SpotifyAuthConfig.REQUIRED_SCOPES]).
+ *    ([SpotifyAuthConfig.REQUIRED_SCOPES]);
+ *  - plex.tv no longer takes the account's token, or no longer lists its
+ *    server ([ProfileCredentials.Plex.revoked]).
  *
  * Local state only: nothing is asked of any server.
  */
@@ -28,6 +31,7 @@ fun ProfileCredentials?.needsReconnect(): Boolean = when (this) {
     null -> true
     is ProfileCredentials.Spotify ->
         revoked || SpotifyAuthConfig.REQUIRED_SCOPES.any { required -> required !in scopes }
+    is ProfileCredentials.Plex -> revoked
     else -> false
 }
 
@@ -45,11 +49,13 @@ fun ProfileCredentials?.needsReconnect(): Boolean = when (this) {
  *  - Spotify: the refresh token refused (`invalid_grant`), or a 401 / 403 on
  *    `/me` after the refresh.
  *  - Apple Music: no music user token, or a 403 on the account's storefront.
+ *  - Plex: a 401 that reading the servers again didn't cure.
  */
 internal fun Throwable.refusesCredentials(): Boolean = when (this) {
     is SubsonicException -> code in SUBSONIC_AUTH_ERRORS
     is HttpException -> code() == HTTP_UNAUTHORIZED || code() == HTTP_FORBIDDEN
     is SpotifyAuthException -> isRefreshTokenRevoked || code == HTTP_UNAUTHORIZED || code == HTTP_FORBIDDEN
+    is PlexException -> isAuthFailure
     is AppleMusicApiException ->
         failure == AppleMusicApiFailure.UserAuthorizationRequired || failure == AppleMusicApiFailure.AccessDenied
     else -> false

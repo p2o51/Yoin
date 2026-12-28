@@ -21,6 +21,7 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
 import com.gpo.yoin.data.repository.SubsonicException
 import com.gpo.yoin.data.source.spotify.SpotifyAuthException
 import com.gpo.yoin.data.source.spotify.SpotifyResponseDecodeException
+import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import java.time.Instant
@@ -73,6 +74,7 @@ private fun Throwable.diagnosticLine(): String = when (this) {
         appleCode?.let { "Apple $it" },
     ).joinToString(", ")
     is SubsonicException -> "Subsonic $code"
+    is PlexException -> listOfNotNull("Plex $kind", httpStatus?.let { "HTTP $it" }).joinToString(", ")
     // A Web API refusal says Spotify's reason; the token endpoint, its OAuth error.
     is SpotifyAuthException -> if (request != null) {
         "Spotify HTTP $code" + (reason?.let { ": $it" } ?: "")

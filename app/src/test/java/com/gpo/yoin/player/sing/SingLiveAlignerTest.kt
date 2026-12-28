@@ -3,6 +3,8 @@ package com.gpo.yoin.player.sing
 import com.gpo.yoin.shared.sing.SingLiveAligner
 import com.gpo.yoin.shared.sing.SingVocalTrack
 import java.nio.FloatBuffer
+import java.util.Random
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +41,27 @@ class SingLiveAlignerTest {
     @Test
     fun should_reportQuiet_when_captureSilent() {
         assertEquals(SingLiveAligner.Result.Quiet, SingLiveAligner.align(FloatArray(5000), 5000, rate.toLong(), track))
+    }
+
+    @Test
+    fun should_findASongEncodedAnew_onlyWhenToldTo() {
+        // Another encode of the same music, begun 26 ms late, its coding noise 11 dB down: ~0.96.
+        val count = 6615
+        val clean = capture(rate, count)
+        val rms = sqrt(clean.sumOf { (it * it).toDouble() } / count)
+        val random = Random(7)
+        val heard = FloatArray(count) { clean[it] + (random.nextGaussian() * rms * 0.28).toFloat() }
+        val claimed = rate + 1105L
+
+        assertEquals(SingLiveAligner.Result.NoMatch, SingLiveAligner.align(heard, count, claimed, track))
+        val found = SingLiveAligner.align(
+            heard,
+            count,
+            claimed,
+            track,
+            minCorrelation = SingLiveAligner.MIN_CORRELATION_REENCODED,
+        ) as SingLiveAligner.Result.Found
+        assertEquals(-1105L, found.offset)
     }
 
     @Test

@@ -21,6 +21,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.gpo.yoin.data.backup.PlaylistBackupFollower
 import com.gpo.yoin.data.blend.BlendPlaylistFollower
+import com.gpo.yoin.data.remote.YoinNetworkCore
 import com.gpo.yoin.player.PlayTrace
 import com.gpo.yoin.player.applemusic.AppleMusicNativeMemoryPolicy
 import com.gpo.yoin.ui.component.ArtworkForegroundRetry
@@ -50,7 +51,9 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
      * and — debug builds only — the YoinPerf image listener
      * (docs/perf/yoinperf-logging.md); release gets no listener.
      */
-    override fun newImageLoader(context: PlatformContext): ImageLoader = buildYoinImageLoader(context)
+    override fun newImageLoader(context: PlatformContext): ImageLoader = buildYoinImageLoader(context) {
+        container.plexSessions.imageCalls(YoinNetworkCore.imageClient)
+    }
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
@@ -139,7 +142,14 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
         val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
         val recovery = ArtworkNetworkRecovery(connectivity.activeNetwork)
         val callback = object : ConnectivityManager.NetworkCallback() {
+            private var lastNetwork: Network? = connectivity.activeNetwork
+
             override fun onAvailable(network: Network) {
+                // Before the covers ask: a home server may be near again, or far.
+                if (network != lastNetwork) {
+                    lastNetwork = network
+                    container.plexSessions.onNetworkChanged()
+                }
                 retryArtworkIf(recovery.onAvailable(network))
                 // Plays heard offline, and ratings given offline, go out as soon as there's a network again.
                 if (containerOverrideForTests == null) {

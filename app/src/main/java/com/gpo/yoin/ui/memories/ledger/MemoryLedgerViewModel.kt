@@ -17,10 +17,10 @@ import com.gpo.yoin.data.memory.memoryLedgerStats
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.profile.ProfileCredentials
+import com.gpo.yoin.data.profile.AccountCovers
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
-import com.gpo.yoin.data.remote.ServerCredentials
+import com.gpo.yoin.data.profile.accountCovers
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
@@ -210,27 +210,22 @@ class MemoryLedgerViewModel internal constructor(
         )
     }
 
-    // A URL key is the cover itself; a Subsonic cover id needs its own account's server (read once a pass).
+    // A URL key is the cover itself; a cover id needs its own account's server (read once a pass).
     private suspend fun coverUrls(entries: List<MemoryLedgerEntry>, cards: List<ProfileCard>): Map<String, String> {
-        val subsonic = cards.filter { it.provider == ProviderKind.SUBSONIC }.mapTo(HashSet()) { it.id }
-        val servers = HashMap<String, ServerCredentials?>()
+        val withServers = cards.filter { it.provider == ProviderKind.SUBSONIC || it.provider == ProviderKind.PLEX }
+            .mapTo(HashSet()) { it.id }
+        val servers = HashMap<String, AccountCovers?>()
         val out = HashMap<String, String>()
         entries.mapNotNull { it.album }.distinctBy { it.key }.forEach { album ->
             val ref = CoverRef.fromStorageKey(album.coverKey) ?: return@forEach
-            val server = if (ref is CoverRef.SourceRelative && album.profileId in subsonic) {
-                servers.getOrPut(album.profileId) { subsonicServer(album.profileId) }
+            val server = if (ref is CoverRef.SourceRelative && album.profileId in withServers) {
+                servers.getOrPut(album.profileId) { profiles.accountCovers(album.profileId) }
             } else {
                 null
             }
             otherProfileCoverUrl(ref, coverSize, server)?.let { out[album.key] = it }
         }
         return out
-    }
-
-    private suspend fun subsonicServer(profileId: String): ServerCredentials? {
-        val profile = profiles.profiles.first().firstOrNull { it.id == profileId } ?: return null
-        val credentials = profiles.decodeCredentials(profile) as? ProfileCredentials.Subsonic ?: return null
-        return ServerCredentials(credentials.serverUrl, credentials.username, credentials.password)
     }
 
     /** [cards]: for All Memories' cards (large covers, track lists, Yoin's titles); else Home's grid. */

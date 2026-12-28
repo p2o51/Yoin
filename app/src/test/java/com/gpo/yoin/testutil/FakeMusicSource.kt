@@ -209,6 +209,7 @@ open class FakeWriteActions : MusicWriteActions {
     val serverRatings: MutableList<Int> = mutableListOf()
     var lastRatedTrackId: MediaId? = null
     var lastServerRating: Int? = null
+    var lastScore: Float? = null
     var holdNextRating: CompletableDeferred<Unit>? = null
 
     var createPlaylistResult: Result<Playlist> =
@@ -265,6 +266,11 @@ open class FakeWriteActions : MusicWriteActions {
         artistFollows += id to followed
         onSetArtistFollowed?.let { return it(id, followed) }
         return setArtistFollowedResult
+    }
+
+    override suspend fun setScore(trackId: MediaId, score: Float?, stars: Int): Result<Unit> {
+        lastScore = score
+        return setRating(trackId, stars)
     }
 
     override suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit> {

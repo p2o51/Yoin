@@ -13,6 +13,7 @@ import com.gpo.yoin.data.source.FavoriteStatesIncompleteException
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
+import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.source.spotify.toSpotifyLibraryArtistCache
 import com.gpo.yoin.data.source.spotify.toSpotifyLibraryTrackCache
@@ -590,14 +591,14 @@ internal class FavoritesAndRatingsRepository(
                 val trackId = MediaId(pending.provider, pending.songId)
                 val active = activeSource.value
                 if (activeProfileId.value == pending.profileId && active != null && active.id == pending.provider) {
-                    active.writeActions().setRating(trackId, pending.serverRating).onSuccess {
+                    active.writeActions().setScore(trackId, pending.rating, pending.serverRating).onSuccess {
                         database.localRatingDao()
                             .markSynced(pending.songId, pending.provider, pending.profileId, pending.rating)
                     }
                 } else {
                     profileSourceProvider.withSourceFor(pending.profileId) { source ->
                         if (source.id != pending.provider) return@withSourceFor
-                        source.writeActions().setRating(trackId, pending.serverRating).onSuccess {
+                        source.writeActions().setScore(trackId, pending.rating, pending.serverRating).onSuccess {
                             database.localRatingDao()
                                 .markSynced(pending.songId, pending.provider, pending.profileId, pending.rating)
                         }
@@ -654,14 +655,14 @@ internal class FavoritesAndRatingsRepository(
                     val row = dao.getRatings(listOf(waiting.songId), waiting.provider, profileId).firstOrNull()
                     if (row == null || !row.needsSync) return@withLock true
                     val error = source.writeActions()
-                        .setRating(MediaId(row.provider, row.songId), row.serverRating)
+                        .setScore(MediaId(row.provider, row.songId), row.rating, row.serverRating)
                         .onSuccess { dao.markSynced(row.songId, row.provider, row.profileId, row.rating) }
                         .exceptionOrNull()
                     when (error) {
                         null -> failuresInARow = 0
                         is CancellationException -> throw error
                         is UnsupportedOperationException -> return@withLock false
-                        else -> failuresInARow++
+                        else -> if ((error as? PlexException)?.isAboutTheItem != true) failuresInARow++
                     }
                     failuresInARow < RATING_RETRY_MAX_FAILURES
                 }

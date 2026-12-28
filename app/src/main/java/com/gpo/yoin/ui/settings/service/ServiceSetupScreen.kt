@@ -6,6 +6,7 @@ import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.SeamTop
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.shrinkVertically
@@ -140,6 +141,12 @@ fun ServiceSetupScreen(
                 is ServiceSetupEvent.ShowError ->
                     scope.launch { snackbarHostState.showSnackbar(event.message.asString(context)) }
                 is ServiceSetupEvent.Done -> onDone(event.activateProfileId)
+                is ServiceSetupEvent.OpenPlexPage -> if (!context.openPlexPage(event.url)) {
+                    viewModel.cancelPlexSignIn()
+                    val message = UiText.Res(R.string.settings_plex_no_browser)
+                    scope.launch { snackbarHostState.showSnackbar(message.asString(context)) }
+                }
+                ServiceSetupEvent.PlexPageDone -> (context as? Activity)?.returnFromPlexPage()
             }
         }
     }
@@ -153,6 +160,7 @@ fun ServiceSetupScreen(
         onSubsonicAddressChange = viewModel::onSubsonicAddressChanged,
         onSaveSpotifyClientId = viewModel::saveSpotifyClientId,
         onConnectSpotify = viewModel::connectSpotify,
+        plexActions = remember(viewModel) { viewModel.plexActions() },
         appleMusicContent = { AppleMusicValidationSection(profileId = viewModel.profileId, onSaved = { onDone(it) }) },
         appleMusicAccountContent = { AppleMusicNameRegionGroup(profileId = viewModel.profileId) },
         accountSettingsContent = {
@@ -175,6 +183,7 @@ fun ServiceSetupContent(
     onSubsonicAddressChange: () -> Unit = {},
     onSaveSpotifyClientId: (String) -> Unit = {},
     onConnectSpotify: () -> Unit = {},
+    plexActions: PlexSignInActions = PlexSignInActions(),
     appleMusicContent: @Composable () -> Unit = {},
     // The Apple Music account's own settings, under its connection: only for an account that exists.
     appleMusicAccountContent: @Composable () -> Unit = {},
@@ -252,6 +261,7 @@ fun ServiceSetupContent(
                             onSave = onSaveSubsonic,
                             onAddressChange = onSubsonicAddressChange,
                         )
+                        SetupService.Plex -> PlexConnectGroup(state, plexActions)
                         SetupService.Spotify -> SpotifyConnectGroup(
                             state = state,
                             focusClientId = focusClientId,
@@ -720,7 +730,7 @@ private val StatusIconSize = 20.dp
 private val StatusIconGap = 8.dp
 
 @Composable
-private fun StatusRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
+internal fun StatusRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: Color) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(StatusIconGap),
         verticalAlignment = Alignment.CenterVertically,
@@ -731,7 +741,7 @@ private fun StatusRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tex
 }
 
 @Composable
-private fun InlineNotice(text: String) {
+internal fun InlineNotice(text: String) {
     Surface(
         shape = YoinShapeTokens.Large,
         color = MaterialTheme.colorScheme.secondaryContainer,

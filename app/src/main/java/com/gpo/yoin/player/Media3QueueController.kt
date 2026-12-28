@@ -396,7 +396,13 @@ internal class Media3QueueController(
                     player.playbackState == Player.STATE_BUFFERING -> ConnectionPhase.Connecting
                     else -> ConnectionPhase.Ready
                 },
-                connectionErrorMessage = player.playerError?.message,
+                connectionErrorMessage = player.playerError?.let { error ->
+                    if (error.cause is PlexSignInOverException) {
+                        context.getString(R.string.cmp_error_plex_reconnect)
+                    } else {
+                        error.message
+                    }
+                },
                 playWhenReady = playWhenReadyOf(
                     playWhenReady = player.playWhenReady,
                     playbackState = player.playbackState,
