@@ -49,10 +49,11 @@ final class MotionMicroPolishTests: XCTestCase {
         let np = NowPlayingPresentation()
         np.pillFrame = CGRect(x: 90, y: 780, width: 220, height: 60)
 
-        // Prewarm keeps chrome/glass light while folded.
+        // Prewarm keeps chrome and nested controls light while keeping surface glass live
+        // so touch-down / long-press never flashes the mini-player pill dark.
         np.prewarm()
         XCTAssertFalse(np.chromeReady)
-        XCTAssertFalse(np.glassReady)
+        XCTAssertTrue(np.glassReady)
         XCTAssertFalse(np.controlsGlassReady)
 
         // Snap open (e.g. -screen np) makes chrome & glass ready immediately.
@@ -63,32 +64,46 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertTrue(np.glassReady)
         XCTAssertTrue(np.controlsGlassReady)
 
-        // Pulling down interactively drops glass first, then chrome; pulling back up restores all.
+        // Holding / nudging Now Playing in hand (~40 pt) keeps surface glass continuously live
+        // so grabbing the card never shifts backdrop color, while dropping nested button glass
+        // immediately so dragging never stacks 100+ nested Liquid Glass offscreen passes.
+        np.dragChanged(40)
+        XCTAssertTrue(np.dragging)
+        XCTAssertTrue(np.glassReady)
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertTrue(np.chromeReady)
+
+        // Pulling down deeply past 0.68 (~80+ pt) drops chrome while keeping the morph's own
+        // surface glass continuously live; pulling back up restores chrome (nested button glass
+        // returns once the spring settles).
         np.dragChanged(260)
         XCTAssertTrue(np.dragging)
+        XCTAssertTrue(np.glassReady)
         XCTAssertFalse(np.controlsGlassReady)
-        XCTAssertFalse(np.glassReady)
         XCTAssertFalse(np.chromeReady)
 
         np.dragChanged(0)
         XCTAssertTrue(np.chromeReady)
         XCTAssertTrue(np.glassReady)
-        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassReady)
 
         // Cancelling a partial pull back open keeps chrome/glass ready.
         let closed = np.dragEnded(40, velocity: 0, predicted: 40)
         XCTAssertFalse(closed)
         XCTAssertTrue(np.chromeReady)
+        XCTAssertTrue(np.glassReady)
 
-        // Starting a close clears flight chrome/glass; immediate double-tap reversal re-opens cleanly.
+        // Starting a close clears nested flight chrome/controls while keeping surface glass live
+        // all the way down to pill handoff (zero collapse dark→bright jump); immediate reversal re-opens cleanly.
         np.show(false)
         XCTAssertFalse(np.chromeReady)
-        XCTAssertFalse(np.glassReady)
+        XCTAssertTrue(np.glassReady)
         XCTAssertFalse(np.controlsGlassReady)
 
         np.show(true)
         XCTAssertTrue(np.mounted)
         XCTAssertTrue(np.chromeReady)
+        XCTAssertTrue(np.glassReady)
 
         // iPad panel ⇄ full (`fromPanel`) keeps chrome & glass visible throughout the fold.
         let padNP = NowPlayingPresentation()
