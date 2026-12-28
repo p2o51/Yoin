@@ -5,11 +5,8 @@ import androidx.core.content.edit
 
 /**
  * Each profile's chosen order per Library view. Kept on this device: its own
- * SharedPreferences file, out of Room and the cloud sync. Auto Backup leaves it
- * out on Android 12+ only (data_extraction_rules.xml lists only what it backs
- * up); Android 8–11 read no rules (the manifest has no fullBackupContent) and
- * back up every SharedPreferences file, this one too. Harmless: its keys are
- * profile ids, and the database they name is backed up with it.
+ * SharedPreferences file, out of Room and the cloud sync, and out of Auto Backup
+ * (the rules list only what they back up).
  */
 interface LibrarySortStore {
     /** The order last chosen for [view], or null when none was. */
