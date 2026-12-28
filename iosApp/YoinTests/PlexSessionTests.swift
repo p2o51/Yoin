@@ -15,6 +15,16 @@ final class PlexSessionTests: XCTestCase {
 
     private func libraries(_ s: PlexSession) async throws { _ = try await s.call { try await $0.libraries() } }
 
+    /// The cache on disk keeps a request's headers, and so the token.
+    func test_should_leaveNothingInTheSystemsCache_when_theServerWasAsked() async throws {
+        try await libraries(bench.session())
+        XCTAssertEqual(fake.asked("/library/sections/all").count, 1)
+        try await Task.sleep(for: .milliseconds(300))
+        for path in ["identity", "library/sections/all"] {
+            XCTAssertNil(URLCache.shared.cachedResponse(for: URLRequest(url: fake.url.appending(path: path))), path)
+        }
+    }
+
     // MARK: Addresses
 
     func test_should_lookForTheServerOnce_when_manyAskAtTheSameTime() async throws {
