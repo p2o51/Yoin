@@ -103,6 +103,8 @@ object BackupScopes {
             val userId = profile.spotifyUserId
             if (!userId.isNullOrEmpty()) return AccountFingerprints.deterministicId(AccountFingerprints.spotify(userId))
         }
+        AccountFingerprints.plex(profile.plexServerId.orEmpty(), profile.plexUserId.orEmpty())
+            ?.let { return AccountFingerprints.deterministicId(it) }
         return BackupFormat.LOCAL_SCOPE_PREFIX + profile.id
     }
 

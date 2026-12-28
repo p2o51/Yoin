@@ -167,20 +167,22 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
                 out.append(SyncProfile(id: s.profileId, provider: "subsonic", displayName: s.username,
                                        createdAt: Self.createdAt(s.profileId), credentialsReadable: true,
                                        subsonicServerUrl: s.url, subsonicUsername: s.username, spotifyUserId: nil,
-                                       storefront: nil))
+                                       storefront: nil, plexServerId: nil, plexUserId: nil))
             }
             if a.appleMusic {
                 out.append(SyncProfile(id: Self.appleMusicProfileId, provider: AppleMusicMapping.provider,
                                        displayName: "Apple Music", createdAt: Self.createdAt(Self.appleMusicProfileId),
                                        credentialsReadable: true, subsonicServerUrl: nil, subsonicUsername: nil,
-                                       spotifyUserId: nil, storefront: a.storefront))
+                                       spotifyUserId: nil, storefront: a.storefront, plexServerId: nil,
+                                       plexUserId: nil))
             }
             // Android's descriptor for a Spotify profile: its name, no hint, no storefront.
             for s in a.spotify {
                 out.append(SyncProfile(id: s.profileId, provider: AccountScope.spotifyProvider,
                                        displayName: s.displayName, createdAt: s.createdAt,
                                        credentialsReadable: s.credentialsReadable, subsonicServerUrl: nil,
-                                       subsonicUsername: nil, spotifyUserId: s.userId, storefront: nil))
+                                       subsonicUsername: nil, spotifyUserId: s.userId, storefront: nil,
+                                       plexServerId: nil, plexUserId: nil))
             }
             return out
         }

@@ -1,5 +1,6 @@
 package com.gpo.yoin.shared.sync.identity
 
+import com.gpo.yoin.shared.portability.BackupScopes
 import com.gpo.yoin.shared.sync.ActiveBinding
 import com.gpo.yoin.shared.sync.SyncAccountStatus
 import com.gpo.yoin.shared.sync.SyncBindingEntity
@@ -309,6 +310,22 @@ class AccountBinderTest {
         assertEquals("Laptop", snapshot.cloudOnly.single().fromDeviceName)
     }
 
+    @Test
+    fun should_bindEachPlexAccountToItsOwnScope_when_theyShareAServer() = runTest {
+        listOf("p1" to "mira", "p2" to "jun").forEachIndexed { i, (id, user) ->
+            profiles += Profile(id, "plex", user, "store:v1", createdAt = i.toLong())
+            credentials[id] = ProfileCredentials.Plex("server", user)
+        }
+
+        val snapshot = binder.refresh(emptyList())
+
+        val scopes = listOf("mira", "jun").map { AccountFingerprints.deterministicId(AccountFingerprints.plex("server", it)!!) }
+        assertEquals(scopes, snapshot.active.map { it.syncProfileId })
+        assertEquals(2, scopes.distinct().size)
+        // A backup names the account the same way, synced or not.
+        assertEquals(scopes, profiles.map { BackupScopes.derived(it.toSyncProfile(credentials[it.id])) })
+    }
+
     private fun addSubsonic(id: String, url: String, user: String, createdAt: Long, name: String = id) {
         profiles += Profile(id, "subsonic", name, "store:v1", createdAt = createdAt)
         credentials[id] = ProfileCredentials.Subsonic(url, user, "pw")
@@ -386,6 +403,8 @@ private sealed interface ProfileCredentials {
         ProfileCredentials
 
     data class AppleMusic(val endpoint: String, val musicUserToken: String) : ProfileCredentials
+
+    data class Plex(val serverId: String, val userId: String) : ProfileCredentials
 }
 
 private fun Profile.toSyncProfile(credentials: ProfileCredentials?): SyncProfile {
@@ -393,8 +412,10 @@ private fun Profile.toSyncProfile(credentials: ProfileCredentials?): SyncProfile
         is ProfileCredentials.Subsonic -> provider == "subsonic"
         is ProfileCredentials.Spotify -> provider == "spotify"
         is ProfileCredentials.AppleMusic -> provider == "applemusic"
+        is ProfileCredentials.Plex -> provider == "plex"
     }
     val subsonic = credentials as? ProfileCredentials.Subsonic
+    val plex = credentials as? ProfileCredentials.Plex
     return SyncProfile(
         id = id,
         provider = if (credentials == null || readable) provider else "mismatch:$provider",
@@ -403,5 +424,7 @@ private fun Profile.toSyncProfile(credentials: ProfileCredentials?): SyncProfile
         credentialsReadable = credentials != null,
         subsonicServerUrl = subsonic?.serverUrl,
         subsonicUsername = subsonic?.username,
+        plexServerId = plex?.serverId,
+        plexUserId = plex?.userId,
     )
 }
