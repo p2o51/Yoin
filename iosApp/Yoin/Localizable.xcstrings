@@ -24962,16 +24962,6 @@
         }
       }
     },
-    "Streaming quality": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "播放音质"
-          }
-        }
-      }
-    },
     "Music library": {
       "localizations": {
         "zh-Hans": {

@@ -106,10 +106,13 @@ struct ServiceSetupView: View {
                 if shown == .appleMusic, adding { appleButton }
                 if shown == .spotify, ServiceSetupRouting.showsSpotifySignIn(adding: adding, hasAccount: editing != nil) { spotifyButton }
                 if shown == .plex, plexSignIn?.isPicking != true { plexButton }
-                if editing != nil { removeGroup }
+                if editing != nil, plexSignIn?.isPicking != true { removeGroup }
                 // What belongs to this service only, at the bottom of its page (51's rule).
                 if shown == .subsonic, editing != nil {
                     SubsonicAccountSettings(app: app, row: row, showsDownloads: isActive)
+                }
+                if shown == .plex, editing != nil, plexSignIn?.isPicking != true {
+                    SubsonicAccountSettings(app: app, row: row, showsDownloads: false, showsLeveling: false)
                 }
             }
             .padding(.horizontal, 16)

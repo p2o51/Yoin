@@ -60,7 +60,7 @@ extension Profile.Service {
         case .subsonic: String(localized: "Quality and downloads")
         case .appleMusic: String(localized: "Song and artist names")
         case .spotify: String(localized: "Connection and devices")
-        case .plex: String(localized: "Streaming quality")
+        case .plex: String(localized: "Stream quality")
         }
     }
 }

@@ -93,6 +93,25 @@ final class PlexUITests: XCTestCase {
         shot("plex-back")
     }
 
+    /// Every page a Plex account shows, for looking at (`PLEX_SHOT_DIR`; `PLEX_SHOT_PREFIX` before the names).
+    func test_should_showItsPages_when_picturesAreAskedFor() throws {
+        guard env["PLEX_SHOT_DIR"] != nil else { throw XCTSkip("no folder for the pictures") }
+        let pages: [(String, [String])] = [
+            ("home", []), ("library", ["-screen", "library"]), ("album", ["-serverRoute", "album:\(server)_300"]),
+            ("artist", ["-serverRoute", "artist:\(server)_201"]), ("playlist", ["-serverRoute", "playlist:\(server)_900"]),
+            ("search", ["-screen", "search-results", "-searchQuery", "la"]),
+            ("playing", ["-serverPlay", "album:\(server)_300", "-serverOpenNowPlaying", "YES"]),
+            ("account", ["-screen", "settings", "-settingsOpenSetup", "active", "-settingsPick", "active"]),
+            ("about", ["-screen", "settings", "-settingsPick", "about"]),
+        ]
+        for (name, args) in pages {
+            launch(args)
+            sleep(7)
+            shot((env["PLEX_SHOT_PREFIX"] ?? "") + name)
+            app.terminate()
+        }
+    }
+
     /// The elapsed time as Now Playing writes it.
     private func position() -> Int {
         for t in app.staticTexts.allElementsBoundByIndex.prefix(80) {
