@@ -593,6 +593,8 @@ final class PlayerEngine {
     func streamQualityDidChange() {
         let currentID = currentItem?.id
         deliveries = deliveries.filter { $0.key == currentID }
+        // A Plex song's address is the same at any quality: the output looks whether it still fits.
+        if let url = preloadedURL, PlexUrls.song(of: url) != nil { output.preload(url) }
         syncPreload()
     }
 

@@ -53,12 +53,20 @@ enum AudioCacheError: Error, LocalizedError {
     }
 }
 
+/// Answers AVFoundation's requests for one stream, on the queue they come on.
+protocol CacheRequestServer: AnyObject {
+    func add(_ request: CacheLoadingRequest)
+    func cancel(_ request: CacheLoadingRequest)
+    /// The player let go.
+    func close()
+}
+
 /// Serves one stream's requests from [AudioCache] and fills the gaps from
 /// the server (Android `CacheDataSource`): a ranged stream fetches from the
 /// first byte missing, a transcode ([sequential]) downloads front to back
 /// once and the requests read along behind it. Offline, a whole stream
 /// needs no network at all. Queue only (the cache's).
-final class AudioCacheLoader: @unchecked Sendable {
+final class AudioCacheLoader: CacheRequestServer, @unchecked Sendable {
     let key: String
     let origin: URL
     /// A transcode: no byte ranges, kept only once whole.
@@ -342,17 +350,21 @@ enum CachedAudio {
 
     static func asset(for url: URL, cache: AudioCache = .shared,
                       upstream: CacheUpstream = URLSessionUpstream.shared) -> AVURLAsset {
-        guard let key = key(for: url), var c = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let scheme = c.scheme else { return AVURLAsset(url: url) }
-        c.scheme = schemePrefix + scheme
-        guard let custom = c.url else { return AVURLAsset(url: url) }
-        let asset = AVURLAsset(url: custom)
+        guard let key = key(for: url), url.scheme != nil else { return AVURLAsset(url: url) }
         // The loader lives on the cache's queue (its lease included): built there.
         let loader = cache.queue.sync {
             AudioCacheLoader(key: key, origin: url, sequential: isTranscode(url), cache: cache, upstream: upstream)
         }
-        let delegate = AudioCacheResourceDelegate(loader: loader, queue: cache.queue)
-        asset.resourceLoader.setDelegate(delegate, queue: cache.queue)
+        return asset(for: url, servedBy: loader, on: cache.queue)
+    }
+
+    /// An asset whose every byte comes from [loader].
+    static func asset(for url: URL, servedBy loader: any CacheRequestServer & Sendable, on queue: DispatchQueue) -> AVURLAsset {
+        var c = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        c?.scheme = schemePrefix + (url.scheme ?? "")
+        let asset = AVURLAsset(url: c?.url ?? url)
+        let delegate = AudioCacheResourceDelegate(loader: loader, queue: queue)
+        asset.resourceLoader.setDelegate(delegate, queue: queue)
         // The loader holds delegates weakly: the asset keeps its own alive.
         objc_setAssociatedObject(asset, &associationKey, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return asset
@@ -363,11 +375,11 @@ enum CachedAudio {
 
 /// AVFoundation's side of [AudioCacheLoader]. Called on the cache's queue.
 final class AudioCacheResourceDelegate: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
-    private let loader: AudioCacheLoader
+    private let loader: any CacheRequestServer & Sendable
     private let queue: DispatchQueue
     private var adapters: [ObjectIdentifier: AVLoadingRequestAdapter] = [:]
 
-    init(loader: AudioCacheLoader, queue: DispatchQueue) {
+    init(loader: any CacheRequestServer & Sendable, queue: DispatchQueue) {
         self.loader = loader
         self.queue = queue
     }
