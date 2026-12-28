@@ -86,7 +86,7 @@ android {
 
     defaultConfig {
         applicationId = "com.gpo.yoin"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 36
         versionCode = 57
         versionName = "0.6.5"
@@ -507,8 +507,7 @@ dependencies {
 // strings and the -iN suffix are Robolectric's own (DefaultSdkProvider) and change with Robolectric.
 val robolectricVersion = "4.17"
 val robolectricAndroidAllVersions = mapOf(
-    26 to "8.0.0_r4-robolectric-r1",
-    27 to "8.1.0-robolectric-4611349",
+    31 to "12-robolectric-7732740",
     34 to "14-robolectric-10818077",
     35 to "15-robolectric-13954326",
     36 to "16-robolectric-13921718"

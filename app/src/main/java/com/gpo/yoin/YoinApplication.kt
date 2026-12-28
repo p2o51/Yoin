@@ -163,7 +163,6 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
                 retryArtworkIf(recovery.onCapabilitiesChanged(network, validated))
             }
 
-            // API 29+; earlier releases never call it.
             override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
                 retryArtworkIf(recovery.onBlockedStatusChanged(network, blocked))
             }

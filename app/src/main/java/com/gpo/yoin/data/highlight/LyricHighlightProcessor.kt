@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
-import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.edit
@@ -847,11 +846,7 @@ class LyricHighlightProcessor(
         val power = context.getSystemService(PowerManager::class.java)
         if (power != null) {
             if (power.isPowerSaveMode) return false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
-            ) {
-                return false
-            }
+            if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return false
         }
         val battery = context.getSystemService(BatteryManager::class.java) ?: return true
         if (battery.isCharging) return true

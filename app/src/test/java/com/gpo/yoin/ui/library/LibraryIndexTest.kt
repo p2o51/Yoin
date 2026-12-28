@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.library
 
 import android.app.Application
-import android.os.Build
 import com.gpo.yoin.ui.component.FastScrollMath
 import com.gpo.yoin.ui.component.FastScrollSection
 import java.time.ZoneOffset
@@ -18,15 +17,14 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 
 /**
- * [LibraryIndex] against the real android.icu of API 26 (no public
- * Transliterator: Han follows the app language) and API 36 (pinyin keys).
- * Robolectric's ICU data is the platform's of that release, so these are
- * regression goldens, not proof of every device. Legacy graphics/SQLite and
- * a plain Application keep the API 26 sandbox off Robolectric's native
- * runtime, which can't start a second SDK in the same JVM.
+ * [LibraryIndex] against the real android.icu of API 31 (the oldest Yoin
+ * runs on) and API 36. Robolectric's ICU data is the platform's of that
+ * release, so these are regression goldens, not proof of every device.
+ * Legacy graphics/SQLite and a plain Application keep the API 31 sandbox off
+ * Robolectric's native runtime, which can't start a second SDK in the same JVM.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 36], application = Application::class)
+@Config(sdk = [31, 36], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 class LibraryIndexTest {
@@ -68,23 +66,13 @@ class LibraryIndexTest {
     }
 
     @Test
-    fun should_fileHanByPinyinOrAtTheEnd_when_appLanguageIsEnglish() {
+    fun should_fileHanByPinyin_when_appLanguageIsEnglish() {
         val result = LibraryIndex.alphabetical(mixed, name = { it }, locale = Locale.ENGLISH)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            assertEquals("Z", result.sectionOf("周杰伦"))
-            assertEquals("C", result.sectionOf("陈奕迅"))
-            // Pinyin keys sort among the Latin names: zedd < zhōu.
-            assertTrue(result.items.indexOf("Zedd") < result.items.indexOf("周杰伦"))
-        } else {
-            // No transliterator: Han is one trailing section, just before "#".
-            val han = result.sectionOf("周杰伦")
-            assertEquals(han, result.sectionOf("陈奕迅"))
-            val labels = result.sections.map { it.label }
-            assertEquals(labels.lastIndex - 1, labels.lastIndexOf(han))
-            assertTrue(labels.indexOf("あ") < labels.lastIndexOf(han))
-            assertTrue(labels.indexOf("ㅂ") < labels.lastIndexOf(han))
-        }
+        assertEquals("Z", result.sectionOf("周杰伦"))
+        assertEquals("C", result.sectionOf("陈奕迅"))
+        // Pinyin keys sort among the Latin names: zedd < zhōu.
+        assertTrue(result.items.indexOf("Zedd") < result.items.indexOf("周杰伦"))
     }
 
     @Test

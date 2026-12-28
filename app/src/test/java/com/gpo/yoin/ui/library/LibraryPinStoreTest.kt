@@ -121,9 +121,9 @@ class LibraryPinStoreTest {
         }
     }
 
-    /** YOI-195: Android 8–11 read their own file; without it MusicKit's token and the downloads were backed up. */
+    /** YOI-195: the system falls back to the old rules; without them MusicKit's token and the downloads were backed up. */
     @Test
-    fun should_backUpTheSameFiles_when_androidIsOlderThan12() {
+    fun should_backUpTheSameFiles_when_theSystemFallsBackToTheOldRules() {
         assertEquals(includes("data_extraction_rules.xml", "cloud-backup"), includes("backup_rules.xml", "full-backup-content"))
     }
 

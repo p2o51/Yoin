@@ -20,8 +20,8 @@ import org.junit.Test
 
 /**
  * The note marks every track list asks for (playlist, album, Songs): a list
- * has no ceiling, and SQLite before 3.32 (Android 11 and older) binds at most
- * 999 values to one query, so the repository asks a few hundred ids at a time.
+ * has no ceiling, while SQLite binds a limited number of values to one query,
+ * so the repository asks a few hundred ids at a time.
  */
 class YoinRepositoryNoteKeysTest {
     private val songNoteDao = mockk<SongNoteDao>()

@@ -57,8 +57,8 @@ private class IcuLibraryScrollIndex(private val locale: Locale) : LibraryScrollI
  *
  * - **Alphabetical**: the name's letter. The view takes [LibraryIndex]'s
  *   order, which buckets and orders with one collator, so every letter is
- *   one run (digits and symbols under "#" at the end; Han by pinyin on
- *   API 29+). Names that tie keep the sorter's order.
+ *   one run (digits and symbols under "#" at the end; Han by
+ *   pinyin). Names that tie keep the sorter's order.
  * - **Creator**: the creator's letter (an album's artist, a playlist's
  *   owner, an artist itself), in the same way; what has no creator trails
  *   under "#", as the sorter puts it last. Letters rather than the handle

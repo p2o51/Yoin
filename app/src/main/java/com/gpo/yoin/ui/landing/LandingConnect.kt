@@ -521,7 +521,7 @@ internal fun SpotifyConnectScene(
             }
         }
     }
-    // Back from the guide: the window regains focus and may read the clipboard (Android 10+ only lets the
+    // Back from the guide: the window regains focus and may read the clipboard (Android only lets the
     // focused app read it). A 32-hex string is a Spotify Client ID.
     val focused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(focused, guideOpened) {

@@ -44,7 +44,7 @@ class ShareActionsTest {
         rule.setContent {
             YoinTheme {
                 Box(Modifier.width(400.dp)) {
-                    ShareActions(canSave = true, saveStatus = status, sharing = sharing, onSave = {}, onShare = {})
+                    ShareActions(saveStatus = status, sharing = sharing, onSave = {}, onShare = {})
                 }
             }
         }

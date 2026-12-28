@@ -381,8 +381,15 @@ private struct StatusEdgeBandMorphFade: ViewModifier {
 struct ShellMarqueePause: ViewModifier {
     @Environment(AppModel.self) private var model
 
+    static func shouldPause(npMounted: Bool, npWarming: Bool, searchActive: Bool,
+                            memoriesOpen: Bool, sheetActive: Bool) -> Bool {
+        (npMounted && !npWarming) || searchActive || memoriesOpen || sheetActive
+    }
+
     func body(content: Content) -> some View {
-        let paused = model.np.mounted || model.searchActive || model.memories.isOpen || SheetRise.shared.isActive
+        let paused = Self.shouldPause(npMounted: model.np.mounted, npWarming: model.np.warming,
+                                      searchActive: model.searchActive, memoriesOpen: model.memories.isOpen,
+                                      sheetActive: SheetRise.shared.isActive)
         content.environment(\.marqueePaused, paused)
     }
 }

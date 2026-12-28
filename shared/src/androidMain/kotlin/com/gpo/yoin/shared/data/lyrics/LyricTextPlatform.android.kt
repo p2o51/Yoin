@@ -1,7 +1,6 @@
 package com.gpo.yoin.shared.data.lyrics
 
 import android.icu.text.Transliterator
-import android.os.Build
 import java.text.Normalizer
 
 internal actual fun normalizeNfkc(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKC)
@@ -9,7 +8,7 @@ internal actual fun normalizeNfkc(text: String): String = Normalizer.normalize(t
 internal actual fun normalizeNfd(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
 
 internal actual fun traditionalToSimplified(text: String): String {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !containsHan(text)) return text
+    if (!containsHan(text)) return text
     return IcuTraditionalToSimplified.apply(text)
 }
 

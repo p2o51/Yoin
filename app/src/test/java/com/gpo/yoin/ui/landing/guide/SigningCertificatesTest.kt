@@ -139,54 +139,6 @@ class SigningCertificatesTest {
     }
 }
 
-// Keep SigningInfo method signatures out of the pre-28 test class: that framework type does not exist yet.
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 27], application = Application::class)
-@GraphicsMode(GraphicsMode.Mode.LEGACY)
-@SQLiteMode(SQLiteMode.Mode.LEGACY)
-class SigningCertificatesLegacyTest {
-
-    private val packageManager = mockk<PackageManager>()
-    private val context = mockk<Context> {
-        every { packageName } returns PACKAGE_NAME
-        every { packageManager } returns this@SigningCertificatesLegacyTest.packageManager
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun should_returnAllDistinctLegacySigners_when_runningBeforeApi28() {
-        every {
-            packageManager.getPackageInfo(PACKAGE_NAME, PackageManager.GET_SIGNATURES)
-        } returns PackageInfo().apply {
-            signatures = arrayOf(certificate("a"), certificate("b"), certificate("a"))
-        }
-
-        assertEquals(listOf(SHA1_A, SHA1_B), signingCertificateSha1s(context))
-        verify(exactly = 0) {
-            packageManager.getPackageInfo(PACKAGE_NAME, PackageManager.GET_SIGNING_CERTIFICATES)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun should_returnNoFingerprints_when_legacySignaturesAreMissing() {
-        every {
-            packageManager.getPackageInfo(PACKAGE_NAME, PackageManager.GET_SIGNATURES)
-        } returns PackageInfo()
-
-        assertEquals(emptyList<String>(), signingCertificateSha1s(context))
-    }
-
-    @Test
-    fun should_returnNoFingerprints_when_packageManagerCannotFindTheLegacyPackage() {
-        every {
-            packageManager.getPackageInfo(PACKAGE_NAME, any<Int>())
-        } throws PackageManager.NameNotFoundException(PACKAGE_NAME)
-
-        assertEquals(emptyList<String>(), signingCertificateSha1s(context))
-    }
-}
-
 private fun certificate(value: String): Signature = Signature(value.toByteArray(Charsets.US_ASCII))
 
 private const val PACKAGE_NAME = "com.gpo.yoin"

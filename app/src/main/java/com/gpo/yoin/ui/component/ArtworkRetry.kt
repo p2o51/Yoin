@@ -1,8 +1,6 @@
 package com.gpo.yoin.ui.component
 
 import android.graphics.ImageDecoder
-import android.os.Build
-import androidx.annotation.RequiresApi
 import coil3.network.HttpException
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,19 +59,12 @@ internal object ArtworkRetryPolicy {
         return when {
             http != null ->
                 if (http.response.code in 500..599) ArtworkFailureKind.Transient else ArtworkFailureKind.AwaitSignal
-            causes.any(::isImageDecoderFailure) -> ArtworkFailureKind.Undecodable
+            causes.any { it is ImageDecoder.DecodeException } -> ArtworkFailureKind.Undecodable
             causes.any { it is IOException } -> ArtworkFailureKind.Transient
             else -> ArtworkFailureKind.Undecodable
         }
     }
 
-    private fun isImageDecoderFailure(error: Throwable): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && ImageDecoderFailure.matches(error)
-}
-
-@RequiresApi(Build.VERSION_CODES.P)
-private object ImageDecoderFailure {
-    fun matches(error: Throwable): Boolean = error is ImageDecoder.DecodeException
 }
 
 /**

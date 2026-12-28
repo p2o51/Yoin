@@ -213,7 +213,7 @@ private const val FocusEntryWindowMs = 1_500L
  * [baseMs] as the user's accessibility settings want it. TalkBack and other
  * explore-by-touch readers send the app no touches, so nothing would ever
  * bring the tools back: they stay (Long.MAX_VALUE). Compose's
- * calculateRecommendedTimeoutMillis covers that only below API 29, so touch
+ * calculateRecommendedTimeoutMillis doesn't cover that, so touch
  * exploration is read here directly; on top of it the "Time to take action"
  * setting lengthens the count.
  */

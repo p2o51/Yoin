@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.settings
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -13,8 +12,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import com.gpo.yoin.ui.theme.YoinDarkColorScheme
-import com.gpo.yoin.ui.theme.YoinLightColorScheme
 import hct.Hct
 import utils.MathUtils
 import kotlin.math.min
@@ -96,16 +93,12 @@ internal fun SettingsHue.tone(): SettingsTone {
     return remember(this, source, dark) { settingsTone(this, source.toArgb(), dark) }
 }
 
-/** The system (wallpaper) scheme's primary for light or dark — Yoin's own below API 31. */
+/** The system (wallpaper) scheme's primary for light or dark. */
 @Composable
 internal fun rememberSystemPrimary(dark: Boolean = isSystemInDarkTheme()): Color {
     val context = LocalContext.current
     return remember(context, dark) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (dark) dynamicDarkColorScheme(context).primary else dynamicLightColorScheme(context).primary
-        } else {
-            if (dark) YoinDarkColorScheme.primary else YoinLightColorScheme.primary
-        }
+        if (dark) dynamicDarkColorScheme(context).primary else dynamicLightColorScheme(context).primary
     }
 }
 

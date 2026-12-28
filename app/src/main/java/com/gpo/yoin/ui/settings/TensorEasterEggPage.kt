@@ -7,7 +7,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import android.view.Surface
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
@@ -201,9 +200,7 @@ private fun rememberGravityTiltDegrees(enabled: Boolean): State<Offset> {
 }
 
 private fun currentDisplayRotation(context: Context): Int {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        runCatching { context.display.rotation }.getOrNull()?.let { return it }
-    }
+    runCatching { context.display.rotation }.getOrNull()?.let { return it }
     @Suppress("DEPRECATION")
     return (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
         ?.defaultDisplay

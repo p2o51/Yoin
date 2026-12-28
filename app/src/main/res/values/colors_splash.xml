@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Cold-start splash background (Theme.Yoin.Splash). It has to be a static resource, so it stands in for
+      Home's first frame, which is the wallpaper's Expressive scheme (surfaceContainer -> background ->
+      surfaceContainerLow): the same lightness, so the splash fading into Home never flashes (YOI-74).
+      It takes the system's own wallpaper neutrals; values-v34 has closer ones. Light here, dark in values-night.
+
+      Light: the wallpaper's neutral at tone 95, between Home's surfaceContainer (94) and background (98).
+    -->
+    <color name="yoin_splash_background">@android:color/system_neutral1_50</color>
+</resources>

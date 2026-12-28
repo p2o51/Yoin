@@ -1,8 +1,6 @@
 package com.gpo.yoin.data.lyrics
 
 import android.icu.text.Transliterator
-import android.os.Build
-import androidx.annotation.RequiresApi
 import com.gpo.yoin.data.source.TrackNames
 import java.text.Normalizer
 import java.util.Locale
@@ -479,13 +477,13 @@ private inline fun forEachCodePoint(text: String, action: (Int) -> Unit) {
 
 /**
  * 默认的 [LyricCandidateMatcher] 折叠：用 ICU 的 `Traditional-Simplified` 变换把繁体转成简体
- * （`android.icu.text.Transliterator`，API 29 起公开）。更早的系统、或变换不可用时原样返回，
+ * （`android.icu.text.Transliterator`）。变换不可用时原样返回，
  * 繁简不同的名字届时落到"无从判断"或否决，宁可交给下一个 provider。
  * 不含汉字的文本直接放行，不进 ICU。
  */
 internal object TraditionalToSimplified : (String) -> String {
     override fun invoke(value: String): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !containsHan(value)) return value
+        if (!containsHan(value)) return value
         return IcuTraditionalToSimplified.apply(value)
     }
 
@@ -500,7 +498,6 @@ internal object TraditionalToSimplified : (String) -> String {
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.Q)
 private object IcuTraditionalToSimplified {
 
     private const val TRANSFORM_ID = "Traditional-Simplified"

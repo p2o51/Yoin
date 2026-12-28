@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Continue playing's picker image before Android 12 (previewImage): the 1×4's Bun backing, cover and pill. -->
+<!-- Continue playing's picker image where a launcher can't draw previewLayout (previewImage): the 1×4's Bun backing, cover and pill. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:width="300dp" android:height="76dp">
     <item android:top="17dp" android:bottom="29dp" android:right="10dp" android:drawable="@drawable/widget_preview_lobe" />
     <item android:top="46dp" android:right="10dp" android:drawable="@drawable/widget_preview_lobe" />

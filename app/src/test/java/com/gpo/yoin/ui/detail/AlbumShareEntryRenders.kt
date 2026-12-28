@@ -211,7 +211,6 @@ class AlbumShareEntryRenders {
                         windowHeight = if (wide) 800.dp else 852.dp,
                         navBottom = 0.dp,
                         title = "",
-                        canSave = true,
                         saveStatus = SaveStatus.Idle,
                         sharing = false,
                         onTab = {},

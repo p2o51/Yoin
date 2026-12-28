@@ -3,7 +3,6 @@ package com.gpo.yoin.data.openin
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.view.textclassifier.TextClassifier
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -16,8 +15,8 @@ import kotlinx.coroutines.launch
  * The clipboard check (docs/open-in-yoin.md): once each time Yoin comes to the foreground, when the shell's
  * window has focus (Android only lets the focused app read the clipboard).
  *
- * First only the clip's description ([ClipDescriptionFacts]): its MIME types, its timestamp and, on API 31+,
- * the system's own guess that it holds a URL. That read shows no "pasted from your clipboard" notice. The
+ * First only the clip's description ([ClipDescriptionFacts]): its MIME types, its timestamp and the
+ * system's own guess that it holds a URL. That read shows no "pasted from your clipboard" notice. The
  * content is read only when [ClipboardLinkGate.shouldRead] says the clip is plausibly a link not looked at
  * before; then only a supported music link not offered last time ([ClipboardLinkGate.shouldOffer]) becomes a
  * prompt. The clip's text is never kept or sent: only the clip's timestamp and a hash of the offered link
@@ -78,7 +77,6 @@ class ClipboardLinkWatcher(
     )
 
     private fun urlConfidence(description: ClipDescription): Float? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         if (description.classificationStatus != ClipDescription.CLASSIFICATION_COMPLETE) return null
         return runCatching { description.getConfidenceScore(TextClassifier.TYPE_URL) }.getOrNull()
     }

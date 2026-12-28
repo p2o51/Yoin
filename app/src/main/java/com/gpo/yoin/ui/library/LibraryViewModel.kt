@@ -308,7 +308,7 @@ class LibraryViewModel(
 
     /**
      * Queries track notes in [NOTE_KEYS_PER_QUERY] chunks so unbounded paged Songs lists never
-     * exceed SQLite's 999 bind-parameter limit on older Android versions.
+     * exceed SQLite's bind-parameter limit.
      */
     private fun observeNotedTracks(trackIds: List<MediaId>): Flow<Set<MediaId>> {
         if (trackIds.isEmpty()) return flowOf(emptySet())

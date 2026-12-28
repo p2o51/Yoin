@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Memories' picker image before Android 12 (previewImage): the rounded 2×2 card with cover bottom-left and
+<!-- Memories' picker image where a launcher can't draw previewLayout (previewImage): the rounded 2×2 card with cover bottom-left and
      emblem top-right biting its corner, as the widget arranges them (MemoryAnchorLayout). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:width="180dp" android:height="180dp">
     <item android:drawable="@drawable/widget_preview_memory_card" />

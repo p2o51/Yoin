@@ -10,8 +10,8 @@ import kotlin.random.Random
 fun undecodableImageBytes(): ByteArray = Random(seed = 7).nextBytes(2048)
 
 /**
- * What ImageDecoder throws for [undecodableImageBytes]: Coil's decoder for a disk-cache file on
- * API 29+, and an IOException subclass. Needs Robolectric's native graphics
+ * What ImageDecoder throws for [undecodableImageBytes]: Coil's decoder for a disk-cache
+ * file, and an IOException subclass. Needs Robolectric's native graphics
  * (`@GraphicsMode(GraphicsMode.Mode.NATIVE)`); the legacy shadows decode any bytes.
  */
 fun imageDecoderFailure(): ImageDecoder.DecodeException = try {

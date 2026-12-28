@@ -1,6 +1,5 @@
 package com.gpo.yoin.player.sing
 
-import android.os.Build
 import android.os.PowerManager
 import com.gpo.yoin.shared.sing.dsp.LyraSingSpec
 import com.gpo.yoin.shared.sing.dsp.SeparationModel
@@ -84,7 +83,6 @@ object SingDeviceGate {
         return (nanoTime() - start) / 1_000_000L
     }
 
-    /** The device's thermal status, or NONE (0) where Android doesn't report it (before API 29). */
-    fun thermalStatus(power: PowerManager?): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null) power.currentThermalStatus else 0
+    /** The device's thermal status, or NONE (0) without a [power] service. */
+    fun thermalStatus(power: PowerManager?): Int = power?.currentThermalStatus ?: 0
 }

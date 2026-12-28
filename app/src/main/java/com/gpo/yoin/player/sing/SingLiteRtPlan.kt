@@ -89,12 +89,12 @@ object SingLiteRtPlan {
 
     /**
      * The build this device should run first, known before any model is here (the AI Pack may not be
-     * downloaded yet): this SoC's AOT build where there is one (and [npuAllowed]), else the generic one — what
+     * downloaded yet): this SoC's AOT build where there is one, else the generic one — what
      * Play's device targeting delivers first. Names the cache and gate ([LiteRtSingBackend.modelId]).
      */
-    fun expectedSha256(socManufacturer: String?, socModel: String?, npuAllowed: Boolean): String? {
+    fun expectedSha256(socManufacturer: String?, socModel: String?): String? {
         val forSoc = TRUSTED.entries.firstOrNull { (_, build) ->
-            npuAllowed && build.socModel != null && socMatches(build.socManufacturer, build.socModel, socManufacturer, socModel)
+            build.socModel != null && socMatches(build.socManufacturer, build.socModel, socManufacturer, socModel)
         }
         return (forSoc ?: TRUSTED.entries.firstOrNull { it.value.socModel == null })?.key
     }
@@ -118,8 +118,7 @@ object SingLiteRtPlan {
     }
 
     /**
-     * The router's order for a device with this SoC ([socManufacturer]/[socModel] are null before API 31,
-     * which has no Build.SOC_*; [npuAllowed] false there too: LiteRT's NPU path needs API 31). By
+     * The router's order for a device with this SoC (`Build.SOC_MANUFACTURER` / `SOC_MODEL`). By
      * accelerator — NPU, GPU, CPU — and within one, the SoC's own builds before the generic ones.
      * Untrusted builds (not in [TRUSTED_SHA256]) and integer builds on the CPU are left out.
      */
@@ -127,11 +126,9 @@ object SingLiteRtPlan {
         catalog: LiteRtCatalog,
         socManufacturer: String?,
         socModel: String?,
-        npuAllowed: Boolean,
     ): List<LiteRtCandidate> {
         val usable = catalog.models.filter { it.sha256.lowercase() in TRUSTED_SHA256 && matchesSoc(it, socManufacturer, socModel) }
         return SingAccelerator.entries.flatMap { accelerator ->
-            if (accelerator == SingAccelerator.NPU && !npuAllowed) return@flatMap emptyList()
             usable
                 .filter { accelerator in it.accelerators && runsOn(it, accelerator) }
                 .sortedBy { if (it.socModel != null) 0 else 1 }

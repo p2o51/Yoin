@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Widget picker's static previews (Android 12–14 previewLayout, older previewImage): stand-in colours only,
-         no real covers. Android 12+ takes the wallpaper's own tones (values-v31). -->
-    <color name="widget_preview_on_surface">#FF181C20</color>
-    <color name="widget_preview_primary">#FF2E6385</color>
-    <color name="widget_preview_cover">#FFC9D3DC</color>
+    <!-- Widget picker's static previews (Android 12–14 previewLayout, or previewImage): stand-in colours only,
+         no real covers, in the wallpaper's own tones. -->
+    <color name="widget_preview_on_surface">@android:color/system_neutral1_900</color>
+    <color name="widget_preview_primary">@android:color/system_accent1_600</color>
+    <color name="widget_preview_cover">@android:color/system_accent2_200</color>
     <color name="widget_preview_memory_card">#FFF7ECE9</color>
     <color name="widget_preview_memory_cover">#FFD9A79B</color>
     <color name="widget_preview_memory_emblem">#FFEBC3B9</color>
     <color name="widget_preview_memory_ink">#FF5A2E26</color>
-    <color name="widget_preview_backing">#FFD3DEFA</color>
-    <color name="widget_preview_pill">#FFD6FBD3</color>
+    <color name="widget_preview_backing">@android:color/system_accent1_100</color>
+    <color name="widget_preview_pill">@android:color/system_accent3_100</color>
     <!-- Inbox (YOI-63): the widget's surface and its keys. -->
-    <color name="widget_preview_inbox_surface">#FFF1F4F9</color>
-    <color name="widget_preview_inbox_key">#FFD6E4F1</color>
-    <color name="widget_preview_inbox_on_key">#FF0F1D2A</color>
+    <color name="widget_preview_inbox_surface">@android:color/system_neutral1_50</color>
+    <color name="widget_preview_inbox_key">@android:color/system_accent2_100</color>
+    <color name="widget_preview_inbox_on_key">@android:color/system_accent2_900</color>
 </resources>

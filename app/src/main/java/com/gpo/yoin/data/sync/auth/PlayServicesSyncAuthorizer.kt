@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.Signature
-import android.os.Build
 import com.gpo.yoin.data.sync.GoogleAuthAvailability
 import com.gpo.yoin.data.sync.GoogleAuthResult
 import com.gpo.yoin.data.sync.GoogleSyncAuthorizer
@@ -111,22 +110,17 @@ class PlayServicesSyncAuthorizer(context: Context) : GoogleSyncAuthorizer {
             .joinToString(separator = ":") { byte -> "%02X".format(byte) }
     }.getOrNull()
 
-    @Suppress("DEPRECATION")
     private fun currentSigningCertificate(): Signature? {
         val packageManager = appContext.packageManager
         val packageName = appContext.packageName
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = packageManager
-                .getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                .signingInfo ?: return null
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners?.firstOrNull()
-            } else {
-                // Rotation history is oldest-first; the current certificate is last.
-                signingInfo.signingCertificateHistory?.lastOrNull()
-            }
+        val signingInfo = packageManager
+            .getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            .signingInfo ?: return null
+        return if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners?.firstOrNull()
         } else {
-            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures?.firstOrNull()
+            // Rotation history is oldest-first; the current certificate is last.
+            signingInfo.signingCertificateHistory?.lastOrNull()
         }
     }
 

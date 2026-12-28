@@ -175,7 +175,6 @@ class MotionRendersFilmShare {
                         windowHeight = 915.dp,
                         navBottom = 0.dp,
                         title = "",
-                        canSave = true,
                         saveStatus = SaveStatus.Idle,
                         sharing = false,
                         onTab = {},

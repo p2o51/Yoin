@@ -5,8 +5,6 @@ import android.icu.text.CollationKey
 import android.icu.text.Collator
 import android.icu.text.DateFormat
 import android.icu.text.Transliterator
-import android.os.Build
-import androidx.annotation.RequiresApi
 import com.gpo.yoin.ui.component.FastScrollSection
 import java.time.DayOfWeek
 import java.time.Instant
@@ -25,15 +23,11 @@ import java.util.TimeZone
  * Alphabetical: one ICU [AlphabeticIndex] buckets AND orders the names, so a
  * section is always one contiguous run. Latin letters, the Japanese kana rows
  * (あ か さ …) and the Hangul initials (ㄱ–ㅎ) each get their buckets; digits and
- * symbols go to a trailing "#". Han names: API 29+ transliterates them to
- * pinyin (`Han-Latin/Names`), so 周杰伦 files under Z and sorts as "zhōu jié
- * lún"; API 26–28 has no public transliterator, so an app language of
- * Chinese indexes with the zh (pinyin) collator, and any other language
- * leaves Han in ICU's trailing overflow bucket, after kana and Hangul.
+ * symbols go to a trailing "#". Han names are transliterated to pinyin
+ * (`Han-Latin/Names`), so 周杰伦 files under Z and sorts as "zhōu jié lún".
  *
- * Japanese names written in kanji are Han too: API 29+ files them by their
- * Mandarin reading (坂本龍一 under B), API 26–28 with a non-Chinese app
- * language puts them in the trailing overflow section with the other Han.
+ * Japanese names written in kanji are Han too: they file by their Mandarin
+ * reading (坂本龍一 under B).
  *
  * Timeline: the dates of a list in its own order (newest first, usually),
  * cut into runs of one month. The ticks show the year, or the month when the
@@ -82,21 +76,14 @@ object LibraryIndex {
         locale: Locale = Locale.getDefault()
     ): Sorted<T> {
         if (items.isEmpty()) return Sorted(emptyList(), emptyList())
-        val transliterate = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        val primary = if (!transliterate && locale.language == Locale.CHINESE.language) {
-            Locale.SIMPLIFIED_CHINESE
-        } else {
-            locale
-        }
-        val alphabet = alphabetOf(primary)
+        val alphabet = alphabetOf(locale)
         val collator = alphabet.collator
         val index = alphabet.index
         val groups = alphabet.groups
 
         val entries = items.mapIndexed { position, item ->
             val raw = sortName(item)?.takeIf { it.isNotBlank() } ?: name(item)
-            var key = stripArticle(raw.trim(), ignoredArticles)
-            if (transliterate) key = HanToPinyin(key)
+            val key = HanToPinyin(stripArticle(raw.trim(), ignoredArticles))
             val group = groups[index.getBucketIndex(key)]
             Entry(item, position, group, collator.getCollationKey(key))
         }
@@ -413,7 +400,7 @@ enum class RecentsLabel {
  */
 private object HanToPinyin : (String) -> String {
     override fun invoke(value: String): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !containsHan(value)) return value
+        if (!containsHan(value)) return value
         return IcuHanToPinyin.apply(value)
     }
 
@@ -428,7 +415,6 @@ private object HanToPinyin : (String) -> String {
     }
 }
 
-@RequiresApi(Build.VERSION_CODES.Q)
 private object IcuHanToPinyin {
 
     private const val TRANSFORM_ID = "Han-Latin/Names"

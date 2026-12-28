@@ -4,24 +4,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.glance.ColorFilter
-import androidx.glance.GlanceModifier
-import androidx.glance.ImageProvider
-import androidx.glance.appwidget.cornerRadius
-import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.MainActivity
-import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.inbox.InboxLaunch
 
@@ -38,40 +30,17 @@ internal fun widgetText(
 internal fun dayNight(day: Int, night: Int): ColorProvider = ColorProvider(day = Color(day), night = Color(night))
 
 /**
- * A filled rounded background. API 31+ clips natively; older launchers get a tinted shape drawable with the same
- * radius (the four sizes the widgets use).
- */
-internal fun GlanceModifier.roundedBackground(color: ColorProvider, radius: Dp): GlanceModifier =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        background(color).cornerRadius(radius)
-    } else {
-        background(ImageProvider(roundedDrawable(radius)), colorFilter = ColorFilter.tint(color))
-    }
-
-/**
- * How far a transparent layout's outermost art sits in from the widget's edges. API 31+ launchers clip every
+ * How far a transparent layout's outermost art sits in from the widget's edges. Launchers clip every
  * widget to a rounded rect of `system_app_widget_background_radius`, and a layout with no background of its own
  * loses whatever art reaches into those corners: the Memory anchor's cover lost its bottom-left corner on a
  * Galaxy S25 (One UI, about 24dp). A point d in from both edges clears a radius-R cut once d >= R(1 - 1/sqrt 2),
- * about 0.29R; 0.3R + 2dp leaves room for rounding. Older launchers don't clip.
+ * about 0.29R; 0.3R + 2dp leaves room for rounding.
  */
 internal fun widgetCornerClearance(context: Context): Dp {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0.dp
     val resources = context.resources
     val radius = resources.getDimension(android.R.dimen.system_app_widget_background_radius) /
         resources.displayMetrics.density
     return (radius * 0.3f + 2f).dp
-}
-
-/** A tinted shape drawable (for the connected segments, whose corners differ). */
-internal fun GlanceModifier.shapeBackground(@DrawableRes shape: Int, color: ColorProvider): GlanceModifier =
-    background(ImageProvider(shape), colorFilter = ColorFilter.tint(color))
-
-@DrawableRes
-private fun roundedDrawable(radius: Dp): Int = when {
-    radius <= 24.dp -> R.drawable.widget_round_24
-    radius <= 32.dp -> R.drawable.widget_round_32
-    else -> R.drawable.widget_round_36
 }
 
 /** Intents the widgets send. Every one carries a unique data URI so PendingIntents never collapse. */

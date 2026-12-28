@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
  * `setWidgetPreviews`; the system rate-limits that call, so it runs at most once per [MIN_INTERVAL_MS] and only
  * after the widgets' data changed ([WidgetRefresher]) — or at once when what the previews were drawn with changed
  * ([signature]): the system keeps the last preview published, drawn in the app's language and theme of the moment,
- * until the app publishes another. Android 12–14 use the static `previewLayout`, older ones `previewImage`
- * (res/xml/widget_*_info.xml).
+ * until the app publishes another. Android 12–14 use the static `previewLayout`, or `previewImage` in a
+ * launcher that can't draw one (res/xml/widget_*_info.xml).
  */
 internal object WidgetPreviews {
     private const val PREFS = "widget_previews"

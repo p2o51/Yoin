@@ -4,11 +4,8 @@ import android.content.Context
 import android.graphics.Typeface
 import android.graphics.fonts.FontStyle
 import android.graphics.fonts.SystemFonts
-import android.os.Build
 import android.os.LocaleList
 import androidx.annotation.FontRes
-import androidx.annotation.RequiresApi
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.AndroidFont
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontLoadingStrategy
@@ -26,25 +23,19 @@ import android.graphics.fonts.FontFamily as PlatformFontFamily
  *
  * Google Sans Flex has no CJK glyphs, so Han text falls back to the system CJK font. With an app font that
  * fallback is the system's choice, and on Samsung (One UI) it comes out at one weight: a Bold title is bold
- * in Latin and regular in Chinese. On API 29+ we build the typeface ourselves with
+ * in Latin and regular in Chinese. We build the typeface ourselves with
  * [Typeface.CustomFallbackBuilder] and put the system CJK font right behind GSF at the weight we asked for:
  *
  *  - a real bold file when the system ships one (several OEMs do);
  *  - otherwise the variable CJK font (Noto Sans CJK VF on recent AOSP) instanced at that `wght`;
  *  - otherwise the regular file declared as 400, so the text engine fakes the bold (≥ 600) itself.
  *
- * Below API 29, or if anything here fails, it is the plain resource font, as before.
+ * If anything here fails, it is the plain resource font.
  *
  * [axes] are variation settings for the GSF file (`wght`, `ROND`, `wdth`, `opsz` …).
  */
-actual fun yoinFont(file: GoogleSansFlexFile, weight: FontWeight, axes: Map<String, Float>): Font {
-    val resId = file.resId
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        CjkFallbackFont(resId, weight, axes)
-    } else {
-        plainFont(resId, weight, axes)
-    }
-}
+actual fun yoinFont(file: GoogleSansFlexFile, weight: FontWeight, axes: Map<String, Float>): Font =
+    CjkFallbackFont(file.resId, weight, axes)
 
 @get:FontRes
 private val GoogleSansFlexFile.resId: Int
@@ -56,16 +47,6 @@ private val GoogleSansFlexFile.resId: Int
         GoogleSansFlexFile.Variable -> R.font.google_sans_flex_variable
     }
 
-@OptIn(ExperimentalTextApi::class)
-private fun plainFont(resId: Int, weight: FontWeight, axes: Map<String, Float>): Font = Font(
-    resId,
-    weight = weight,
-    variationSettings = FontVariation.Settings(
-        *axes.map { (tag, value) -> FontVariation.Setting(tag, value) }.toTypedArray(),
-    ),
-)
-
-@RequiresApi(Build.VERSION_CODES.Q)
 private class CjkFallbackFont(
     val resId: Int,
     override val weight: FontWeight,
@@ -124,7 +105,6 @@ private fun Map<String, Float>.toVariationString(): String =
     entries.joinToString(", ") { (tag, value) -> "'$tag' $value" }
 
 /** The system's sans CJK font for the current locale, picked once and cached per weight. */
-@RequiresApi(Build.VERSION_CODES.Q)
 private object SystemCjk {
     private class Script(val candidates: List<PlatformFont>, val isVariable: Boolean)
 
@@ -170,13 +150,7 @@ private object SystemCjk {
     }
 
     private fun copy(source: PlatformFont, weight: Int, variation: String?): PlatformFont {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PlatformFont.Builder(source)
-        } else {
-            val file = source.file
-            if (file != null) PlatformFont.Builder(file) else PlatformFont.Builder(source.buffer)
-        }
-        return builder
+        return PlatformFont.Builder(source)
             .setTtcIndex(source.ttcIndex)
             .setWeight(weight)
             .setSlant(FontStyle.FONT_SLANT_UPRIGHT)
