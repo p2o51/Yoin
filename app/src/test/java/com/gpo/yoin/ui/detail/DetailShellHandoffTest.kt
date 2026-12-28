@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.testutil.ActivityDisplayShadow
 import com.gpo.yoin.ui.experience.ExperienceSessionStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -24,8 +25,7 @@ import org.robolectric.annotation.Config
  * alive — never sent the settled tick, so the next shell opened 96dp to the left under the detail bar.
  */
 @RunWith(RobolectricTestRunner::class)
-// Below API 30: enableYoinEdgeToEdge's display-mode request needs a display Robolectric's activities lack.
-@Config(sdk = [26])
+@Config(shadows = [ActivityDisplayShadow::class])
 class DetailShellHandoffTest {
 
     private val store: ExperienceSessionStore =

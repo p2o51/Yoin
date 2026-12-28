@@ -2,72 +2,6 @@
 <issues format="6" by="lint 9.1.0" type="baseline" client="gradle" dependencies="false" name="AGP (9.1.0)" variant="all" version="9.1.0">
 
     <issue
-        id="InlinedApi"
-        message="Field requires API level 30 (current min is 26): `android.os.VibrationEffect.Composition#PRIMITIVE_TICK`"
-        errorLine1="        GroovePrimitive.TICK -> VibrationEffect.Composition.PRIMITIVE_TICK"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/gpo/yoin/ui/memories/emblem/GrooveHaptics.kt"
-            line="313"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="InlinedApi"
-        message="Field requires API level 31 (current min is 26): `android.os.VibrationEffect.Composition#PRIMITIVE_LOW_TICK`"
-        errorLine1="        GroovePrimitive.LOW_TICK -> VibrationEffect.Composition.PRIMITIVE_LOW_TICK"
-        errorLine2="                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/gpo/yoin/ui/memories/emblem/GrooveHaptics.kt"
-            line="314"
-            column="37"/>
-    </issue>
-
-    <issue
-        id="InlinedApi"
-        message="Field requires API level 30 (current min is 26): `android.os.VibrationEffect.Composition#PRIMITIVE_CLICK`"
-        errorLine1="        GroovePrimitive.CLICK -> VibrationEffect.Composition.PRIMITIVE_CLICK"
-        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/gpo/yoin/ui/memories/emblem/GrooveHaptics.kt"
-            line="315"
-            column="34"/>
-    </issue>
-
-    <issue
-        id="InlinedApi"
-        message="Field requires API level 31 (current min is 26): `android.os.VibrationEffect.Composition#PRIMITIVE_THUD`"
-        errorLine1="        GroovePrimitive.THUD -> VibrationEffect.Composition.PRIMITIVE_THUD"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/gpo/yoin/ui/memories/emblem/GrooveHaptics.kt"
-            line="316"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="InlinedApi"
-        message="Field requires API level 31 (current min is 26): `android.os.VibrationEffect.Composition#PRIMITIVE_SPIN`"
-        errorLine1="        GroovePrimitive.SPIN -> VibrationEffect.Composition.PRIMITIVE_SPIN"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/gpo/yoin/ui/memories/emblem/GrooveHaptics.kt"
-            line="317"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="InlinedApi"
-        message="Field requires API level 30 (current min is 26): `android.os.VibrationEffect.Composition#PRIMITIVE_QUICK_RISE`"
-        errorLine1="        GroovePrimitive.QUICK_RISE -> VibrationEffect.Composition.PRIMITIVE_QUICK_RISE"
-        errorLine2="                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/gpo/yoin/ui/memories/emblem/GrooveHaptics.kt"
-            line="318"
-            column="39"/>
-    </issue>
-
-    <issue
         id="OldTargetApi"
         message="Not targeting the latest versions of Android; compatibility modes apply. Consider testing and updating this version. Consult the `android.os.Build.VERSION_CODES` javadoc for details."
         errorLine1="        targetSdk = 36"
@@ -80,7 +14,7 @@
 
     <issue
         id="UnusedAttribute"
-        message="Attribute `enableOnBackInvokedCallback` is only used in API level 33 and higher (current min is 26)"
+        message="Attribute `enableOnBackInvokedCallback` is only used in API level 33 and higher (current min is 31)"
         errorLine1="        android:enableOnBackInvokedCallback=&quot;true&quot;"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
@@ -1990,13 +1924,6 @@
             file="src/main/res/xml/network_security_config.xml"
             line="3"
             column="45"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="This folder configuration (`v26`) is unnecessary; `minSdkVersion` is 26. Merge all the resources in this folder into `mipmap-anydpi`.">
-        <location
-            file="src/main/res/mipmap-anydpi-v26"/>
     </issue>
 
     <issue

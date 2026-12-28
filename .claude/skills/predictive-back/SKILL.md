@@ -308,8 +308,6 @@ trajectories without playback; `BackMotionTokensTest` pins the AOSP constants.
   window and desync the eventual reveal.
 - OEMs that replace window animations degrade the open hand-off to a
   crossfade over the morph. Acceptable — the bar illusion survives.
-- Pre-API-30 has no `setTranslucent`: detail windows stay translucent for
-  their whole life (one extra layer of overdraw). Accepted.
 - Pre-API-34 has no `overrideActivityTransition`: the system close animation
   plays and the bar rides the window. Accepted on legacy.
 - The two-column NP (Wide + tall only) has no Expanded substate — back

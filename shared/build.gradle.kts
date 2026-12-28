@@ -20,7 +20,8 @@ kotlin {
     android {
         namespace = "com.gpo.yoin.shared"
         compileSdk = 37
-        minSdk = 26
+        // The watch app (:wear, minSdk 30) uses this module too: the phone app's 31 would shut it out.
+        minSdk = 30
         withHostTest {}
     }
 

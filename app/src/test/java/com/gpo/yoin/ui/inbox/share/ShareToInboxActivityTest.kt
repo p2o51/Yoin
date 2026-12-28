@@ -17,6 +17,7 @@ import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInTarget
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.testutil.ActivityDisplayShadow
 import com.gpo.yoin.ui.settings.backup.PlaylistBackupActivity
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +39,7 @@ import org.robolectric.annotation.Config
  * leaving (idle after it settles, not while it reads, Done), and Open in Yoin handing the link to the app.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "en-rUS-w412dp-h915dp")
+@Config(qualifiers = "en-rUS-w412dp-h915dp", shadows = [ActivityDisplayShadow::class])
 class ShareToInboxActivityTest {
 
     @get:Rule
@@ -70,8 +71,6 @@ class ShareToInboxActivityTest {
         assertNull(ShareToInboxActivity.sharedText(Intent(Intent.ACTION_VIEW)))
     }
 
-    // Below API 30: enableYoinEdgeToEdge's display-mode request needs a display Robolectric's activities lack.
-    @Config(sdk = [26])
     @Test
     fun should_keepTheShare_and_openNoApp_when_textComesIn() {
         val shared = mutableListOf<String>()
@@ -89,8 +88,6 @@ class ShareToInboxActivityTest {
         assertNull(shadowOf(activity).nextStartedActivity)
     }
 
-    // Below API 30: enableYoinEdgeToEdge's display-mode request needs a display Robolectric's activities lack.
-    @Config(sdk = [26])
     @Test
     fun should_finishAtOnce_when_nothingWasShared() {
         ShareToInboxActivity.testDependencies = ShareToInboxActivity.Dependencies(
@@ -195,8 +192,6 @@ class ShareToInboxActivityTest {
         assertTrue(finished())
     }
 
-    // Below API 30: enableYoinEdgeToEdge's display-mode request needs a display Robolectric's activities lack.
-    @Config(sdk = [26])
     @Test
     fun should_handTheLinkToYoin_and_bringItForward_when_openInYoinIsTapped() {
         val read = ShareToInboxState.Kept("e1", link, InboxKind.Playlist, title = "City Pop Essentials", resolving = false)
@@ -208,7 +203,6 @@ class ShareToInboxActivityTest {
     }
 
     // A playlist no account opens and Yoin can't read: its own app (or the browser), not a search, Yoin left behind.
-    @Config(sdk = [26])
     @Test
     fun should_openTheLinkOutsideYoin_when_nothingInYoinOpensThePlaylist() {
         val read = ShareToInboxState.Kept("e1", link, InboxKind.Playlist, title = "City Pop Essentials", resolving = false)
@@ -222,7 +216,6 @@ class ShareToInboxActivityTest {
     }
 
     // A NetEase playlist no account opens: Yoin forward, on the Inbox's page of its songs (Copy to an account).
-    @Config(sdk = [26])
     @Test
     fun should_openTheInboxPlaylistPage_when_yoinReadsThePlaylistsSongs() {
         val netEase = YoinMusicLinkParser.findFirst("https://music.163.com/playlist?id=19723756")!!
