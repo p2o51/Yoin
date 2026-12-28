@@ -74,7 +74,7 @@ final class PlexUITests: XCTestCase {
         song.press(forDuration: 1)
         XCTAssertTrue(button(chinese ? "下一首播放" : "Play next").waitForExistence(timeout: 10), "the song's menu")
         shot("plex-song-menu")
-        for word in chinese ? ["下载", "添加到播放列表", "收藏", "唱歌"] : ["Download", "Add to playlist", "Favorite", "Sing"] {
+        for word in chinese ? ["下载", "添加到播放列表", "收藏"] : ["Download", "Add to playlist", "Favorite"] {
             XCTAssertFalse(button(word).exists, "\(word) isn't Plex's")
         }
     }
@@ -91,6 +91,33 @@ final class PlexUITests: XCTestCase {
         sleep(2)
         XCTAssertGreaterThan(position(), before + 6, "it played on meanwhile")
         shot("plex-back")
+    }
+
+    /// The real separation, on this device: turned on in the playing song's menu, sung, sought, and turned off.
+    func test_should_sing_when_turnedOnInThePlayingSongsMenu() { sing([], "") }
+
+    func test_should_sing_when_theServerConvertsTheSong() { sing(["-plexFakeConverts", "YES"], "-mp3") }
+
+    private func sing(_ args: [String], _ name: String) {
+        launch(["-serverPlay", "album:\(server)_300", "-serverOpenNowPlaying", "YES"] + args)
+        let words = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'The harbour lights'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 20), "the server's own lyrics")
+        let level = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", chinese ? "人声音量" : "Vocal volume")).firstMatch
+        XCTAssertFalse(level.exists)
+        let cover = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", chinese ? "聚焦封面" : "Focus artwork")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 5), "the cover")
+        cover.press(forDuration: 1)
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", chinese ? "唱歌" : "Sing")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Sing in the menu")
+        shot("plex-sing-menu\(name)")
+        row.tap()
+        sleep(2)
+        shot("plex-sing-preparing\(name)")
+        XCTAssertTrue(level.waitForExistence(timeout: 120), "the vocals' level")
+        let before = position()
+        sleep(4)
+        XCTAssertGreaterThan(position(), before + 1, "it plays on")
+        shot("plex-sing\(name)")
     }
 
     /// Every page a Plex account shows, for looking at (`PLEX_SHOT_DIR`; `PLEX_SHOT_PREFIX` before the names).
