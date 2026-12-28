@@ -89,14 +89,25 @@ struct MarqueeText: View {
         var natural: CGFloat = 0
     }
 
+    /// Identity key for a marquee's pause/resume snapshot: text, tag count, and container width.
+    struct ResumeKey: Equatable {
+        var text: String
+        var tagCount: Int
+        var box: CGFloat
+
+        func matches(_ other: ResumeKey) -> Bool {
+            text == other.text && tagCount == other.tagCount && abs(box - other.box) <= 0.5
+        }
+    }
+
     /// Non-observed pause snapshot so pausing mid-lap (e.g. Now Playing opening Frame 1 or
     /// Home scroll start) freezes the marquee in place instead of snapping back to offset 0,
-    /// and resuming picks up seamlessly from that exact offset.
+    /// while switching tracks, tags, or box width resets cleanly to offset 0.
     private final class FreezeBox {
         var offset: CGFloat = 0
         var moving: Bool = false
-        var keyText: String = ""
-        var keyBox: CGFloat = 0
+        var key: ResumeKey? = nil
+        var lapKey: ResumeKey? = nil
     }
 
     private struct OverflowSize: Equatable {
@@ -120,22 +131,39 @@ struct MarqueeText: View {
         if next != overflowSize { overflowSize = next }
     }
 
-    private func recordOffset(_ x: CGFloat, box: CGFloat) -> CGFloat {
-        freezeBox.keyText = text
-        freezeBox.keyBox = box
+    /// Pure decision: whether a paused/restarting marquee may resume from its saved mid-lap
+    /// offset or must start fresh at offset 0 (text, tag count, or box width changed).
+    static func resumeOffset(savedOffset: CGFloat, savedKey: ResumeKey?, currentKey: ResumeKey) -> CGFloat {
+        guard let savedKey, savedKey.matches(currentKey), savedOffset < -0.5 else { return 0 }
+        return savedOffset
+    }
+
+    /// Pure guard for the live `TimelineView` lap branch: only continues the active lap when
+    /// the text, tag count, and box width still match the lap that started it.
+    static func canContinueLap(active: Bool, scrollingLap: Bool, lapKey: ResumeKey?, currentKey: ResumeKey) -> Bool {
+        guard active, scrollingLap, let lapKey else { return false }
+        return lapKey.matches(currentKey)
+    }
+
+    private func recordOffset(_ x: CGFloat, key: ResumeKey) -> CGFloat {
+        freezeBox.key = key
         freezeBox.offset = x
         freezeBox.moving = true
         return x
     }
 
-    private func frozenSnapshot(box: CGFloat) -> (offset: CGFloat, moving: Bool) {
-        if freezeBox.keyText != text || abs(freezeBox.keyBox - box) > 0.5 {
-            freezeBox.offset = 0
-            freezeBox.moving = false
-            freezeBox.keyText = text
-            freezeBox.keyBox = box
+    private func frozenSnapshot(for key: ResumeKey) -> (offset: CGFloat, moving: Bool) {
+        let offset = Self.resumeOffset(savedOffset: freezeBox.offset, savedKey: freezeBox.key, currentKey: key)
+        if offset == 0 {
+            let sameKey = freezeBox.key.map { $0.matches(key) } ?? false
+            if !sameKey {
+                freezeBox.offset = 0
+                freezeBox.moving = false
+                freezeBox.key = key
+                freezeBox.lapKey = nil
+            }
         }
-        return (freezeBox.offset, freezeBox.moving)
+        return (offset, freezeBox.moving)
     }
 
     var body: some View {
@@ -151,6 +179,7 @@ struct MarqueeText: View {
                                    envPaused: envPaused, scrollVisible: isScrollVisible, scrolling: scrollActive)
         let cycleKey = CycleKey(active: active, text: text, tagCount: tags.count,
                                 boxQ: Int(box), naturalQ: Int(natural))
+        let resumeKey = ResumeKey(text: text, tagCount: tags.count, box: box)
         // Sized as a one-line Text is (its own width, no more than the room), so a frame read from it is
         // the words' (Now Playing's title morph); the full width is measured behind it.
         // Non-overflowing titles and Reduce Motion render this primary `line` directly; overflowing
@@ -177,17 +206,19 @@ struct MarqueeText: View {
             .overlay(alignment: .leading) {
                 if showMarqueeFace {
                     Group {
-                        if active && scrollingLap {
+                        if Self.canContinueLap(active: active, scrollingLap: scrollingLap,
+                                               lapKey: freezeBox.lapKey, currentKey: resumeKey) {
                             let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
                             TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
                                 let elapsed = max(0, ctx.date.timeIntervalSince(lapStart))
-                                let x = recordOffset(moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0, box: box)
+                                let x = recordOffset(moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0, key: resumeKey)
                                 marqueeStrip(box: box, offset: x, moving: true, scrolling: true)
                             }
                         } else {
                             // Resting during initialDelay / repeatDelay or paused mid-lap: holds exact
-                            // frozen offset with zero 30 Hz ticks and zero snap-back on open Frame 1.
-                            let snap = frozenSnapshot(box: box)
+                            // frozen offset with zero 30 Hz ticks and zero snap-back on open Frame 1,
+                            // while resetting immediately to 0 if text/tags/width changed.
+                            let snap = frozenSnapshot(for: resumeKey)
                             let holdMoving = snap.moving || (active && hasMoved)
                             marqueeStrip(box: box, offset: snap.offset, moving: holdMoving, scrolling: snap.offset < -0.5)
                         }
@@ -203,11 +234,13 @@ struct MarqueeText: View {
                 guard cycleKey.active else { return }
                 let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
                 guard moving > 0.01 else { return }
-                if freezeBox.offset < -0.5 {
-                    let already = Double(-freezeBox.offset / velocity)
+                let resume = Self.resumeOffset(savedOffset: freezeBox.offset, savedKey: freezeBox.key, currentKey: resumeKey)
+                if resume < -0.5 {
+                    let already = Double(-resume / velocity)
                     let remaining = max(0, moving - already)
                     hasMoved = true
                     lapStart = Date().addingTimeInterval(-already)
+                    freezeBox.lapKey = resumeKey
                     scrollingLap = true
                     if remaining > 0.01 {
                         try? await Task.sleep(for: .seconds(remaining))
@@ -216,10 +249,16 @@ struct MarqueeText: View {
                     scrollingLap = false
                     freezeBox.offset = 0
                     freezeBox.moving = true
+                    freezeBox.key = resumeKey
+                    freezeBox.lapKey = nil
                     if repeatDelay > 0 {
                         try? await Task.sleep(for: .seconds(repeatDelay))
                     }
                 } else {
+                    freezeBox.offset = 0
+                    freezeBox.moving = false
+                    freezeBox.key = resumeKey
+                    freezeBox.lapKey = nil
                     hasMoved = false
                     if initialDelay > 0 {
                         try? await Task.sleep(for: .seconds(initialDelay))
@@ -228,12 +267,15 @@ struct MarqueeText: View {
                 while !Task.isCancelled {
                     hasMoved = true
                     lapStart = Date()
+                    freezeBox.lapKey = resumeKey
                     scrollingLap = true
                     try? await Task.sleep(for: .seconds(moving))
                     guard !Task.isCancelled else { break }
                     scrollingLap = false
                     freezeBox.offset = 0
                     freezeBox.moving = true
+                    freezeBox.key = resumeKey
+                    freezeBox.lapKey = nil
                     if repeatDelay > 0 {
                         try? await Task.sleep(for: .seconds(repeatDelay))
                     }

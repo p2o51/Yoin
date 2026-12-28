@@ -61,6 +61,34 @@ final class MarqueeTextTests: XCTestCase {
         XCTAssertFalse(MarqueeText.showsMarqueeFace(overflow: false, reduceMotion: true))
     }
 
+    func test_should_resumeSameSongMidLap_andResetOnTrackTagOrWidthChange() {
+        let songA = MarqueeText.ResumeKey(text: "First Long Song", tagCount: 0, box: 180)
+        let songB = MarqueeText.ResumeKey(text: "Second Long Song", tagCount: 0, box: 180)
+        let widerA = MarqueeText.ResumeKey(text: "First Long Song", tagCount: 0, box: 260)
+        let subpixelA = MarqueeText.ResumeKey(text: "First Long Song", tagCount: 0, box: 180.3)
+        let taggedA = MarqueeText.ResumeKey(text: "First Long Song", tagCount: 1, box: 180)
+
+        // Same song + same width resumes from frozen mid-lap offset (including sub-0.5pt rounding).
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: -84, savedKey: songA, currentKey: songA), -84)
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: -84, savedKey: songA, currentKey: subpixelA), -84)
+        XCTAssertTrue(MarqueeText.canContinueLap(active: true, scrollingLap: true, lapKey: songA, currentKey: songA))
+
+        // Switching songs resets to 0 and immediately blocks the old lap's TimelineView branch.
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: -84, savedKey: songA, currentKey: songB), 0)
+        XCTAssertFalse(MarqueeText.canContinueLap(active: true, scrollingLap: true, lapKey: songA, currentKey: songB))
+
+        // Width change (rotation / Dynamic Type) or tag change resets to 0.
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: -84, savedKey: songA, currentKey: widerA), 0)
+        XCTAssertFalse(MarqueeText.canContinueLap(active: true, scrollingLap: true, lapKey: songA, currentKey: widerA))
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: -84, savedKey: songA, currentKey: taggedA), 0)
+        XCTAssertFalse(MarqueeText.canContinueLap(active: true, scrollingLap: true, lapKey: songA, currentKey: taggedA))
+
+        // Resting / nil key never resumes mid-lap.
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: 0, savedKey: songA, currentKey: songA), 0)
+        XCTAssertEqual(MarqueeText.resumeOffset(savedOffset: -84, savedKey: nil, currentKey: songA), 0)
+        XCTAssertFalse(MarqueeText.canContinueLap(active: false, scrollingLap: true, lapKey: songA, currentKey: songA))
+    }
+
     @MainActor
     func test_should_notPauseHomeMarqueesDuringTouchDownPrewarm() {
         XCTAssertFalse(ShellMarqueePause.shouldPause(npMounted: true, npWarming: true,
