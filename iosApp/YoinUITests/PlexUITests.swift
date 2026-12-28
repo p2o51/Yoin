@@ -93,7 +93,7 @@ final class PlexUITests: XCTestCase {
         shot("plex-back")
     }
 
-    /// The real separation, on this device: turned on in the playing song's menu, sung, sought, and turned off.
+    /// The real separation, on this device: turned on in the playing song's menu, and played on.
     func test_should_sing_when_turnedOnInThePlayingSongsMenu() { sing([], "") }
 
     func test_should_sing_when_theServerConvertsTheSong() { sing(["-plexFakeConverts", "YES"], "-mp3") }
@@ -105,12 +105,16 @@ final class PlexUITests: XCTestCase {
         let level = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", chinese ? "人声音量" : "Vocal volume")).firstMatch
         XCTAssertFalse(level.exists)
         let cover = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", chinese ? "聚焦封面" : "Focus artwork")).firstMatch
-        XCTAssertTrue(cover.waitForExistence(timeout: 5), "the cover")
-        cover.press(forDuration: 1)
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", chinese ? "唱歌" : "Sing")).firstMatch
+        // Lying, an iPad's cover does nothing when tapped and has no name.
+        if cover.waitForExistence(timeout: 5) {
+            cover.press(forDuration: 1)
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.4)).press(forDuration: 1)
+        }
+        let row = app.switches[chinese ? "唱歌" : "Sing"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Sing in the menu")
         shot("plex-sing-menu\(name)")
-        row.tap()
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         sleep(2)
         shot("plex-sing-preparing\(name)")
         XCTAssertTrue(level.waitForExistence(timeout: 120), "the vocals' level")
