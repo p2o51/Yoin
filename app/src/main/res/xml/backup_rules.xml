@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android 8–11 (YOI-195). The same files as data_extraction_rules.xml, which only Android 12+ reads: without this
-  the system backs up everything by default, MusicKit's token file and the downloads included. Keep the two in step.
+  Not only for Android 11 and older (YOI-195): the system still reads this for a kind of backup that
+  data_extraction_rules.xml has no section for, as Android 16 QPR2's transfer to an iPhone (<cross-platform-transfer>).
+  Without it that would take everything by default, MusicKit's token file and the downloads included. The same files
+  as data_extraction_rules.xml: keep the two in step.
 -->
 <full-backup-content>
     <include domain="database" path="yoin-database" />
