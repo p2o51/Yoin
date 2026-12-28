@@ -281,7 +281,8 @@ enum HomeListMorph {
     /// The feed block's plate outset (HomeBlockChrome: 8 / 6) and corner.
     static let plateOutsetH: CGFloat = 8
     static let plateOutsetV: CGFloat = 6
-    static let plateRadius: CGFloat = 20
+    /// The cards' corner and the outset: one even gap round it (YOI-181).
+    static let plateRadius: CGFloat = Tokens.shape.CARD.cg + plateOutsetH
 
     /// One block's own fold at the list's [progress] (0 feed … 1 list; the spring may overshoot either end), the
     /// block at [lane] (0 the top of the scroll area … 1 its bottom): it starts `spread` × lane in and runs the

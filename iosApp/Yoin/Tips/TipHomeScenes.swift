@@ -305,7 +305,7 @@ final class DemoEditFeed {
 
 /// Numbers of the demo's sections (Android TipHomeScenes' DemoFeedRow …), the list's from Home's own list.
 private enum DemoEditFeedMetrics {
-    static let plateCorner: CGFloat = 20
+    static let plateCorner: CGFloat = HomeListMorph.plateRadius
     static let feedRow: CGFloat = 116
     static let listRow: CGFloat = HomeEditListTokens.rowHeight
     static let feedGap: CGFloat = 16

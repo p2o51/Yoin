@@ -621,4 +621,11 @@ final class HomeMemoriesReviewTests: XCTestCase {
                        "Phone resident SearchView must reset query even on rapid <420ms reopen")
         phoneWindow.isHidden = true
     }
+
+    /// YOI-181: a round thing in a round end shares its centre, one even gap all round.
+    func test_should_keepOneEvenGap_when_roundsAreNested() {
+        XCTAssertEqual(BubbleMetrics.lineInset(tip: true) + BubbleMetrics.coverSize / 2, BubbleMetrics.corner)
+        XCTAssertGreaterThan(BubbleMetrics.lineInset(tip: false), BubbleMetrics.lineInset(tip: true))
+        XCTAssertEqual(HomeListMorph.plateRadius - HomeListMorph.plateOutsetH, Tokens.shape.CARD.cg)
+    }
 }

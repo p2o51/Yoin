@@ -793,7 +793,7 @@ struct HomeBlockChrome: ViewModifier {
         content
             .background {
                 // Plate: the section's container comes up under it (outset 8 / 6).
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
                     .fill(scheme.surfaceContainer.mix(with: scheme.surfaceContainerHighest, by: Double(tint), in: .perceptual)
                         .opacity(max(Double(ripple), Double(tint))))
                     .padding(.horizontal, -8)
@@ -833,10 +833,10 @@ struct HomeDropSlot: View {
 
     var body: some View {
         let shown = drag.slotShown(section, inList: inList)
-        RoundedRectangle(cornerRadius: 20, style: .continuous)
+        RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
             .fill(scheme.surfaceContainerHighest.opacity(HomeEditMotionTokens.slotFillAlpha))
             .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
                     .strokeBorder(scheme.outlineVariant, lineWidth: HomeEditMotionTokens.slotStroke)
             }
             .opacity(shown ? 1 : 0)
@@ -879,7 +879,7 @@ struct HomeRowsHandleView: View {
     var body: some View {
         let held = startIndex != nil
         let shown = smoothstep(0.25, 1, ripple)
-        CornerGlyph()
+        HomeCornerGlyph()
             .stroke(held ? scheme.primary : scheme.onSurfaceVariant,
                     style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             .frame(width: 14, height: 14)
@@ -920,18 +920,6 @@ struct HomeRowsHandleView: View {
     }
 }
 
-/// The ⌟: down the right edge, round the corner, along the bottom.
-private struct CornerGlyph: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - 5))
-        p.addQuadCurve(to: CGPoint(x: r.maxX - 5, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        return p
-    }
-}
-
 /// Lyric Cards' count handle (Android HomeLyricCountHandle, owner 2026-11-08): the same ⌟ as the
 /// resize, on the plate's corner, but held and pulled down it opens a column of dots beside the
 /// corner. Still held, sliding down adds a card and up takes one away, two to four, a tick at each;
@@ -958,7 +946,7 @@ struct HomeLyricCountHandleView: View {
         #endif
         let held = start != nil || shot != nil
         let shown = smoothstep(0.25, 1, ripple)
-        CornerGlyph()
+        HomeCornerGlyph()
             .stroke(held ? scheme.primary : scheme.onSurfaceVariant,
                     style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             .frame(width: 14, height: 14)
