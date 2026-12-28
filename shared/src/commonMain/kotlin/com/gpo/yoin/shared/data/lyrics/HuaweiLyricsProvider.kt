@@ -54,9 +54,7 @@ internal class HuaweiLyricsProvider(
             ?.filter(HuaweiSong::hasUsableLyric)
             ?: return null
         val picked = matcher.pick(
-            candidates = songs.map {
-                LyricCandidateMatcher.Candidate(it.matcherTitle(), it.matcherArtists(), it.album)
-            },
+            candidates = songs.map(HuaweiSong::toCandidate),
             title = title,
             artist = artist,
         ) ?: return null
@@ -71,12 +69,14 @@ internal class HuaweiLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> {
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> {
         if (limit <= 0) return emptyList()
         val pageSize = minOf(limit * 2, maxOf(limit, MAX_PAGE_SIZE))
         val songs = findSongs(queryOf(title, artist), pageSize)
             ?: throw LyricsSourceUnavailableException(UNAVAILABLE_MESSAGE)
-        return songs.filter(HuaweiSong::hasUsableLyric).take(limit).map(HuaweiSong::toMatch)
+        return songs.filter(HuaweiSong::hasUsableLyric).take(limit).map { FoundSong(it.toMatch(), it.toCandidate()) }
     }
 
     override fun canFetch(songId: String): Boolean = HuaweiSongRef.parse(songId) != null
@@ -242,6 +242,8 @@ internal class HuaweiLyricsProvider(
             title = title,
             artist = artistLine,
         )
+
+        fun toCandidate() = LyricCandidateMatcher.Candidate(matcherTitle(), matcherArtists(), album)
 
         /** 外文歌名后面附的中文译名不算版本注记，比对前去掉（见 [withoutTranslatedTitle]）。 */
         fun matcherTitle(): String = withoutTranslatedTitle(title)

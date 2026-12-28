@@ -64,8 +64,8 @@ final class LyricsActions {
     @ObservationIgnored private var searchTurn = 0
     @ObservationIgnored var registry: LyricsRegistry { NowPlayingData.shared.registry }
     /// The manual search (tests answer it themselves).
-    @ObservationIgnored var searchProviders: @MainActor (String) async throws -> [ProviderSection] = {
-        try await NowPlayingData.shared.registry.search(query: $0)
+    @ObservationIgnored var searchProviders: @MainActor (String, LyricsSearchSong?) async throws -> [ProviderSection] = {
+        try await NowPlayingData.shared.registry.search(query: $0, song: $1)
     }
     @ObservationIgnored var gemini: () -> GeminiClient = { GeminiClient() }
 
@@ -230,11 +230,15 @@ final class LyricsActions {
 
     /// Android `openLyricsSearch`: seeded with "title artist", searched at once.
     func openSearch(_ t: PlayableTrack) {
-        let query = [t.title, t.artist].map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }.joined(separator: " ")
+        let query = Self.searchSong(t).query
         guard !query.isEmpty else { return toast(String(localized: "Need title or artist to search lyrics")) }
         search = Search(isOpen: true, query: query, target: t)
         runSearch(query)
+    }
+
+    private static func searchSong(_ t: PlayableTrack) -> LyricsSearchSong {
+        LyricsSearchSong(title: t.title, artist: t.artist,
+                         durationMs: t.durationSec > 0 ? KotlinLong(value: Int64(t.durationSec * 1000)) : nil)
     }
 
     func runSearch(_ query: String? = nil) {
@@ -254,11 +258,12 @@ final class LyricsActions {
         search.sections = []
         search.errorMessage = nil
         let searchProviders = searchProviders
+        let song = search.target.map(Self.searchSong)
         searchTask = Task {
             // However it ends, its loading ends with it; a newer search's loading is that search's to end.
             defer { if turn == searchTurn { search.loading = false } }
             do {
-                let found = try await searchProviders(q)
+                let found = try await searchProviders(q, song)
                 guard isCurrent(turn, words: q) else { return }
                 search.sections = found.map { s in
                     Section(provider: s.providerName,

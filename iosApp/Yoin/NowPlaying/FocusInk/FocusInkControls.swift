@@ -57,8 +57,17 @@ extension View {
         background(ink.opacity(on ? 0.88 : 0), in: Capsule())
     }
 
-    /// Reports where these letters stand (global) for the ground the picture's ink makes under them.
+    /// Reports where these letters stand for the ground the picture's ink makes under them.
     func focusInkReport(_ report: @escaping (CGRect) -> Void) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { report($0) }
+        modifier(FocusInkReportModifier(report: report))
+    }
+}
+
+private struct FocusInkReportModifier: ViewModifier {
+    @Environment(\.npCoordinateSpace) private var space
+    var report: (CGRect) -> Void
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: space) } action: { report($0) }
     }
 }

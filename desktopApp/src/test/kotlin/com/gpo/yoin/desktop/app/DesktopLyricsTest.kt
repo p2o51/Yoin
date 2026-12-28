@@ -9,6 +9,7 @@ import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.shared.data.lyrics.LyricsCandidate
 import com.gpo.yoin.shared.data.lyrics.LyricsResult
+import com.gpo.yoin.shared.data.lyrics.LyricsSearchSong
 import com.gpo.yoin.shared.data.lyrics.LyricsTranslationResult
 import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.shared.data.model.LyricLine
@@ -101,6 +102,7 @@ class DesktopLyricsTest {
 
     private class Providers(private val auto: Lyrics, private val picked: String) : LyricsProviders {
         val fetched = mutableListOf<String>()
+        var searchedFor: LyricsSearchSong? = null
         override suspend fun autoFetch(title: String, artist: String, durationMs: Long?): LyricsResult {
             fetched += title
             return LyricsResult("x", auto, "qq", "qq-1")
@@ -108,10 +110,13 @@ class DesktopLyricsTest {
         override fun servesNative(providerName: String, targetLanguage: String) = false
         override fun switchCandidates(currentProviderName: String, targetLanguage: String) = emptyList<String>()
         override suspend fun translation(providerName: String, providerSongId: String?, title: String, artist: String): LyricsTranslationResult? = null
-        override suspend fun search(query: String) = listOf(
-            ProviderSection("netease", listOf(LyricsCandidate("netease", "ne-9", "Paper Lanterns", "Kiri Ono")), null),
-            ProviderSection("lrclib", emptyList(), "timeout"),
-        )
+        override suspend fun search(query: String, song: LyricsSearchSong): List<ProviderSection> {
+            searchedFor = song
+            return listOf(
+                ProviderSection("netease", listOf(LyricsCandidate("netease", "ne-9", "Paper Lanterns", "Kiri Ono")), null),
+                ProviderSection("lrclib", emptyList(), "timeout"),
+            )
+        }
         override suspend fun fetchSelected(providerName: String, songId: String) =
             if (songId == "ne-9") LyricsResult(picked, com.gpo.yoin.shared.data.lyrics.LrcParser.parse(picked), providerName, songId) else null
     }
@@ -184,7 +189,8 @@ class DesktopLyricsTest {
         val item = TrackItem(song)
         assertEquals("qq" to "qq-1", h.tools.inUse(item))
         assertEquals("Paper Lanterns Kiri Ono", h.tools.searchQueryFor(item))
-        val sections = h.tools.search("Paper Lanterns Kiri Ono").getOrThrow()
+        val sections = h.tools.search("Paper Lanterns Kiri Ono", item).getOrThrow()
+        assertEquals(LyricsSearchSong("Paper Lanterns", "Kiri Ono", 200_000), providers.searchedFor)
         assertEquals(listOf("netease", "lrclib"), sections.map { it.providerName })
 
         h.tools.enterSelect(3)

@@ -450,6 +450,48 @@ class LyricCandidateMatcherTest {
         assertNull(matcher.pick(candidates, title = "Pop Sound", artist = "オリジナル", durationMs = 171_500))
     }
 
+    // ── bestFirst ────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_orderByTitleAndArtistThenTitle_when_rankingForTheSong() {
+        val rows = listOf(
+            c("Yellow Submarine", "The Beatles"),
+            c("Yellow", "Someone Else"),
+            c("Yellow (Live)", "Coldplay"),
+            c("Yellow", "Coldplay"),
+            c("Yellow", "Another One"),
+        )
+
+        assertEquals(
+            listOf(rows[3], rows[2], rows[1], rows[4], rows[0]),
+            matcher.bestFirst(rows, "Yellow", "Coldplay", durationMs = null) { it },
+        )
+    }
+
+    @Test
+    fun should_leadWithTheRightLength_when_severalRecordingsMatch() {
+        val rows = listOf(
+            c("駅", "中森明菜", seconds = 290),
+            c("駅", "竹内まりや", seconds = 350),
+            c("駅 (Live)", "竹内まりや", seconds = 289),
+            c("駅", "竹内まりや"),
+            c("駅", "竹内まりや", seconds = 290),
+        )
+
+        assertEquals(
+            listOf(rows[3], rows[4], rows[2], rows[1], rows[0]),
+            matcher.bestFirst(rows, "駅", "竹内まりや", durationMs = 290_000) { it },
+        )
+    }
+
+    @Test
+    fun should_keepTheGivenOrder_when_nothingFitsBetter() {
+        val rows = listOf(c("Up", "A"), c("Upside Down", "B"), c("Down", "C"))
+
+        assertEquals(rows, matcher.bestFirst(rows, "Something Else", "D", durationMs = null) { it })
+        assertEquals(rows, matcher.bestFirst(rows, "…", "D", durationMs = null) { it })
+    }
+
     private fun c(title: String, vararg artists: String, album: String? = null) =
         LyricCandidateMatcher.Candidate(title = title, artists = artists.toList(), album = album)
 

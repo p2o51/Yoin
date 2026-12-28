@@ -45,6 +45,76 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertTrue(np.mounted)
     }
 
+    func test_nowPlayingPresentation_flightChromeReadinessAndInterruptions() {
+        let np = NowPlayingPresentation()
+        np.pillFrame = CGRect(x: 90, y: 780, width: 220, height: 60)
+
+        // Prewarm keeps chrome/glass light while folded.
+        np.prewarm()
+        XCTAssertFalse(np.chromeReady)
+        XCTAssertFalse(np.glassReady)
+        XCTAssertFalse(np.controlsGlassReady)
+
+        // Snap open (e.g. -screen np) makes chrome & glass ready immediately.
+        np.snapOpen()
+        XCTAssertTrue(np.mounted)
+        XCTAssertFalse(np.inFlight)
+        XCTAssertTrue(np.chromeReady)
+        XCTAssertTrue(np.glassReady)
+        XCTAssertTrue(np.controlsGlassReady)
+
+        // Pulling down interactively drops glass first, then chrome; pulling back up restores all.
+        np.dragChanged(260)
+        XCTAssertTrue(np.dragging)
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertFalse(np.glassReady)
+        XCTAssertFalse(np.chromeReady)
+
+        np.dragChanged(0)
+        XCTAssertTrue(np.chromeReady)
+        XCTAssertTrue(np.glassReady)
+        XCTAssertTrue(np.controlsGlassReady)
+
+        // Cancelling a partial pull back open keeps chrome/glass ready.
+        let closed = np.dragEnded(40, velocity: 0, predicted: 40)
+        XCTAssertFalse(closed)
+        XCTAssertTrue(np.chromeReady)
+
+        // Starting a close clears flight chrome/glass; immediate double-tap reversal re-opens cleanly.
+        np.show(false)
+        XCTAssertFalse(np.chromeReady)
+        XCTAssertFalse(np.glassReady)
+        XCTAssertFalse(np.controlsGlassReady)
+
+        np.show(true)
+        XCTAssertTrue(np.mounted)
+        XCTAssertTrue(np.chromeReady)
+
+        // iPad panel ⇄ full (`fromPanel`) keeps chrome & glass visible throughout the fold.
+        let padNP = NowPlayingPresentation()
+        padNP.fromPanel = true
+        padNP.show(true)
+        XCTAssertTrue(padNP.chromeReady)
+        XCTAssertTrue(padNP.glassReady)
+        XCTAssertTrue(padNP.controlsGlassReady)
+        padNP.snapOpen()
+        padNP.show(false)
+        XCTAssertTrue(padNP.chromeReady)
+        XCTAssertTrue(padNP.glassReady)
+        XCTAssertTrue(padNP.controlsGlassReady)
+    }
+
+    func test_nowPlayingView_shouldWaitForFocusInkOnlyWhenColdEligibleAndNotDriving() {
+        // Cold entry on real player with renderer & eligible layout, not yet driving -> wait for first frame.
+        XCTAssertTrue(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: true, eligible: true, drives: false))
+        // Already driving (warm) -> enter immediately.
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: true, eligible: true, drives: true))
+        // Demo phone, missing renderer, or ineligible layout -> never wait.
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: true, hasRenderer: true, eligible: true, drives: false))
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: false, eligible: true, drives: false))
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: true, eligible: false, drives: false))
+    }
+
     /// Item 5: on a VC with a `.zoom` `preferredTransition`, UIKit's parallax nav-pop recognizers
     /// must not begin (letting `ZoomInteractiveDismissLeadingEdgePan` track the finger 1:1 and cancel),
     /// whereas standard pushed VCs still allow both edge and content pop gestures, and page 2 of

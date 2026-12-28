@@ -443,14 +443,28 @@ final class LibraryStore {
                                playlists: playlists, trackPool: l.trackPool, now: now, hiddenJbi: hidden)
             }
         } onChange: { [weak self] in
-            // Called before the change lands: rebuild on the next turn.
-            DispatchQueue.main.async { self?.homeRevision &+= 1 }
+            // Coalesce bursts of post-launch hydration / rating updates so HomeView doesn't rebuild
+            // every ~300 ms right across interactive animations (YOI-187).
+            Task { @MainActor [weak self] in
+                self?.scheduleHomeRevisionBump()
+            }
         }
         homeCache = (revision, feed)
         return feed
     }
 
     private var homeRevision = 0
+    @ObservationIgnored private var homeRevisionTask: Task<Void, Never>?
+
+    private func scheduleHomeRevisionBump() {
+        guard homeRevisionTask == nil else { return }
+        homeRevisionTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard let self else { return }
+            self.homeRevisionTask = nil
+            self.homeRevision &+= 1
+        }
+    }
     /// Where the account's hidden Jump Back In cards are kept; tests swap it.
     @ObservationIgnored var jbiHiddenStore = JbiHiddenStore.shared
     /// Bumps when a card is hidden, so [home] is built again without it.

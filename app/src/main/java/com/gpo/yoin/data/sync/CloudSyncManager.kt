@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import androidx.room.withTransaction
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.profile.ProfileManager
@@ -42,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -66,7 +69,9 @@ import okhttp3.OkHttpClient
  * Construction does no I/O; everything starts from [onAppForeground] (the
  * whole-app started-activity counter in YoinApplication) or a UI action.
  * Every cycle — network or local capture — runs under one [Mutex], on a
- * scope whose failures become a status instead of crashing the app.
+ * scope whose failures become a status instead of crashing the app. What a
+ * person asked for goes first ([withLockFirst]): a cycle waiting for a slow
+ * network stops there and starts over afterwards.
  */
 class CloudSyncManager(
     context: Context,
@@ -90,11 +95,20 @@ class CloudSyncManager(
     private val mutex = Mutex()
     private val stateMutex = Mutex()
 
+    /** User actions waiting for [mutex]. */
+    private val waiting = MutableStateFlow(0)
+
+    /** A cycle runs, or starts over after giving way. [mutex] being locked doesn't say so: a backup holds it too. */
+    @Volatile private var cycling = false
+
     private val _state = MutableStateFlow(CloudSyncState())
     override val state: StateFlow<CloudSyncState> = _state.asStateFlow()
 
     private val syncDb: SyncDatabase by lazy { hooks?.syncDb ?: SyncDatabase.build(appContext) }
     private val dao: SyncDao get() = syncDb.syncDao()
+
+    /** [transport] for cycles, see [withLockFirst]. */
+    private val cycleTransport: SyncTransport by lazy { YieldingTransport(transport, waiting) }
 
     private val debugConfig by lazy { DebugSyncOverrides.load(appContext) }
 
@@ -307,7 +321,7 @@ class CloudSyncManager(
 
     override fun turnOff() {
         scope.launch {
-            mutex.withLock {
+            withLockFirst {
                 putMeta(SyncMetaKeys.ENABLED, "false")
                 dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
             }
@@ -319,7 +333,7 @@ class CloudSyncManager(
 
     override suspend fun deleteCloudData(): Result<Unit> = withIo {
         val result = runCatching {
-            mutex.withLock {
+            withLockFirst {
                 // Never act on whatever account a token happens to come from.
                 val about = transport.about()
                 val owner = dao.meta(SyncMetaKeys.GOOGLE_PERMISSION_ID)
@@ -401,7 +415,7 @@ class CloudSyncManager(
 
     override fun resolveReview(restore: Boolean) {
         scope.launch {
-            mutex.withLock {
+            withLockFirst {
                 engine().resolveHeldReview(restore)
                 dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
             }
@@ -411,7 +425,7 @@ class CloudSyncManager(
 
     override fun uploadAgain() {
         scope.launch {
-            mutex.withLock {
+            withLockFirst {
                 resetPublishBookkeeping()
                 dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
             }
@@ -431,14 +445,14 @@ class CloudSyncManager(
             ensureInitialized()
             // Publish anything still pending for the old account first, so nothing of it is lost.
             if (engine().hasPendingChanges()) runCycle(force = true)
-            mutex.withLock {
-                val plan = binder.prepareStartFresh(localProfileId) ?: return@withLock
+            withLockFirst {
+                val plan = binder.prepareStartFresh(localProfileId) ?: return@withLockFirst
                 // The cycle above didn't get them up (offline, a Drive error). The purge deletes every row
                 // that matches its last captured state, uploaded or not, and then forgets that state, so
                 // completeStartFresh's own pending check could no longer stop it: leave the account as it is.
                 if (plan.pendingChanges > 0) {
                     Log.w(TAG, "Start fresh put off: ${plan.pendingChanges} changes of the old account are not uploaded")
-                    return@withLock
+                    return@withLockFirst
                 }
                 engine().purgeScopeLocally(plan.oldScope, localProfileId)
                 binder.completeStartFresh(plan)
@@ -449,7 +463,7 @@ class CloudSyncManager(
 
     override fun removeDevice(deviceId: String) {
         scope.launch {
-            mutex.withLock {
+            withLockFirst {
                 runCatching {
                     dao.remoteFiles().filter { it.deviceId == deviceId && !it.own }.forEach { file ->
                         if (transport.delete(file.fileId)) dao.deleteRemoteFile(file.fileId)
@@ -463,7 +477,7 @@ class CloudSyncManager(
     private fun accountAction(block: suspend () -> Unit) {
         scope.launch {
             ensureInitialized()
-            mutex.withLock { block() }
+            withLockFirst { block() }
             runLocalCapture()
             runCycle(force = true)
         }
@@ -473,31 +487,59 @@ class CloudSyncManager(
 
     private suspend fun runCycle(force: Boolean = false) {
         if (!force && mutex.isLocked) return
+        var gaveWay = false
         mutex.withLock {
-            if (!isEnabled()) return
-            lastCycleStartedAt = clock()
-            setPhase(CloudSyncPhase.Syncing)
-            val outcome = try {
-                cycle()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: SyncTransportException) {
-                handleTransportError(error)
-            } catch (error: Exception) {
-                Log.w(TAG, "Cloud sync cycle failed", error)
-                ERROR_PREFIX + (error.message ?: error.javaClass.simpleName)
-            }
-            withContext(NonCancellable) {
-                if (outcome == null) {
-                    dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
-                } else {
-                    putMeta(SyncMetaKeys.LAST_ERROR, outcome)
+            try {
+                if (!isEnabled()) return
+                cycling = true
+                lastCycleStartedAt = clock()
+                setPhase(CloudSyncPhase.Syncing)
+                val outcome = try {
+                    cycle()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: CycleGaveWayException) {
+                    gaveWay = true
+                    return@withLock
+                } catch (error: SyncTransportException) {
+                    handleTransportError(error)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Cloud sync cycle failed", error)
+                    ERROR_PREFIX + (error.message ?: error.javaClass.simpleName)
                 }
+                withContext(NonCancellable) {
+                    if (outcome == null) {
+                        dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
+                    } else {
+                        putMeta(SyncMetaKeys.LAST_ERROR, outcome)
+                    }
+                }
+            } finally {
+                cycling = gaveWay
             }
         }
         refreshState()
+        if (gaveWay) launchedCycle = scope.launch { runCycle(force = true) }
         // Last: this may cancel the observer coroutine that is running this very cycle.
         if (!isEnabled()) stopObservers()
+    }
+
+    /**
+     * [mutex] for what a person is waiting for. A cycle on the network gives it up at once, as if the network had
+     * failed, and starts over behind this; one busy with the databases finishes that step first.
+     */
+    private suspend fun <T> withLockFirst(block: suspend () -> T): T {
+        waiting.update { it + 1 }
+        try {
+            mutex.lock()
+        } finally {
+            waiting.update { it - 1 }
+        }
+        try {
+            return block()
+        } finally {
+            mutex.unlock()
+        }
     }
 
     /** One network cycle. Returns a LAST_ERROR code, or null when everything went through. */
@@ -507,8 +549,8 @@ class CloudSyncManager(
 
         val owner = dao.meta(SyncMetaKeys.GOOGLE_PERMISSION_ID)
         val files = supervisorScope {
-            val aboutDeferred = async { transport.about() }
-            val filesDeferred = async { transport.list() }
+            val aboutDeferred = async { cycleTransport.about() }
+            val filesDeferred = async { cycleTransport.list() }
             val aboutResult = try {
                 aboutDeferred.await()
             } catch (error: Throwable) {
@@ -544,7 +586,7 @@ class CloudSyncManager(
                     null
                 } else {
                     newest?.let { marker ->
-                        runCatching { transport.download(marker.id)?.let(SnapshotCodec::decodeReset) }.getOrNull()
+                        markerOrNull { cycleTransport.download(marker.id)?.let(SnapshotCodec::decodeReset) }
                     }
                 }
                 engine.clearReplica()
@@ -579,8 +621,9 @@ class CloudSyncManager(
                 putMeta(SyncMetaKeys.ACK_MIGRATED_EPOCH, newestMigrationEpoch.toString())
                 dao.deleteMeta(SyncMetaKeys.MIGRATED_NOTICE)
             } else {
-                val decoded = runCatching { transport.download(newestMigration.id)?.let(SnapshotCodec::decodeMigration) }
-                    .getOrNull()
+                val decoded = markerOrNull {
+                    cycleTransport.download(newestMigration.id)?.let(SnapshotCodec::decodeMigration)
+                }
                 val target = decoded?.targetLocation
                     ?: newestMigration.appProperties[SyncFileProps.TARGET_LOCATION].orEmpty()
                 if (target.isNotEmpty() && target != "google_drive") {
@@ -603,7 +646,7 @@ class CloudSyncManager(
         // Own files: keep the newest per (kind, shard); a crashed create may have left a duplicate.
         var keptOwn = ownFiles.groupBy { it.fileKey() }.mapValues { (_, group) ->
             val sorted = group.sortedByDescending { it.version }
-            sorted.drop(1).forEach { runCatching { transport.delete(it.id) } }
+            sorted.drop(1).forEach { runCatching { cycleTransport.delete(it.id) } }
             sorted.first()
         }
         val hasPublished = dao.meta(SyncMetaKeys.HAS_PUBLISHED) == "true"
@@ -626,7 +669,7 @@ class CloudSyncManager(
             seen == null || seen.version != file.version
         }
         val downloadedPeers: List<Pair<RemoteFile, Result<ByteArray?>>> = if (changedPeers.size <= 1) {
-            changedPeers.map { file -> file to Result.success(transport.download(file.id)) }
+            changedPeers.map { file -> file to Result.success(cycleTransport.download(file.id)) }
         } else {
             supervisorScope {
                 val permits = Semaphore(SYNC_NETWORK_CONCURRENCY)
@@ -634,7 +677,7 @@ class CloudSyncManager(
                     async {
                         permits.withPermit {
                             try {
-                                file to Result.success(transport.download(file.id))
+                                file to Result.success(cycleTransport.download(file.id))
                             } catch (cancellation: CancellationException) {
                                 throw cancellation
                             } catch (error: Throwable) {
@@ -785,7 +828,7 @@ class CloudSyncManager(
             var scope = file.appProperties[SyncFileProps.SCOPE]?.takeIf(String::isNotEmpty)
             var epoch = file.appProperties[SyncFileProps.EPOCH]?.toLongOrNull()
             if (scope == null || epoch == null) {
-                val marker = runCatching { transport.download(file.id)?.let(SnapshotCodec::decodePurge) }.getOrNull()
+                val marker = markerOrNull { cycleTransport.download(file.id)?.let(SnapshotCodec::decodePurge) }
                     ?: continue
                 scope = marker.scope
                 epoch = marker.epoch
@@ -803,7 +846,7 @@ class CloudSyncManager(
     override suspend fun removeAccountFromCloud(syncProfileId: String): Result<Unit> = withIo {
         val result = runCatching {
             require(syncProfileId.isNotEmpty()) { "No account to remove." }
-            mutex.withLock {
+            withLockFirst {
                 check(isEnabled()) { "Turn on Cloud sync to remove an account from the cloud." }
                 // Never act on whatever account a token happens to come from.
                 val about = transport.about()
@@ -871,9 +914,8 @@ class CloudSyncManager(
         runCatching {
             ensureInitialized()
             check(isEnabled()) { "Cloud sync is off." }
-            // The Drive listing runs outside the sync lock (network); the replica's file table only under it.
             val files = transport.list()
-            val known = mutex.withLock { dao.remoteFiles().associate { it.deviceId to it.deviceName } }
+            val known = dao.remoteFiles().associate { it.deviceId to it.deviceName }
             CloudDataViews.deviceFiles(
                 files = files,
                 thisDeviceId = deviceId(),
@@ -885,15 +927,14 @@ class CloudSyncManager(
     }
 
     override suspend fun cloudDataSummary(): CloudDataSummary {
-        val records = withReplica { replica -> replica?.db?.syncDao()?.allRecords()?.map { it.toWire() }.orEmpty() }
+        val records = readReplica { dao -> dao.allRecords().map { it.toWire() } }.orEmpty()
         return withIo { CloudDataViews.summary(records) }
     }
 
     override suspend fun cloudAccountContent(syncProfileId: String): CloudAccountContent {
-        val (records, localProfileId) = withReplica { replica ->
-            val dao = replica?.db?.syncDao() ?: return@withReplica emptyList<WireRecord>() to null
+        val (records, localProfileId) = readReplica { dao ->
             dao.recordsInScope(syncProfileId).map { it.toWire() } to dao.bindingForScope(syncProfileId)?.localProfileId
-        }
+        } ?: (emptyList<WireRecord>() to null)
         return withIo {
             CloudDataViews.account(
                 records = records,
@@ -905,8 +946,18 @@ class CloudSyncManager(
     }
 
     override suspend fun cloudGlobalContent(): CloudGlobalContent {
-        val records = withReplica { replica -> replica?.db?.syncDao()?.allRecords()?.map { it.toWire() }.orEmpty() }
+        val records = readReplica { dao -> dao.allRecords().map { it.toWire() } }.orEmpty()
         return withIo { CloudDataViews.global(records) }
+    }
+
+    /**
+     * Reads the replica without the sync lock, so a page opens while a cycle runs: a cycle writes each peer in one
+     * transaction. Null when Cloud sync was never turned on here.
+     */
+    private suspend fun <T> readReplica(block: suspend (SyncDao) -> T): T? = withIo {
+        if (hooks == null && !syncDbFile().exists()) return@withIo null
+        ensureInitialized()
+        syncDb.withTransaction { block(dao) }
     }
 
     /**
@@ -918,7 +969,7 @@ class CloudSyncManager(
     suspend fun <T> withReplica(createIfMissing: Boolean = false, block: suspend (SyncReplica?) -> T): T = withIo {
         if (!createIfMissing && hooks == null && !syncDbFile().exists()) return@withIo block(null)
         ensureInitialized()
-        mutex.withLock {
+        withLockFirst {
             block(
                 SyncReplica(
                     db = syncDb,
@@ -943,17 +994,17 @@ class CloudSyncManager(
 
     private suspend fun upload(existing: RemoteFile?, file: OutgoingFile, me: String): RemoteFile? {
         if (existing != null) {
-            transport.update(existing.id, file.bytes)?.let { return it }
+            cycleTransport.update(existing.id, file.bytes)?.let { return it }
         }
         val pendingKey = SyncMetaKeys.PENDING_FILE_ID_PREFIX + "${file.fileKind}:${file.shard}"
-        val id = dao.meta(pendingKey) ?: transport.generateIds(1).first().also { putMeta(pendingKey, it) }
+        val id = dao.meta(pendingKey) ?: cycleTransport.generateIds(1).first().also { putMeta(pendingKey, it) }
         val name = if (file.fileKind == SyncFileProps.KIND_STATE) {
             SyncFileProps.stateFileName(me)
         } else {
             SyncFileProps.artifactFileName(me, file.shard)
         }
         val created = try {
-            transport.create(
+            cycleTransport.create(
                 fileId = id,
                 name = name,
                 appProperties = mapOf(
@@ -966,7 +1017,7 @@ class CloudSyncManager(
                 bytes = file.bytes,
             )
         } catch (_: SyncTransportException.AlreadyExists) {
-            transport.update(id, file.bytes)
+            cycleTransport.update(id, file.bytes)
         } catch (error: SyncTransportException.Server) {
             // Drive refused our pre-allocated id (e.g. fileIdNotUsable): allocate a new one next time.
             if (error.code == 400) dao.deleteMeta(pendingKey)
@@ -1065,7 +1116,7 @@ class CloudSyncManager(
         val lastError = dao.meta(SyncMetaKeys.LAST_ERROR)
         val phase = when {
             !enabled -> offPhase(lastError)
-            mutex.isLocked && _state.value.phase == CloudSyncPhase.Syncing -> CloudSyncPhase.Syncing
+            cycling && _state.value.phase == CloudSyncPhase.Syncing -> CloudSyncPhase.Syncing
             else -> onPhase(lastError)
         }
         val me = deviceId()
@@ -1104,7 +1155,7 @@ class CloudSyncManager(
 
     override fun dismissMigrationNotice() {
         scope.launch {
-            mutex.withLock {
+            withLockFirst {
                 val raw = dao.meta(SyncMetaKeys.MIGRATED_NOTICE)
                 val epoch = raw?.substringBefore('|')?.toLongOrNull()
                 if (epoch != null) {
@@ -1379,6 +1430,57 @@ internal class IdentityCheckedTokenProvider(
             if (verified == token) verified = null
         }
         inner.invalidate(token)
+    }
+}
+
+/** A cycle stopped for something a person asked for, see [YieldingTransport]. */
+private class CycleGaveWayException : Exception("Sync gave way")
+
+/** A marker that can't be read counts as none; giving way still stops the cycle. */
+private inline fun <T> markerOrNull(read: () -> T?): T? = try {
+    read()
+} catch (cancellation: CancellationException) {
+    throw cancellation
+} catch (gaveWay: CycleGaveWayException) {
+    throw gaveWay
+} catch (_: Exception) {
+    null
+}
+
+/** [inner], with every call given up as soon as someone is [waiting]. */
+private class YieldingTransport(private val inner: SyncTransport, private val waiting: StateFlow<Int>) : SyncTransport {
+    override suspend fun list() = call { inner.list() }
+
+    override suspend fun download(fileId: String) = call { inner.download(fileId) }
+
+    override suspend fun create(
+        fileId: String,
+        name: String,
+        appProperties: Map<String, String>,
+        mimeType: String,
+        bytes: ByteArray,
+    ) = call { inner.create(fileId, name, appProperties, mimeType, bytes) }
+
+    override suspend fun update(fileId: String, bytes: ByteArray) = call { inner.update(fileId, bytes) }
+
+    override suspend fun delete(fileId: String) = call { inner.delete(fileId) }
+
+    override suspend fun generateIds(count: Int) = call { inner.generateIds(count) }
+
+    override suspend fun about() = call { inner.about() }
+
+    private suspend fun <T> call(block: suspend () -> T): T = coroutineScope {
+        val answer = async { block() }
+        val someoneWaits = async { waiting.first { it > 0 } }
+        try {
+            select {
+                answer.onAwait { it }
+                someoneWaits.onAwait { throw CycleGaveWayException() }
+            }
+        } finally {
+            answer.cancel()
+            someoneWaits.cancel()
+        }
     }
 }
 

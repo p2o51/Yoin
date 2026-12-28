@@ -214,10 +214,11 @@ struct OpenInCard: View {
                 }
             }
         }
-        .padding(.leading, 14)
+        // Once kept, one even gap round the check (YOI-181).
+        .padding(.leading, inbox?.added == nil ? 14 : 12)
         .padding(.trailing, 12)
-        .padding(.top, 10)
-        .padding(.bottom, 13)
+        .padding(.top, inbox?.added == nil ? 10 : 12)
+        .padding(.bottom, inbox?.added == nil ? 13 : 12)
         .background {
             if inbox?.added == nil && !prompt.noLink {
                 OpenInCausticVeil(

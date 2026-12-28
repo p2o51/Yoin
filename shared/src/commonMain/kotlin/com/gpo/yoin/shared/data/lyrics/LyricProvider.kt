@@ -37,6 +37,11 @@ internal abstract class LyricProvider {
         limit: Int = 3,
     ): List<SongMatch> = search(title, artist)?.let(::listOf).orEmpty().take(limit)
 
+    /** [searchMultiple]，外加 [LyricCandidateMatcher] 排序要看的东西（全部艺人、专辑、时长）。 */
+    open suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        searchMultiple(title, artist, limit)
+            .map { FoundSong(it, LyricCandidateMatcher.Candidate(it.title, listOf(it.artist))) }
+
     /** Releases the provider's HTTP client. */
     open fun close() {}
 
@@ -145,6 +150,9 @@ internal data class SongMatch(
     val title: String,
     val artist: String,
 )
+
+/** One row of a manual search, with what [LyricCandidateMatcher] orders it by. */
+internal data class FoundSong(val match: SongMatch, val candidate: LyricCandidateMatcher.Candidate)
 
 /**
  * Provider 原始歌词 payload。翻译歌词同样应是 LRC 形态，与原文同时间轴；某一行没有

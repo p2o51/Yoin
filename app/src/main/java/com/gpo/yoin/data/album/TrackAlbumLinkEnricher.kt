@@ -75,7 +75,7 @@ class TrackAlbumLinkEnricher(
         val source = activeSource.value ?: return 0
         val profileId = activeProfileId.value ?: return 0
         val provider = source.id
-        if (provider != MediaId.PROVIDER_SPOTIFY && provider != MediaId.PROVIDER_SUBSONIC) return 0
+        if (provider !in LOOKED_UP) return 0
         var looked = 0
         while (true) {
             val batch = links.getUnlinkedTracks(profileId, provider, BATCH)
@@ -109,6 +109,8 @@ class TrackAlbumLinkEnricher(
     }
 
     private companion object {
+        val LOOKED_UP = setOf(MediaId.PROVIDER_SPOTIFY, MediaId.PROVIDER_SUBSONIC, MediaId.PROVIDER_PLEX)
+
         const val BATCH = 50
 
         /** A breath between lookups: a big import shouldn't crowd out the requests the user is waiting on. */

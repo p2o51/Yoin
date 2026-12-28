@@ -9,6 +9,8 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicNameRegion
 import com.gpo.yoin.data.source.applemusic.AppleMusicSource
+import com.gpo.yoin.data.source.plex.PlexMusicSource
+import com.gpo.yoin.data.source.plex.PlexSessions
 import com.gpo.yoin.data.source.spotify.SpotifyApiClient
 import com.gpo.yoin.data.source.spotify.SpotifyAuthService
 import com.gpo.yoin.data.source.spotify.SpotifyElsewhere
@@ -37,6 +39,7 @@ internal class ProfileMusicSourceFactory(
     private val spotifyRateLimitGate: SpotifyRateLimitGate?,
     private val appleMusicNameRegion: (profileId: String) -> AppleMusicNameRegion,
     private val appleMusicTokens: (endpoint: String) -> AppleMusicDeveloperTokenProvider,
+    private val plexSessions: () -> PlexSessions,
     private val onPersistCredentialsSilently: suspend (id: String, credentials: ProfileCredentials) -> Unit,
     private val onMarkSpotifyRevoked: suspend (id: String) -> Unit,
 ) {
@@ -61,6 +64,9 @@ internal class ProfileMusicSourceFactory(
             },
             profileId = profile.id,
         )
+        is ProfileCredentials.Plex -> plexSessions().let { sessions ->
+            PlexMusicSource(sessions.open(profile.id, credentials))
+        }
         is ProfileCredentials.Spotify -> SpotifyMusicSource(
             initialCredentials = credentials,
             clientIdProvider = spotifyClientIdProvider,
@@ -88,11 +94,10 @@ internal class ProfileMusicSourceFactory(
     suspend fun buildAndVerifyForRetry(
         profile: Profile,
         credentials: ProfileCredentials,
-        timeoutMs: Long,
     ): MusicSource? {
         val source = build(profile, credentials)
         val refused = try {
-            withTimeoutOrNull(timeoutMs) { source.library().ping() }
+            withTimeoutOrNull(source.pingTimeoutMs) { source.library().ping() }
             false
         } catch (cancellation: CancellationException) {
             source.dispose()

@@ -6,6 +6,7 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.AppleMusicLegacyAccountStore
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicNameRegion
+import com.gpo.yoin.data.source.plex.PlexSessions
 import com.gpo.yoin.data.source.spotify.SpotifyElsewhere
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.util.runSuspendCatching
@@ -54,6 +55,7 @@ class ProfileManager(
     private val appleMusicNameRegion: (profileId: String) -> AppleMusicNameRegion = { AppleMusicNameRegion.Default },
     private val appleMusicTokens: (endpoint: String) -> AppleMusicDeveloperTokenProvider =
         { endpoint -> AppleMusicDeveloperTokenProvider(endpoint.toHttpUrl()) },
+    private val plexSessions: () -> PlexSessions = { error("This ProfileManager has no Plex") },
     private val onSwitchPrepare: suspend () -> Unit = {},
     private val onSwitchCommit: suspend () -> Unit = {},
     private val onProfileDeleted: suspend (profileId: String) -> Unit = {},
@@ -106,6 +108,7 @@ class ProfileManager(
         spotifyRateLimitGate = spotifyRateLimitGate,
         appleMusicNameRegion = appleMusicNameRegion,
         appleMusicTokens = appleMusicTokens,
+        plexSessions = plexSessions,
         onPersistCredentialsSilently = ::persistCredentialsSilently,
         onMarkSpotifyRevoked = ::markSpotifyProfileRevoked,
     )
@@ -166,7 +169,7 @@ class ProfileManager(
     private suspend fun publishRetriedSource(profile: Profile): Boolean {
         val credentials = decodeCredentials(profile)
         if (credentials == null || credentials.needsReconnect()) return false
-        val source = sourceFactory.buildAndVerifyForRetry(profile, credentials, PING_TIMEOUT_MS) ?: return false
+        val source = sourceFactory.buildAndVerifyForRetry(profile, credentials) ?: return false
         val published = getActiveProfileSnapshot()?.id == profile.id && _activeSource.compareAndSet(null, source)
         if (!published) source.dispose()
         return published
@@ -198,8 +201,8 @@ class ProfileManager(
             spotifyPeekLock.withLock { }
             newSource = withContext(Dispatchers.IO) { buildSource(target) }
                 ?: throw IllegalStateException("Profile ${target.displayName} has invalid credentials")
-            withTimeoutOrNull(PING_TIMEOUT_MS) { newSource.library().ping() }
-                ?: throw IllegalStateException("Server did not respond within ${PING_TIMEOUT_MS / 1000}s")
+            withTimeoutOrNull(newSource.pingTimeoutMs) { newSource.library().ping() }
+                ?: throw IllegalStateException("Server did not respond within ${newSource.pingTimeoutMs / 1000}s")
 
             previousSource?.dispose()
             _activeSource.value = newSource
@@ -252,6 +255,8 @@ class ProfileManager(
 
     suspend fun update(id: String, displayName: String? = null, credentials: ProfileCredentials? = null) {
         val existing = profileDao.getById(id) ?: return
+        // First: the old sign-in's session, which covers use for an inactive account too, must not write over the new one.
+        if (credentials is ProfileCredentials.Plex) plexSessions().open(id, credentials)
         if (credentials != null) credentialsStore.write(id, credentials)
         val updated = existing.copy(
             provider = credentials?.providerId ?: existing.provider,
@@ -384,6 +389,15 @@ class ProfileManager(
         _credentialsRevision.update { revision -> revision + 1 }
     }
 
+    /** plex.tv turned [id]'s sign-in down, or its server is no longer the account's: Reconnect. */
+    suspend fun markPlexProfileRevoked(id: String) {
+        val profile = profileDao.getById(id) ?: return
+        val credentials = decodeCredentials(profile) as? ProfileCredentials.Plex ?: return
+        if (credentials.revoked) return
+        persistCredentialsSilently(id, credentials.copy(revoked = true))
+        _credentialsRevision.update { revision -> revision + 1 }
+    }
+
     sealed interface SwitchState {
         data object Idle : SwitchState
 
@@ -406,7 +420,6 @@ class ProfileManager(
         /** Sentinel stored in `Profile.credentialsJson` once secrets live in [credentialsStore]. */
         const val STORE_MARKER_V1 = "store:v1"
 
-        private const val PING_TIMEOUT_MS = 8_000L
         private const val PRIME_TIMEOUT_MS = 8_000L
         private const val SPOTIFY_PEEK_TIMEOUT_MS = 5_000L
     }

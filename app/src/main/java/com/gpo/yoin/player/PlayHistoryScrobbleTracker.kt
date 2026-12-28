@@ -54,7 +54,7 @@ internal class PlayHistoryScrobbleTracker(
 
     /**
      * Builds the [ScrobbleSnapshot] for local playback on providers supporting
-     * [Capability.PLAY_REPORTING] (Subsonic); returns null for Spotify and Apple Music.
+     * [Capability.PLAY_REPORTING] (Subsonic, Plex); returns null for Spotify and Apple Music.
      */
     fun scrobbleSnapshotOf(state: PlaybackState): ScrobbleSnapshot? {
         val backend = activeBackend()

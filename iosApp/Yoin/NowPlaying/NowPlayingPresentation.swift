@@ -23,7 +23,26 @@ final class NowPlayingPresentation {
     /// Away from rest at full size: the flying cover / title are drawn and
     /// the page's own are hidden.
     private(set) var inFlight = false
+    /// Secondary chrome (top bar, lyrics, bottom pills) is faded in: flips `true` early as an open
+    /// morph nears landing (`progress >= 0.72`, ~170 ms) so fade-in finishes right as the card arrives
+    /// rather than popping after `inFlight` settles; always `true` when `fromPanel` or `snapOpen()`.
+    private(set) var chromeReady = false
+    /// Background Liquid Glass + lyric edge mask are active: flips `true` once the card settles
+    /// (`to == 1` completion) so no GPU offscreen spike interrupts the final frames of the morph.
+    private(set) var glassReady = false
+    /// Nested button Liquid Glass + shadows are active: staggered ~36 ms after `glassReady` while
+    /// the card is stationary so the handover never pauses motion.
+    private(set) var controlsGlassReady = false
+    /// Discrete gate for Focus entry (F7): flips `true` once the opening morph has visually landed
+    /// (`progress >= focusReadyProgress`, 0.98) so tapping the cover right at landing enters Focus
+    /// immediately without waiting ~0.2 s for the spring tail or observing 120 Hz `progress`.
+    private(set) var focusEntryReady = false
     private(set) var dragging = false
+
+    nonisolated static let chromeOpenThreshold: CGFloat = 0.72
+    nonisolated static let focusReadyProgress: CGFloat = 0.98
+    nonisolated static let controlsGlassStaggerMs = 36
+    @ObservationIgnored private var controlsGlassTask: Task<Void, Never>?
 
     /// Folding back into the pill on its own (not held). The bar's pill
     /// stays hidden until the spring settles, which is a while after the
@@ -95,10 +114,15 @@ final class NowPlayingPresentation {
     private(set) var focusClosing = false
     @ObservationIgnored private let pullSpring = NowPlayingSpring()
     @ObservationIgnored private var pulling = false
+    /// True while a Focus pull-down gesture is actively tracking a finger (F8).
+    var isPullingFocus: Bool { pulling }
+    /// True while `pullSpring` is running `pullOffset` back to 0 (exposed for tests).
+    var isPullSpringRunning: Bool { pullSpring.isRunning }
 
     /// Finger moved on Focus: `ty` the drag's vertical translation, `closeTravel` the close's (the window's height).
     func focusPullChanged(_ ty: CGFloat, closeTravel: CGFloat) {
         guard mounted else { return }
+        setFocusEntryReady(false)
         if !pulling {
             pullSpring.stop()
             pulling = true
@@ -160,20 +184,91 @@ final class NowPlayingPresentation {
             progress = 0
             setMounted(true)
         }
-        if open { resetFocusPull() }
+        if open {
+            // F4: reopening mid-`focusClosing` (or while `pullOffset` is still settling) springs
+            // `pullOffset` smoothly back to 0 from its current visual drop instead of snapping in 1 frame.
+            if focusClosing || pullOffset > 0.5 {
+                let startOffset = focusClosing ? pullOffset * min(max(progress, 0), 1) : pullOffset
+                let pullVel: CGFloat = pullSpring.isRunning ? pullSpring.currentVelocity : 0
+                pulling = false
+                focusClosing = false
+                if startOffset > 0.5 {
+                    pullOffset = startOffset
+                    pullSpring.run(from: startOffset, to: 0, velocity: pullVel, spring: springFor(true)) { [weak self] v in
+                        self?.pullOffset = v
+                    } completion: { [weak self] in
+                        self?.pullOffset = 0
+                    }
+                } else {
+                    pullSpring.stop()
+                    pullOffset = 0
+                }
+            } else {
+                resetFocusPull()
+            }
+        }
         guard mounted else { return }
-        if !dragging, target == to, spring.isRunning || progress == to { return }
+        // F2: non-pull-down closes from Focus (route links, TrackMenu Go to Album, `isIdle`, etc.)
+        // fold the Focus scene as one and release Focus status-bar polarity immediately.
+        if !open && focusPull {
+            pullSpring.stop()
+            pulling = false
+            focusClosing = true
+        }
+        if !dragging, target == to, spring.isRunning || progress == to {
+            if open {
+                if fromPanel || progress >= Self.chromeOpenThreshold { chromeReady = true }
+                if progress >= Self.focusReadyProgress && !closing { setFocusEntryReady(true) }
+                if fromPanel || !spring.isRunning {
+                    glassReady = true
+                    controlsGlassReady = true
+                }
+            } else {
+                setFocusEntryReady(false)
+            }
+            return
+        }
         let v = velocity ?? (spring.isRunning ? spring.currentVelocity : 0)
         target = to
         dragging = false
         inFlight = true
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
+        if open {
+            if fromPanel {
+                chromeReady = true
+                glassReady = true
+                controlsGlassReady = true
+            } else if progress >= Self.chromeOpenThreshold {
+                chromeReady = true
+            }
+            setFocusEntryReady(progress >= Self.focusReadyProgress && !closing)
+        } else {
+            setFocusEntryReady(false)
+            controlsGlassReady = fromPanel
+            glassReady = fromPanel
+            chromeReady = fromPanel
+        }
         spring.run(from: progress, to: to, velocity: v, spring: springFor(open)) { [weak self] v in
-            self?.progress = v
+            self?.stepSpringProgress(v, open: open)
         } completion: { [weak self] in
             guard let self else { return }
             if to == 1 {
                 inFlight = false
+                chromeReady = true
+                glassReady = true
+                setFocusEntryReady(true)
+                if fromPanel || controlsGlassReady {
+                    controlsGlassReady = true
+                } else {
+                    scheduleControlsGlassReady()
+                }
             } else {
+                inFlight = false
+                chromeReady = false
+                glassReady = false
+                controlsGlassReady = false
+                setFocusEntryReady(false)
                 setMounted(false)
                 progress = 0
                 fromPanel = false
@@ -182,13 +277,66 @@ final class NowPlayingPresentation {
         }
     }
 
+    /// Applies one open/close spring tick and updates discrete thresholds (`chromeReady`, `focusEntryReady`)
+    /// only on boolean flips so observers never wake on intermediate 120 Hz frames.
+    func stepSpringProgress(_ v: CGFloat, open: Bool) {
+        progress = v
+        if open {
+            if !fromPanel && !chromeReady && v >= Self.chromeOpenThreshold {
+                chromeReady = true
+            }
+            if !closing && !dragging && v >= Self.focusReadyProgress {
+                setFocusEntryReady(true)
+            }
+        }
+    }
+
+    /// Immediately finishes the final open-spring tail (`progress >= focusReadyProgress`) so entering
+    /// Focus right as Now Playing visually lands hands over cleanly with zero double cover or lingering
+    /// flight state (F7). Leaves `controlsGlassReady` on its normal +36 ms stagger so both glass layers
+    /// never activate synchronously on the exact frame Focus begins.
+    func finishOpenForFocus() {
+        guard mounted, target == 1, !closing, !dragging, inFlight,
+              progress >= Self.focusReadyProgress else { return }
+        spring.stop()
+        progress = 1
+        inFlight = false
+        chromeReady = true
+        glassReady = true
+        setFocusEntryReady(true)
+        if fromPanel || controlsGlassReady {
+            controlsGlassReady = true
+        } else {
+            scheduleControlsGlassReady()
+        }
+    }
+
+    private func setFocusEntryReady(_ ready: Bool) {
+        if focusEntryReady != ready { focusEntryReady = ready }
+    }
+
+    private func scheduleControlsGlassReady() {
+        controlsGlassTask?.cancel()
+        controlsGlassTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.controlsGlassStaggerMs))
+            guard let self, !Task.isCancelled, mounted, !inFlight, target == 1 else { return }
+            controlsGlassReady = true
+        }
+    }
+
     /// A finger went down on the pill: build the page now, folded at the pill
     /// (the morph at 0 is the pill). No tap follows (a long-press, a scroll):
     /// it comes down again after a beat.
     func prewarm() {
         guard !mounted else { return }
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         progress = 0
         target = 0
+        chromeReady = fromPanel
+        glassReady = fromPanel
+        controlsGlassReady = fromPanel
+        setFocusEntryReady(false)
         warming = true
         setMounted(true)
         warmTask?.cancel()
@@ -196,6 +344,9 @@ final class NowPlayingPresentation {
             try? await Task.sleep(for: .milliseconds(Self.warmHoldMs))
             guard let self, !Task.isCancelled, warming, !dragging, target == 0 else { return }
             warming = false
+            chromeReady = false
+            glassReady = false
+            controlsGlassReady = false
             setMounted(false)
         }
     }
@@ -206,8 +357,13 @@ final class NowPlayingPresentation {
         guard warming else { return }
         warmTask?.cancel()
         warmTask = nil
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         warming = false
         if !dragging && target == 0 {
+            chromeReady = false
+            glassReady = false
+            controlsGlassReady = false
             setMounted(false)
         }
     }
@@ -218,9 +374,15 @@ final class NowPlayingPresentation {
     /// Launched open (`-screen np`): no morph.
     func snapOpen() {
         spring.stop()
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         target = 1
         progress = 1
         inFlight = false
+        chromeReady = true
+        glassReady = true
+        controlsGlassReady = true
+        setFocusEntryReady(true)
         setMounted(true)
     }
 
@@ -230,6 +392,13 @@ final class NowPlayingPresentation {
         let d = dismissDistance
         if !dragging {
             spring.stop()
+            controlsGlassTask?.cancel()
+            controlsGlassTask = nil
+            setFocusEntryReady(false)
+            // F8: clear any settling Focus pull if a normal drag begins so `pullOffset` cannot wedge.
+            if pullSpring.isRunning || pullOffset != 0 || pulling || focusClosing {
+                resetFocusPull()
+            }
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
@@ -243,6 +412,17 @@ final class NowPlayingPresentation {
             progress = -pow(-raw * d, 0.7) / d
         } else {
             progress = 1 - (1 - raw).squareRoot()
+        }
+        if !fromPanel {
+            if progress < 0.92 {
+                if controlsGlassReady { controlsGlassReady = false }
+                if glassReady { glassReady = false }
+            } else if progress >= 0.99 {
+                if !glassReady { glassReady = true }
+                if !controlsGlassReady { controlsGlassReady = true }
+            }
+            if progress < 0.68 && chromeReady { chromeReady = false }
+            else if progress >= Self.chromeOpenThreshold && !chromeReady { chromeReady = true }
         }
     }
 
@@ -268,6 +448,7 @@ final class NowPlayingPresentation {
     }
 
     private func setMounted(_ value: Bool) {
+        if !value { setFocusEntryReady(false) }
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) { mounted = value }
@@ -382,10 +563,57 @@ let nowPlayingPageSpace = "np.page"
 
 struct NowPlayingMorph: View {
     @Environment(AppModel.self) private var model
-    /// The current drag started sideways (see dismissDrag).
-    @State private var sidewaysDrag = false
-    @Environment(\.colorScheme) private var colorScheme
     var npNamespace: Namespace.ID
+
+    var body: some View {
+        // Outer shell reads ONLY static screen/safe/keyboard geometry and builds `NowPlayingView`
+        // once with fixed environment values. It NEVER reads `np.progress`, `np.inFlight`, or
+        // `np.dragging`, so 120 Hz spring ticks never invalidate `GeometryReader`s, `ChildEnvironment`,
+        // `ResolvedTextFilter`, or `MakeConfirmationDialog` inside `NowPlayingView` (YOI-187).
+        GeometryReader { keys in
+        GeometryReader { safe in
+        let insets = safe.safeAreaInsets
+        let rawRise = max(0, safe.size.height - keys.size.height)
+        // Only read `np.mounted` when a keyboard is actually up so open/close never rebuilds here.
+        let keyboardRise = rawRise > 0.5 && model.np.mounted ? rawRise : 0
+        GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
+            let screen = CGRect(origin: .zero, size: geo.size)
+            let layout = NowPlayingPageLayout(
+                size: CGSize(width: max(0, screen.width - insets.leading - insets.trailing),
+                             height: max(0, screen.height - insets.top - insets.bottom)),
+                top: insets.top,
+                bottom: insets.bottom
+            )
+            NowPlayingMorphStage(origin: origin, screen: screen) {
+                NowPlayingView(npNamespace: npNamespace)
+                    .equatable()
+                    .environment(\.npMorph, model.np)
+                    .environment(\.npKeyboardRise, keyboardRise)
+                    .environment(\.npPageLayout, layout)
+                    .environment(\.npCoordinateSpaceName, nowPlayingPageSpace)
+                    .safeAreaPadding(insets)
+                    .frame(width: screen.width, height: screen.height)
+                    .coordinateSpace(.named(nowPlayingPageSpace))
+            }
+        }
+        .ignoresSafeArea()
+        }
+        .ignoresSafeArea(.keyboard)
+        }
+    }
+}
+
+/// Inner 120 Hz morph driver: the ONLY view that observes `np.progress` during open/close/drag.
+/// Receives `page` as a pre-constructed opaque `Page` so SwiftUI never re-evaluates `NowPlayingView`
+/// or its environment on spring ticks.
+private struct NowPlayingMorphStage<Page: View>: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var sidewaysDrag = false
+    var origin: CGPoint
+    var screen: CGRect
+    @ViewBuilder var pageContent: () -> Page
 
     private var lab: GlassLab { GlassLab.shared }
     private var scheme: CoverScheme { CoverScheme(album: model.playback.album, dark: colorScheme == .dark) }
@@ -393,145 +621,89 @@ struct NowPlayingMorph: View {
 
     var body: some View {
         let np = model.np
-        // `keys` stops at the keyboard's top; `safe` keeps the safe area without
-        // the keyboard (the page lays out inside it); `geo` is the whole screen.
-        // The page never shrinks or shifts for the keyboard (read with it, the
-        // insets jumped by its height and the page jumped with them, YOI-40):
-        // only its composer and Ask field rise, by `keys`' shortfall, which
-        // SwiftUI moves on the keyboard's own animation, frame for frame.
-        GeometryReader { keys in
-        GeometryReader { safe in
-        let insets = safe.safeAreaInsets
-        // Only while the page is up: the collapsed morph stays mounted, and a keyboard elsewhere (Library search)
-        // must not wake the folded page through its environment.
-        let keyboardRise = np.mounted ? max(0, safe.size.height - keys.size.height) : 0
-        GeometryReader { geo in
-            let origin = geo.frame(in: .global).origin
-            let screen = CGRect(origin: .zero, size: geo.size)
-            let fromPanel = np.fromPanel && np.panelFrame.width > 1
-            let pill = fromPanel ? np.panelFrame.offsetBy(dx: -origin.x, dy: -origin.y)
-                : pillRect(np.pillFrame.offsetBy(dx: -origin.x, dy: -origin.y), in: screen)
-            // Spring overshoot past the page is clamped (the page doesn't
-            // leave the screen); only a drag lifts it (rubber band). Below 0
-            // the geometry holds the pill's rect: the shape never folds
-            // smaller than the pill it lands in (no squish at the close's end).
-            let p = np.dragging ? np.progress : min(np.progress, 1)
-            let q = clamp01(p)
-            let lift = max(0, p - 1) * np.dismissDistance
-            let h = NowPlayingPresentation.rise(q)
-            let rect = CGRect(x: lerp(pill.minX, screen.minX, q), y: lerp(pill.minY, screen.minY, h) - lift,
-                              width: lerp(pill.width, screen.width, q), height: lerp(pill.height, screen.height, h))
-            let radius = max(0, lerp(fromPanel ? np.panelRadius : pill.height / 2, fullRadius, clamp01(q)))
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let fromPanel = np.fromPanel && np.panelFrame.width > 1
+        let pill = fromPanel ? np.panelFrame.offsetBy(dx: -origin.x, dy: -origin.y)
+            : pillRect(np.pillFrame.offsetBy(dx: -origin.x, dy: -origin.y), in: screen)
+        let p = np.dragging ? np.progress : min(np.progress, 1)
+        let q = clamp01(p)
+        let lift = max(0, p - 1) * np.dismissDistance
+        let h = NowPlayingPresentation.rise(q)
+        let rect = CGRect(x: lerp(pill.minX, screen.minX, q), y: lerp(pill.minY, screen.minY, h) - lift,
+                          width: lerp(pill.width, screen.width, q), height: lerp(pill.height, screen.height, h))
+        let radius = max(0, lerp(fromPanel ? np.panelRadius : pill.height / 2, fullRadius, clamp01(q)))
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let scale = max(0.01, rect.width / max(screen.width, 1))
+        let settledGlass = np.mounted && !np.warming && (np.fromPanel || np.glassReady)
 
-            let scale = max(0.01, rect.width / max(screen.width, 1))
-
+        ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                // One hardware-clipped card container (`CALayer.cornerRadius` + `masksToBounds`)
-                // replaces two full-screen dynamic `.mask` offscreen render passes every 8.3ms frame.
-                ZStack(alignment: .topLeading) {
-                    surface(shape: shape, rect: rect, screen: screen, q: q)
+                surface(shape: shape, rect: rect, screen: screen, q: q, settledGlass: settledGlass)
 
-                    // The pill's own content (artist + progress wash) rides the shape's bottom edge
-                    // and fades as the page takes over; `washLive` stays false whenever the morph is
-                    // hidden-resident (`!np.mounted`) or above `q = 0.25` so 4 Hz ticks and the wave
-                    // timeline stay off while closed or open, then hand off seamlessly on settle.
-                    if !fromPanel {
-                        let pillLive = np.mounted && q < 0.25
-                        PillContent(showCover: false, showTitle: false, showWash: true,
-                                    inMorph: true, washLive: pillLive)
-                            .environment(\.marqueePaused, !pillLive)
-                            .frame(width: pill.width, height: pill.height)
-                            .offset(x: 0, y: rect.height - pill.height)
-                            .opacity(q < 0.22 ? 1 - smooth(0, 0.22, q) : 0)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-
-                    page(screen: screen, scale: scale, q: q, insets: insets, keyboardRise: keyboardRise)
-
-                    // From the panel the page itself is the panel's twin: nothing flies.
-                    // Kept mounted while not fromPanel so starting `close` (`inFlight = true`)
-                    // never constructs CoverArt + dual Text views on frame 1 of the close.
-                    if !fromPanel {
-                        // closing from Focus the ink scene folds as one: its own cover rides it, and the app's flying
-                        // one only takes over as the page fades into the pill (never both covers at once)
-                        flights(np: np, origin: origin, q: q, rect: rect, scale: scale,
-                                coverOpacity: np.focusClosing ? 1 - smooth(0.04, 0.2, NowPlayingPresentation.rise(q)) : 1)
-                            .opacity(np.inFlight ? 1 : 0)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
+                if !fromPanel {
+                    let pillLive = np.mounted && q < 0.25
+                    PillContent(showCover: false, showTitle: false, showWash: true,
+                                inMorph: true, washLive: pillLive)
+                        .environment(\.marqueePaused, !pillLive)
+                        .frame(width: pill.width, height: pill.height)
+                        .offset(x: 0, y: rect.height - pill.height)
+                        .opacity(q < 0.22 ? 1 - smooth(0, 0.22, q) : 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .frame(width: rect.width, height: rect.height, alignment: .topLeading)
-                .clipShape(shape)
-                // Focus's pull preview: the whole scene down, intact; a committed close takes it on into the pill
-                .offset(x: rect.minX, y: rect.minY + np.pullOffset * (np.focusClosing ? q : 1))
 
-                if np.closing {
-                    // Over the page: nothing on the folding page is live.
-                    Color.clear
-                        .contentShape(MorphHitShape(rect: rect, radius: radius))
-                        .onTapGesture { model.setNowPlaying(expanded: true) }
+                pageContent()
+                    .scaleEffect(scale, anchor: .topLeading)
+                    // Only apply group opacity during the initial pill handoff (rise < 0.2, ~2 frames);
+                    // at 1.0 CoreAnimation skips the offscreen group-opacity pass entirely.
+                    .opacity(max(0.002, smooth(0.04, 0.2, h)))
+
+                if !fromPanel {
+                    // Closing from Focus (or reopening mid-close while Focus is active) the ink scene
+                    // rides as one: its own cover stays on the page, and the app's flying one only takes
+                    // over as the page fades into the pill (never both covers at once).
+                    flights(np: np, origin: origin, q: q, rect: rect, scale: scale,
+                            coverOpacity: (np.focusClosing || np.focusPull) ? 1 - smooth(0.04, 0.2, h) : 1)
+                        .opacity(np.inFlight ? 1 : 0)
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .frame(width: screen.width, height: screen.height, alignment: .topLeading)
-            .contentShape(MorphHitShape(rect: rect, radius: radius))
-            .gesture(dismissDrag(np, closeTravel: screen.height))
+            .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+            .clipShape(shape)
+            .offset(x: rect.minX, y: rect.minY + np.pullOffset * (np.focusClosing ? q : 1))
+
+            if np.closing {
+                Color.clear
+                    .contentShape(MorphHitShape(rect: rect, radius: radius))
+                    .onTapGesture { model.setNowPlaying(expanded: true) }
+                    .accessibilityHidden(true)
+            }
         }
-        .ignoresSafeArea()
-        }
-        .ignoresSafeArea(.keyboard)
-        }
+        .frame(width: screen.width, height: screen.height, alignment: .topLeading)
+        .contentShape(MorphHitShape(rect: rect, radius: radius))
+        .gesture(dismissDrag(np, closeTravel: screen.height))
     }
 
     // MARK: Layers
 
-    /// One glass shape the whole way: the pill's tint at 0, the page's
-    /// (glass over the neighbouring albums' colors) at 1.
-    private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat) -> some View {
+    /// One tinted ambient surface during the 360 ms open/close flight (zero full-screen resizing
+    /// Liquid Glass offscreen passes at 120 Hz), crossfading into the exact settled `npBackground`
+    /// Liquid Glass as the card lands (`settledGlass == true`).
+    private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat,
+                         settledGlass: Bool) -> some View {
         ZStack {
-            // Laid out at fixed `screen.size` and scaled down during the morph so
-            // NowPlayingAmbient never re-layouts on every 8.3ms frame.
             NowPlayingAmbient(scheme: scheme)
                 .equatable()
                 .frame(width: screen.width, height: screen.height)
                 .scaleEffect(x: max(0.001, rect.width / max(screen.width, 1)),
                              y: max(0.001, rect.height / max(screen.height, 1)))
                 .frame(width: rect.width, height: rect.height)
-                // World: the folded pill already carries it (pillAmbient).
                 .opacity(max(lab.extra("pillAmbient"), smooth(0.04, 0.55, q)))
             Color.clear
-                .morphGlass(q: q, scheme: scheme, brand: brand, in: shape)
+                .morphGlass(q: q, scheme: scheme, brand: brand, in: shape, liveGlass: settledGlass)
         }
         .frame(width: rect.width, height: rect.height)
         .allowsHitTesting(false)
-    }
-
-    /// The page at full size, scaled to the shape's width from its top leading corner.
-    private func page(screen: CGRect, scale s: CGFloat, q: CGFloat, insets: EdgeInsets,
-                      keyboardRise: CGFloat) -> some View {
-        // Rebuilt every frame of the morph: `.equatable()` lets SwiftUI skip the
-        // page's body when only the geometry around it moved (it compared the
-        // new value as changed each frame, ~370 page passes per open/close cycle).
-        return NowPlayingView(npNamespace: npNamespace)
-            .equatable()
-            .environment(\.npMorph, model.np)
-            .environment(\.npKeyboardRise, keyboardRise)
-            .environment(\.marqueePaused, !model.np.mounted)
-            .safeAreaPadding(insets)
-            .frame(width: screen.width, height: screen.height)
-            .coordinateSpace(.named(nowPlayingPageSpace))
-            .scaleEffect(s, anchor: .topLeading)
-            // Never quite 0: the page's first real render lands with the
-            // mount, not as a hitch half way through the open.
-            // Read off the rise (the shape's height). Objects transform (R5):
-            // the page shrinks with the card and stays on it until the card
-            // is nearly the pill (rise 0.2 ≈ progress 0.1), then hands over
-            // to the pill's own content; fading from rise 0.75 down left an
-            // empty frosted slab for a third of the fold.
-            .opacity(max(0.002, smooth(0.04, 0.2, NowPlayingPresentation.rise(q))))
     }
 
     /// Cover and title: from the pill's frames into the page (expressed in card-local coordinates,
@@ -590,7 +762,7 @@ struct NowPlayingMorph: View {
     }
 
     /// Progress by which the cover and title have joined the page.
-    private static let attach: CGFloat = 0.4
+    private static var attach: CGFloat { 0.4 }
 
     // MARK: Drag
 
@@ -599,12 +771,14 @@ struct NowPlayingMorph: View {
             .onChanged { v in
                 // A drag that starts sideways is the detail pager's (Lyrics /
                 // About / Note), not a fold: it doesn't move the page at all.
-                if !np.dragging && !sidewaysDrag && abs(v.translation.width) > abs(v.translation.height) {
+                if !np.dragging && !np.isPullingFocus && !sidewaysDrag && abs(v.translation.width) > abs(v.translation.height) {
                     sidewaysDrag = true
                 }
                 guard !sidewaysDrag else { return }
-                // Focus (YOI-65): only a preview of the close follows the finger
-                if np.focusPull && !np.dragging {
+                // Focus (YOI-65): only a preview of the close follows the finger.
+                // Once a Focus pull starts (`isPullingFocus`), finish it as a Focus pull even if
+                // `focusPull` flips mid-drag (F8).
+                if (np.isPullingFocus || np.focusPull) && !np.dragging {
                     np.focusPullChanged(v.translation.height, closeTravel: closeTravel)
                     return
                 }
@@ -615,7 +789,7 @@ struct NowPlayingMorph: View {
                     sidewaysDrag = false
                     return
                 }
-                let close = np.focusPull && !np.dragging
+                let close = np.isPullingFocus
                     ? np.focusPullEnded(v.translation.height, velocity: v.velocity.height,
                                         predicted: v.predictedEndTranslation.height)
                     : np.dragEnded(v.translation.height, velocity: v.velocity.height,
@@ -680,7 +854,7 @@ extension View {
     /// `.regular` → `.clear` swap and no solid↔glass texture pop on landing).
     @ViewBuilder
     fileprivate func morphGlass(q: CGFloat, scheme: CoverScheme, brand: CoverScheme,
-                                in shape: RoundedRectangle) -> some View {
+                                in shape: RoundedRectangle, liveGlass: Bool) -> some View {
         let lab = GlassLab.shared
         let a = lab.style("miniPlayer"), b = lab.style("npBackground")
         let ca = a.role.color(in: scheme, brand: brand, auto: scheme.primaryContainer)
@@ -695,11 +869,24 @@ extension View {
         } else {
             switch b.variant {
             case .regular, .clear:
-                yGlassEffect((b.variant == .clear ? Glass.clear : Glass.regular).tint(tint), in: shape)
+                // Flight: lightweight tinted fill (zero resizing full-screen Liquid Glass backdrop blur
+                // at 120 Hz); Settled: exact `npBackground` Liquid Glass, fading in smoothly on land.
+                background {
+                    shape.fill(tint)
+                        .opacity(liveGlass ? 0 : 1)
+                }
+                .overlay {
+                    if liveGlass {
+                        Color.clear
+                            .yGlassEffect((b.variant == .clear ? Glass.clear : Glass.regular).tint(tint), in: shape)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.14), value: liveGlass)
             case .none, .material:
                 background {
                     ZStack {
-                        if b.variant == .material { shape.fill(.regularMaterial) }
+                        if b.variant == .material && liveGlass { shape.fill(.regularMaterial) }
                         shape.fill(tint)
                     }
                 }
@@ -731,6 +918,33 @@ extension EnvironmentValues {
         get { self[NowPlayingKeyboardRiseKey.self] }
         set { self[NowPlayingKeyboardRiseKey.self] = newValue }
     }
+    var npPageLayout: NowPlayingPageLayout? {
+        get { self[NowPlayingPageLayoutKey.self] }
+        set { self[NowPlayingPageLayoutKey.self] = newValue }
+    }
+    var npCoordinateSpaceName: String? {
+        get { self[NowPlayingCoordinateSpaceNameKey.self] }
+        set { self[NowPlayingCoordinateSpaceNameKey.self] = newValue }
+    }
+    var npCoordinateSpace: CoordinateSpace {
+        npCoordinateSpaceName.map { .named($0) } ?? .global
+    }
+}
+
+/// Stable page dimensions passed from `NowPlayingMorph` so `NowPlayingView.page` does not
+/// re-evaluate a `GeometryReader` at 120 Hz under `.scaleEffect(s)` / `.offset(...)`.
+struct NowPlayingPageLayout: Equatable, Sendable {
+    var size: CGSize
+    var top: CGFloat
+    var bottom: CGFloat
+}
+
+private struct NowPlayingPageLayoutKey: EnvironmentKey {
+    static let defaultValue: NowPlayingPageLayout? = nil
+}
+
+private struct NowPlayingCoordinateSpaceNameKey: EnvironmentKey {
+    static let defaultValue: String? = nil
 }
 
 enum NowPlayingMorphAnchor { case cover, title }

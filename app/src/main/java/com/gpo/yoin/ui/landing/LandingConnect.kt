@@ -1,8 +1,16 @@
 package com.gpo.yoin.ui.landing
 
+import android.app.Activity
+import com.gpo.yoin.data.source.plex.PlexSignIn
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.YoinButtonDefaults
 import com.gpo.yoin.ui.component.YoinFilledTonalButton
+import com.gpo.yoin.ui.settings.service.PlexBrowserButtons
+import com.gpo.yoin.ui.settings.service.PlexChoices
+import com.gpo.yoin.ui.settings.service.openPlexPage
+import com.gpo.yoin.ui.settings.service.plexActions
+import com.gpo.yoin.ui.settings.service.returnFromPlexPage
+import com.gpo.yoin.ui.settings.service.text
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.component.pointerPressPreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -391,6 +399,74 @@ internal fun subsonicBusyLabel(status: SubsonicStatus, connecting: Boolean): Int
     SubsonicStatus.Idle, is SubsonicStatus.Failed -> null
 }
 
+// ── Plex ────────────────────────────────────────────────────────────────
+
+/** Plex signs in on its own page; what is left to ask here is which server and which library, if there are several. */
+@Composable
+internal fun PlexConnectScene(
+    container: AppContainer,
+    connected: Boolean,
+    reactions: LandingReactions,
+) {
+    val context = LocalContext.current
+    val vm = rememberSetupViewModel(container, SetupService.Plex)
+    val state by vm.uiState.collectAsState()
+    val currentReactions by rememberUpdatedState(reactions)
+    var error by remember { mutableStateOf<UiText?>(null) }
+    val actions = remember(vm) { vm.plexActions() }
+    val step = state.plex.step
+    LaunchedEffect(step) {
+        when (step) {
+            is PlexSignIn.State.Failed -> {
+                error = step.problem.text()
+                currentReactions.refused()
+            }
+            PlexSignIn.State.Idle -> Unit
+            else -> error = null
+        }
+    }
+    LaunchedEffect(vm) {
+        vm.events.collect { event ->
+            when (event) {
+                is ServiceSetupEvent.OpenPlexPage -> if (!context.openPlexPage(event.url)) {
+                    vm.cancelPlexSignIn()
+                    error = UiText.Res(R.string.settings_plex_no_browser)
+                    currentReactions.refused()
+                }
+                ServiceSetupEvent.PlexPageDone -> (context as? Activity)?.returnFromPlexPage()
+                is ServiceSetupEvent.ShowError -> {
+                    error = event.message
+                    currentReactions.refused()
+                }
+                is ServiceSetupEvent.Done -> currentReactions.connected(SetupService.Plex)
+                is ServiceSetupEvent.LaunchSpotifyOAuth -> Unit
+            }
+        }
+    }
+    LandingSceneColumn {
+        ServiceHeader(SetupService.Plex)
+        PlexChoices(step, actions)
+        ErrorLine(error?.asString())
+        if (step !is PlexSignIn.State.PickServer && step !is PlexSignIn.State.PickLibrary) {
+            ServiceCta(
+                service = SetupService.Plex,
+                label = R.string.settings_plex_sign_in,
+                busyLabel = when (step) {
+                    PlexSignIn.State.InBrowser -> stringResource(R.string.settings_plex_waiting)
+                    PlexSignIn.State.Opening, PlexSignIn.State.Connecting ->
+                        stringResource(R.string.settings_setup_connecting)
+                    else -> null
+                },
+                done = connected,
+                onClick = actions.start,
+            )
+        }
+        if (step == PlexSignIn.State.InBrowser) {
+            Box(Modifier.padding(top = 12.dp)) { PlexBrowserButtons(actions) }
+        }
+    }
+}
+
 // ── Spotify ─────────────────────────────────────────────────────────────
 
 /**
@@ -441,6 +517,7 @@ internal fun SpotifyConnectScene(
                     waiting = false
                     currentReactions.connected(SetupService.Spotify)
                 }
+                is ServiceSetupEvent.OpenPlexPage, ServiceSetupEvent.PlexPageDone -> Unit
             }
         }
     }

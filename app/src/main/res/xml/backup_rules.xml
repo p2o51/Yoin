@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 8–11 (YOI-195). The same files as data_extraction_rules.xml, which only Android 12+ reads: without this
+  the system backs up everything by default, MusicKit's token file and the downloads included. Keep the two in step.
+-->
+<full-backup-content>
+    <include domain="database" path="yoin-database" />
+    <include domain="database" path="yoin-database-shm" />
+    <include domain="database" path="yoin-database-wal" />
+    <include domain="sharedpref" path="yoin_profiles.xml" />
+    <include domain="sharedpref" path="yoin_library_pins.xml" />
+</full-backup-content>

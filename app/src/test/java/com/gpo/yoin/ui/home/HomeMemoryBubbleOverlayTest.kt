@@ -70,7 +70,7 @@ class HomeMemoryBubbleOverlayTest {
 
     private val speaking: Boolean get() = rule.runOnIdle { controller.onBubbleTap != null }
 
-    private fun setHome(window: WindowInfo = FocusedWindow) {
+    private fun setHome(window: WindowInfo = FocusedWindow, pill: HomeMemoryPill = this.pill) {
         owner.registry.currentState = Lifecycle.State.RESUMED
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -138,6 +138,21 @@ class HomeMemoryBubbleOverlayTest {
             advance(FRAME_MS)
             left -= FRAME_MS
         }
+    }
+
+    @Test
+    fun should_keepTheRoundTileAsFarFromTheEndAsFromTopAndBottom_when_sayingATip() {
+        // No memory to recall: it says a tip once Home has sat untouched.
+        setHome(pill = HomeMemoryPill(latest = null, noteCount = 0, scope = "subsonic|p1", newsKey = ""))
+        untilSaidInFull()
+
+        val body = rule.runOnIdle { controller.geometry!!.body }
+        val tile = rule.onNodeWithTag(BubbleTipTileTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val end = tile.left - body.left
+        // One gap all round is what makes the round tile and the round end concentric.
+        assertEquals(tile.top - body.top, end, 0.5f)
+        assertEquals(body.bottom - tile.bottom, end, 0.5f)
+        assertEquals(body.height / 2f, end + tile.width / 2f, 0.5f)
     }
 
     @Test

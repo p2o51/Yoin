@@ -77,6 +77,7 @@ internal enum class SettingsHue(val sourceHue: Double, val chroma: Double) {
     Green(sourceHue = 148.0, chroma = 40.0),
     Rose(sourceHue = 10.0, chroma = 48.0),
     Amber(sourceHue = 60.0, chroma = 44.0),
+    Violet(sourceHue = 308.0, chroma = 44.0),
 }
 
 /**

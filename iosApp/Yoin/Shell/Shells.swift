@@ -42,19 +42,6 @@ struct PhoneShell: View {
     @Environment(AppModel.self) private var model
     @Namespace private var zoomNS
     @Namespace private var npNS
-    @State private var searchResident = false
-    @State private var npResident = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var phoneScrollHideEnabled: Bool {
-        model.section == .home
-            && model.path.isEmpty
-            && !model.npExpanded
-            && !model.searchActive
-            && !model.memories.isOpen
-            && model.homeEdit?.isEditing != true
-            && model.player.failure == nil
-    }
 
     var body: some View {
         @Bindable var model = model
@@ -111,71 +98,25 @@ struct PhoneShell: View {
                         }
                     }
                     // Slides away under the keyboard while searching (Reduce Motion: only fades).
-                    .offset(y: model.searchActive && !reduceMotion ? 140 : 0)
-                    .opacity(model.searchActive ? 0 : 1)
+                    .modifier(PhoneBarSearchHide())
                     // Memories (pulled down over Home) takes the whole screen; scrolling Home hides it smoothly.
                     .modifier(MemoriesBarRetreat(presentation: model.memories,
                                                  active: model.section == .home && model.path.isEmpty,
                                                  scrollHideController: model.section == .home && model.path.isEmpty ? model.barScrollHide : nil,
                                                  edit: model.section == .home && model.path.isEmpty ? model.homeEdit : nil))
-                    .onChange(of: phoneScrollHideEnabled, initial: true) { _, on in
-                        model.barScrollHide.enabled = on
-                    }
+                    .background(PhoneScrollHideSync())
             }
             // Root Home / Library have no inline keyboard inputs (Memories ignores keyboard itself),
             // and while Search is active its keyboard belongs to SearchView rather than the stack behind it.
-            .ignoresSafeArea(model.searchActive || model.path.isEmpty ? .keyboard : [], edges: .bottom)
+            .modifier(PhoneShellKeyboardAvoidance())
             // World: the shell steps back (scale, dim, blur) as Now Playing
             // unfolds over it or a sheet comes up, off the same progress.
             .modifier(WorldRecede(layer: .shell))
 
-            if searchResident || model.searchActive || model.searchWarming {
-                SearchView(npNamespace: npNS)
-                    // In: SearchView stages itself immediately (circle stand-in at 1, surface + chips fade in).
-                    // Out: one fade while the field folds back, keeping the view warm in the hierarchy.
-                    .opacity(model.searchActive ? 1 : 0)
-                    .animation(model.searchActive ? nil : Yoin.effects, value: model.searchActive)
-                    .allowsHitTesting(model.searchActive)
-                    .accessibilityHidden(!model.searchActive)
-                    .zIndex(0.5)
-                    .transition(.identity)
-            }
+            PhoneSearchSlot(npNamespace: npNS)
+                .zIndex(0.5)
 
-            if (npResident && !model.isIdle) || model.np.mounted {
-                // Kept resident once warmed so subsequent opens skip rebuilding the view hierarchy;
-                // hidden and non-interactive whenever `np.mounted` is false.
-                NowPlayingMorph(npNamespace: npNS)
-                    .modifier(WorldRecede(layer: .nowPlaying))
-                    .opacity(model.np.mounted ? 1 : 0)
-                    .allowsHitTesting(model.np.mounted)
-                    .accessibilityHidden(!model.np.mounted)
-                    .zIndex(model.np.mounted ? 1 : -1)
-                    .transition(.identity)
-            }
-        }
-        .onChange(of: model.searchActive || model.searchWarming, initial: true) { _, on in
-            if on && !searchResident { searchResident = true }
-        }
-        .onChange(of: model.np.mounted, initial: true) { _, on in
-            if on && !npResident { npResident = true }
-        }
-        .onChange(of: model.isIdle) { _, idle in
-            if idle {
-                npResident = false
-                if model.npExpanded { model.setNowPlaying(expanded: false) }
-            }
-        }
-        // Gently pre-warm hidden-resident `NowPlayingMorph` once settled post-launch so even the
-        // very first tap to open Now Playing morphs immediately at 120 Hz without a ~400 ms cold-mount hitch.
-        // Hidden-resident `NowPlayingMorph` pauses all timers/marquees/wash/FocusInk when `!np.mounted`.
-        .task(id: model.isIdle) {
-            guard !model.isIdle, !npResident else { return }
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled, !model.isIdle, !npResident else { return }
-            var instant = Transaction()
-            instant.disablesAnimations = true
-            withTransaction(instant) { npResident = true }
-            FocusInkRendererStore.shared.ensureLoaded()
+            PhoneNowPlayingSlot(npNS: npNS)
         }
         // The plane behind a receding layer is the app surface, never black
         // (labRecede draws it too): black read as a flash at the corners.
@@ -194,10 +135,6 @@ struct PhoneShell: View {
                     .animation(Yoin.effects, value: model.islandOut)
             }
         }
-        .onChange(of: model.npExpanded) { _, open in model.np.show(open) }
-        .onAppear {
-            if model.npExpanded { model.np.snapOpen() }
-        }
         .task {
             // `-screen np-morph` / `np-morph-close`: a deliberately slow
             // pill → page (or page → pill) morph, for frame-by-frame review.
@@ -211,6 +148,129 @@ struct PhoneShell: View {
     }
 }
 
+/// Isolates `SearchView` mount/prewarm and `model.searchActive` / `model.searchWarming` observation
+/// from `PhoneShell.body`. Prewarming stays touch-down driven (`model.prewarmSearch()`) rather than
+/// mounting `SearchView` eagerly at launch, which regressed unrelated sheet opens by ~30 ms on device.
+private struct PhoneSearchSlot: View {
+    @Environment(AppModel.self) private var model
+    var npNamespace: Namespace.ID
+    @State private var resident = false
+
+    var body: some View {
+        Group {
+            if resident || model.searchActive || model.searchWarming {
+                SearchView(npNamespace: npNamespace)
+                    // In: SearchView stages itself immediately (circle stand-in at 1, surface + chips fade in).
+                    // Out: one fade while the field folds back, keeping the view warm in the hierarchy.
+                    .opacity(model.searchActive ? 1 : 0)
+                    .animation(model.searchActive ? nil : Yoin.effects, value: model.searchActive)
+                    .allowsHitTesting(model.searchActive)
+                    .accessibilityHidden(!model.searchActive)
+                    .transition(.identity)
+            }
+        }
+        .onChange(of: model.searchActive || model.searchWarming, initial: true) { _, on in
+            if on && !resident { resident = true }
+        }
+    }
+}
+
+/// Isolates the bottom bar's search hide (`.offset` / `.opacity`) so toggling `model.searchActive`
+/// never invalidates `PhoneShell.body` or its `NavigationStack`.
+private struct PhoneBarSearchHide: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: model.searchActive && !reduceMotion ? 140 : 0)
+            .opacity(model.searchActive ? 0 : 1)
+    }
+}
+
+/// Isolates `.ignoresSafeArea(.keyboard)` switching for Search / root pages from `PhoneShell.body`.
+private struct PhoneShellKeyboardAvoidance: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea(model.searchActive || model.path.isEmpty ? .keyboard : [], edges: .bottom)
+    }
+}
+
+/// Isolated observer for `barScrollHide.enabled` so `npExpanded` / `searchActive` / `memories`
+/// changes never invalidate `PhoneShell.body` or its `NavigationStack`.
+private struct PhoneScrollHideSync: View {
+    @Environment(AppModel.self) private var model
+
+    private var enabled: Bool {
+        model.section == .home
+            && model.path.isEmpty
+            && !model.npExpanded
+            && !model.searchActive
+            && !model.memories.isOpen
+            && model.homeEdit?.isEditing != true
+            && model.player.failure == nil
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: enabled, initial: true) { _, on in
+                model.barScrollHide.enabled = on
+            }
+    }
+}
+
+/// Isolated host for `NowPlayingMorph` so flipping `np.mounted` / `npExpanded` never invalidates
+/// `PhoneShell.body`, `NavigationStack`, `HomeView`, or `ShellBar` (YOI-187).
+private struct PhoneNowPlayingSlot: View {
+    @Environment(AppModel.self) private var model
+    var npNS: Namespace.ID
+    @State private var npResident = false
+
+    var body: some View {
+        Group {
+            if (npResident && !model.isIdle) || model.np.mounted {
+                // Kept resident once warmed so subsequent opens skip rebuilding the view hierarchy;
+                // hidden and non-interactive whenever `np.mounted` is false.
+                NowPlayingMorph(npNamespace: npNS)
+                    .modifier(WorldRecede(layer: .nowPlaying))
+                    .opacity(model.np.mounted ? 1 : 0)
+                    .allowsHitTesting(model.np.mounted)
+                    .accessibilityHidden(!model.np.mounted)
+                    .zIndex(model.np.mounted ? 1 : -1)
+                    .transition(.identity)
+            }
+        }
+        .onChange(of: model.np.mounted, initial: true) { _, on in
+            if on && !npResident { npResident = true }
+        }
+        .onChange(of: model.isIdle) { _, idle in
+            if idle {
+                npResident = false
+                if model.npExpanded { model.setNowPlaying(expanded: false) }
+            }
+        }
+        .onChange(of: model.npExpanded) { _, open in model.np.show(open) }
+        .onAppear {
+            if model.npExpanded { model.np.snapOpen() }
+        }
+        // Gently pre-warm hidden-resident `NowPlayingMorph` once settled post-launch so even the
+        // very first tap to open Now Playing morphs immediately at 120 Hz without a cold-mount hitch.
+        // Hidden-resident `NowPlayingMorph` pauses all timers/marquees/wash/FocusInk when `!np.mounted`.
+        .task(id: model.isIdle) {
+            guard !model.isIdle, !npResident else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, !model.isIdle, !npResident else { return }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { npResident = true }
+            FocusInkRendererStore.shared.ensureLoaded()
+        }
+    }
+}
 /// Android YoinNavHost: the bar group slides down and fades out with the
 /// Memories reveal (1 - q), so it leaves on the pull itself rather than when
 /// Memories settles, and comes back the same way. A page pushed from Memories
@@ -282,20 +342,37 @@ struct StatusEdgeBand: View {
     static let tail: CGFloat = 44
 
     var body: some View {
-        let shown = model.np.mounted ? 1 - min(max(model.np.progress, 0), 1) : (model.npExpanded ? 0 : 1)
         let home = model.section == .home && !model.searchActive && model.homeScrolledUnder
+        StatusEdgeBlurBody(tint: CoverScheme(seed: model.accent, dark: colorScheme == .dark).surfaceContainer,
+                           home: home)
+            .equatable()
+            .modifier(StatusEdgeBandMorphFade())
+            .allowsHitTesting(false)
+    }
+}
+
+private struct StatusEdgeBlurBody: View, Equatable {
+    var tint: Color
+    var home: Bool
+
+    var body: some View {
         GeometryReader { g in
             let top = g.safeAreaInsets.top
-            // Home's own colour (HomeView's scheme and page wash).
-            ProgressiveEdgeBlur(tint: CoverScheme(seed: model.accent, dark: colorScheme == .dark).surfaceContainer,
-                                strong: true, fadeFrom: Double(top / (top + Self.tail)))
-                .frame(height: top + Self.tail)
+            ProgressiveEdgeBlur(tint: tint, strong: true, fadeFrom: Double(top / (top + StatusEdgeBand.tail)))
+                .frame(height: top + StatusEdgeBand.tail)
                 .ignoresSafeArea(edges: .top)
                 .opacity(home ? 1 : 0)
                 .animation(Yoin.effects, value: home)
         }
-        .opacity(shown)
-        .allowsHitTesting(false)
+    }
+}
+
+private struct StatusEdgeBandMorphFade: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        let shown = model.np.mounted ? 1 - min(max(model.np.progress, 0), 1) : (model.npExpanded ? 0 : 1)
+        content.opacity(shown)
     }
 }
 
@@ -305,7 +382,7 @@ struct ShellMarqueePause: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        let paused = model.np.mounted || model.searchActive || model.memories.isOpen || SheetRise.shared.progress > 0.01
+        let paused = model.np.mounted || model.searchActive || model.memories.isOpen || SheetRise.shared.isActive
         content.environment(\.marqueePaused, paused)
     }
 }
@@ -324,25 +401,23 @@ struct WorldRecede: ViewModifier {
 
     func body(content: Content) -> some View {
         let lab = GlassLab.shared
-        if lab.extra("recedeScale") > 0 || lab.extra("recedeDim") > 0 || lab.extra("recedeBlur") > 0 {
-            // Both depths are read straight off what sits on top, frame by
-            // frame, with no animation of their own: the morph's progress, and
-            // the sheet's rise (SheetRise: its own presentation, dismissal and
-            // drag). A separate spring here ran out of step with the sheet and
-            // landed in one frame.
-            let underNP = layer == .shell && model.np.mounted && !model.np.warming
-            let depth: CGFloat = switch layer {
-            case .shell: underNP ? min(max(model.np.progress, 0), 1) : SheetRise.shared.progress
-            case .nowPlaying: model.npExpanded ? SheetRise.shared.progress : 0
-            }
-            // Unanimated only for the recede itself: a whole-layer
-            // `.transaction { $0.animation = nil }` also cut every animation
-            // inside the shell (the bar's slide, the search morph).
-            content
-                .animation(nil) { $0.labRecede(depth, sheet: !underNP) }
-        } else {
-            content
-        }
+        let enabled = lab.extra("recedeScale") > 0 || lab.extra("recedeDim") > 0 || lab.extra("recedeBlur") > 0
+        // Single structural branch across tap-recede, finger drag-down, and sheet rise so SwiftUI
+        // never tears down `NavigationStack` / `HomeView` scroll state when switching modes (YOI-187).
+        // When `animatedShellNP` is true, `model.np.progress` is short-circuited and never observed;
+        // when `shellUnderNP`, `!SheetRise.shared.isActive`, or `layer == .nowPlaying && !model.npExpanded`,
+        // `SheetRise.shared.progress` is short-circuited and never observed.
+        let shellUnderNP = enabled && layer == .shell && model.np.mounted && !model.np.warming
+        let sheetProgress: CGFloat = (enabled && !shellUnderNP && SheetRise.shared.isActive
+            && (layer == .shell || model.npExpanded)) ? SheetRise.shared.progress : 0
+        let animatedShellNP = enabled && layer == .shell && sheetProgress <= 0.001 && !model.np.dragging
+        let underNP = !animatedShellNP && shellUnderNP
+        let depth: CGFloat = !enabled ? 0
+            : animatedShellNP ? (model.npExpanded ? 1 : 0)
+            : (layer == .shell ? (underNP ? min(max(model.np.progress, 0), 1) : sheetProgress)
+                               : (model.npExpanded ? sheetProgress : 0))
+        let isSheet = !animatedShellNP && !underNP
+        content.labRecede(depth, sheet: isSheet, animated: animatedShellNP)
     }
 }
 
@@ -354,6 +429,9 @@ struct WorldRecede: ViewModifier {
 final class SheetRise {
     static let shared = SheetRise()
     private(set) var progress: CGFloat = 0
+    /// Discrete active flag (`progress > 0.01`) so observers that only need to know whether
+    /// a sheet is up (marquees, pill wash, status bar) don't re-evaluate on every sheet frame.
+    private(set) var isActive = false
     @ObservationIgnored private var sources: [ObjectIdentifier: CGFloat] = [:]
 
     func report(_ source: ObjectIdentifier, _ value: CGFloat?) {
@@ -361,7 +439,11 @@ final class SheetRise {
         let p = sources.values.max() ?? 0
         // Ends are always written; in between, sub-pixel steps are skipped so UIKit's
         // sheet backdrop and WorldRecede don't thrash Gaussian blur passes at 120 Hz.
-        if p != progress && (p == 0 || p == 1 || abs(p - progress) > 0.008) { progress = p }
+        if p != progress && (p == 0 || p == 1 || abs(p - progress) > 0.008) {
+            progress = p
+            let active = p > 0.01
+            if active != isActive { isActive = active }
+        }
     }
 }
 

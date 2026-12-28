@@ -376,6 +376,9 @@ class AccountBinder(
                 AccountFingerprints.subsonic(credentials.serverUrl, credentials.username)
                     ?.let(Identity::Known)
                     ?: Identity.Unusable
+            is ProfileCredentials.Plex ->
+                AccountFingerprints.plex(credentials.server.id, credentials.userId)?.let(Identity::Known)
+                    ?: Identity.Unusable
             is ProfileCredentials.Spotify -> {
                 val userId = try {
                     spotify.userId(profile.id, credentials)

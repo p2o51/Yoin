@@ -33,7 +33,7 @@ import kotlinx.serialization.json.putJsonObject
  * 可能包一层 JSONP）。
  *
  * 自动匹配（[search]）交给 [LyricCandidateMatcher] 校验，宁可 null 让下一个 provider
- * 试，也不拿同名别人的歌；手动搜索（[searchMultiple]）保持平台原序。
+ * 试，也不拿同名别人的歌；手动搜索怎么排见 [LyricsRegistry.search]。
  */
 @OptIn(ExperimentalAtomicApi::class, ExperimentalEncodingApi::class)
 internal class QQLyricsProvider(
@@ -58,9 +58,7 @@ internal class QQLyricsProvider(
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
         val songs = findSongs(title, artist, SEARCH_PAGE_SIZE) ?: return null
         val picked = matcher.pick(
-            candidates = songs.map {
-                LyricCandidateMatcher.Candidate(it.title, it.artists, it.album, it.durationMs)
-            },
+            candidates = songs.map(QQSong::toCandidate),
             title = title,
             artist = artist,
             durationMs = durationMs,
@@ -72,10 +70,12 @@ internal class QQLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> {
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> {
         if (limit <= 0) return emptyList()
         val songs = findSongs(title, artist, limit) ?: throw LyricsSourceUnavailableException(UNAVAILABLE_MESSAGE)
-        return songs.take(limit).map { it.toMatch() }
+        return songs.take(limit).map { FoundSong(it.toMatch(), it.toCandidate()) }
     }
 
     /** 只认正整数 songid；旧缓存里的 songmid（字母数字混排）一律拒绝。 */
@@ -399,6 +399,8 @@ internal class QQLyricsProvider(
             title = title,
             artist = artists.joinToString(ARTIST_SEPARATOR),
         )
+
+        fun toCandidate() = LyricCandidateMatcher.Candidate(title, artists, album, durationMs)
     }
 
     /** 某台主机给出的权威答复；[value] 本身可以是"没有"。null 的 Answer 表示该换主机了。 */

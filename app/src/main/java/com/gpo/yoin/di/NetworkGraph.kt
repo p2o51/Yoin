@@ -2,6 +2,7 @@ package com.gpo.yoin.di
 
 import android.content.Context
 import com.gpo.yoin.AppContainer
+import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.integration.neodb.NeoDBApi
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkResolver
@@ -19,11 +20,14 @@ import com.gpo.yoin.data.shareelsewhere.ShareElsewhereSearcher
 import com.gpo.yoin.data.shareelsewhere.shareRegionStorefront
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicPublicPlaylists
+import com.gpo.yoin.data.source.plex.PlexHttpClients
+import com.gpo.yoin.data.source.plex.plexIdentity
 import com.gpo.yoin.perf.YoinPerfHttp
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 /**
@@ -59,6 +63,17 @@ internal class NetworkGraph(
             )
             .apply { YoinPerfHttp.interceptor()?.let(::addInterceptor) }
             .build()
+    }
+
+    /** Plex's clients, each on the app's transport for its kind of traffic ([PlexHttpClients]). */
+    val plexHttpClients: PlexHttpClients by lazy {
+        PlexHttpClients(
+            identity = plexIdentity(context),
+            api = YoinNetworkCore.apiClient,
+            media = YoinNetworkCore.mediaClient,
+            images = YoinNetworkCore.imageClient,
+            plexTv = BuildConfig.PLEX_TV.toHttpUrlOrNull(),
+        )
     }
 
     val neoDbJson: Json = Json {

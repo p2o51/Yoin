@@ -86,6 +86,10 @@ class SingVocalTrack private constructor(
     /** Share of the song whose vocal is in, 0..1. */
     val coverage: Float get() = if (blocks == 0) 1f else readyBlocks.toFloat() / blocks
 
+    /** The same object for a track and the one it was remade into ([copyReadyFrom]): same song, same frames from 0. */
+    @Volatile var timeline: Any = Any()
+        private set
+
     /** Blocks an unfinished file had marked whose samples failed their CRC on [open] (done again). */
     var droppedOnOpen: Int = 0
         private set
@@ -218,6 +222,7 @@ class SingVocalTrack private constructor(
      */
     fun copyReadyFrom(other: SingVocalTrack) {
         require(other.sampleRate == sampleRate) { "tracks at different rates" }
+        timeline = other.timeline
         val common = minOf(blocks, other.blocks)
         for (b in 0 until common) {
             if (ready.get(b) == 1 || other.ready.get(b) != 1) continue

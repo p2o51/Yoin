@@ -71,16 +71,56 @@ class LyricCandidateMatcher {
       final candidate = candidates[index];
       final fit = _fitOf(wantedTitle, candidate);
       if (fit == null) continue;
-      final performers = [for (final a in candidate.artists) _nameOf(a)].where((n) => n.key.isNotEmpty).toList();
-      final d = candidate.durationMs;
-      final offLength = durationMs != null && d != null && (d - durationMs).abs() > lyricDurationToleranceMs;
-      cuts.add(_Cut(index, fit, performers, _verdictOf(wantedArtists, performers), offLength));
+      final performers = _performersOf(candidate);
+      cuts.add(
+        _Cut(index, fit, performers, _verdictOf(wantedArtists, performers), _isOffLength(candidate, durationMs)),
+      );
     }
     if (cuts.isEmpty) return null;
 
     final matched = _preferred(cuts.where((c) => c.verdict == _Verdict.match).toList());
     if (matched != null) return matched.index;
     return _dominantPerformerCut(cuts.where((c) => c.verdict == _Verdict.unknown).toList())?.index;
+  }
+
+  /// [items] with the best match for the song first (Android bestFirst): its
+  /// title and artist, then the title alone, then the rest. Within those, one
+  /// that is off [durationMs] is behind the others, then the plain title
+  /// leads. Ties keep the order given; nothing is dropped.
+  List<T> bestFirst<T>(
+    List<T> items,
+    String title,
+    String artist, {
+    int? durationMs,
+    required LyricCandidate Function(T item) candidateOf,
+  }) {
+    final wantedTitle = _titleOf(title);
+    final wantedArtists = _artistNamesOf(artist);
+    // Each item's place, compared from the left; its index comes last because Dart's sort isn't stable.
+    final placed = <(T, List<int>)>[];
+    for (final (index, item) in items.indexed) {
+      final candidate = candidateOf(item);
+      final fit = wantedTitle == null ? null : _fitOf(wantedTitle, candidate);
+      final byArtist = _verdictOf(wantedArtists, _performersOf(candidate)) == _Verdict.match;
+      final group = fit == null ? 2 : (byArtist ? 0 : 1);
+      placed.add((item, [group, _isOffLength(candidate, durationMs) ? 1 : 0, fit?.index ?? 0, index]));
+    }
+    placed.sort((a, b) {
+      for (var i = 0; i < a.$2.length; i++) {
+        final order = a.$2[i].compareTo(b.$2[i]);
+        if (order != 0) return order;
+      }
+      return 0;
+    });
+    return [for (final (item, _) in placed) item];
+  }
+
+  List<_Name> _performersOf(LyricCandidate candidate) =>
+      [for (final a in candidate.artists) _nameOf(a)].where((n) => n.key.isNotEmpty).toList();
+
+  static bool _isOffLength(LyricCandidate candidate, int? durationMs) {
+    final d = candidate.durationMs;
+    return durationMs != null && d != null && (d - durationMs).abs() > lyricDurationToleranceMs;
   }
 
   // Title ---------------------------------------------------------------------

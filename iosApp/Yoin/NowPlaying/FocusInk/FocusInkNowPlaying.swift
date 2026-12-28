@@ -130,8 +130,16 @@ struct FocusInkTapLayer: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            MainActor.assumeIsolated { touchDown(at: touch.windowPoint) }
+            MainActor.assumeIsolated {
+                let p = host?.coordsAreLocal == true ? touch.location(in: self) : touch.windowPoint
+                touchDown(at: p)
+            }
             return true
+        }
+
+        func cancelPendingCover() {
+            pendingCover?.cancel()
+            pendingCover = nil
         }
 
         /// A finger came down at `g` (global).
@@ -151,7 +159,11 @@ struct FocusInkTapLayer: UIViewRepresentable {
                 get {
                     guard let row else { return super.accessibilityFrame }
                     return MainActor.assumeIsolated {
-                        owner?.window.map { $0.convert(row.frame, to: $0.screen.coordinateSpace) } ?? row.frame
+                        guard let owner else { return row.frame }
+                        let global = owner.host?.coordsAreLocal == true
+                            ? owner.convert(row.frame, to: nil)
+                            : row.frame
+                        return owner.window.map { $0.convert(global, to: $0.screen.coordinateSpace) } ?? global
                     }
                 }
                 set { super.accessibilityFrame = newValue }
@@ -205,7 +217,7 @@ struct FocusInkTapLayer: UIViewRepresentable {
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             MainActor.assumeIsolated {
                 guard active, let host, host.ownsLyrics || host.ownsCover, host.stageProgress >= 0.999 else { return false }
-                let g = convert(point, to: nil)
+                let g = host.coordsAreLocal ? point : convert(point, to: nil)
                 // the controls first (YOI-66: the lyric column runs on under the transport and took PLAY / PAUSE's taps;
                 // Android YOI-47: on a Fold's cover screen PLAY's taps landed on the line above it)
                 if host.onControls(g) { return false }
@@ -218,7 +230,10 @@ struct FocusInkTapLayer: UIViewRepresentable {
         }
 
         @objc private func tapped(_ r: UITapGestureRecognizer) {
-            MainActor.assumeIsolated { tap(at: r.windowPoint) }
+            MainActor.assumeIsolated {
+                let p = host?.coordsAreLocal == true ? r.location(in: self) : r.windowPoint
+                tap(at: p)
+            }
         }
 
         /// A tap lifted at `g` (global).
@@ -248,8 +263,9 @@ struct FocusInkTapLayer: UIViewRepresentable {
                     }
                     let exit = DispatchWorkItem { [weak self] in
                         MainActor.assumeIsolated {
-                            self?.pendingCover = nil
-                            self?.onCover()
+                            guard let self, self.active else { return }
+                            self.pendingCover = nil
+                            self.onCover()
                         }
                     }
                     pendingCover = exit
@@ -276,6 +292,7 @@ struct FocusInkTapLayer: UIViewRepresentable {
 
     private func update(_ v: TapView) {
         v.host = host
+        if !active { v.cancelPendingCover() }
         v.active = active
         v.onCover = onCover
         v.onLike = onLike

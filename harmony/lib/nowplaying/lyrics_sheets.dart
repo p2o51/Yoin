@@ -9,6 +9,7 @@ import '../data/lyrics/lrc_parser.dart';
 import '../data/lyrics/lyric_provider.dart';
 import '../data/lyrics/lyrics_search.dart';
 import '../data/lyrics/lyrics_cache.dart';
+import '../data/lyrics/lyrics_registry.dart' show LyricsSearchSong;
 import '../data/lyrics/lyrics_repository.dart';
 import '../theme/motion.dart';
 import '../ui/component/yoin_dialog.dart';
@@ -21,28 +22,23 @@ import 'nowplaying_strings.dart';
 String editableLyricsText(List<LyricRow> rows) =>
     rows.map((r) => r.startMs == null ? r.text : '${LrcParser.timestamp(r.startMs!)}${r.text}').join('\n');
 
-/// The Search key's query (NowPlayingViewModel.openLyricsSearch): title and
-/// artist, trimmed, joined by a space; empty when the song has neither.
-String lyricsSearchSeed(String? title, String? artist) =>
-    [title?.trim() ?? '', artist?.trim() ?? ''].where((s) => s.isNotEmpty).join(' ');
-
 /// One provider's rows in the search surface.
 @immutable
 final class _Section {
-  const _Section(this.providerName, this.matches, {this.loading = false, this.error});
+  const _Section(this.providerName, this.matches, {this.loading = false, this.failed = false});
 
   final String providerName;
   final List<SongMatch> matches;
   final bool loading;
 
   /// The provider couldn't answer (shown in the error colour, LyricsProviderStatusRow error).
-  final String? error;
+  final bool failed;
 }
 
 /// Opens the lyrics search over the player (Android LyricsSearchSheet on
 /// ExpandedFullScreenSearchBar): it grows out of the Search key at [from]
 /// (global; null = rises in place) into the full surface, seeded with
-/// "title artist" and searched at once, every provider in its own section. A
+/// [song]'s "title artist" and searched at once, every provider in its own section. A
 /// result applies its lyrics through [onApply] (false keeps the surface open
 /// with the error). Its own route: the back arrow, a picked result and the
 /// system back all pop it, and it shrinks back into the key on the same spring.
@@ -52,7 +48,7 @@ final class _Section {
 Future<void> showLyricsSearch(
   BuildContext navigatorContext, {
   Rect? from,
-  required String initialQuery,
+  required LyricsSearchSong song,
   required Future<bool> Function(LyricsSearchHit hit) onApply,
   Future<String?> Function()? onRestoreOriginal,
   Widget Function(Widget child)? wrap,
@@ -67,11 +63,7 @@ Future<void> showLyricsSearch(
     LyricsSearchRoute(
       from: local,
       builder: (_) {
-        final surface = LyricsSearchSurface(
-          initialQuery: initialQuery,
-          onApply: onApply,
-          onRestoreOriginal: onRestoreOriginal,
-        );
+        final surface = LyricsSearchSurface(song: song, onApply: onApply, onRestoreOriginal: onRestoreOriginal);
         return wrap?.call(surface) ?? surface;
       },
     ),
@@ -180,9 +172,9 @@ class LyricsSearchRoute extends PageRoute<void> {
 /// The full-screen search surface: the field (back arrow, query, clear /
 /// progress) and the providers' sections. Its route draws the container.
 class LyricsSearchSurface extends ConsumerStatefulWidget {
-  const LyricsSearchSurface({super.key, required this.initialQuery, required this.onApply, this.onRestoreOriginal});
+  const LyricsSearchSurface({super.key, required this.song, required this.onApply, this.onRestoreOriginal});
 
-  final String initialQuery;
+  final LyricsSearchSong song;
   final Future<bool> Function(LyricsSearchHit hit) onApply;
 
   /// See [showLyricsSearch].
@@ -193,7 +185,7 @@ class LyricsSearchSurface extends ConsumerStatefulWidget {
 }
 
 class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with SingleTickerProviderStateMixin {
-  late final TextEditingController _field = TextEditingController(text: widget.initialQuery);
+  late final TextEditingController _field = TextEditingController(text: widget.song.query);
   List<_Section> _sections = const [];
   bool _loading = false;
   String? _error;
@@ -212,7 +204,7 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
     super.initState();
     _toTop;
     _field.addListener(() => setState(() {}));
-    _search(widget.initialQuery);
+    _search(widget.song.query);
   }
 
   @override
@@ -242,11 +234,11 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
       _sections = [for (final name in _service.providerNames) _Section(name, const [], loading: true)];
     });
     try {
-      final sections = await _service.search(q);
+      final sections = await _service.search(q, song: widget.song);
       if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
-        _sections = [for (final s in sections) _Section(s.providerName, s.matches, error: s.errorMessage)];
+        _sections = [for (final s in sections) _Section(s.providerName, s.matches, failed: s.errorMessage != null)];
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
@@ -388,8 +380,8 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
             style: text.labelMedium!.copyWith(color: colors.primary, fontWeight: FontWeight.w600),
           ),
         ),
-        if (_sections[i].error != null)
-          _StatusRow(text: _sections[i].error!, error: true)
+        if (_sections[i].failed)
+          _StatusRow(text: strings.msgCouldntSearch, error: true)
         else if (_sections[i].loading)
           _StatusRow(text: strings.lyricsSearching, loading: true)
         else if (_sections[i].matches.isEmpty)

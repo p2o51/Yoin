@@ -3,10 +3,9 @@ package com.gpo.yoin.ui.memories
 import androidx.compose.runtime.Immutable
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.model.CoverRef
-import com.gpo.yoin.data.profile.ProfileCredentials
+import com.gpo.yoin.data.profile.AccountCovers
 import com.gpo.yoin.data.profile.ProviderKind
-import com.gpo.yoin.data.remote.ServerCredentials
-import com.gpo.yoin.data.remote.SubsonicApiFactory
+import com.gpo.yoin.data.profile.covers
 import com.gpo.yoin.ui.settings.ProfileCard
 import com.gpo.yoin.ui.settings.profileCardsFlow
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +49,7 @@ fun interface OtherMemoryProfiles {
 internal fun usableOtherProfiles(cards: List<ProfileCard>): List<ProfileCard> =
     cards.filter { !it.isActive && it.unavailableReason == null && !it.requiresReconnect }
 
-/** [OtherMemoryProfiles] over the app's accounts: a Subsonic account's covers use its own server. */
+/** [OtherMemoryProfiles] over the app's accounts: an account's covers use its own server. */
 internal fun containerOtherMemoryProfiles(container: AppContainer): OtherMemoryProfiles = OtherMemoryProfiles {
     // credentials are decoded from disk: off the main thread
     withContext(Dispatchers.IO) { otherMemoryProfiles(container) }
@@ -61,10 +60,8 @@ private suspend fun otherMemoryProfiles(container: AppContainer): List<MemoryPro
     val rows = profiles.profiles.first().associateBy { it.id }
     return usableOtherProfiles(profileCardsFlow(container).first()).mapNotNull { card ->
         val row = rows[card.id] ?: return@mapNotNull null
-        val server = if (card.provider == ProviderKind.SUBSONIC) {
-            (profiles.decodeCredentials(row) as? ProfileCredentials.Subsonic)?.let { credentials ->
-                ServerCredentials(credentials.serverUrl, credentials.username, credentials.password)
-            }
+        val covers = if (card.provider == ProviderKind.SUBSONIC || card.provider == ProviderKind.PLEX) {
+            profiles.decodeCredentials(row).covers(card.id)
         } else {
             null
         }
@@ -76,13 +73,13 @@ private suspend fun otherMemoryProfiles(container: AppContainer): List<MemoryPro
                 kind = card.provider,
             ),
             provider = card.provider.key,
-            resolveCoverUrl = { ref, size -> otherProfileCoverUrl(ref, size, server) },
+            resolveCoverUrl = { ref, size -> otherProfileCoverUrl(ref, size, covers) },
         )
     }
 }
 
-/** A URL is the cover itself; a Subsonic cover id needs that account's server (null for any other service). */
-internal fun otherProfileCoverUrl(ref: CoverRef, size: Int?, server: ServerCredentials?): String? = when (ref) {
+/** A URL is the cover itself; a cover id needs that account's server ([covers]). */
+internal fun otherProfileCoverUrl(ref: CoverRef, size: Int?, covers: AccountCovers?): String? = when (ref) {
     is CoverRef.Url -> ref.url
-    is CoverRef.SourceRelative -> server?.let { SubsonicApiFactory.buildCoverArtUrl(it, ref.coverArtId, size) }
+    is CoverRef.SourceRelative -> covers?.urlOf(ref.coverArtId, size)
 }

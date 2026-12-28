@@ -1236,6 +1236,11 @@ private fun AddAccountSheet(
                 onClick = { pick(SetupService.Subsonic) },
             )
             ServiceChoiceRow(
+                identity = ProviderKind.PLEX.serviceIdentity,
+                summary = stringResource(R.string.settings_provider_plex_summary),
+                onClick = { pick(SetupService.Plex) },
+            )
+            ServiceChoiceRow(
                 identity = ProviderKind.SPOTIFY.serviceIdentity,
                 summary = stringResource(R.string.settings_provider_spotify_summary),
                 onClick = { pick(SetupService.Spotify) },
@@ -2266,6 +2271,12 @@ internal fun AboutYoinPageContent(snackbarHostState: SnackbarHostState) {
             )
         }
     }
+    Text(
+        text = stringResource(R.string.settings_trademark_plex),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp).seamFade(),
+    )
 }
 
 /** Settings › About › Welcome guide: back to Home with the landing running again (accounts kept). */

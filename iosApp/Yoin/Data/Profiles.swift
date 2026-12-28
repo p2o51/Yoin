@@ -94,6 +94,9 @@ final class ProfileStore {
 
     private(set) var profiles: [Profile] = []
     private(set) var activeId: String?
+    /// Accounts in the saved list this build can't read (a service a later build added): not shown, and written back as
+    /// they are, so going back to that build finds them again.
+    private var unread: [SavedList.Entry] = []
 
     private let defaults: UserDefaults
     private let credentials: ProfileCredentialStore
@@ -110,9 +113,14 @@ final class ProfileStore {
         self.defaults = defaults
         self.credentials = credentials
         if let data = defaults.data(forKey: Self.profilesKey),
-           let saved = try? JSONDecoder().decode([Profile].self, from: data) {
-            profiles = saved
-            activeId = defaults.string(forKey: Self.activeKey).flatMap { id in saved.contains { $0.id == id } ? id : nil }
+           let saved = SavedList(data) {
+            profiles = saved.profiles
+            unread = saved.unread
+            activeId = defaults.string(forKey: Self.activeKey).flatMap { id in
+                if saved.profiles.contains(where: { $0.id == id }) { return id }
+                // In use was one this build can't read: the first it can, as when an account is removed.
+                return saved.unread.contains { $0.id == id } ? saved.profiles.first?.id : nil
+            }
             legacyPending = defaults.bool(forKey: Self.legacyPendingKey)
             if legacyPending, lookForLegacy() { persist() }
         } else {
@@ -324,9 +332,49 @@ final class ProfileStore {
 
     private func persist() {
         if legacyPending { _ = lookForLegacy() }
-        if let data = try? JSONEncoder().encode(profiles) { defaults.set(data, forKey: Self.profilesKey) }
+        if let data = SavedList(profiles: profiles, unread: unread).data { defaults.set(data, forKey: Self.profilesKey) }
         if let activeId { defaults.set(activeId, forKey: Self.activeKey) } else { defaults.removeObject(forKey: Self.activeKey) }
         if legacyPending { defaults.set(true, forKey: Self.legacyPendingKey) } else { defaults.removeObject(forKey: Self.legacyPendingKey) }
+    }
+}
+
+/// The saved account list, read one account at a time: one this build doesn't know never costs the others.
+private struct SavedList {
+    /// An account as it was saved, and its id when it has one.
+    struct Entry {
+        var json: Any
+        var id: String? { (json as? [String: Any])?["id"] as? String }
+    }
+
+    var profiles: [Profile]
+    var unread: [Entry]
+
+    init(profiles: [Profile], unread: [Entry]) {
+        self.profiles = profiles
+        self.unread = unread
+    }
+
+    /// Nil when [data] is no list at all.
+    init?(_ data: Data) {
+        guard let list = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return nil }
+        profiles = []
+        unread = []
+        for json in list {
+            if json is [String: Any], let one = try? JSONSerialization.data(withJSONObject: json),
+               let profile = try? JSONDecoder().decode(Profile.self, from: one) {
+                profiles.append(profile)
+            } else {
+                unread.append(Entry(json: json))
+            }
+        }
+    }
+
+    /// The list to save: the accounts, then those not read (but for one added again since under the same id).
+    var data: Data? {
+        guard let known = try? JSONEncoder().encode(profiles) else { return nil }
+        let kept = unread.filter { entry in !profiles.contains { $0.id == entry.id } }
+        guard !kept.isEmpty, let list = try? JSONSerialization.jsonObject(with: known) as? [Any] else { return known }
+        return try? JSONSerialization.data(withJSONObject: list + kept.map(\.json))
     }
 }
 

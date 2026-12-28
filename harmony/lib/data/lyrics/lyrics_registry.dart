@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import 'huawei_provider.dart';
 import 'lrclib_provider.dart';
+import 'lyric_candidate_matcher.dart';
 import 'lyric_provider.dart';
 import 'netease_provider.dart';
 import 'qq_provider.dart';
@@ -30,6 +31,20 @@ final class LyricsTranslationHit {
   final String? translatedLrc;
   final String providerName;
   final String providerSongId;
+}
+
+/// The song a manual search is for (Android LyricsSearchSong).
+@immutable
+final class LyricsSearchSong {
+  const LyricsSearchSong({required this.title, required this.artist, this.durationMs});
+
+  final String title;
+  final String artist;
+  final int? durationMs;
+
+  /// What the search field starts with (lyricsQuery): title and artist,
+  /// trimmed, joined by a space; empty when the song has neither.
+  String get query => [title.trim(), artist.trim()].where((s) => s.isNotEmpty).join(' ');
 }
 
 /// One provider's part of the manual search (ProviderSearchResult); [errorMessage]
@@ -62,6 +77,7 @@ class LyricsProviderRegistry {
           providers ?? [QQLyricsProvider(), NetEaseLyricsProvider(), HuaweiLyricsProvider(), LrclibLyricsProvider()];
 
   final List<LyricProvider> providers;
+  final LyricCandidateMatcher _matcher = LyricCandidateMatcher();
 
   /// The manual search's sections, in priority order, manual-only providers included.
   List<String> get providerNames => [for (final p in providers) p.name];
@@ -104,19 +120,34 @@ class LyricsProviderRegistry {
     return null;
   }
 
-  /// Every provider at once, each in its own order and section.
-  Future<List<LyricsProviderSearchResult>> searchByProvider(String title, String artist, {int limitPerProvider = 3}) =>
-      Future.wait([
-        for (final provider in providers)
-          () async {
-            try {
-              final matches = await provider.searchMultiple(title, artist, limit: limitPerProvider);
-              return LyricsProviderSearchResult(providerName: provider.name, matches: matches);
-            } catch (e) {
-              return LyricsProviderSearchResult(providerName: provider.name, matches: const [], errorMessage: '$e');
-            }
-          }(),
-      ]);
+  /// Every provider at once, each in its own section: the best match for
+  /// [song] first ([LyricCandidateMatcher.bestFirst]), or the provider's own
+  /// order without one.
+  Future<List<LyricsProviderSearchResult>> searchByProvider(
+    String title,
+    String artist, {
+    int limitPerProvider = 3,
+    LyricsSearchSong? song,
+  }) => Future.wait([
+    for (final provider in providers)
+      () async {
+        try {
+          final found = await provider.searchSongs(title, artist, limit: limitPerProvider);
+          final rows = song == null
+              ? found
+              : _matcher.bestFirst(
+                  found,
+                  song.title,
+                  song.artist,
+                  durationMs: song.durationMs,
+                  candidateOf: (s) => s.candidate,
+                );
+          return LyricsProviderSearchResult(providerName: provider.name, matches: [for (final s in rows) s.match]);
+        } catch (e) {
+          return LyricsProviderSearchResult(providerName: provider.name, matches: const [], errorMessage: '$e');
+        }
+      }(),
+  ]);
 
   bool canFetch(String providerName, String songId) => _named(providerName)?.canFetch(songId) ?? false;
 

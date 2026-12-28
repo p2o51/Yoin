@@ -190,7 +190,16 @@ class SingMixerAudioProcessor(
         pickUpTarget()
         val bytesPerFrame = inputAudioFormat.bytesPerFrame
         val desired = control.liveBinding
-        if (active !== desired && core.availability == 0f) switchTo(desired)
+        val current = active
+        if (current !== desired) {
+            if (current != null && desired != null && current.track.timeline === desired.track.timeline) {
+                // The same track, remade at the song's true length: V goes on where it is.
+                desired.engaged = current.engaged
+                active = desired
+            } else if (core.availability == 0f) {
+                switchTo(desired)
+            }
+        }
         val binding = active
         val output = replaceOutputBuffer(frames * bytesPerFrame)
         if (binding == null) {
@@ -302,7 +311,7 @@ class SingMixerAudioProcessor(
         when (job.state) {
             SingAlignJob.DONE -> {
                 val result = job.result
-                val current = job.epoch == epoch && job.track === binding.track
+                val current = job.epoch == epoch && job.track?.timeline === binding.track.timeline
                 job.state = SingAlignJob.IDLE
                 if (current) {
                     when (result) {
@@ -325,6 +334,8 @@ class SingMixerAudioProcessor(
     private fun startCapture(binding: SingLiveBinding) {
         if (framesSinceFlush < skipFrames || framesSinceFlush < retryAfterFrame) return
         job.track = binding.track
+        job.minCorrelation =
+            if (binding.reencoded) SingLiveAligner.MIN_CORRELATION_REENCODED else SingLiveAligner.MIN_CORRELATION
         job.epoch = epoch
         job.claimedStart = epochBaseFrame + framesSinceFlush
         job.count = 0

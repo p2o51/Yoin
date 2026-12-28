@@ -81,8 +81,13 @@ class SingMixControl {
  * A song's [track] bound to the live mixer, for the request [requestKey], and the player's period it
  * plays as ([periodUid], from the player's timeline; null: not checked). The mixer sets [engaged] the
  * first time V applies — the moment Sing audibly cuts in, which [SingPlaybackSwitcher] hands to
- * [SingController.onStreamHandedOver].
+ * [SingController.onStreamHandedOver]. [reencoded]: as [SingSource.Live.reencoded].
  */
-class SingLiveBinding(val track: SingVocalTrack, val requestKey: String, val periodUid: Any?) {
+class SingLiveBinding(
+    val track: SingVocalTrack,
+    val requestKey: String,
+    val periodUid: Any?,
+    val reencoded: Boolean = false,
+) {
     @Volatile var engaged: Boolean = false
 }

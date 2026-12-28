@@ -565,12 +565,20 @@ private struct LabGlass<S: Shape>: ViewModifier {
     let auto: Color
     let shape: S
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.npMorph) private var npMorph
 
     func body(content: Content) -> some View {
         let lab = GlassLab.shared
         let st = lab.style(id)
         let tint = st.role.color(in: scheme, brand: brand, auto: auto)
         let opacity = st.tintOn ? lab.tintOpacity(id, dark: colorScheme == .dark) : 0
+        // Inside phone NowPlayingMorph during the fast open/close flight (or while hidden-resident),
+        // avoid nested Liquid Glass + 10–12 pt drop shadows that trigger 50–90 offscreen passes/frame;
+        // render a matching frosted-look tonal fill + subtle rim and restore full Liquid Glass on
+        // `controlsGlassReady` (staggered ~36 ms after the card lands so motion never pauses).
+        // iPad panel ⇄ full (`fromPanel`) keeps full glass throughout.
+        let morphLight = npMorph != nil && npMorph?.fromPanel != true
+            && (npMorph?.mounted == false || npMorph?.controlsGlassReady == false)
         if lab.solidSurfaces {
             // Solid surfaces: Android's opaque tonal fill, no shadow. A
             // surface whose glass was untinted (or barely tinted) takes the
@@ -591,10 +599,23 @@ private struct LabGlass<S: Shape>: ViewModifier {
             case .regular, .clear:
                 let base: Glass = st.variant == .clear ? .clear : .regular
                 let tinted = st.tintOn ? base.tint(tint.opacity(opacity)) : base
-                content.yGlassEffect(st.interactive ? tinted.interactive() : tinted, in: shape)
+                let flightFill = lab.neutralTint(id)
+                    ? (colorScheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.45))
+                    : tint.opacity(max(opacity, 0.55))
+                content
+                    .background {
+                        ZStack {
+                            shape.fill(flightFill)
+                            shape.stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.75)
+                        }
+                        .opacity(morphLight ? 1 : 0)
+                    }
+                    .yGlassEffect(st.interactive ? tinted.interactive() : tinted, in: shape, enabled: !morphLight)
             }
         }
-        .shadow(color: lab.shadowColor(tint).opacity(st.shadowOpacity), radius: st.shadowRadius, y: st.shadowY)
+        .shadow(color: morphLight ? .clear : lab.shadowColor(tint).opacity(st.shadowOpacity),
+                radius: morphLight ? 0 : st.shadowRadius,
+                y: morphLight ? 0 : st.shadowY)
         }
     }
 }
@@ -647,66 +668,12 @@ extension View {
         }
     }
 
-    /// The layer behind steps back (World depth cue): scale, dim and blur by
-    /// `depth` (0…1), all off the same progress as what sits on top.
-    func labRecede(_ depth: CGFloat, sheet: Bool = false) -> some View {
-        let lab = GlassLab.shared
-        let d = min(max(depth, 0), 1)
-        let active = d > 0.001
-        let k = sheet ? "sheetRecede" : "recede"
-        let maxBlur = lab.extra(k + "Blur")
-        // Live full-window Gaussian blur over Liquid Glass triggers RenderBox shared-surface
-        // stalls during Now Playing & sheet transitions on both iPad and ProMotion iPhones.
-        // Keep the depth scale, rounded-corner cutout, and dim cue without the full-screen CAFilter blur.
-        let allowBlur = false
-        let rawBlur: CGFloat = active && allowBlur ? maxBlur * d : 0
-        // Quantize intermediate blur steps (0.5pt) while preserving exact 0 at rest and exact
-        // `maxBlur` at full depth, avoiding 120Hz CAFilter Gaussian kernel rebuilds over Liquid Glass.
-        let blurRadius: CGFloat = !active || !allowBlur ? 0 : d >= 0.99 ? maxBlur : (rawBlur * 2).rounded() / 2
-        let scale: CGFloat = active ? 1 - lab.extra(k + "Scale") * d : 1
-        let insets = WindowInsets.current
-        // Hosted in a full-screen frame (the layer still lays out in the same
-        // safe area): a blur draws only inside its view's frame, and the
-        // layer's own frame stops at the safe area, so any blur cut the
-        // status-bar band off. Keep overlay/background structure invariant across
-        // `active` so crossing 0.001 at open/close never inserts or removes subtrees.
-        // Instead of attaching a permanent custom-CGPath `.clipShape` (which forces an
-        // always-on full-window CAShapeLayer offscreen mask at depth == 0), draw the
-        // rounded-corner cutout frame as an even-odd surface overlay ONLY while `active`.
-        return Color.clear
-            .ignoresSafeArea()
-            .overlay { self }
-            // Blur inside the corner cutout, so the plane's silhouette stays crisp.
-            .blur(radius: blurRadius)
-            .overlay {
-                if active {
-                    FullBleedRecedeFrameCutout(
-                        topOutset: insets.top * (1 - d),
-                        bottomOutset: insets.bottom * (1 - d),
-                        cornerRadius: 44
-                    )
-                    .fill(Yoin.surface, style: FillStyle(eoFill: true))
-                    .allowsHitTesting(false)
-                }
-            }
-            // Drawn scaled, laid out as is. A layout scale (scaleEffect) moved
-            // the layer off the screen's edges, and then nothing in it could
-            // reach under the status bar (ignoresSafeArea): Now Playing's dark
-            // top went to the surface on the first frame a sheet rose.
-            .modifier(RenderScale(scale: scale).ignoredByLayout())
-            // What the shrinking plane uncovers is the app's surface, not the
-            // window's black (a black rim at the corners read as a flash),
-            // and the dim lies over both, so the rim dims with the plane.
-            .background {
-                Yoin.surface
-                    .opacity(active ? 1 : 0)
-                    .ignoresSafeArea()
-            }
-            .overlay {
-                Color.black.opacity(active ? lab.extra(k + "Dim") * d : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
+    /// The layer behind steps back (World depth cue): scale and dim by `depth` (0…1),
+    /// all off the same progress as what sits on top. Applies directly onto `self` without
+    /// wrapping `self` inside `Color.clear.overlay { self }` so 120 Hz `depth` ticks never
+    /// invalidate `HomeView` / `NavigationStack` subtrees.
+    func labRecede(_ depth: CGFloat, sheet: Bool = false, animated: Bool = false) -> some View {
+        modifier(LabRecedeModifier(depth: depth, sheet: sheet, animated: animated))
     }
 
     /// A cover as a physical object: a soft contact shadow straight down.
@@ -1038,6 +1005,14 @@ private struct FullBleedRecedeFrameCutout: Shape {
     var bottomOutset: CGFloat
     var cornerRadius: CGFloat
 
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topOutset, bottomOutset) }
+        set {
+            topOutset = newValue.first
+            bottomOutset = newValue.second
+        }
+    }
+
     func path(in rect: CGRect) -> Path {
         let outer = rect.insetBy(dx: -300, dy: -300)
         let inner = CGRect(
@@ -1052,7 +1027,63 @@ private struct FullBleedRecedeFrameCutout: Shape {
     }
 }
 
+/// Direct recede modifier applied onto the receding plane without re-wrapping `content`
+/// inside `.overlay { content }` or `.animation(nil) { ... }`.
+private struct LabRecedeModifier: ViewModifier {
+    var depth: CGFloat
+    var sheet: Bool
+    var animated: Bool
+
+    private var recedeAnim: Animation? {
+        animated ? .spring(response: 0.36, dampingFraction: 0.96) : nil
+    }
+
+    func body(content: Content) -> some View {
+        let lab = GlassLab.shared
+        let d = min(max(depth, 0), 1)
+        let active = d > 0.001
+        let k = sheet ? "sheetRecede" : "recede"
+        let scale: CGFloat = active ? 1 - lab.extra(k + "Scale") * d : 1
+        let dimOpacity: Double = active ? Double(lab.extra(k + "Dim") * d) : 0
+        let insets = WindowInsets.current
+
+        content
+            .overlay {
+                if active {
+                    FullBleedRecedeFrameCutout(
+                        topOutset: insets.top * (1 - d),
+                        bottomOutset: insets.bottom * (1 - d),
+                        cornerRadius: 44
+                    )
+                    .fill(Yoin.surface, style: FillStyle(eoFill: true))
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .animation(recedeAnim, value: d)
+                }
+            }
+            // Drawn scaled, laid out as is: `.ignoredByLayout()` keeps `HomeView`, `safeAreaBar`,
+            // and `NowPlayingView` bleeding into both safe areas with no bottom black strip on close
+            // and no top bar color flash on sheet open.
+            .modifier(RenderScale(scale: scale).ignoredByLayout())
+            .animation(recedeAnim, value: scale)
+            .background {
+                Yoin.surface
+                    .opacity(active ? 1 : 0)
+                    .ignoresSafeArea()
+                    .animation(recedeAnim, value: active)
+            }
+            .overlay {
+                Color.black.opacity(dimOpacity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .animation(recedeAnim, value: dimOpacity)
+            }
+    }
+}
+
 /// A scale about the centre, for `.ignoredByLayout()`: applied only while drawing.
+/// Animatable so tap-driven `WorldRecede` runs on a single spring without moving layout frames
+/// off the screen's safe-area edges; interactive drag passes `animation(nil)`.
 struct RenderScale: GeometryEffect {
     var scale: CGFloat
     var animatableData: CGFloat {
@@ -1060,7 +1091,8 @@ struct RenderScale: GeometryEffect {
         set { scale = newValue }
     }
     func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: size.width * (1 - scale) / 2, y: size.height * (1 - scale) / 2)
+        guard abs(scale - 1) > 0.0001 else { return ProjectionTransform(.identity) }
+        return ProjectionTransform(CGAffineTransform(translationX: size.width * (1 - scale) / 2, y: size.height * (1 - scale) / 2)
             .scaledBy(x: scale, y: scale))
     }
 }

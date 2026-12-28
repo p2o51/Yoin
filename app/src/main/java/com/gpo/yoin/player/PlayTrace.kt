@@ -3,6 +3,7 @@ package com.gpo.yoin.player
 import android.content.Context
 import android.os.Build
 import com.gpo.yoin.BuildConfig
+import com.gpo.yoin.shared.data.plex.PlexSecrets
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
@@ -69,8 +70,11 @@ object PlayTrace {
     private val credentialPattern = Regex("""([?&](?:u|t|s|p|apiKey|token|salt)=)[^\s&#"]+""")
     private val userInfoPattern = Regex("""(://)[^/\s@]+@""")
 
-    /** Anything shaped like a bearer or OAuth token, a Subsonic credential parameter or a URL's user:password is cut. */
-    fun redact(s: String): String = s
+    /**
+     * Anything shaped like a bearer or OAuth token, a Subsonic credential parameter, a Plex token or a URL's
+     * user:password is cut.
+     */
+    fun redact(s: String): String = PlexSecrets.redact(s)
         .replace(tokenPattern, "$1…")
         .replace(credentialPattern, "$1…")
         .replace(userInfoPattern, "$1…@")

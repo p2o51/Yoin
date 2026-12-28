@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  * So the mixer captures a short stretch of what it is about to play ([SingAlignJob]) and this finds
  * it in the track's mono mix reference by normalised cross-correlation within ±[maxLagMs] of the
  * claimed position (FFT, off the audio thread). The audio is the same decoded file, so the true lag
- * correlates at ~1.0; anything under [MIN_CORRELATION] — another song, silence, a decoder that differs
+ * correlates at ~1.0 (less for a song [MIN_CORRELATION_REENCODED]); anything under the minimum — another song, silence, a decoder that differs
  * — is no match, and the mixer passes the original through.
  */
 object SingLiveAligner {
@@ -26,6 +26,12 @@ object SingLiveAligner {
      * quantisation either side); a repeated chorus elsewhere in the song can reach ~0.98.
      */
     const val MIN_CORRELATION = 0.99
+
+    /**
+     * For a song its server may encode anew for every read (Plex's mp3: again after each seek). Two encodes of the
+     * same music differ by their coding noise, 0.92–0.999 at 128 kbit/s; the best place is still the true one.
+     */
+    const val MIN_CORRELATION_REENCODED = 0.9
 
     /** Quieter captures than this (RMS, ≈ −66 dBFS) can't be placed; the mixer tries a later stretch. */
     const val MIN_RMS = 5e-4
@@ -53,6 +59,7 @@ object SingLiveAligner {
         claimedStart: Long,
         track: SingVocalTrack,
         maxLagMs: Int = MAX_LAG_MS,
+        minCorrelation: Double = MIN_CORRELATION,
     ): Result {
         var energy = 0.0
         for (i in 0 until count) energy += capture[i].toDouble() * capture[i]
@@ -97,7 +104,7 @@ object SingLiveAligner {
             score[k] = if (refEnergy > 1e-12) aRe[k] / sqrt(energy * refEnergy) else 0.0
             if (score[k] > best) best = score[k]
         }
-        if (best < MIN_CORRELATION) return Result.NoMatch
+        if (best < minCorrelation) return Result.NoMatch
         var chosen = -1
         var chosenDistance = Long.MAX_VALUE
         for (k in 0..lags) {
@@ -127,6 +134,7 @@ class SingAlignJob(
     var count = 0
     var claimedStart = 0L
     var track: SingVocalTrack? = null
+    var minCorrelation = SingLiveAligner.MIN_CORRELATION
     var epoch = 0
 
     @Volatile var state = IDLE
@@ -141,7 +149,7 @@ class SingAlignJob(
     fun run() {
         val t = track
         result = try {
-            if (t == null) SingLiveAligner.Result.NoMatch else SingLiveAligner.align(capture, count, claimedStart, t)
+            if (t == null) SingLiveAligner.Result.NoMatch else SingLiveAligner.align(capture, count, claimedStart, t, minCorrelation = minCorrelation)
         } catch (e: RuntimeException) {
             SingLiveAligner.Result.NoMatch
         }

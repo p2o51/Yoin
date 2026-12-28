@@ -19,6 +19,9 @@ import kotlin.coroutines.cancellation.CancellationException
 interface ScrobbleTarget {
     val profileId: String
 
+    /** The most plays one [submit] may carry. */
+    val playsPerSubmit: Int get() = PendingScrobbles.BATCH_SIZE
+
     /** "Now playing" through plain scrobble (submission=false). */
     suspend fun nowPlaying(songId: String)
 
@@ -194,7 +197,7 @@ class ScrobbleReporter(
 
     private suspend fun flushForAccount(account: ScrobbleTarget) {
         while (true) {
-            val batch = PendingScrobbles.batchFor(pending(), account.profileId)
+            val batch = PendingScrobbles.batchFor(pending(), account.profileId, account.playsPerSubmit)
             if (batch.isEmpty()) return
             when (send(account, batch)) {
                 SendResult.SENT, SendResult.REJECTED -> persist(PendingScrobbles.remove(pending(), batch))

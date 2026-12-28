@@ -24,6 +24,9 @@ data class MediaId(val provider: String, val rawId: String) {
         const val PROVIDER_LOCAL = "local"
         const val PROVIDER_APPLE_MUSIC = "applemusic"
 
+        /** A Plex rawId is `<server id>_<ratingKey>` (:shared's `PlexItemId.rawId`): two servers never share one. */
+        const val PROVIDER_PLEX = "plex"
+
         /**
          * A temporary track the Inbox plays from audio an entry carries itself (a Navidrome public share, a shared
          * file; Inbox phase 2): never an account, never a library, never recorded as listening.
@@ -32,6 +35,7 @@ data class MediaId(val provider: String, val rawId: String) {
 
         fun subsonic(rawId: String): MediaId = MediaId(PROVIDER_SUBSONIC, rawId)
         fun spotify(rawId: String): MediaId = MediaId(PROVIDER_SPOTIFY, rawId)
+        fun plex(rawId: String): MediaId = MediaId(PROVIDER_PLEX, rawId)
         fun local(rawId: String): MediaId = MediaId(PROVIDER_LOCAL, rawId)
 
         fun parse(value: String): MediaId {

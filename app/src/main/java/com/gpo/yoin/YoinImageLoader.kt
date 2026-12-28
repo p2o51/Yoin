@@ -16,6 +16,7 @@ import coil3.request.ImageResult
 import coil3.request.Options
 import com.gpo.yoin.data.remote.SubsonicCacheKey
 import com.gpo.yoin.data.remote.YoinNetworkCore
+import com.gpo.yoin.data.source.plex.PlexUrls
 import com.gpo.yoin.perf.YoinPerfImages
 import com.gpo.yoin.ui.component.ArtworkFailureKind
 import com.gpo.yoin.ui.component.ArtworkRetryPolicy
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okio.Path.Companion.toOkioPath
 
 /**
@@ -45,7 +47,13 @@ internal const val LEGACY_IMAGE_DISK_CACHE_DIRECTORY = "coil3_disk_cache"
  * clamped to 10–250 MB — and only its directory moves.
  */
 @OptIn(ExperimentalCoilApi::class)
-internal fun buildYoinImageLoader(context: Context): ImageLoader {
+internal fun buildYoinImageLoader(
+    context: Context,
+    // The image queue, OkHttp's default timeouts, the shared connection pool.
+    // Not the Spotify or Subsonic client: both carry an OkHttp HTTP cache,
+    // which would store every image a second time beside Coil's disk cache.
+    calls: () -> Call.Factory = { YoinNetworkCore.imageClient },
+): ImageLoader {
     val diskCache = lazy {
         DiskCache.Builder()
             .directory(File(context.cacheDir, IMAGE_DISK_CACHE_DIRECTORY).toOkioPath())
@@ -56,10 +64,7 @@ internal fun buildYoinImageLoader(context: Context): ImageLoader {
             add(ImageDiskCacheInterceptor { diskCache.value })
             add(
                 OkHttpNetworkFetcherFactory(
-                    // The image queue, OkHttp's default timeouts, the shared connection pool.
-                    // Not the Spotify or Subsonic client: both carry an OkHttp HTTP cache,
-                    // which would store every image a second time beside Coil's disk cache.
-                    callFactory = { YoinNetworkCore.imageClient },
+                    callFactory = calls,
                     cacheStrategy = { SuccessOnlyCacheStrategy }
                 )
             )
@@ -75,7 +80,8 @@ internal fun buildYoinImageLoader(context: Context): ImageLoader {
  *
  * Its key: a Subsonic url is stored under [SubsonicCacheKey] instead of
  * itself, so a cover one process stored is found by the next (the url carries
- * a salt drawn per process). Any other url keeps Coil's key, the url. The
+ * a salt drawn per process), a Plex cover under its server's name and path
+ * ([PlexUrls.coverCacheKey]). Any other url keeps Coil's key, the url. The
  * price: a restart no longer refetches a stored cover (see
  * [SuccessOnlyCacheStrategy] on staleness).
  *
@@ -96,7 +102,7 @@ internal class ImageDiskCacheInterceptor(private val diskCache: () -> DiskCache?
         val request = chain.request
         val url = networkUrlOf(request.data)
         val named = request.diskCacheKey
-        val key = named ?: url?.let { SubsonicCacheKey.of(it) ?: it } ?: return chain.proceed()
+        val key = named ?: url?.let { SubsonicCacheKey.of(it) ?: PlexUrls.coverCacheKey(it) ?: it } ?: return chain.proceed()
         val keyed = if (named == null && key != url) {
             chain.withRequest(request.newBuilder().diskCacheKey(key).build())
         } else {

@@ -24,7 +24,7 @@ class NowPlayingDevicesEntryTest {
     @Test
     fun should_offerDevices_when_theServiceIsNotAppleMusic() {
         assertEquals(
-            mapOf("subsonic" to true, "spotify" to true, "applemusic" to false, "local" to true),
+            mapOf("subsonic" to true, "spotify" to true, "applemusic" to false, "plex" to false, "local" to true),
             ServiceFeatureCatalog.entries.associate { it.id to it.hasDevices },
         )
     }

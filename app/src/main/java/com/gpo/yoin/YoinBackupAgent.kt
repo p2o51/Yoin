@@ -7,7 +7,8 @@ import android.os.ParcelFileDescriptor
 import com.gpo.yoin.data.integration.neodb.NeoDbRestoreGuard
 
 /**
- * Auto Backup as before (`fullBackupOnly`: the platform's file backup under res/xml/data_extraction_rules.xml),
+ * Auto Backup as before (`fullBackupOnly`: the platform's file backup under res/xml/data_extraction_rules.xml,
+ * backup_rules.xml before Android 12),
  * plus one hook: [onRestoreFinished] tells the next launch that this database came from another phone
  * ([NeoDbRestoreGuard]). No key/value data, so [onBackup] / [onRestore] do nothing.
  */

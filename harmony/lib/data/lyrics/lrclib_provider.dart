@@ -8,8 +8,9 @@ import 'lyric_candidate_matcher.dart';
 import 'lyric_provider.dart';
 
 /// LRCLIB (https://lrclib.net; Android LrclibLyricsProvider.kt): free, no key.
-/// Search `/api/search?track_name=&artist_name=` (fuzzy, an array), fetch
-/// `/api/get/{id}` and take `syncedLyrics`, else `plainLyrics`.
+/// Search `/api/search?track_name=&artist_name=` (fuzzy, an array; free text
+/// goes as `q`), fetch `/api/get/{id}` and take `syncedLyrics`, else
+/// `plainLyrics`.
 ///
 /// The automatic match drops `instrumental` hits, then lets
 /// [LyricCandidateMatcher] check title, artist and album and pick the length
@@ -46,23 +47,18 @@ class LrclibLyricsProvider extends LyricProvider {
 
   @override
   Future<SongMatch?> search(String title, String artist, {int? durationMs}) async {
-    final tracks = (await _findTracks(title, artist, _searchPageSize)).where((t) => !t.instrumental).toList();
-    final picked = _matcher.pick(
-      [
-        for (final t in tracks)
-          LyricCandidate(
-            title: t.match.title,
-            artists: _artistsOf(t.match.artist),
-            album: t.album,
-            durationMs: t.durationMs,
-          ),
-      ],
-      title,
-      artist,
-      durationMs: durationMs,
-    );
+    final found = await _findTracks(title, artist, _searchPageSize) ?? const [];
+    final tracks = found.where((t) => !t.instrumental).toList();
+    final picked = _matcher.pick([for (final t in tracks) _candidateOf(t)], title, artist, durationMs: durationMs);
     return (picked == null ? tracks.firstOrNull : tracks[picked])?.match;
   }
+
+  static LyricCandidate _candidateOf(_LrclibTrack t) => LyricCandidate(
+    title: t.match.title,
+    artists: _artistsOf(t.match.artist),
+    album: t.album,
+    durationMs: t.durationMs,
+  );
 
   /// The whole credit and each performer in it go to the matcher.
   static List<String> _artistsOf(String credit) => {
@@ -71,16 +67,27 @@ class LrclibLyricsProvider extends LyricProvider {
 
   @override
   Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async => [
-    for (final t in await _findTracks(title, artist, limit)) t.match,
+    for (final s in await searchSongs(title, artist, limit: limit)) s.match,
   ];
 
-  Future<List<_LrclibTrack>> _findTracks(String title, String artist, int limit) async {
-    final uri = Uri.parse('$baseUrl/api/search').replace(queryParameters: {'track_name': title, 'artist_name': artist});
+  /// Without an artist, [title] is the whole typed query.
+  @override
+  Future<List<FoundSong>> searchSongs(String title, String artist, {int limit = 3}) async {
+    final tracks = await _findTracks(title, artist, limit, freeText: artist.trim().isEmpty);
+    if (tracks == null) throw const LrclibUnavailableException();
+    return [for (final t in tracks) FoundSong(t.match, _candidateOf(t))];
+  }
+
+  /// Null = no answer (network, non-2xx, unreadable); an empty list is a real "nothing found".
+  Future<List<_LrclibTrack>?> _findTracks(String title, String artist, int limit, {bool freeText = false}) async {
+    final uri = Uri.parse(
+      '$baseUrl/api/search',
+    ).replace(queryParameters: freeText ? {'q': title} : {'track_name': title, 'artist_name': artist});
     try {
       final response = await _client.get(uri, headers: _headers).timeout(_timeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) return const [];
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final list = jsonDecode(utf8.decode(response.bodyBytes));
-      if (list is! List) return const [];
+      if (list is! List) return null;
       final out = <_LrclibTrack>[];
       for (final item in list.take(limit)) {
         if (item is! Map) continue;
@@ -105,7 +112,7 @@ class LrclibLyricsProvider extends LyricProvider {
       return out;
     } catch (e) {
       debugPrint('LRCLIB search failed: ${e.runtimeType}');
-      return const [];
+      return null;
     }
   }
 
@@ -126,6 +133,14 @@ class LrclibLyricsProvider extends LyricProvider {
       return null;
     }
   }
+}
+
+/// The manual search's error when LRCLIB didn't answer (UNAVAILABLE_MESSAGE).
+final class LrclibUnavailableException implements Exception {
+  const LrclibUnavailableException();
+
+  @override
+  String toString() => 'LRCLIB is unavailable right now';
 }
 
 final class _LrclibTrack {

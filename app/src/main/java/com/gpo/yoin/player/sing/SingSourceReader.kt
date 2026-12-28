@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import com.gpo.yoin.player.PlexMp3ExtractorsFactory
 import java.io.IOException
 
 /**
@@ -35,6 +36,13 @@ class SingSourceReader(
     /** The file's length, once a response told it; [C.LENGTH_UNSET] before (or for a stream). */
     @Volatile var length: Long = C.LENGTH_UNSET.toLong()
         private set
+
+    /** How long the song is, where its server says so because the bytes don't (a Plex song's mp3). */
+    @Volatile var durationMs: Long? = null
+        private set
+
+    /** Whether the first connection gave a converted mp3; null before. */
+    private var converted: Boolean? = null
 
     /** Blocks by index, the most recently used last. */
     private val blocks = object : LinkedHashMap<Long, ByteArray>(CACHED_BLOCKS + 1, 0.75f, true) {
@@ -155,6 +163,13 @@ class SingSourceReader(
         val src = factory.createDataSource()
         val resolved = src.open(DataSpec.Builder().setUri(uri).setPosition(at).build())
         opens++
+        val duration = src.responseHeaders[PlexMp3ExtractorsFactory.DURATION_HEADER]
+        if ((converted ?: (duration != null)) != (duration != null)) {
+            src.close()
+            throw IOException("the server changed how it sends this song")
+        }
+        converted = duration != null
+        durationMs = duration?.firstOrNull()?.toLongOrNull()?.takeIf { it > 0 }
         if (length < 0 && resolved != C.LENGTH_UNSET.toLong()) length = at + resolved
         source = src
         position = at

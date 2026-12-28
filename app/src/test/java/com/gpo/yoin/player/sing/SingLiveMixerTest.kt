@@ -174,6 +174,28 @@ class SingLiveMixerTest {
     }
 
     @Test
+    fun should_keepTheVocalOut_when_theTrackIsRemadeAtAnotherLength() {
+        control.setTarget(0f, rampMs = 0)
+        val first = SingLiveBinding(track(), "k", uid)
+        control.liveBinding = first
+        start()
+        play(0, rate)
+        assertTrue(first.engaged)
+
+        val longer = SingVocalTrack.inMemory(rate, frames + 7).apply { copyReadyFrom(first.track) }
+        val second = SingLiveBinding(longer, "k", uid)
+        control.liveBinding = second
+        val y = play(rate, rate * 2)
+        for (i in 0 until rate) assertEquals("L at $i", xL[rate + i] - vL[rate + i], y[i * 2], 2e-4f)
+        assertTrue(second.engaged)
+
+        // Another track altogether is placed anew.
+        control.liveBinding = SingLiveBinding(track(), "k", uid)
+        play(rate * 2, rate * 2 + ramp + 2048)
+        assertFalse(mixer.isAligned)
+    }
+
+    @Test
     fun should_subtractMonoFoldedVocal_when_streamIsMono() {
         control.setTarget(0f, rampMs = 0)
         control.liveBinding = SingLiveBinding(track(), "k", uid)

@@ -70,10 +70,8 @@ interface LibraryOpenStore {
 
 /**
  * [LibraryOpenStore] in its own SharedPreferences file (`yoin_library_opens`):
- * out of Room and the cloud sync. Auto Backup leaves it out on Android 12+
- * (data_extraction_rules.xml lists only what it backs up); Android 8–11 back
- * up every SharedPreferences file, this one too (its keys are profile ids,
- * restored with the database).
+ * out of Room and the cloud sync, and out of Auto Backup (the rules list only
+ * what they back up).
  */
 class SharedPrefsLibraryOpenStore(
     context: Context,

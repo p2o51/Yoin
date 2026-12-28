@@ -40,8 +40,15 @@ internal fun profileCardsFlow(container: AppContainer): Flow<List<ProfileCard>> 
             spotifyStatus = spotifyStatus,
             avatarShape = avatarShapes[it.id] ?: 0,
         ).copy(photoUrl = avatarUrls[it.id])
-    }
+    }.tellingLibrariesApart()
 }.flowOn(Dispatchers.IO)
+
+/** Two libraries of one Plex server are two accounts with the same name and server: these cards name the library too. */
+internal fun List<ProfileCard>.tellingLibrariesApart(): List<ProfileCard> = map { card ->
+    val sharesServer = card.library != null && card.subtitle != null &&
+        any { it.id != card.id && it.library != null && it.subtitle == card.subtitle }
+    if (sharesServer) card.copy(subtitle = "${card.subtitle} · ${card.library}") else card
+}
 
 internal fun Profile.toProfileCard(
     profileManager: ProfileManager,
@@ -60,8 +67,14 @@ internal fun Profile.toProfileCard(
     } else {
         null
     }
-    val subtitle = subsonic?.let {
-        runCatching { URI(it.serverUrl).host }.getOrNull()?.takeIf { host -> host.isNotBlank() }
+    // Plex: its server's name says where.
+    val plex = if (provider == ProviderKind.PLEX) credentials as? ProfileCredentials.Plex else null
+    val subtitle = if (provider == ProviderKind.PLEX) {
+        plex?.server?.name?.takeIf { it.isNotBlank() }
+    } else {
+        subsonic?.let {
+            runCatching { URI(it.serverUrl).host }.getOrNull()?.takeIf { host -> host.isNotBlank() }
+        }
     }
     val title = subsonic?.username?.takeIf { it.isNotBlank() } ?: displayName
     // Subsonic post-restore recovery: the row's there, its secret isn't
@@ -90,6 +103,7 @@ internal fun Profile.toProfileCard(
             credentials.needsReconnect() -> "Reconnect"
             else -> null
         }
+        ProviderKind.PLEX -> if (credentials.needsReconnect()) "Reconnect" else null
         ProviderKind.SUBSONIC -> when {
             needsCredentialsReentry -> "Credentials missing"
             else -> null
@@ -104,8 +118,9 @@ internal fun Profile.toProfileCard(
         isActive = id == activeProfileId,
         title = title,
         avatarShape = avatarShape,
+        library = plex?.libraryTitle?.takeIf { it.isNotBlank() },
         unavailableReason = unavailableReason,
-        requiresReconnect = provider == ProviderKind.SPOTIFY &&
+        requiresReconnect = (provider == ProviderKind.SPOTIFY || provider == ProviderKind.PLEX) &&
             unavailableReason == "Reconnect",
         requiresCredentialsReentry = needsCredentialsReentry,
     )

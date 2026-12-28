@@ -44,6 +44,9 @@ interface MusicSource {
     fun writeActions(): MusicWriteActions
     fun playback(): MusicPlayback
 
+    /** How long a switch to this account waits for `library().ping()` before giving up. */
+    val pingTimeoutMs: Long get() = DEFAULT_PING_TIMEOUT_MS
+
     /** Resolve a [CoverRef] this source emitted into a loadable URL. */
     fun resolveCoverUrl(ref: CoverRef, size: Int? = null): String?
 
@@ -64,6 +67,10 @@ interface MusicSource {
 
     /** Release any long-lived resources (connection pools, open sockets). */
     fun dispose() = Unit
+
+    companion object {
+        const val DEFAULT_PING_TIMEOUT_MS: Long = 8_000L
+    }
 }
 
 /**
@@ -73,8 +80,8 @@ interface MusicSource {
  *
  * Notes on what's *not* a capability:
  * - 5-star ratings: local-first (`local_ratings` Room table). Every provider
- *   stores ratings locally; Subsonic additionally pushes them to the server,
- *   Spotify no-ops server-side. The UI control is always shown.
+ *   stores ratings locally; Subsonic and Plex additionally push them to the
+ *   server, Spotify no-ops server-side. The UI control is always shown.
  */
 enum class Capability {
     FAVORITES,
@@ -139,7 +146,7 @@ enum class Capability {
 
     /**
      * The app reports plays to the service ([MusicPlayback.submitPlays] and
-     * friends): Subsonic's scrobble. Spotify and Apple Music count plays
+     * friends): Subsonic's and Plex's scrobble. Spotify and Apple Music count plays
      * themselves, so they don't declare it.
      */
     PLAY_REPORTING,
@@ -377,6 +384,12 @@ interface MusicWriteActions {
     /** 0–5 star rating (Subsonic). Providers without this concept return failure. */
     suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit>
 
+    /**
+     * The rating as Yoin holds it: [score] 0–10, null when it was taken away. A service with a finer scale than whole
+     * stars (Plex) sends that; the default sends [stars], the same in the 0–5 of [setRating].
+     */
+    suspend fun setScore(trackId: MediaId, score: Float?, stars: Int): Result<Unit> = setRating(trackId, stars)
+
     // ── Playlist mutation ───────────────────────────────────────────────
     //
     // Implementations MUST gate UI affordances via [Playlist.canWrite] — some
@@ -477,6 +490,12 @@ interface MusicPlayback {
      * (sending again won't help); any other failure is worth retrying.
      */
     suspend fun submitPlays(plays: List<PlayReport>): Result<Unit> = playReportingUnsupported()
+
+    /**
+     * How many plays one [submitPlays] may carry: 1 where the service takes a play a request, so that a batch cut off
+     * half way isn't sent, and counted, a second time.
+     */
+    val playsPerReport: Int get() = Int.MAX_VALUE
 
     /** Whether [reportPlaybackState] reaches the service (OpenSubsonic `playbackReport`). */
     suspend fun supportsPlaybackStateReport(): Boolean = false

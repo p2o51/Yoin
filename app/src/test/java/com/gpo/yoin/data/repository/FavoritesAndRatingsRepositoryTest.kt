@@ -134,6 +134,8 @@ class FavoritesAndRatingsRepositoryTest {
 
         assertEquals(trackId, source.fakeWriteActions.lastRatedTrackId)
         assertEquals(5, source.fakeWriteActions.lastServerRating)
+        // Plex takes the score itself, not the stars made of it.
+        assertEquals(9f, source.fakeWriteActions.lastScore)
         coVerify(exactly = 1) {
             localRatingDao.upsert(match { it.songId == "t1" && it.rating == 9f && it.needsSync })
             localRatingDao.markSynced("t1", MediaId.PROVIDER_SUBSONIC, "p1", 9f)
