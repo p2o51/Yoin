@@ -5,8 +5,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /*
  * v45 → v46: the Gemini key leaves Room. `gemini_config.apiKey` sat in `yoin-database`, which Auto Backup
- * and device transfer copy (res/xml/data_extraction_rules.xml; on Android 11 and older every file but
- * noBackupFilesDir), while every other AI key already lived in AiProviderStore's no-backup file.
+ * and device transfer copy (res/xml/data_extraction_rules.xml, backup_rules.xml on Android 11 and older),
+ * while every other AI key already lived in AiProviderStore's no-backup file.
  */
 
 /** The schema version this step starts from; the step ends at the next. */
