@@ -183,6 +183,10 @@ struct NowPlayingView: View, Equatable {
     /// Focus v15 (FocusInk/): the ink pool stage behind the page; the layouts report into it and it hands back
     /// which of the cover, the lyric list and the room it draws (docs/FOCUS-V15.md, "iOS").
     @State private var focusInk = FocusInkHost()
+    /// Cold Focus entry wait: user tapped Focus before `FocusInkStageView` finished its idle prewarm;
+    /// holds `stage` at `.compact` (keeping the resting cover opaque) until `focusInk.drives` flips true
+    /// (~60–80 ms) or the 400 ms safety timeout fires.
+    @State private var waitingForFocusInk = false
     /// YOI-70: a progress-bar drag's time, which every lyric view, the times and Focus's stage show while it runs
     /// (and while its seek lands). Read through `PlaybackPosition` and `focusInk.position`.
     @State private var scrubPreview = NowPlayingScrubPreview()
@@ -317,14 +321,17 @@ struct NowPlayingView: View, Equatable {
                 onTouch: { if npMorph?.mounted != false { wakeLyricTools() } },
                 onTouchAt: { if npMorph?.mounted != false { glow.touched(at: $0) } }
             ))
-            // Isolated observer so `npMorph?.mounted`, `warming`, and `inFlight` transitions never
-            // invalidate and rebuild the entire `NowPlayingView.appBody`.
+            // Isolated observer so `npMorph?.mounted`, `warming`, `inFlight`, and `focusInk.drives`
+            // transitions never invalidate and rebuild the entire `NowPlayingView.appBody`.
             .background {
                 NowPlayingMorphLifecycleHost(
                     demo: demo != nil,
+                    focusInk: focusInk,
                     neighboursWarm: $neighboursWarm,
                     focusInkReady: $focusInkReady,
-                    onMountedChanged: { mounted in handleMorphMountedChanged(mounted) }
+                    waitingForFocusInk: $waitingForFocusInk,
+                    onMountedChanged: { mounted in handleMorphMountedChanged(mounted) },
+                    onFocusInkReady: { enterFocusImmediate() }
                 )
             }
             .modifier(GlowWiring(glow: glow, playing: playback.isPlaying,
@@ -360,6 +367,7 @@ struct NowPlayingView: View, Equatable {
             glow.stopAll()
             scrubPreview.reset()
             focusInk.resetForClose()
+            waitingForFocusInk = false
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) {
@@ -1498,7 +1506,10 @@ struct NowPlayingView: View, Equatable {
             topBar(p, docked: expanded, tabs: tabsInBar)
                 .frame(height: topBarH)
                 // Focus v15: the chrome steps away on the stage's clock (gone by e .33, back early leaving).
-                .animation(inkMotion(.chrome)) { $0.opacity(inkFocus ? 0 : 1) }
+                .animation(inkFocus ? inkMotion(.chrome) : (stage == .focus ? .easeOut(duration: 0.08) : Yoin.effects)) {
+                    $0.opacity(stage == .focus ? 0 : 1)
+                }
+                .allowsHitTesting(stage != .focus)
                 .modifier(MorphFlightChromeFade())
                 .npFade(open, contentFade)
             // A height-capped cover leaves a band between it and the rating
@@ -1619,7 +1630,10 @@ struct NowPlayingView: View, Equatable {
                             .accessibilityHidden(true)
                     }
                 }
-                .animation(inkMotion(.chrome)) { $0.opacity(inkFocus ? 0 : 1) }
+                .animation(inkFocus ? inkMotion(.chrome) : (stage == .focus ? .easeOut(duration: 0.08) : Yoin.effects)) {
+                    $0.opacity(stage == .focus ? 0 : 1)
+                }
+                .allowsHitTesting(stage != .focus)
                 .modifier(MorphFlightChromeFade())
                 .npFade(open, contentFade)
         }
@@ -2264,8 +2278,8 @@ struct NowPlayingView: View, Equatable {
             // under the Ask Gemini bar on About).
             if !wide {
                 pills
-                    .opacity(expanded ? 0 : 1)
-                    .allowsHitTesting(!expanded)
+                    .opacity(expanded || stage == .focus ? 0 : 1)
+                    .allowsHitTesting(!expanded && stage != .focus)
             }
             if expanded && page == .note {
                 // Android PageActionRow: the write capsule fills the row, Share at its end.
@@ -2741,6 +2755,40 @@ struct NowPlayingView: View, Equatable {
 
     // MARK: Stage
 
+    /// True when Focus entry should mount/wake `FocusInkStageView` and wait briefly (~60–80 ms) for
+    /// `focusInk.drives` instead of starting a cold fallback Focus transition with a grey scrim and
+    /// out-of-sync chrome/lyrics handoff.
+    nonisolated static func shouldWaitForFocusInk(demo: Bool, hasRenderer: Bool, eligible: Bool, drives: Bool) -> Bool {
+        !demo && hasRenderer && eligible && !drives
+    }
+
+    /// Enters Focus once `FocusInk` has prepared its first pool texture & glyphs (or immediately when already driving).
+    private func enterFocusWhenReady() {
+        guard stage != .focus else { return }
+        if Self.shouldWaitForFocusInk(demo: demo != nil,
+                                      hasRenderer: FocusInkStageView.sharedRenderer != nil,
+                                      eligible: focusInk.eligible,
+                                      drives: focusInk.drives) {
+            if !focusInkReady { focusInkReady = true }
+            syncFocusInkSong()
+            focusInk.wake()
+            waitingForFocusInk = true
+            return
+        }
+        waitingForFocusInk = false
+        enterFocusImmediate()
+    }
+
+    /// Enters Focus immediately (on `FocusInkClock(.pose)` when driving, or fallback spring after timeout).
+    private func enterFocusImmediate() {
+        guard stage != .focus else { return }
+        withAnimation(stageMotion(to: .focus)) {
+            tab = NowPlayingDetailPage.lyrics.rawValue
+            stage = .focus
+        }
+        demo?.focused = stage == .focus
+    }
+
     /// Cover tap (Android CompactPlayingContent): focus ⇄ rest where focus
     /// exists; the docked cover goes back to focus (or rest).
     private func coverTapped(focusOffered: Bool) {
@@ -2749,17 +2797,20 @@ struct NowPlayingView: View, Equatable {
         case .expanded: focusOffered ? .focus : .compact
         case .compact: focusOffered ? .focus : .compact
         }
+        if next == .focus {
+            enterFocusWhenReady()
+            return
+        }
+        waitingForFocusInk = false
         withAnimation(stageMotion(to: next)) {
             switch stage {
             case .focus:
                 stage = .compact
             case .expanded:
                 tab = NowPlayingDetailPage.lyrics.rawValue
-                stage = focusOffered ? .focus : .compact
+                stage = .compact
             case .compact:
-                guard focusOffered else { return }
-                tab = NowPlayingDetailPage.lyrics.rawValue
-                stage = .focus
+                return
             }
         }
         // The demo phone's script reads where a press left the cover.
@@ -2770,6 +2821,7 @@ struct NowPlayingView: View, Equatable {
     private func openPage(_ page: NowPlayingDetailPage) {
         // The demo phone stays on its resting player.
         guard demo == nil else { return }
+        waitingForFocusInk = false
         let key = currentNoteKey
         if page == .note, NotesStore.shared.notes(provider: key.provider, trackId: key.rawId).isEmpty {
             startWriting()
@@ -2882,6 +2934,7 @@ struct NowPlayingView: View, Equatable {
     /// The chevron: back a stage (the expanded page opened from focus goes back to focus, as on Android),
     /// or (at rest) collapse.
     private func stageBack() {
+        waitingForFocusInk = false
         if asking {
             askFieldFocused = false
             withAnimation(Yoin.stageSettle) { about.askCollapse() }
@@ -3001,18 +3054,19 @@ struct NowPlayingView: View, Equatable {
 
     /// ⌘F: toggle cover focus stage cleanly.
     private func toggleFocusFromKeyboard() {
-        withAnimation(stageMotion(to: stage == .focus ? (wide ? .expanded : .compact) : .focus)) {
-            if stage == .focus {
-                stage = wide ? .expanded : .compact
-            } else {
-                tab = NowPlayingDetailPage.lyrics.rawValue
-                stage = .focus
-            }
+        if stage != .focus {
+            enterFocusWhenReady()
+            return
+        }
+        waitingForFocusInk = false
+        withAnimation(stageMotion(to: wide ? .expanded : .compact)) {
+            stage = wide ? .expanded : .compact
         }
     }
 
     /// ⌘L: toggle Now Playing lyrics panel/stage cleanly.
     private func toggleLyricsFromKeyboard() {
+        waitingForFocusInk = false
         withAnimation(Yoin.stageSettle) {
             if stage == .expanded && tab == NowPlayingDetailPage.lyrics.rawValue {
                 if !wide { stage = .compact }
@@ -5622,14 +5676,17 @@ struct SideClip: ViewModifier {
     }
 }
 
-/// Isolated observer for `npMorph?.mounted`, `warming`, and `inFlight` so open/close/settle
-/// state flips never trigger a full rebuild of `NowPlayingView.appBody`.
+/// Isolated observer for `npMorph?.mounted`, `warming`, `inFlight`, and `focusInk.drives` so
+/// open/close/settle and cold Focus readiness flips never trigger a full rebuild of `NowPlayingView.appBody`.
 private struct NowPlayingMorphLifecycleHost: View {
     @Environment(\.npMorph) private var npMorph
     var demo: Bool
+    var focusInk: FocusInkHost
     @Binding var neighboursWarm: Bool
     @Binding var focusInkReady: Bool
+    @Binding var waitingForFocusInk: Bool
     var onMountedChanged: (Bool) -> Void
+    var onFocusInkReady: () -> Void
 
     var body: some View {
         let mounted = npMorph?.mounted
@@ -5638,13 +5695,50 @@ private struct NowPlayingMorphLifecycleHost: View {
             .onChange(of: mounted) { _, now in
                 if let now { onMountedChanged(now) }
             }
+            .onChange(of: focusInk.drives) { _, drives in
+                guard waitingForFocusInk, drives else { return }
+                if npMorph?.closing == true || npMorph?.mounted == false {
+                    waitingForFocusInk = false
+                    return
+                }
+                waitingForFocusInk = false
+                onFocusInkReady()
+            }
+            .onChange(of: npMorph?.closing) { _, closing in
+                if closing == true { waitingForFocusInk = false }
+            }
+            .task(id: waitingForFocusInk) {
+                guard waitingForFocusInk else { return }
+                if focusInk.drives {
+                    waitingForFocusInk = false
+                    if npMorph?.closing != true && npMorph?.mounted != false { onFocusInkReady() }
+                    return
+                }
+                // Safety cap so a missing cover or ineligible renderer never drops the user's Focus tap.
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled, waitingForFocusInk else { return }
+                waitingForFocusInk = false
+                if npMorph?.closing != true && npMorph?.mounted != false { onFocusInkReady() }
+            }
             .task(id: settled) {
-                // Only mount lightweight `AirPlayRoutePicker` (`neighboursWarm`) well after the open
-                // animation has landed; `About`/`Note` and `FocusInkStageView` mount strictly on demand.
-                guard settled, !neighboursWarm else { return }
-                try? await Task.sleep(for: .milliseconds(800))
-                guard !Task.isCancelled else { return }
-                neighboursWarm = true
+                // Idle post-settle prewarm: mount `FocusInkStageView` at 650 ms (well after open
+                // settles so `nptap` open/close pays zero extra cost) and `AirPlayRoutePicker` at 800 ms.
+                // `About`/`Note` still mount strictly on demand.
+                guard settled else { return }
+                if !demo && !focusInkReady {
+                    try? await Task.sleep(for: .milliseconds(650))
+                    guard !Task.isCancelled else { return }
+                    focusInkReady = true
+                    if !neighboursWarm {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        guard !Task.isCancelled else { return }
+                        neighboursWarm = true
+                    }
+                } else if !neighboursWarm {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    guard !Task.isCancelled else { return }
+                    neighboursWarm = true
+                }
             }
     }
 }

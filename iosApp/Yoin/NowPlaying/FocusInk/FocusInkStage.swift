@@ -554,9 +554,14 @@ final class FocusInkEngine {
         return poolArtKey == a.coverKey && renderer.poolB != nil
     }
 
-    /// At rest: the song's pool texture and glyphs are ready for focus.
+    /// At rest: the song's pool texture and glyphs (when the song has synced lines) are ready for focus.
     private func prepared(_ a: FocusInkTrackArt?) -> Bool {
         guard poolReady(a) else { return false }
+        let songHasSynced = host.song.map { !$0.lines.isEmpty } ?? false
+        if songHasSynced {
+            guard let l = lyricsNow, l.key == host.song?.id, l.lineCount > 0 else { return false }
+            return (atlas != nil && atlasLyrics === l) || atlasFailed
+        }
         guard let l = lyricsNow, l.lineCount > 0 else { return true }
         return atlas != nil || atlasFailed
     }
@@ -1379,7 +1384,13 @@ final class FocusInkEngine {
             if !drawNow {
                 background.reset()
                 cb.commit()
-                return StepOut(prepared: prepared(art))
+                // Update `host.drives` right after rendering the first pool texture at rest so
+                // idle prewarm / cold Focus entry don't pause `MTKView` with `host.drives == false`.
+                let preparedAfter = prepared(art)
+                let drivesAfter = focusDrives(eligible: host.eligible, prepared: preparedAfter, poolReady: self.poolReady(art),
+                                              driving: host.drives, showing: handoff.active || e > 0)
+                if host.drives != drivesAfter { host.drives = drivesAfter }
+                return StepOut(prepared: preparedAfter)
             }
         }
         // never wait for a drawable on the main thread: with two frames still on their way (a compositor that is

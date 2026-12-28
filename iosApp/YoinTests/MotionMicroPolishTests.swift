@@ -104,6 +104,17 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertTrue(padNP.controlsGlassReady)
     }
 
+    func test_nowPlayingView_shouldWaitForFocusInkOnlyWhenColdEligibleAndNotDriving() {
+        // Cold entry on real player with renderer & eligible layout, not yet driving -> wait for first frame.
+        XCTAssertTrue(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: true, eligible: true, drives: false))
+        // Already driving (warm) -> enter immediately.
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: true, eligible: true, drives: true))
+        // Demo phone, missing renderer, or ineligible layout -> never wait.
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: true, hasRenderer: true, eligible: true, drives: false))
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: false, eligible: true, drives: false))
+        XCTAssertFalse(NowPlayingView.shouldWaitForFocusInk(demo: false, hasRenderer: true, eligible: false, drives: false))
+    }
+
     /// Item 5: on a VC with a `.zoom` `preferredTransition`, UIKit's parallax nav-pop recognizers
     /// must not begin (letting `ZoomInteractiveDismissLeadingEdgePan` track the finger 1:1 and cancel),
     /// whereas standard pushed VCs still allow both edge and content pop gestures, and page 2 of
