@@ -1,6 +1,8 @@
 package com.gpo.yoin.player
 
 import android.content.Context
+import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.annotation.Keep
 import androidx.annotation.OptIn
@@ -41,10 +43,30 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
 import com.gpo.yoin.shared.data.StreamQuality as SharedStreamQuality
 
+/** Where [PlexSongDataSource] gets a song's stream: [PlexSongStreams] for the player, [PlexSingStreams] for Sing. */
+internal interface PlexSongOpener {
+    /** The whole file is on the device: [song] plays from it. False when it already plays as an mp3. */
+    fun pinFile(song: PlexUrls.Song): Boolean
+
+    /**
+     * [song]'s stream from [position], which the reader got from an earlier one. An mp3 begins where [mp3Ms] says that
+     * is.
+     */
+    suspend fun open(song: PlexUrls.Song, position: Long, mp3Ms: () -> Long): PlexSongStreams.Opened
+
+    /** [opened]'s file by the server's download way from now on; null when that was it already. */
+    fun asDownload(song: PlexUrls.Song, opened: PlexSongStreams.Opened): PlexStream?
+
+    /** The address [song] was opened at stopped working: ask again next time. */
+    fun forget(song: PlexUrls.Song)
+}
+
 /**
  * Picks a Plex song's stream when the player opens it, by the same rules as [SubsonicStreamResolver]: the network and
  * the output decide the quality, and a song keeps the stream it started with until it has left the player
  * ([retainOnly]). The server has the last word: a file it won't send as it is comes as an mp3.
+ *
+ * One for the app: Sing reads what the player plays ([sourcesForSing]).
  */
 internal class PlexSongStreams(
     private val sessions: PlexSessions,
@@ -52,11 +74,14 @@ internal class PlexSongStreams(
     private val isUnmetered: () -> Boolean,
     private val outputKind: () -> AudioOutputKind,
     private val canDecode: (codec: String) -> Boolean = ::deviceDecodes,
-) {
+) : PlexSongOpener {
     /** How a song is asked for again, and what the player was given. */
     private class Pin(val quality: SharedStreamQuality, val sourceKbps: Int?, val delivery: StreamDelivery)
 
-    class Opened(val session: PlexSession, val client: PlexClient, val stream: PlexStream)
+    class Opened(val session: PlexSession, val client: PlexClient, val stream: PlexStream) {
+        val delivery: StreamDelivery
+            get() = StreamDelivery(stream.bitRateKbps, SubsonicServerTraits.FORMAT_MP3.takeIf { stream.transcoded })
+    }
 
     private val pins = ConcurrentHashMap<String, Pin>()
 
@@ -70,23 +95,28 @@ internal class PlexSongStreams(
         files.keys.retainAll(keepSongIds)
     }
 
-    /** The whole file is on the device: [song] plays from it. False when it already plays as an mp3. */
-    fun pinFile(song: PlexUrls.Song): Boolean {
+    @OptIn(UnstableApi::class)
+    fun sourcesForPlayer(cache: Cache): DataSource.Factory = sources(cache) { this }
+
+    /** Reads a song as the player has it just then, and changes nothing about how the player goes on. */
+    @OptIn(UnstableApi::class)
+    fun sourcesForSing(cache: Cache): DataSource.Factory = sources(cache) { PlexSingStreams(this) }
+
+    @OptIn(UnstableApi::class)
+    private fun sources(cache: Cache, opener: () -> PlexSongOpener) =
+        DataSource.Factory { PlexSongDataSource(opener(), cache, OkHttpDataSource.Factory(sessions.http.media)) }
+
+    override fun pinFile(song: PlexUrls.Song): Boolean {
         val pin = pins.getOrPut(song.rawId) { Pin(SharedStreamQuality.Original, null, StreamDelivery.Original) }
         return !pin.delivery.transcoded
     }
 
-    /** The address [song] was opened at stopped working: ask again next time. */
-    fun forget(song: PlexUrls.Song) {
+    override fun forget(song: PlexUrls.Song) {
         files.remove(song.rawId)
     }
 
-    /**
-     * [song]'s stream from [position], which the player got from an earlier one. An mp3 begins where [mp3Ms] says that
-     * is.
-     */
-    suspend fun open(song: PlexUrls.Song, position: Long, mp3Ms: () -> Long): Opened {
-        val session = sessions.of(song.owner.profileId) ?: throw IOException("No Plex account for this song")
+    override suspend fun open(song: PlexUrls.Song, position: Long, mp3Ms: () -> Long): Opened {
+        val session = sessionOf(song)
         val pinned = pins[song.rawId]
         files[song.rawId]?.let { if (it.client === session.client()) return it }
         val playable = song.codec == null || canDecode(song.codec)
@@ -95,16 +125,9 @@ internal class PlexSongStreams(
         val quality = if (playable || chosen != SharedStreamQuality.Original) chosen else SharedStreamQuality.Kbps320
         val sourceKbps = if (!playable) null else if (pinned != null) pinned.sourceKbps else song.sourceKbps
         val offsetMs = if (pinned?.delivery?.transcoded == true) mp3Ms() else 0
-        val opened = session.call { client ->
-            if (client.server.id != song.owner.serverId) {
-                throw PlexException(PlexErrorKind.WRONG_SERVER, "The song is on another Plex server")
-            }
-            // A new id each time: the server ends the conversion an id already names.
-            val id = UUID.randomUUID().toString()
-            Opened(session, client, client.stream(song.rawId, quality, sourceKbps, networkOf(client), id, offsetMs))
-        }
+        val opened = ask(session, song, quality, sourceKbps, offsetMs)
         val kbps = opened.stream.bitRateKbps
-        val delivery = StreamDelivery(kbps, SubsonicServerTraits.FORMAT_MP3.takeIf { opened.stream.transcoded })
+        val delivery = opened.delivery
         if (position > 0 && pinned != null && pinned.delivery != delivery) {
             // The halves of a file and of an mp3 make no song.
             throw PlexStreamChangedException()
@@ -119,8 +142,40 @@ internal class PlexSongStreams(
         return opened
     }
 
-    /** [opened]'s file by the server's download way from now on; null when that was it already. */
-    fun asDownload(song: PlexUrls.Song, opened: Opened): PlexStream? {
+    /**
+     * [song] from its start once more, as the player has it: the file at the address the player uses (unless [anew]),
+     * or an mp3 of its own at the same rate.
+     */
+    suspend fun openAgain(song: PlexUrls.Song, anew: Boolean): Opened {
+        val session = sessionOf(song)
+        val pinned = pins[song.rawId] ?: throw IOException("The player doesn't have this song")
+        if (!anew && !pinned.delivery.transcoded) {
+            files[song.rawId]?.let { if (it.client === session.client()) return it }
+        }
+        val opened = ask(session, song, pinned.quality, pinned.sourceKbps, offsetMs = 0)
+        if (opened.delivery != pinned.delivery) throw PlexStreamChangedException()
+        return opened
+    }
+
+    private suspend fun sessionOf(song: PlexUrls.Song): PlexSession =
+        sessions.of(song.owner.profileId) ?: throw IOException("No Plex account for this song")
+
+    private suspend fun ask(
+        session: PlexSession,
+        song: PlexUrls.Song,
+        quality: SharedStreamQuality,
+        sourceKbps: Int?,
+        offsetMs: Long,
+    ): Opened = session.call { client ->
+        if (client.server.id != song.owner.serverId) {
+            throw PlexException(PlexErrorKind.WRONG_SERVER, "The song is on another Plex server")
+        }
+        // A new id each time: the server ends the conversion an id already names.
+        val id = UUID.randomUUID().toString()
+        Opened(session, client, client.stream(song.rawId, quality, sourceKbps, networkOf(client), id, offsetMs))
+    }
+
+    override fun asDownload(song: PlexUrls.Song, opened: Opened): PlexStream? {
         val stream = opened.stream.asDownload() ?: return null
         files[song.rawId] = Opened(opened.session, opened.client, stream)
         return stream
@@ -133,6 +188,43 @@ internal class PlexSongStreams(
     }
 
     private fun StreamQuality.toShared(): SharedStreamQuality = SharedStreamQuality.entries.first { it.key == key }
+
+    companion object {
+        fun create(context: Context, sessions: PlexSessions): PlexSongStreams {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java)
+            val audio = context.getSystemService(AudioManager::class.java)
+            return PlexSongStreams(
+                sessions = sessions,
+                settings = { StreamQualityPreference.current(context) },
+                isUnmetered = { connectivity?.activeNetworkUnmetered() ?: false },
+                outputKind = { audio?.currentOutputKind() ?: AudioOutputKind.Speaker },
+            )
+        }
+    }
+}
+
+/**
+ * Sing's way to a song the player has open in [playing]: the same file or the same conversion, without choosing, keeping
+ * or forgetting anything for the player.
+ */
+internal class PlexSingStreams(private val playing: PlexSongStreams) : PlexSongOpener {
+    private var anew = false
+
+    override fun pinFile(song: PlexUrls.Song): Boolean = playing.deliveryFor(song.rawId)?.transcoded == false
+
+    override suspend fun open(song: PlexUrls.Song, position: Long, mp3Ms: () -> Long): PlexSongStreams.Opened {
+        // Its bytes say nothing about time, and a second conversion needn't be the first one's other half.
+        if (position > 0 && playing.deliveryFor(song.rawId)?.transcoded == true) {
+            throw IOException("A converted song is read once, from its start")
+        }
+        return playing.openAgain(song, anew)
+    }
+
+    override fun asDownload(song: PlexUrls.Song, opened: PlexSongStreams.Opened): PlexStream? = opened.stream.asDownload()
+
+    override fun forget(song: PlexUrls.Song) {
+        anew = true
+    }
 }
 
 /**
@@ -144,7 +236,7 @@ internal class PlexSongStreams(
  */
 @OptIn(UnstableApi::class)
 internal class PlexSongDataSource(
-    private val streams: PlexSongStreams,
+    private val streams: PlexSongOpener,
     private val cache: Cache,
     upstream: DataSource.Factory,
 ) : DataSource {

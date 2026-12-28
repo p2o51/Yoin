@@ -68,6 +68,7 @@ class ServiceFeatureCatalogTest {
                 Capability.LYRICS,
                 Capability.STREAM_QUALITY,
                 Capability.PLAY_REPORTING,
+                Capability.SING,
             ),
             plex.capabilities,
         )

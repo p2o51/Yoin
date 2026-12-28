@@ -134,21 +134,12 @@ class PlaybackService : MediaSessionService() {
             },
         )
         // Plex songs have a way of their own; nothing above ever sees one.
-        val plexSongs = PlexSongStreams(
-            sessions = container.plexSessions,
-            settings = { StreamQualityPreference.current(this) },
-            isUnmetered = { connectivity?.activeNetworkUnmetered() ?: false },
-            outputKind = { audioManager?.currentOutputKind() ?: AudioOutputKind.Speaker },
-        )
+        val plexSongs = container.plexSongStreams
+        // What an earlier player had open: this one starts anew.
+        plexSongs.retainOnly(emptySet())
         plexStreams = plexSongs
         val songSourceFactory = PlexOrOtherDataSource.Factory(
-            plex = {
-                PlexSongDataSource(
-                    plexSongs,
-                    simpleCache,
-                    OkHttpDataSource.Factory(container.plexSessions.http.media),
-                )
-            },
+            plex = plexSongs.sourcesForPlayer(simpleCache),
             others = dataSourceFactory,
         )
         // Volume leveling, per song at the sample where it begins (ReplayGainAudioProcessor.kt).

@@ -63,6 +63,7 @@ import com.gpo.yoin.di.StorageGraph
 import com.gpo.yoin.player.AudioVisualizerManager
 import com.gpo.yoin.player.CastManager
 import com.gpo.yoin.player.PlaybackManager
+import com.gpo.yoin.player.PlexSongStreams
 import com.gpo.yoin.player.SpatialAudioMonitor
 import com.gpo.yoin.player.blend.BlendPlaybackCoordinator
 import com.gpo.yoin.player.continueon.ContinueOn
@@ -464,6 +465,9 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    /** How the player has its Plex songs open; Sing reads them the same way. */
+    internal val plexSongStreams: PlexSongStreams by lazy { PlexSongStreams.create(context, plexSessions) }
+
     /** Optional Google Drive sync (docs/cloud-sync.md). Constructing it does no I/O. */
     val cloudSync: CloudSyncManager by lazy {
         CloudSyncManager(
@@ -486,7 +490,12 @@ class AppContainer(private val context: Context) {
 
     val singEngine: com.gpo.yoin.player.sing.OnDeviceSingStreamProvider by lazy {
         singEngineInitialized = true
-        com.gpo.yoin.player.sing.OnDeviceSingStreamProvider.create(context, offlineDownloads, applicationScope)
+        com.gpo.yoin.player.sing.OnDeviceSingStreamProvider.create(
+            context = context,
+            downloads = offlineDownloads,
+            plex = { plexSongStreams },
+            scope = applicationScope,
+        )
     }
 
     /** Yoin Labs model inspection, proactive download, and removal for on-device Lyra-Sing-Lite. */

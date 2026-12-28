@@ -160,7 +160,7 @@ object ServiceFeatureCatalog {
 
     /**
      * No favorites: Plex has no hearts, only ratings, which every service has here. Playlists are read-only, and
-     * downloads, Sing, Blend and playing on other devices aren't there yet (YOI-175).
+     * downloads, Blend and playing on other devices aren't there yet (YOI-175). Sing is always on this device.
      */
     val plex = ServiceFeatures(
         id = MediaId.PROVIDER_PLEX,
@@ -180,6 +180,7 @@ object ServiceFeatureCatalog {
             Capability.LYRICS,
             Capability.STREAM_QUALITY,
             Capability.PLAY_REPORTING,
+            Capability.SING,
         ),
     )
     val local = ServiceFeatures(

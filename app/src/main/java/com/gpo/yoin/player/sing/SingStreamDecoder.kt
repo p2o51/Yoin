@@ -70,9 +70,11 @@ class SingStreamDecoder(
             val mime = input.getString(MediaFormat.KEY_MIME)!!
             val delay = input.intOr(KEY_ENCODER_DELAY, 0)
             val padding = input.intOr(KEY_ENCODER_PADDING, 0)
-            val durationUs = if (input.containsKey(MediaFormat.KEY_DURATION)) input.getLong(MediaFormat.KEY_DURATION) else -1L
+            val containerUs = if (input.containsKey(MediaFormat.KEY_DURATION)) input.getLong(MediaFormat.KEY_DURATION) else -1L
+            // Else as its server says. That may be anything, so the buffers don't rely on it.
+            val durationUs = if (containerUs > 0) containerUs else reader.durationMs?.let { it * 1_000 } ?: -1L
             val inputRate = input.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            seekable = !sequentialOnly && durationUs > 0 && delay == 0 && padding == 0 &&
+            seekable = !sequentialOnly && containerUs > 0 && delay == 0 && padding == 0 &&
                 (mime == MediaFormat.MIMETYPE_AUDIO_RAW || mime == MediaFormat.MIMETYPE_AUDIO_FLAC) &&
                 reader.size() > 0
             // As SingPcmDecoder: float out of compressed decoders; audio/raw keeps its own encoding.
@@ -115,7 +117,7 @@ class SingStreamDecoder(
                         null
                     }
                     val capacity = (
-                        if (estimate != null) estimate + estimate / 20L + 10L * rate + delay else MAX_UNKNOWN_SECONDS * rate
+                        if (estimate != null && containerUs > 0) estimate + estimate / 20L + 10L * rate + delay else MAX_UNKNOWN_SECONDS * rate
                         ).coerceAtMost(SingVocalTrack.MAX_FRAMES.toLong()).toInt()
                     pcm = SingProgressivePcm(work.floats(capacity), work.floats(capacity), capacity, rate, estimate).also { format.complete(it) }
                 } else if (rate != current.sampleRate) {

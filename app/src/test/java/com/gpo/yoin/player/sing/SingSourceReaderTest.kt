@@ -5,8 +5,12 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import com.gpo.yoin.player.PlexMp3ExtractorsFactory
+import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,7 +20,7 @@ class SingSourceReaderTest {
     private val bytes = ByteArray(1_000_000) { (it * 31 + 7).toByte() }
 
     /** A data source over [bytes] that honours positions, counting opens and bytes served. */
-    private inner class Fake(private val knownLength: Boolean = true) : DataSource {
+    private inner class Fake(private val knownLength: Boolean = true, private val mp3Ms: String? = null) : DataSource {
         private var at = 0L
         var opened = false
 
@@ -37,6 +41,9 @@ class SingSourceReaderTest {
         }
 
         override fun getUri(): Uri? = null
+
+        override fun getResponseHeaders(): Map<String, List<String>> =
+            mp3Ms?.let { mapOf(PlexMp3ExtractorsFactory.DURATION_HEADER to listOf(it)) }.orEmpty()
 
         override fun close() {
             opened = false
@@ -89,6 +96,24 @@ class SingSourceReaderTest {
         assertEquals(opens, r.opens)
         read(r, 900_000, 10) // far: a new connection
         assertEquals(opens + 1, r.opens)
+    }
+
+    @Test
+    fun should_fail_when_theFileTurnsIntoAnMp3BetweenTwoReads() {
+        var mp3Ms: String? = null
+        val r = SingSourceReader({ Fake(mp3Ms = mp3Ms) }, Uri.parse("https://example.invalid/song.flac"))
+        read(r, 900_000, 10)
+        mp3Ms = "240000"
+        assertThrows(IOException::class.java) { read(r, 0, 10) }
+    }
+
+    @Test
+    fun should_notKnowTheDuration_when_theServerDoesNotEither() {
+        for (said in listOf(null, "", "0")) {
+            val r = SingSourceReader({ Fake(mp3Ms = said) }, Uri.parse("https://example.invalid/song"))
+            read(r, 0, 10)
+            assertNull(said, r.durationMs)
+        }
     }
 
     @Test

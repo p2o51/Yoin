@@ -10,8 +10,13 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.gpo.yoin.BuildConfig
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.offline.OfflineDownloads
+import com.gpo.yoin.data.source.plex.PlexUrls
 import com.gpo.yoin.player.OfflineFirstDataSource
+import com.gpo.yoin.player.PlexOrOtherDataSource
+import com.gpo.yoin.player.PlexSongStreams
+import com.gpo.yoin.player.StreamDelivery
 import com.gpo.yoin.player.mediaCacheDataSourceFactory
 import com.gpo.yoin.shared.sing.SingCache
 import com.gpo.yoin.shared.sing.SingPlayheads
@@ -42,9 +47,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Lyra-Sing-Lite on this device, for Subsonic songs (streamed or downloaded), live: the original keeps
+ * Lyra-Sing-Lite on this device, for Subsonic songs (streamed or downloaded) and Plex ones, live: the original keeps
  * playing and the mixer takes the vocal out of it ([SingMixerAudioProcessor]) as soon as the vocal
  * stem V covers the next few seconds.
  *
@@ -89,6 +95,12 @@ class OnDeviceSingStreamProvider(
     /** Reads the original song's bytes: the downloads first, then the stream cache, then the network. */
     private val sourceFactory: DataSource.Factory,
     private val scope: CoroutineScope,
+    /**
+     * How the player has the song, for a service whose server decides that: a track made from the file is no part of
+     * one made from its mp3, which begins a little later. Null while the player hasn't opened the song; empty for a
+     * service this says nothing of.
+     */
+    private val deliveryOf: (SingRequest) -> String? = { "" },
 ) : SingStreamProvider {
     private val states = ConcurrentHashMap<String, MutableStateFlow<SingStatus>>()
     private val jobs = ConcurrentHashMap<String, Job>()
@@ -129,11 +141,11 @@ class OnDeviceSingStreamProvider(
 
     override fun stream(request: SingRequest): Flow<SingStatus> = flow {
         val running = jobs[request.key]?.isActive == true
-        val hit = if (running) null else cachedTrack(request)
+        val hit = if (running) null else cacheKey(request)?.let(::cachedTrack)
         servingKey = request.key
         if (hit != null) {
             Log.d(TAG, "cache hit")
-            emit(SingStatus.Ready(SingSource.Live(hit)))
+            emit(SingStatus.Ready(live(request, hit)))
             return@flow
         }
         emitAll(start(request))
@@ -218,20 +230,21 @@ class OnDeviceSingStreamProvider(
 
     private suspend fun prepare(request: SingRequest, state: MutableStateFlow<SingStatus>): SingStatus {
         val started = System.nanoTime()
-        cachedTrack(request)?.let { return SingStatus.Ready(SingSource.Live(it)) }
+        val key = awaitCacheKey(request) ?: return SingStatus.Failed(SingFailure.Decode, "the player hasn't opened the song")
+        cachedTrack(key)?.let { return SingStatus.Ready(live(request, it)) }
         val uri = request.streamUri ?: return SingStatus.Unavailable(SingUnavailableReason.NoSource)
         var sequentialOnly = seekUnreliable
         var gated = false
         while (true) {
             try {
-                return attempt(request, state, uri, started, sequentialOnly, gated) { gated = true }
+                return attempt(request, key, state, uri, started, sequentialOnly, gated) { gated = true }
             } catch (e: RetrySequential) {
                 if (sequentialOnly) return SingStatus.Failed(SingFailure.Decode, e.cause?.message)
                 Log.w(TAG, "decoding from the listener's place didn't line up (${e.cause?.message}): from the start", e.cause)
                 // This process won't seek-decode again; what that decode made is not kept.
                 seekUnreliable = true
                 sequentialOnly = true
-                dropPartial(cacheKey(request))
+                dropPartial(key)
             }
         }
     }
@@ -243,6 +256,7 @@ class OnDeviceSingStreamProvider(
      */
     private suspend fun attempt(
         request: SingRequest,
+        key: String,
         state: MutableStateFlow<SingStatus>,
         uri: String,
         started: Long,
@@ -251,7 +265,6 @@ class OnDeviceSingStreamProvider(
         onGated: () -> Unit,
     ): SingStatus = SingWorkDir(File(context.cacheDir, WORK_DIR)).use { work ->
         coroutineScope {
-            val key = cacheKey(request)
             val reader = SingSourceReader(sourceFactory, uri.toUri())
             val decoder = SingStreamDecoder(reader, work, sequentialOnly)
             // A little before the listener: the first chunk reads ~3 s before the frames it makes.
@@ -304,7 +317,7 @@ class OnDeviceSingStreamProvider(
                     if (SingReadiness.isReadyAt(kept, playheadMs(request).positionMs)) {
                         ready = true
                         Log.d(TAG, "ready ${(System.nanoTime() - started) / 1_000_000} ms after the request (kept track)")
-                        state.value = SingStatus.Ready(SingSource.Live(kept))
+                        state.value = SingStatus.Ready(live(request, kept))
                     }
                 }
                 if (!ready) state.value = SingStatus.Preparing(0.05f, SingStatus.Preparing.Stage.Reading)
@@ -364,7 +377,7 @@ class OnDeviceSingStreamProvider(
                         "${reader.bytesRead / 1024} KB read over ${reader.opens} connection(s), " +
                         "${"%.0f".format(chunkMs ?: 0.0)} ms/chunk)",
                 )
-                SingStatus.Ready(SingSource.Live(done))
+                SingStatus.Ready(live(request, done))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RetrySequential) {
@@ -487,7 +500,7 @@ class OnDeviceSingStreamProvider(
                 references = IntervalSet()
                 seconds = track.frames.toDouble() / rate
                 target = null
-                if (ready) state.value = SingStatus.Ready(SingSource.Live(track))
+                if (ready) state.value = SingStatus.Ready(live(request, track))
             }
             writeReferences(pcm, track, references, playFrame)
             if (separator.isFinished) break
@@ -588,7 +601,7 @@ class OnDeviceSingStreamProvider(
                         "ready ${(System.nanoTime() - startedNanos) / 1_000_000} ms after the request, $run chunks " +
                             "(playhead ${"%.1f".format(now / 1000.0)} s)",
                     )
-                    state.value = SingStatus.Ready(SingSource.Live(track))
+                    state.value = SingStatus.Ready(live(request, track))
                 } else {
                     state.value = SingStatus.Preparing(
                         (0.1f + 0.85f * (run.toFloat() / maxOf(expected, run + 1))).coerceAtMost(0.95f),
@@ -684,9 +697,8 @@ class OnDeviceSingStreamProvider(
     /** The listener's position now: the last report (the request's before one), moved on if playing. */
     private fun playheadMs(request: SingRequest): SingPlayheads.Playhead = playheads.at(request)
 
-    /** The finished track for [request] in the cache, mapped (null on a miss or a broken file). */
-    private fun cachedTrack(request: SingRequest): SingVocalTrack? {
-        val key = cacheKey(request)
+    /** The finished track for [key] in the cache, mapped (null on a miss or a broken file). */
+    private fun cachedTrack(key: String): SingVocalTrack? {
         lastTrack?.let { (k, track) -> if (k == key && track.isComplete) return track }
         val file = cache.get(key) ?: return null
         val track = SingVocalTrack.open(file)
@@ -746,7 +758,23 @@ class OnDeviceSingStreamProvider(
         }
     }
 
-    private fun cacheKey(request: SingRequest) = SingCache.keyFor(request, backend.modelId)
+    /** What [request]'s track is kept under; null while the player hasn't opened the song ([deliveryOf]). */
+    private fun cacheKey(request: SingRequest): String? {
+        val key = SingCache.keyFor(request, backend.modelId)
+        return deliveryOf(request)?.let { if (it.isEmpty()) key else "$key|$it" }
+    }
+
+    private suspend fun awaitCacheKey(request: SingRequest): String? = withTimeoutOrNull(PLAYER_OPENS_MS) {
+        var key = cacheKey(request)
+        while (key == null) {
+            delay(PLAYER_POLL_MS)
+            key = cacheKey(request)
+        }
+        key
+    }
+
+    private fun live(request: SingRequest, track: SingVocalTrack) =
+        SingSource.Live(track, reencoded = request.songId.provider == MediaId.PROVIDER_PLEX)
 
     private fun isActiveFor(request: SingRequest): Boolean = jobs[request.key]?.isActive == true
 
@@ -787,6 +815,10 @@ class OnDeviceSingStreamProvider(
         /** How often the separation looks again for the input a chunk waits on. */
         private const val DECODE_POLL_MS = 15L
 
+        /** How long a song the player hasn't opened yet is waited for. */
+        private const val PLAYER_OPENS_MS = 30_000L
+        private const val PLAYER_POLL_MS = 50L
+
         /** Mix reference written per chunk, at most (seconds of audio). */
         private const val REFERENCE_BUDGET_SECONDS = 20
 
@@ -804,7 +836,12 @@ class OnDeviceSingStreamProvider(
             if (previous == null) ms else previous * (1 - LIVE_ALPHA) + ms * LIVE_ALPHA
 
         /** The engine as the app runs it: model in noBackupFilesDir, results in the cache dir. */
-        fun create(context: Context, downloads: OfflineDownloads, scope: CoroutineScope): OnDeviceSingStreamProvider {
+        internal fun create(
+            context: Context,
+            downloads: OfflineDownloads,
+            plex: () -> PlexSongStreams,
+            scope: CoroutineScope,
+        ): OnDeviceSingStreamProvider {
             // The song's stream through the playback cache, so the media queue and shared pool
             // (YoinNetworkCore): OkHttp's default timeouts, no call timeout, as before.
             val http = com.gpo.yoin.data.remote.YoinNetworkCore.mediaClient
@@ -818,14 +855,29 @@ class OnDeviceSingStreamProvider(
                 context = context,
                 backend = createBackend(context),
                 cache = cache,
-                sourceFactory = OfflineFirstDataSource.Factory(
-                    downloads = downloads.downloadCache,
-                    fallback = mediaCacheDataSourceFactory(downloads.streamCache, OkHttpDataSource.Factory(http)),
-                    isComplete = downloads::isComplete,
-                    onOfflineOpen = { _, _ -> },
+                sourceFactory = PlexOrOtherDataSource.Factory(
+                    plex = { plex().sourcesForSing(downloads.streamCache).createDataSource() },
+                    others = OfflineFirstDataSource.Factory(
+                        downloads = downloads.downloadCache,
+                        fallback = mediaCacheDataSourceFactory(downloads.streamCache, OkHttpDataSource.Factory(http)),
+                        isComplete = downloads::isComplete,
+                        onOfflineOpen = { _, _ -> },
+                    ),
                 ),
                 scope = scope,
+                deliveryOf = { request -> plexDelivery(request) { plex().deliveryFor(it) } },
             )
+        }
+
+        /**
+         * [deliveryOf] a Plex song: the file, by its size (another can take its place), or the mp3 at its rate. Empty
+         * for every other service: a Subsonic song is always read as the file.
+         */
+        internal fun plexDelivery(request: SingRequest, deliveryFor: (songRawId: String) -> StreamDelivery?): String? {
+            if (request.songId.provider != MediaId.PROVIDER_PLEX) return ""
+            val delivery = deliveryFor(request.songId.rawId) ?: return null
+            val size = request.streamUri?.let(PlexUrls::songOf)?.sizeBytes
+            return if (delivery.transcoded) "$size/${delivery.format}/${delivery.maxBitRateKbps}" else "$size"
         }
 
         /**
