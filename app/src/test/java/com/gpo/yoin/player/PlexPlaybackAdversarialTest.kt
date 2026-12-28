@@ -19,8 +19,8 @@ import androidx.media3.extractor.DefaultExtractorInput
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.PositionHolder
+import androidx.media3.test.utils.FakeClock
 import androidx.media3.test.utils.FakeExtractorOutput
-import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.media3.test.utils.robolectric.RobolectricUtil
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
@@ -418,7 +418,13 @@ class PlexPlaybackAdversarialTest {
         return player(uri) { LeavingHome(source(), halfWay = file.size / 2L) }
     }
 
-    private fun player(uri: String, plex: DataSource.Factory): ExoPlayer = TestExoPlayerBuilder(context)
+    /**
+     * The fake clock runs on while a real socket answers. On a busy machine it got past the ten minutes after which a
+     * player calls itself stuck; TestPlayerRunHelper's timeout, in real time, says so when one really is.
+     */
+    private fun player(uri: String, plex: DataSource.Factory): ExoPlayer = ExoPlayer.Builder(context)
+        .setClock(FakeClock(true))
+        .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
         .setRenderersFactory(replayGainRenderersFactory(context))
         .setMediaSourceFactory(
             localMediaSourceFactory(context, PlexOrOtherDataSource.Factory(plex, others = DefaultHttpDataSource.Factory())),
