@@ -245,12 +245,14 @@ final class LyraSingRemoteClient: SingStreamProvider, @unchecked Sendable {
 /// Top-level iOS Sing router enforcing 51's source priority:
 /// 1. Spotify / Apple Music (commercial DRM) → `.unavailable` (UI hides Sing button)
 /// 2. Connected Lyra server online → `LyraSingRemoteClient` (`/api/v1/sing/{id}/quad.m4a`)
-/// 3. Pure Navidrome or Lyra offline with local audio cache → `SingCoreMLSeparator` (`Lyra-Sing-Lite`)
+/// 3. Plex → `SingCoreMLSeparator`, always: the Lyra server doesn't have the song
+/// 4. Pure Navidrome or Lyra offline with local audio cache → `SingCoreMLSeparator` (`Lyra-Sing-Lite`)
 final class SingCoordinator: @unchecked Sendable {
     enum TrackOrigin: Sendable {
         case commercialDRM
         case navidrome(songId: String, localAudioURL: URL?)
         case lyra(songId: String, localAudioURL: URL?, serverOnline: Bool)
+        case plex(stemId: String, reading: SingReading)
     }
 
     private let remoteProvider: SingStreamProvider?
@@ -275,6 +277,8 @@ final class SingCoordinator: @unchecked Sendable {
             }
         case .navidrome(let songId, let localURL):
             return localProvider.prepare(songId: songId, localAudioURL: localURL, tier: tier)
+        case .plex(let stemId, let reading):
+            return localProvider.prepare(songId: stemId, reading: reading)
         case .lyra(let songId, let localURL, let serverOnline):
             if serverOnline, let remoteProvider {
                 return AsyncStream { continuation in

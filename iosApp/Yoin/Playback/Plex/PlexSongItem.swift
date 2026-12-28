@@ -10,6 +10,8 @@ final class PlexSongItem {
     let song: PlexUrls.Song
     let url: URL
     let pin: PlexSongStreams.Pin
+    /// Read front to back, not played (Sing): an mp3 that breaks off isn't joined to another conversion.
+    private let readsOnce: Bool
     /// Where in the song the player was asked to begin.
     let startSec: Double
     private(set) var state: State = .opening
@@ -29,19 +31,23 @@ final class PlexSongItem {
     private var opened: PlexSongStreams.Opened?
     private let loader: PlexSongLoader
 
-    init?(url: URL, startSec: Double, pin: PlexSongStreams.Pin? = nil, streams: PlexSongStreams) {
+    init?(url: URL, startSec: Double, pin: PlexSongStreams.Pin? = nil, streams: PlexSongStreams, readsOnce: Bool = false) {
         guard let song = PlexUrls.song(of: url) else { return nil }
         self.song = song
         self.url = url
         self.pin = pin ?? streams.pin(song)
         self.startSec = startSec
         self.streams = streams
+        self.readsOnce = readsOnce
         baseSec = startSec
         loader = PlexSongLoader(queue: streams.cache.queue)
         loader.begin = { [weak self] in Task { @MainActor in await self?.open() } }
     }
 
     func makeAsset() -> AVURLAsset { CachedAudio.asset(for: url, servedBy: loader, on: streams.cache.queue) }
+
+    /// Reads the song without a player.
+    func read(_ request: any CacheLoadingRequest & Sendable) { streams.cache.queue.async { [loader] in loader.add(request) } }
 
     /// Another item plays the song from here on: ends its connections at once.
     func close() { streams.cache.queue.async { [loader] in loader.close() } }
@@ -94,7 +100,7 @@ final class PlexSongItem {
         baseSec = opened.startsAtSec
         durationSec = opened.durationSec ?? song.durationMs.map { Double($0) / 1000 }
         onOpened?(self)
-        let (net, queue, expected) = (streams.sessions.net, streams.cache.queue, durationSec.map { $0 - baseSec })
+        let (net, queue, expected) = (streams.sessions.net, streams.cache.queue, readsOnce ? nil : durationSec.map { $0 - baseSec })
         loader.serve {
             PlexMp3Loader(request, net: net, queue: queue, expectedSec: expected,
                           again: { [weak self] error, attempt, sec in
@@ -160,7 +166,8 @@ final class PlexSongItem {
     }
 
     private func mp3Request(after error: PlexError, attempt: Int, atSec: Double) async throws -> URLRequest {
-        try await request(after: error, attempt: attempt, used: nil, atSec: atSec).request
+        if readsOnce { throw error }
+        return try await request(after: error, attempt: attempt, used: nil, atSec: atSec).request
     }
 
     private func openAgain(atSec: Double) async throws -> Way {

@@ -413,7 +413,7 @@ enum SingDSP {
     /// Reads any AVFoundation-readable stereo/mono audio file (`flac`, `mp3`, `m4a`, `wav`) into a single
     /// decoded float32 stereo PCM buffer at its native sample rate (guaranteeing `X` and `V` share the exact
     /// same decoder priming delay — zero 25 ms MP3 offset!).
-    static func decodeFullbandStereo(url: URL) throws -> (left: [Float], right: [Float], sampleRate: Double) {
+    static func decodeFullbandStereo(url: URL, upTo durationSec: Double? = nil) throws -> (left: [Float], right: [Float], sampleRate: Double) {
         let file = try AVAudioFile(forReading: url)
         let sr = file.processingFormat.sampleRate
         let chCount = Int(file.processingFormat.channelCount)
@@ -442,6 +442,10 @@ enum SingDSP {
             } else {
                 right.append(contentsOf: UnsafeBufferPointer(start: ch[0], count: n))
             }
+        }
+        if let durationSec, left.count > Int(durationSec * sr) {
+            left.removeLast(left.count - Int(durationSec * sr))
+            right.removeLast(right.count - left.count)
         }
         return (left, right, sr)
     }

@@ -4,7 +4,7 @@ import Observation
 /// Main-actor observable Sing session mounted on `AppModel.shared.sing`.
 ///
 /// Coordinates:
-/// - Track eligibility (`supportsSing`: Subsonic/local only; hidden on Spotify, Apple Music, podcasts)
+/// - Track eligibility (`supportsSing`: Subsonic, Plex and local; hidden on Spotify, Apple Music, podcasts)
 /// - Cached Lyra `/api/v1/capabilities` probe (5 min TTL) + automatic fallback to on-device `SingCoreMLSeparator`
 /// - Zero-popup preparing state (quiet button spinner while original stereo track keeps playing uninterrupted)
 /// - Pre-buffered handover via `AVAudioOutput.enterSingMode` → ~0.95s ease-out vocal glide synced with capsule expansion
@@ -35,7 +35,7 @@ final class SingSessionController {
     @ObservationIgnored private var activeTrackKey: String?
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
     @ObservationIgnored private var capabilitiesCache: [String: (enabled: Bool, checkedAt: Date)] = [:]
-    @ObservationIgnored private let localSeparator: SingCoreMLSeparator
+    @ObservationIgnored private let localSeparator: SingStreamProvider
     @ObservationIgnored private let urlSession: URLSession
 
     /// Bound by `AppModel` so tests can substitute fake outputs/accounts without touching UIKit.
@@ -50,25 +50,21 @@ final class SingSessionController {
     }
 
     init(
-        localSeparator: SingCoreMLSeparator = SingCoreMLSeparator(),
+        localSeparator: SingStreamProvider = SingCoreMLSeparator(),
         urlSession: URLSession = .shared
     ) {
         self.localSeparator = localSeparator
         self.urlSession = urlSession
     }
 
-    /// True ONLY for self-hosted Subsonic/Lyra or local tracks. Commercial DRM sources (Spotify, Apple Music) return false.
+    /// True ONLY for self-hosted Subsonic/Lyra, Plex or local tracks. Commercial DRM sources (Spotify, Apple Music) return false.
     func supportsSing(_ track: PlayableTrack?) -> Bool {
         guard let track else { return false }
         return Self.supportsProvider(track.provider)
     }
 
     static func supportsProvider(_ provider: String) -> Bool {
-        // Plex: not yet (Sing reads a song through the Subsonic server's own ways to it).
-        if provider == SpotifyMapping.provider || provider == AppleMusicMapping.provider || provider == PlexSource.provider {
-            return false
-        }
-        return true
+        provider != SpotifyMapping.provider && provider != AppleMusicMapping.provider
     }
 
     func toggle(track: PlayableTrack?, openLyrics: Bool = false) {
@@ -170,6 +166,7 @@ final class SingSessionController {
         let trackKey = "\(track.provider):\(track.id)"
         activeTrackKey = trackKey
         phase = .preparing
+        if track.provider == PlexSource.provider { return startPreparingPlex(track, trackKey) }
 
         let localURL = localAudioURLProvider(track)
         let account = serverAccountProvider()
@@ -197,46 +194,78 @@ final class SingSessionController {
 
             for await state in coordinator.prepare(origin: origin) {
                 guard !Task.isCancelled, self.isEnabled, self.activeTrackKey == trackKey else { return }
-                switch state {
-                case .preparing, .downloadingModel:
-                    self.phase = .preparing
-                case .ready(let source):
-                    guard let av = self.avOutputProvider() else {
-                        // Preview / headless test fallback: transition directly to active.
-                        self.phase = .active
-                        return
+                if self.follow(state, trackKey: trackKey, songId: songId) { return }
+            }
+        }
+    }
+
+    /// A Plex song is separated on this device from what the player has (`PlexSingReader`); no Lyra server is asked.
+    private func startPreparingPlex(_ track: PlayableTrack, _ trackKey: String) {
+        guard let av = avOutputProvider() else { return failQuietly() }
+        let url = track.streamURL
+        let reader = PlexSingReader(streams: av.plexStreams) { [weak av] in av?.plexSong(url) }
+        let coordinator = SingCoordinator(remoteProvider: nil, localProvider: localSeparator)
+        prepareTask = Task { @MainActor [weak self] in
+            var next = await reader.awaitDelivery()
+            if next == nil, !Task.isCancelled {
+                PlayTrace.log("Sing: the player hasn't opened the Plex song")
+                self?.failQuietly()
+            }
+            while let delivery = next {
+                next = nil
+                for await state in coordinator.prepare(origin: .plex(stemId: delivery.stemId, reading: { try await reader.read(delivery) })) {
+                    guard let self, !Task.isCancelled, isEnabled, activeTrackKey == trackKey else { return }
+                    // Another song plays, though the screen hasn't said so yet (`onTrackChanged`).
+                    if case .ready = state, !reader.isPlaying { return }
+                    if case .failed = state, let now = reader.delivery, now != delivery {
+                        // The player has turned to the server's mp3 meanwhile: so does Sing.
+                        next = now
+                        break
                     }
-                    // Keep phase == .preparing (button quietly spinning) until pre-buffer handover completes!
-                    av.enterSingMode(
-                        source: source,
-                        sliderPosition: self.sliderPosition,
-                        onHandoverReady: { [weak self] in
-                            guard let self, self.isEnabled, self.activeTrackKey == trackKey else { return }
-                            self.phase = .active
-                        },
-                        onFailure: { [weak self] in
-                            guard let self, self.activeTrackKey == trackKey else { return }
-                            self.failQuietly()
-                        }
-                    )
-                    return
-                case .unavailable:
-                    PlayTrace.log("Sing unavailable for \(songId)")
-                    self.failQuietly()
-                    return
-                case .needsModelDownload:
-                    PlayTrace.log("Sing needs model download for \(songId)")
-                    self.failQuietly()
-                    return
-                case .failed(let reason):
-                    PlayTrace.log("Sing failed for \(songId): \(String(describing: reason))")
-                    self.failQuietly()
-                    return
-                case .idle:
-                    break
+                    if follow(state, trackKey: trackKey, songId: "a Plex song") { return }
                 }
             }
         }
+    }
+
+    /// True once [state] is the last there is to do.
+    private func follow(_ state: SingState, trackKey: String, songId: String) -> Bool {
+        switch state {
+        case .preparing, .downloadingModel:
+            phase = .preparing
+            return false
+        case .idle:
+            return false
+        case .ready(let source):
+            guard let av = avOutputProvider() else {
+                // Preview / headless test fallback: transition directly to active.
+                phase = .active
+                return true
+            }
+            // Keep phase == .preparing (button quietly spinning) until pre-buffer handover completes!
+            av.enterSingMode(
+                source: source,
+                sliderPosition: sliderPosition,
+                onHandoverReady: { [weak self] in
+                    guard let self, self.isEnabled, self.activeTrackKey == trackKey else { return }
+                    self.phase = .active
+                },
+                onFailure: { [weak self] in
+                    guard let self, self.activeTrackKey == trackKey else { return }
+                    self.failQuietly()
+                }
+            )
+        case .unavailable:
+            PlayTrace.log("Sing unavailable for \(songId)")
+            failQuietly()
+        case .needsModelDownload:
+            PlayTrace.log("Sing needs model download for \(songId)")
+            failQuietly()
+        case .failed(let reason):
+            PlayTrace.log("Sing failed for \(songId): \(String(describing: reason))")
+            failQuietly()
+        }
+        return true
     }
 
     private func failQuietly() {

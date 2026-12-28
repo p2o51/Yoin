@@ -215,6 +215,19 @@ final class SingTests: XCTestCase {
         }
     }
 
+    func test_should_writeTheQuadFile_when_theSongsSampleRateIsLow() async throws {
+        for sr in [8_000.0, 11_025, 16_000, 22_050, 32_000, 44_100, 48_000] {
+            let out = SingDSP.outputSampleRate(for: sr)
+            let tone = (0..<Int(out * 2)).map { Float(0.2 * sin(2.0 * Double.pi * 440.0 * Double($0) / out)) }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("sing-rate-\(UUID().uuidString).m4a")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try await SingQuadM4AWriter.write(instL: tone, instR: tone, vocL: tone, vocR: tone, sampleRate: out, to: url)
+            let quad = try AVAudioFile(forReading: url)
+            XCTAssertEqual(quad.processingFormat.channelCount, 4, "\(sr)")
+            XCTAssertEqual(Double(quad.length) / quad.processingFormat.sampleRate, 2, accuracy: 0.05, "\(sr)")
+        }
+    }
+
     // MARK: - 5. Source routing priority & Lyra auth URLs
 
     func test_should_enforceSourceRoutingPriority_and_fallbackOfflineToLocal() async {

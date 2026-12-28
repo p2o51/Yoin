@@ -376,6 +376,9 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
         "local|\(SingModelAsset.version)|\(stemPipelineVersion)|\(songId)"
     }
 
+    /// A Plex song's id names its server: not in the log.
+    private static func loggable(_ songId: String) -> String { songId.hasPrefix("plex://") ? "a Plex song" : songId }
+
     /// Per-song timing telemetry captured during `separateToQuadM4A` (useful for on-device ANE profiling).
     struct SeparationMetrics: Sendable {
         let modelSource: String
@@ -408,7 +411,16 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
         AsyncStream { continuation in
             // Run DSP + CoreML separation at `.utility` off the main actor so SwiftUI stays locked at 120 Hz.
             let task = Task.detached(priority: .utility) {
-                await self.run(songId: songId, localAudioURL: localAudioURL, continuation: continuation)
+                await self.run(songId: songId, localAudioURL: localAudioURL, reading: nil, continuation: continuation)
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func prepare(songId: String, reading: @escaping SingReading) -> AsyncStream<SingState> {
+        AsyncStream { continuation in
+            let task = Task.detached(priority: .utility) {
+                await self.run(songId: songId, localAudioURL: nil, reading: reading, continuation: continuation)
             }
             continuation.onTermination = { _ in task.cancel() }
         }
@@ -417,16 +429,18 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
     private func run(
         songId: String,
         localAudioURL: URL?,
+        reading: SingReading?,
         continuation: AsyncStream<SingState>.Continuation
     ) async {
         defer { continuation.finish() }
         let cacheKey = Self.cacheKey(for: songId)
+        let songId = Self.loggable(songId)
         if let cached = await stemCache.hit(forKey: cacheKey) {
             Self.logger.info("Stem cache hit for \(songId, privacy: .public)")
             continuation.yield(.ready(source: .localFile(cached)))
             return
         }
-        guard let audioURL = localAudioURL else {
+        guard localAudioURL != nil || reading != nil else {
             continuation.yield(.failed(.separationFailed("Audio source URL unavailable")))
             return
         }
@@ -439,9 +453,23 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
         // `AudioCache` via an extension-tagged hard-link when available; otherwise fetch to a temp file.
         let decodeInputURL: URL
         var tempDownloadedAudio: URL?
-        if audioURL.isFileURL {
+        var durationSec: Double?
+        if let reading {
+            continuation.yield(.preparing(stage: .warming, etaSeconds: nil))
+            do {
+                let sound = try await reading()
+                decodeInputURL = sound.url
+                tempDownloadedAudio = sound.url
+                durationSec = sound.durationSec
+            } catch is CancellationError {
+                return
+            } catch {
+                continuation.yield(.failed(.separationFailed("The song couldn't be read: \(error.localizedDescription)")))
+                return
+            }
+        } else if let audioURL = localAudioURL, audioURL.isFileURL {
             decodeInputURL = audioURL
-        } else if let cached = AudioCache.shared.completeCachedFile(for: audioURL),
+        } else if let audioURL = localAudioURL, let cached = AudioCache.shared.completeCachedFile(for: audioURL),
                   let linked = try? Self.stageCachedAudioFile(cached.url, contentType: cached.contentType, originURL: audioURL) {
             Self.logger.info("Reusing complete AudioCache stream for \(songId, privacy: .public)")
             decodeInputURL = linked
@@ -449,7 +477,7 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
         } else {
             continuation.yield(.preparing(stage: .warming, etaSeconds: nil))
             do {
-                let fetched = try await fetchRemoteAudioToTempFile(from: audioURL)
+                let fetched = try await fetchRemoteAudioToTempFile(from: localAudioURL!)
                 decodeInputURL = fetched
                 tempDownloadedAudio = fetched
             } catch is CancellationError {
@@ -492,6 +520,7 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
         do {
             let (outputURL, _) = try await separateToQuadM4A(
                 inputURL: decodeInputURL,
+                durationSec: durationSec,
                 modelLease: lease,
                 modelAcquireMs: acquireMs,
                 cacheKey: cacheKey,
@@ -517,7 +546,7 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
         let message: String
     }
 
-    private static func stageCachedAudioFile(_ cachedBinURL: URL, contentType: String?, originURL: URL) throws -> URL {
+    static func stageCachedAudioFile(_ cachedBinURL: URL, contentType: String?, originURL: URL) throws -> URL {
         let ext = inferAudioExtension(contentType: contentType, url: originURL)
         let staged = FileManager.default.temporaryDirectory
             .appendingPathComponent("sing-cached-\(UUID().uuidString).\(ext)")
@@ -674,6 +703,7 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
     /// CoreML inference completes — before AAC encoding begins (Race-to-Idle).
     func separateToQuadM4A(
         inputURL: URL,
+        durationSec: Double? = nil,
         modelLease: SingModelLease,
         modelAcquireMs: Double = 0,
         cacheKey: String,
@@ -684,7 +714,7 @@ final class SingCoreMLSeparator: SingStreamProvider, @unchecked Sendable {
 
         try Task.checkCancellation()
         let decodeStart = CFAbsoluteTimeGetCurrent()
-        let (mixL, mixR, sr) = try SingDSP.decodeFullbandStereo(url: inputURL)
+        let (mixL, mixR, sr) = try SingDSP.decodeFullbandStereo(url: inputURL, upTo: durationSec)
         try Task.checkCancellation()
 
         let (mix22L, mix22R) = try SingDSP.resampleStereo(left: mixL, right: mixR, from: sr, to: SingDSP.coreSampleRate)

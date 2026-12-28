@@ -128,8 +128,12 @@ final class AudioCache: @unchecked Sendable {
     /// so on-device readers (such as Sing separation) can hard-link with a matching extension
     /// instead of re-downloading the full track over the network.
     func completeCachedFile(for url: URL) -> (url: URL, contentType: String?)? {
-        guard let key = SubsonicCacheKey.of(url) else { return nil }
-        return queue.sync {
+        SubsonicCacheKey.of(url).flatMap(completeFile)
+    }
+
+    /// main: the same for a stream kept under [key].
+    func completeFile(_ key: String) -> (url: URL, contentType: String?)? {
+        queue.sync {
             loadIfNeeded()
             guard let e = entries[key], e.complete else { return nil }
             let file = dataURL(key)
@@ -160,7 +164,7 @@ final class AudioCache: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(queue))
         loadIfNeeded()
         var e = entries[key] ?? Entry(key: key)
-        if !e.servable, e.ranges.total > 0 { reset(&e) }
+        if !e.servable, e.ranges.total > 0, leases[key] == nil { reset(&e) }
         e.lastAccess = clock().timeIntervalSince1970
         entries[key] = e
         leases[key, default: 0] += 1
