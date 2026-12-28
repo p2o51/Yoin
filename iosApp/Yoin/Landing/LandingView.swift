@@ -20,6 +20,9 @@ struct LandingView: View {
     @State private var flow: LandingFlow
     /// The step whose line the bubble shows: it swaps mid-transition.
     @State private var bubbleStep: LandingStep = .hello
+    /// The Plex step's sign-in, and the question of it the bubble shows.
+    @State private var plexSignIn: PlexSignIn?
+    @State private var bubbleAsks: PlexSignIn.Question?
     @State private var bubbleScale: CGFloat
     @State private var forward = true
     @State private var sceneHeights: [LandingStep: CGFloat] = [:]
@@ -114,6 +117,7 @@ struct LandingView: View {
         .onChange(of: model.profiles.profiles.map(\.id)) { _, ids in profilesChanged(ids) }
         .onChange(of: spotoolfy.state) { commitSpotoolfyIfReady() }
         .onChange(of: spotoolfy.refusals) { refuse() }
+        .onChange(of: plexSignIn?.asking) { if flow.step == .plex { swapBubble(to: .plex) } }
         .onChange(of: flow.step) { _, step in
             // Leaving the step with the recap open (a back swipe): it closes.
             if step != .spotoolfy { spotoolfy.recapShown = false }
@@ -264,7 +268,7 @@ struct LandingView: View {
                                  scheme: scheme, reactions: reactions, connectRequests: connectRequests)
         case .plex:
             LandingPlexScene(connected: flow.connected.contains(.plex), scheme: scheme, reactions: reactions,
-                             connectRequests: connectRequests)
+                             signIn: $plexSignIn, connectRequests: connectRequests)
         case .spotify:
             LandingSpotifyScene(connected: flow.connected.contains(.spotify), scheme: scheme, reactions: reactions,
                                 importedLine: spotoolfy.writtenLine)
@@ -284,7 +288,7 @@ struct LandingView: View {
     private func bubble(_ f: LandingFrame, mascot p: Pose, winTop: CGFloat) -> some View {
         // Two columns: the bubble always hangs under Yoin.
         let tailUp = bubbleStep == .hello || f.wide
-        let line = landingBubble(bubbleStep, noAccounts: accounts.isEmpty)
+        let line = landingBubble(bubbleStep, noAccounts: accounts.isEmpty, plexAsks: bubbleAsks)
         let maxWidth = f.wide && bubbleStep != .hello ? min(360, f.width * 0.40)
             : tailUp ? min(f.wide ? 420 : 340, f.width - 48) : f.colW - p.size - 6
         let bw = bubbleSize.width, bh = bubbleSize.height
@@ -324,6 +328,7 @@ struct LandingView: View {
             guard !Task.isCancelled else { return }
             withAnimation(Yoin.spatial) {
                 bubbleStep = step
+                bubbleAsks = plexSignIn?.asking
                 bubbleScale = 1
             }
         }

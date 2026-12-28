@@ -71,7 +71,27 @@ final class PlexSignIn {
     nonisolated static let returnPage = "https://yoin.gojyuplus.com/plex"
     nonisolated static let callback = "yoin://auth/plex/callback"
 
-    private(set) var state: State = .idle
+    private(set) var state: State = .idle {
+        didSet { asking = Question.next(asking, state: state) }
+    }
+
+    /// The choice the user is being asked to make, for text beside the lists.
+    private(set) var asking: Question?
+
+    enum Question: Equatable {
+        case server, library
+
+        /// The question once the sign-in is at [state]. It stays while the answer is looked up, so text that follows it
+        /// doesn't flick back between the two questions.
+        static func next(_ current: Question?, state: State) -> Question? {
+            switch state {
+            case .pickServer: .server
+            case .pickLibrary: .library
+            case .opening, .inBrowser, .connecting: current
+            case .idle, .failed, .done: nil
+            }
+        }
+    }
 
     /// A step that shows its own list, not the sign-in button.
     var isPicking: Bool {

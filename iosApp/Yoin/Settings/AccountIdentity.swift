@@ -111,28 +111,34 @@ struct AvatarShape: Shape {
 /// in front and small, bottom-trailing, the PERSON (the first letter of the
 /// name), ring-cut from the shape by [ring]. Decorative for accessibility:
 /// the name and service are text beside it.
+///
+/// [onService]: it sits on the service's own container (the account in use). In dark that container is as
+/// light as the accent, so the shape takes the container's ink instead and still stands out.
 struct AccountAvatar: View {
     var profile: Profile
     var shape: Int
     var ring: Color
     var size: CGFloat = 48
+    var onService = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let tone = profile.service.tone(dark: colorScheme == .dark)
+        let swapped = onService && colorScheme == .dark
+        let fill = swapped ? tone.onContainer : tone.accent
         let monogram = AccountIdentity.monogram(profile.title, service: profile.service.name)
         let badge = max(size * 0.46, 18)
         let ringWidth = min(max(size / 24, 1.5), 3)
         ZStack(alignment: .bottomTrailing) {
             YoinIcon(profile.service.glyph, size: size * 0.54)
-                .foregroundStyle(tone.onAccent)
+                .foregroundStyle(swapped ? tone.container : tone.onAccent)
                 .offset(x: monogram.isEmpty ? 0 : -size * 0.07, y: monogram.isEmpty ? 0 : -size * 0.07)
                 .frame(width: size, height: size)
-                .background(tone.accent, in: AvatarShape(index: shape))
+                .background(fill, in: AvatarShape(index: shape))
                 // A Spotify account's own picture fills its shape (Android photoUrl); the letter stays off.
                 .overlay {
                     if let photo = profile.spotifyAvatar.flatMap(URL.init(string:)) {
-                        RemoteCover(ref: CoverRef(url: photo), placeholder: tone.accent)
+                        RemoteCover(ref: CoverRef(url: photo), placeholder: fill)
                             .clipShape(AvatarShape(index: shape))
                             .transition(.opacity)
                     }

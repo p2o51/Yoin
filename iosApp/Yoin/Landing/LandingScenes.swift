@@ -502,10 +502,11 @@ struct LandingPlexScene: View {
     var connected: Bool
     var scheme: CoverScheme
     var reactions: LandingReactions
+    /// Held by the landing: its bubble follows what the sign-in asks.
+    @Binding var signIn: PlexSignIn?
     /// Bumped by the DEBUG script driver (LandingView `-landingAuto`): Sign in, as if tapped.
     var connectRequests = 0
     @Environment(AppModel.self) private var model
-    @State private var signIn: PlexSignIn?
     @State private var shakes = 0
 
     private var state: PlexSignIn.State { signIn?.state ?? .idle }
@@ -523,17 +524,28 @@ struct LandingPlexScene: View {
             }
         }
         .animation(Yoin.spatial, value: state)
-        .onChange(of: state) { _, now in
+        // Only the end, not each state: a change that comes several times in one frame is dropped by SwiftUI.
+        .onChange(of: ended) { _, now in
             switch now {
             case .failed:
                 shakes += 1
                 reactions.refused()
             case .done: reactions.connected(.plex)
-            default: break
+            case nil: break
             }
         }
         .onChange(of: connectRequests) { connect() }
         .onDisappear { if state != .done { signIn?.cancel() } }
+    }
+
+    private enum End { case failed, done }
+
+    private var ended: End? {
+        switch state {
+        case .failed: .failed
+        case .done: .done
+        default: nil
+        }
     }
 
     private var problem: String? {

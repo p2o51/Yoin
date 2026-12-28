@@ -24822,7 +24822,7 @@
         }
       }
     },
-    "Not on the Plex server any more": {
+    "No longer on this Plex server": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -24837,7 +24837,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plex 服务器出了问题"
+            "value": "Plex 服务器返回了错误"
           }
         }
       }
@@ -25038,6 +25038,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Plex 和 Plex Media Server 是 Plex, Inc. 的商标。"
+          }
+        }
+      }
+    },
+    "Which server is your music on?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的音乐在哪台服务器上？"
+          }
+        }
+      }
+    },
+    "Which library should I play from?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要播放哪个资料库？"
           }
         }
       }

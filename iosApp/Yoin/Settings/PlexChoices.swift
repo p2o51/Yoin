@@ -5,6 +5,7 @@ import SwiftUI
 struct PlexChoices: View {
     var signIn: PlexSignIn
     var scheme: CoverScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         switch signIn.state {
@@ -80,7 +81,9 @@ struct PlexChoices: View {
 
     /// Out of the sign-in, and back to the servers when there are more.
     private func buttons(other: Bool) -> some View {
-        HStack(spacing: 12) {
+        // One above the other when the text is too large for two in a row.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             button(String(localized: "Cancel"), signIn.cancel)
             if other { button(String(localized: "Other servers"), signIn.otherServers) }
         }
@@ -90,7 +93,10 @@ struct PlexChoices: View {
         Button(action: action) {
             Text(title)
                 .yoinRole(Tokens.type.labelLarge)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .foregroundStyle(scheme.onSecondaryContainer)
+                .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(scheme.secondaryContainer, in: .capsule)
                 .contentShape(.capsule)
