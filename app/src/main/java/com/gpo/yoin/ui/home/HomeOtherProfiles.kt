@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.data.profile.AccountCovers
+import com.gpo.yoin.data.profile.accountCovers
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.Context
@@ -29,11 +31,8 @@ import com.gpo.yoin.data.local.ActivityEventDao
 import com.gpo.yoin.data.local.OtherProfilePlayAggregate
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.profile.ProfileCredentials
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
-import com.gpo.yoin.data.remote.ServerCredentials
-import com.gpo.yoin.data.remote.SubsonicApiFactory
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.spotify.SpotifyElsewhere
@@ -179,13 +178,13 @@ class OtherProfilesViewModel internal constructor(
                     ),
                     profileCards,
                 ) { rows, cards ->
-                    // Each Subsonic account's server, read once per pass, for its cover ids.
-                    val servers = rows
-                        .filter { it.provider == MediaId.PROVIDER_SUBSONIC }
+                    // Each account's way to its own cover ids, read once per pass.
+                    val covers = rows
+                        .filter { it.provider == MediaId.PROVIDER_SUBSONIC || it.provider == MediaId.PROVIDER_PLEX }
                         .map { it.profileId }
                         .distinct()
-                        .associateWith { subsonicCredentials(it) }
-                    buildOtherProfileItems(rows, cards) { profileId, key -> resolveCover(key, servers[profileId]) }
+                        .associateWith { profiles.accountCovers(it) }
+                    buildOtherProfileItems(rows, cards) { profileId, key -> resolveCover(key, covers[profileId]) }
                 }
             }
         }
@@ -233,21 +232,14 @@ class OtherProfilesViewModel internal constructor(
         noticeStore.seen = true
     }
 
-    // A URL key is the cover itself; anything else is a Subsonic cover id,
-    // resolved with that account's own server.
-    private fun resolveCover(key: String, server: ServerCredentials?): String? =
+    // A URL key is the cover itself; anything else is the id of a cover on
+    // that account's own server.
+    private fun resolveCover(key: String, covers: AccountCovers?): String? =
         when (val ref = CoverRef.fromStorageKey(key)) {
             is CoverRef.Url -> ref.url
-            is CoverRef.SourceRelative ->
-                server?.let { SubsonicApiFactory.buildCoverArtUrl(it, ref.coverArtId, OtherProfilesCoverSize) }
+            is CoverRef.SourceRelative -> covers?.urlOf(ref.coverArtId, OtherProfilesCoverSize)
             null -> null
         }
-
-    private suspend fun subsonicCredentials(profileId: String): ServerCredentials? {
-        val profile = profiles.profiles.first().firstOrNull { it.id == profileId } ?: return null
-        val credentials = profiles.decodeCredentials(profile) as? ProfileCredentials.Subsonic ?: return null
-        return ServerCredentials(credentials.serverUrl, credentials.username, credentials.password)
-    }
 
     /**
      * Play [item], its account now in use (Home's switcher landed on it). The

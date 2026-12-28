@@ -173,7 +173,7 @@ class SingPlaybackSwitcher(
         val binding = if (bound != null && bound.requestKey == request.key && bound.track === source.track) {
             bound
         } else {
-            SingLiveBinding(source.track, request.key, currentPeriodUid()).also { mixControl.liveBinding = it }
+            SingLiveBinding(source.track, request.key, currentPeriodUid(), source.reencoded).also { mixControl.liveBinding = it }
         }
         if (binding.engaged) {
             // Back on before the old binding went: no new cut-in to wait for.

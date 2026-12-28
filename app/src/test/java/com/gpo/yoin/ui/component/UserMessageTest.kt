@@ -4,6 +4,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.repository.SubsonicException
+import com.gpo.yoin.shared.data.plex.PlexErrorKind
+import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.ui.common.UiText
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -48,6 +50,17 @@ class UserMessageTest {
         assertEquals(
             "Can't reach the server. Check your connection.",
             IOException("reset").toUserMessage("fallback")
+        )
+    }
+
+    @Test fun should_askToReconnect_when_plexEndedTheSignIn() {
+        assertEquals(
+            UiText.Res(R.string.cmp_error_plex_reconnect),
+            PlexException(PlexErrorKind.UNAUTHORIZED, "over", httpStatus = 401).toUserMessageText(),
+        )
+        assertEquals(
+            UiText.Res(R.string.cmp_error_unreachable_connect),
+            PlexException(PlexErrorKind.UNREACHABLE, "away").toUserMessageText(),
         )
     }
 }

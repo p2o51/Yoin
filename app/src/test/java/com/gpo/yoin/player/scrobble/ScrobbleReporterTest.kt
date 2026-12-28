@@ -27,6 +27,7 @@ class ScrobbleReporterTest {
     }
 
     private class FakeTarget(override val profileId: String, var reports: Boolean = false) : ScrobbleTarget {
+        override var playsPerSubmit = PendingScrobbles.BATCH_SIZE
         var offline = false
         val rejected = mutableSetOf<String>()
         val nowPlaying = mutableListOf<String>()
@@ -147,5 +148,22 @@ class ScrobbleReporterTest {
             listOf(PlaybackReportState.STARTING, PlaybackReportState.PLAYING, PlaybackReportState.PAUSED),
             fake.reported.map { it.second },
         )
+    }
+
+    @Test
+    fun `plays go out one by one where the service takes one a call`() {
+        fake.offline = true
+        reporter.onState(play("s1"))
+        scope.advanceTimeBy(100_001L)
+        reporter.onState(play("s2"))
+        scope.advanceTimeBy(100_001L)
+        scope.runCurrent()
+
+        fake.offline = false
+        fake.playsPerSubmit = 1
+        reporter.flush()
+        scope.runCurrent()
+        assertEquals(listOf(listOf("s1"), listOf("s2")), fake.submitted.map { batch -> batch.map { it.songId } })
+        assertTrue(store.saved.isEmpty())
     }
 }

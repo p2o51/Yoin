@@ -377,4 +377,26 @@ class AccountBinderTest {
         payload = "{}",
         payloadHash = "h",
     )
+
+    @Test
+    fun should_bindEachPlexAccountToItsOwnScope_when_theyShareAServer() = runTest {
+        fun plex(user: String) = ProfileCredentials.Plex(
+            accountToken = "a",
+            userId = user,
+            userName = user,
+            server = ProfileCredentials.Plex.Server("server", "Attic", true, "t", emptyList()),
+            libraryId = "3",
+            libraryTitle = "Music",
+        )
+        listOf("p1" to "mira", "p2" to "jun").forEachIndexed { i, (id, user) ->
+            profiles += Profile(id, "plex", user, "store:v1", createdAt = i.toLong())
+            credentials[id] = plex(user)
+        }
+
+        val snapshot = binder.refresh(emptyList())
+
+        val scopes = listOf("mira", "jun").map { AccountFingerprints.deterministicId(AccountFingerprints.plex("server", it)!!) }
+        assertEquals(scopes, snapshot.active.map { it.syncProfileId })
+        assertEquals(2, scopes.distinct().size)
+    }
 }

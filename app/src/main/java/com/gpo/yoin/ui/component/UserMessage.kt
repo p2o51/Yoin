@@ -7,6 +7,8 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.repository.SubsonicException
 import com.gpo.yoin.data.source.spotify.SpotifyAuthException
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
+import com.gpo.yoin.shared.data.plex.PlexErrorKind
+import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.ui.common.UiText
 import java.io.IOException
 import java.net.ConnectException
@@ -70,6 +72,25 @@ private fun Throwable.appLine(): AppLine? = when (this) {
         "Secure connection failed. Check the server address.", // i18n-allow: callers omit Resources
     )
     is SubsonicException -> null
+    is PlexException -> when (kind) {
+        PlexErrorKind.UNAUTHORIZED -> AppLine(
+            R.string.cmp_error_plex_reconnect,
+            "Plex access expired. Reconnect in Settings.", // i18n-allow: callers omit Resources
+        )
+        PlexErrorKind.NETWORK, PlexErrorKind.UNREACHABLE -> AppLine(
+            R.string.cmp_error_unreachable_connect,
+            "Can't reach the server. Check your connection.", // i18n-allow: callers omit Resources
+        )
+        PlexErrorKind.TIMEOUT, PlexErrorKind.MAINTENANCE -> AppLine(
+            R.string.cmp_error_timeout,
+            "The server is taking too long. Try again.", // i18n-allow: callers omit Resources
+        )
+        PlexErrorKind.NO_SECURE_CONNECTION, PlexErrorKind.INSECURE_ADDRESS -> AppLine(
+            R.string.cmp_error_plex_insecure,
+            "The Plex server has no secure address yet. Try again later.", // i18n-allow: callers omit Resources
+        )
+        else -> null
+    }
     is SpotifyRateLimitException -> AppLine(
         R.string.cmp_error_spotify_busy,
         "Spotify is busy right now. Try again in a moment.", // i18n-allow: callers omit Resources

@@ -6,6 +6,7 @@
     <string name="landing_pick_title">What do you listen with?</string>
     <string name="landing_about_title">Here\'s my part, and what stays with your service.</string>
     <string name="landing_subsonic_title">Where\'s your server?</string>
+    <string name="landing_plex_title">Plex signs you in on its own page.</string>
     <string name="landing_spotify_title">Spotify wants an app ID from you.</string>
     <string name="landing_spotify_body">I\'ll walk you through it.</string>
     <string name="landing_apple_title">Apple Music needs a developer token.</string>
@@ -23,6 +24,7 @@
     <string name="landing_back">Back</string>
 
     <string name="landing_pick_subsonic">Navidrome, Gonic and other servers</string>
+    <string name="landing_pick_plex">Your Plex Media Server</string>
     <string name="landing_pick_spotify">Premium account</string>
     <string name="landing_pick_apple">Subscription</string>
 
@@ -36,6 +38,7 @@
     <string name="landing_dont_sell">Sell music or subscriptions</string>
     <string name="landing_dont_host">Host or upload your files</string>
     <string name="landing_need_subsonic">A Subsonic-compatible server</string>
+    <string name="landing_need_plex">A Plex account and a server</string>
     <string name="landing_need_spotify">Spotify Premium and the Spotify app</string>
     <string name="landing_need_apple">An Apple Music subscription</string>
     <string name="landing_need_none">One of the services above</string>
