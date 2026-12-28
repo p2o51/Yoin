@@ -47,6 +47,8 @@ enum DetailCacheDTO {
         /// cached before them (the album header then links the album's own artist id alone).
         var artistId: String? = nil
         var credits: [Credit]? = nil
+        /// The file's size (Track.sizeBytes, Plex); absent for the others.
+        var sizeBytes: Int64? = nil
     }
 
     /// An [ArtistCredit] on disk: the name and its page's raw id, if any (Android ArtistCreditDto).
@@ -155,6 +157,15 @@ enum DetailCacheDTO {
     }
 }
 
+/// The id a server knows a cover by, out of the address made from it: what is stored, since an address may carry a
+/// credential or name the server as it was reached that day.
+enum ServerCover {
+    static func id(in url: URL) -> String? {
+        if PlexUrls.owner(of: url) != nil { return PlexUrls.picture(of: url)?.path }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
+    }
+}
+
 /// UI models ⇄ [DetailCacheDTO] for one source: how a cover is kept and
 /// how its palette comes back.
 struct DetailCacheCodec {
@@ -162,14 +173,11 @@ struct DetailCacheCodec {
     var palette: (_ cover: String?, _ seed: String) -> CoverPalette
     var coverKey: (CoverPalette) -> String?
 
-    /// Subsonic: the cover id, signed again by today's client.
+    /// Subsonic and Plex: the cover's id on the server, made an address again by today's account.
     static func subsonic(_ mapping: SubsonicMapping) -> DetailCacheCodec {
         DetailCacheCodec(
             palette: { cover, _ in mapping.palette(coverId: cover) },
-            coverKey: { p in
-                p.cover.flatMap { URLComponents(url: $0.url, resolvingAgainstBaseURL: false)?.queryItems?
-                    .first { $0.name == "id" }?.value }
-            })
+            coverKey: { p in p.cover.flatMap { ServerCover.id(in: $0.url) } })
     }
 
     /// Apple Music: the artwork URL as it is.
@@ -186,7 +194,8 @@ struct DetailCacheCodec {
               albumGainDb: t.audio?.albumGainDb, trackPeak: t.audio?.trackPeak, albumPeak: t.audio?.albumPeak,
               samplingRate: t.audio?.samplingRate, bitDepth: t.audio?.bitDepth, channelCount: t.audio?.channelCount,
               notStreamed: t.notStreamed ? true : nil, contentRating: t.contentRating?.rawValue,
-              artistId: t.artistId, credits: t.credits.isEmpty ? nil : t.credits.map { .init(name: $0.name, id: $0.id) })
+              artistId: t.artistId, credits: t.credits.isEmpty ? nil : t.credits.map { .init(name: $0.name, id: $0.id) },
+              sizeBytes: t.sizeBytes)
     }
 
     func dto(_ a: Album) -> DetailCacheDTO.Album {
@@ -239,7 +248,8 @@ struct DetailCacheCodec {
               playCount: t.playCount, disc: t.disc, bitRateKbps: t.bitRateKbps,
               credits: (t.credits ?? []).map { ArtistCredit(name: $0.name, id: $0.id) }, suffix: t.suffix,
               audio: Self.audio(t), notStreamed: t.notStreamed == true,
-              contentRating: t.contentRating.flatMap(ExplicitRating.init(rawValue:)), artistId: t.artistId)
+              contentRating: t.contentRating.flatMap(ExplicitRating.init(rawValue:)), artistId: t.artistId,
+              sizeBytes: t.sizeBytes)
     }
 
     static func audio(_ t: DetailCacheDTO.Track) -> TrackAudio? {

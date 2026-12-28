@@ -261,7 +261,8 @@ enum KeychainItem {
 /// written under ("baseUrl|username", the same scope as the play history) and is shown and edited only
 /// while that account is in use (Codex C03). Cloud sync reads another account's rows through `reading`.
 /// Apple Music has one account per device: no scope. Each Spotify account's rows carry its Spotify user
-/// ("spotify|<user id>", Codex N07), so two Spotify accounts never see each other's notes or ratings.
+/// ("spotify|<user id>", Codex N07), so two Spotify accounts never see each other's notes or ratings; a Plex account's
+/// its server and user ("plex|<server id>|<user id>").
 @MainActor
 @Observable
 final class AccountScope {
@@ -288,6 +289,7 @@ final class AccountScope {
     func scope(for provider: String) -> String? {
         if provider == Self.subsonicProvider { return pinned ?? subsonic }
         if provider == Self.spotifyProvider { return pinnedSpotify ?? spotify }
+        if provider == PlexSource.provider { return pinnedPlex ?? plex }
         return nil
     }
 
@@ -296,21 +298,29 @@ final class AccountScope {
         didSet { if spotify != oldValue { NowPlayingData.shared.accountChanged() } }
     }
 
+    /// The Plex account in use's scope; nil without one.
+    var plex: String? {
+        didSet { if plex != oldValue { NowPlayingData.shared.accountChanged() } }
+    }
+
     nonisolated static let spotifyProvider = "spotify"
     nonisolated static func spotifyScope(userId: String) -> String { "spotify|\(userId)" }
 
-    /// Set only inside `reading`: the Subsonic / Spotify account the stores read and write for the moment.
+    /// Set only inside `reading`: the Subsonic / Spotify / Plex account the stores read and write for the moment.
     @ObservationIgnored private var pinned: String?
     @ObservationIgnored private var pinnedSpotify: String?
+    @ObservationIgnored private var pinnedPlex: String?
 
-    /// Runs [body] (synchronously, on the main actor) as if [subsonicScope] / [spotifyScope] were the
+    /// Runs [body] (synchronously, on the main actor) as if [subsonicScope] / [spotifyScope] / [plexScope] were the
     /// account in use, without switching: cloud sync reads and writes each account's rows, not just the one
     /// in use (Codex N08). Nothing observes the change (no downloads, no legacy adoption).
-    func reading<T>(asSubsonic subsonicScope: String?, asSpotify spotifyScope: String? = nil, _ body: () -> T) -> T {
-        let before = (pinned, pinnedSpotify)
+    func reading<T>(asSubsonic subsonicScope: String?, asSpotify spotifyScope: String? = nil, asPlex plexScope: String? = nil,
+                    _ body: () -> T) -> T {
+        let before = (pinned, pinnedSpotify, pinnedPlex)
         if let subsonicScope { pinned = subsonicScope }
         if let spotifyScope { pinnedSpotify = spotifyScope }
-        defer { (pinned, pinnedSpotify) = before }
+        if let plexScope { pinnedPlex = plexScope }
+        defer { (pinned, pinnedSpotify, pinnedPlex) = before }
         return body()
     }
 

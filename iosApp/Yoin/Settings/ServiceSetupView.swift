@@ -37,6 +37,7 @@ struct ServiceSetupView: View {
     @State private var clientIdOpen = (SpotifyConfig.clientId ?? "").isEmpty
     @State private var showSpotifyGuide = false
     @State private var showNameRegionPicker = false
+    @State private var plexSignIn: PlexSignIn?
     @FocusState private var focus: Field?
 
     private enum TestResult: Equatable { case testing, reachable, failed(String) }
@@ -88,6 +89,7 @@ struct ServiceSetupView: View {
                 case .subsonic: subsonicGroups
                 case .appleMusic: appleGroups
                 case .spotify: spotifyGroups
+                case .plex: plexGroups
                 }
                 if let error {
                     Text(error)
@@ -102,6 +104,7 @@ struct ServiceSetupView: View {
                 }
                 if shown == .appleMusic, adding { appleButton }
                 if shown == .spotify, ServiceSetupRouting.showsSpotifySignIn(adding: adding, hasAccount: editing != nil) { spotifyButton }
+                if shown == .plex, plexSignIn?.isPicking != true { plexButton }
                 if editing != nil { removeGroup }
                 // What belongs to this service only, at the bottom of its page (51's rule).
                 if shown == .subsonic, editing != nil {
@@ -113,6 +116,7 @@ struct ServiceSetupView: View {
             .animation(Yoin.spatial, value: service)
             .animation(Yoin.spatial, value: edited)
             .animation(Yoin.spatial, value: error)
+            .animation(Yoin.spatial, value: plexSignIn?.state)
             .animation(Yoin.effects, value: model.session.state)
             .animation(Yoin.effects, value: apple.authorization)
             .animation(Yoin.effects, value: apple.subscription)
@@ -128,6 +132,7 @@ struct ServiceSetupView: View {
             model.session.recheck()
             apple.refreshAuthorization()
         }
+        .onDisappear { if plexSignIn?.state != .done { plexSignIn?.cancel() } }
         .onChange(of: address) { error = nil; testResult = nil }
         .onChange(of: username) { error = nil; testResult = nil }
         .onChange(of: password) { error = nil; testResult = nil }
@@ -156,6 +161,7 @@ struct ServiceSetupView: View {
         case .subsonic: String(localized: "Navidrome, Airsonic and other servers")
         case .appleMusic: appleAdded ? String(localized: "Added") : String(localized: "Your Apple Music library and catalog")
         case .spotify: String(localized: "Your Spotify library, played in the Spotify app")
+        case .plex: String(localized: "Music from your Plex Media Server")
         }
     }
 
@@ -165,6 +171,7 @@ struct ServiceSetupView: View {
         return Button {
             focus = nil
             error = nil
+            plexSignIn?.cancel()
             service = s
         } label: {
             HStack(spacing: 16) {
@@ -219,6 +226,10 @@ struct ServiceSetupView: View {
                        body: String(localized: "Your saved albums, playlists, Liked Songs and Spotify's catalog")),
              Highlight(icon: "play_filled", title: String(localized: "Playback"), body: String(localized: "Plays through the Spotify app, controlled from Yoin")),
              Highlight(icon: "favorite", title: String(localized: "Liked Songs"), body: String(localized: "The heart saves to your Spotify library"))]
+        case .plex:
+            [Highlight(icon: "equalizer", title: String(localized: "Playback"), body: String(localized: "Stream directly from your server")),
+             Highlight(icon: "star", title: String(localized: "Ratings and play counts"), body: String(localized: "Synced with your server")),
+             Highlight(icon: "playlist", title: String(localized: "Playlists"), body: String(localized: "Browse and play your playlists"))]
         }
     }
 
@@ -227,6 +238,7 @@ struct ServiceSetupView: View {
         case .subsonic: String(localized: "Server address, username, password")
         case .appleMusic: String(localized: "Apple Music subscription")
         case .spotify: String(localized: "Spotify Premium, the Spotify app, and a Client ID from developer.spotify.com")
+        case .plex: String(localized: "A Plex account and a server")
         }
     }
 
@@ -639,6 +651,63 @@ struct ServiceSetupView: View {
             working = false
             if let failure { error = failure } else if adding, profiles.profiles.contains(where: { $0.service == .spotify }) { dismiss() }
         }
+    }
+
+    // MARK: Plex
+
+    private var plexNeedsSignIn: Bool { editing.map(profiles.needsSignIn) ?? false }
+
+    @ViewBuilder private var plexGroups: some View {
+        if let plexSignIn, plexSignIn.isPicking {
+            PlexChoices(signIn: plexSignIn, scheme: app)
+        } else if let p = editing, let plex = p.plex {
+            group(String(localized: "Connection")) {
+                [AnyView(infoRow(String(localized: "Status"), plexNeedsSignIn ? String(localized: "Sign in again") : String(localized: "Connected"),
+                                 ink: plexNeedsSignIn ? app.error : app.primary)),
+                 AnyView(infoRow(String(localized: "Server"), plex.serverName)),
+                 AnyView(infoRow(String(localized: "Music library"), plex.libraryTitle))]
+            }
+        }
+        if case .failed(let problem)? = plexSignIn?.state {
+            Text(problem.text)
+                .yoinRole(Tokens.type.bodyMedium)
+                .foregroundStyle(app.error)
+                .padding(.horizontal, 8)
+                .transition(.opacity)
+        }
+    }
+
+    private var plexButton: some View {
+        let busy = plexSignIn?.isBusy == true
+        let label = PlexSignInTexts.busy(plexSignIn?.state ?? .idle)
+            ?? (adding ? String(localized: "Sign in to Plex") : String(localized: "Sign in again"))
+        return Button(action: connectPlex) {
+            Text(label)
+                .yoinRole(Tokens.type.titleMedium)
+                .foregroundStyle(busy ? app.onSurface.opacity(0.38) : app.onPrimary)
+                .contentTransition(.opacity)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(busy ? app.onSurface.opacity(0.12) : app.primary, in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(PressScale())
+        .disabled(busy)
+        .animation(Yoin.effects, value: busy)
+        .onChange(of: plexSignIn?.state) { _, now in if now == .done, adding { dismiss() } }
+    }
+
+    private func connectPlex() {
+        focus = nil
+        error = nil
+        if adding, !profiles.store.canAdd {
+            error = String(localized: "Up to \(ProfileStore.maxProfiles) accounts")
+            return
+        }
+        let flow = plexSignIn ?? PlexSignIn(profiles: profiles, profileId: request.profileId, activate: { [adding] in adding })
+        plexSignIn = flow
+        flow.start()
     }
 
     // MARK: Remove

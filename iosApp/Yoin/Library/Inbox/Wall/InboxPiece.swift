@@ -13,7 +13,8 @@ enum InboxPlaylistAdd: Hashable, Sendable {
     static func of(_ entry: InboxEntry, provider: String?, match: InboxPlaylistMatch?, savable: Bool) -> InboxPlaylistAdd? {
         guard let provider, entry.kind == .playlist else { return nil }
         if savable, entry.originalPlaylist(on: provider) != nil { return .original }
-        guard entry.keepsSongs else { return nil }
+        // Plex playlists are only read.
+        guard entry.keepsSongs, provider != PlexSource.provider else { return nil }
         return match?.addsWhole == true ? .whole : .review
     }
 }

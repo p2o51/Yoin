@@ -64,7 +64,8 @@ final class SingSessionController {
     }
 
     static func supportsProvider(_ provider: String) -> Bool {
-        if provider == SpotifyMapping.provider || provider == AppleMusicMapping.provider {
+        // Plex: not yet (Sing reads a song through the Subsonic server's own ways to it).
+        if provider == SpotifyMapping.provider || provider == AppleMusicMapping.provider || provider == PlexSource.provider {
             return false
         }
         return true

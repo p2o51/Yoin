@@ -4,19 +4,20 @@ import SwiftUI
 import YoinShared
 
 /// One configured account (Android `data/local/Profile`): a Subsonic server +
-/// user, this device's Apple Music, or a Spotify account. Kept in UserDefaults without its
-/// password; a Subsonic account's sign-in is its own Keychain item
-/// (`ProfileCredentialStore`), a Spotify account's tokens too (`SpotifyTokenStore`).
+/// user, this device's Apple Music, a Spotify account, or a Plex account on one server. Kept in UserDefaults without
+/// its password; a Subsonic account's sign-in is its own Keychain item (`ProfileCredentialStore`), a Spotify
+/// account's tokens (`SpotifyTokenStore`) and a Plex account's (`PlexCredentialStore`) too.
 struct Profile: Codable, Equatable, Identifiable, Sendable {
     /// The services iOS can add.
     enum Service: String, Codable, Sendable, CaseIterable {
-        case subsonic, appleMusic, spotify
+        case subsonic, plex, appleMusic, spotify
 
         var source: ActiveSource {
             switch self {
             case .subsonic: .subsonic
             case .appleMusic: .appleMusic
             case .spotify: .spotify
+            case .plex: .plex
             }
         }
 
@@ -25,6 +26,7 @@ struct Profile: Codable, Equatable, Identifiable, Sendable {
             case .subsonic: "Subsonic"
             case .appleMusic: "Apple Music"
             case .spotify: "Spotify"
+            case .plex: "Plex"
             }
         }
     }
@@ -46,6 +48,21 @@ struct Profile: Codable, Equatable, Identifiable, Sendable {
     var spotifySignedInAt: Int64? = nil
     /// Spotify only: the account's profile picture, shown in its avatar.
     var spotifyAvatar: String? = nil
+    /// Plex only: who, on which server, with which music library (none of it secret).
+    var plex: Plex? = nil
+
+    struct Plex: Codable, Equatable, Sendable {
+        var serverId: String
+        var serverName: String
+        var userId: String
+        var userName: String?
+        var libraryTitle: String
+        /// Epoch ms of its last sign-in: a new one rebuilds the account's source.
+        var signedInAt: Int64
+    }
+
+    /// The scope a Plex account's rows are kept under; nil for the others.
+    var plexScope: String? { plex.map { PlexSource.scope(serverId: $0.serverId, userId: $0.userId) } }
 
     /// `AccountScope`'s key for this account's rows ("baseUrl|username" as first saved); nil for Apple Music.
     var subsonicScope: String? {
@@ -63,11 +80,13 @@ struct Profile: Codable, Equatable, Identifiable, Sendable {
     var title: String {
         if service == .subsonic, let username, !username.isEmpty { return username }
         if service == .spotify, let spotifyName, !spotifyName.isEmpty { return spotifyName }
+        if service == .plex, let name = plex?.userName, !name.isEmpty { return name }
         return service.name
     }
 
-    /// The Subsonic server's host (and port, when it names one), under the name.
+    /// The Subsonic server's host (and port, when it names one), or the Plex server's name, under the name.
     var host: String? {
+        if service == .plex { return plex?.serverName }
         guard service == .subsonic, let baseUrl else { return nil }
         guard let url = URL(string: baseUrl), let host = url.host() else { return baseUrl }
         return url.port.map { "\(host):\($0)" } ?? host
@@ -104,14 +123,17 @@ final class ProfileStore {
     /// couldn't store lasts the run, as before.
     private var signIns: [String: ServerSession.Account] = [:]
     private var spotifyTokens: [String: SpotifyTokens] = [:]
+    private let plexStore: PlexCredentialStore
+    private var plexSignIns: [String: PlexCredentials] = [:]
     /// The legacy Keychain item couldn't be read at the migration (locked): looked for again before every
     /// write and on later launches, until the Keychain answers found or missing (Codex #7).
     private var legacyPending = false
 
     init(defaults: UserDefaults = .standard, credentials: ProfileCredentialStore = KeychainCredentials(),
-         appleMusicAuthorized: Bool, now: Int64 = ProfileStore.nowMs) {
+         plex: PlexCredentialStore = KeychainPlexCredentials(), appleMusicAuthorized: Bool, now: Int64 = ProfileStore.nowMs) {
         self.defaults = defaults
         self.credentials = credentials
+        self.plexStore = plex
         if let data = defaults.data(forKey: Self.profilesKey),
            let saved = SavedList(data) {
             profiles = saved.profiles
@@ -182,8 +204,8 @@ final class ProfileStore {
         switch saved {
         case .subsonic: activeId = hasSubsonic ? Self.legacySubsonicId : nil
         case .appleMusic: activeId = Self.appleMusicId
-        // The single-server build had no Spotify.
-        case .mock, .spotify: activeId = nil
+        // The single-server build had neither Spotify nor Plex.
+        case .mock, .spotify, .plex: activeId = nil
         case nil: activeId = hasSubsonic ? Self.legacySubsonicId : nil
         }
         if !legacyPending { persist() }
@@ -249,6 +271,44 @@ final class ProfileStore {
         return .success(updated)
     }
 
+    /// Saves a Plex sign-in: into the account already added for that user on that server (with the library picked now),
+    /// else a new one. The Keychain first, as for Subsonic.
+    func savePlex(_ credentials: PlexCredentials, now: Int64 = ProfileStore.nowMs) -> Result<Profile, SaveFailure> {
+        let scope = PlexSource.scope(serverId: credentials.server.id, userId: credentials.userId)
+        let existing = profiles.first { $0.plexScope == scope }
+        if existing == nil, !canAdd { return .failure(.full) }
+        let profileId = existing?.id ?? "plex-\(UUID().uuidString.lowercased())"
+        let status = plexStore.save(credentials, for: profileId)
+        guard status == errSecSuccess || status == errSecMissingEntitlement else { return .failure(.keychain(status)) }
+        plexSignIns[profileId] = credentials
+        let updated = Profile(id: profileId, service: .plex, createdAt: existing?.createdAt ?? now, plex: .init(
+            serverId: credentials.server.id, serverName: credentials.server.name, userId: credentials.userId,
+            userName: credentials.userName, libraryTitle: credentials.libraryTitle, signedInAt: now))
+        if let i = profiles.firstIndex(where: { $0.id == profileId }) { profiles[i] = updated } else { profiles.append(updated) }
+        persist()
+        return .success(updated)
+    }
+
+    /// A Plex account's sign-in; nil when there is none to read.
+    func plex(_ id: String) -> PlexCredentials? {
+        if let c = plexSignIns[id] { return c }
+        guard profile(id)?.service == .plex else { return nil }
+        let c = plexStore.load(id)
+        plexSignIns[id] = c
+        return c
+    }
+
+    /// The server's new token or addresses, or the sign-in's end, as `PlexSession` learned it.
+    func updatePlex(_ credentials: PlexCredentials, for id: String) {
+        guard let i = profiles.firstIndex(where: { $0.id == id }), profiles[i].service == .plex else { return }
+        plexSignIns[id] = credentials
+        // Kept or not (a locked Keychain), it works for as long as the app runs.
+        _ = plexStore.save(credentials, for: id)
+        guard profiles[i].plex?.serverName != credentials.server.name else { return }
+        profiles[i].plex?.serverName = credentials.server.name
+        persist()
+    }
+
     /// A Spotify account's profile picture, read from `/me` after it was added.
     func setSpotifyAvatar(_ url: String?, for id: String) {
         guard let i = profiles.firstIndex(where: { $0.id == id }), profiles[i].spotifyAvatar != url else { return }
@@ -305,6 +365,10 @@ final class ProfileStore {
         if p.service == .spotify {
             SpotifyTokenStore.delete(id)
             spotifyTokens[id] = nil
+        }
+        if p.service == .plex {
+            plexStore.delete(id)
+            plexSignIns[id] = nil
         }
         let wasActive = activeId == id
         if wasActive { activeId = profiles.first?.id }
@@ -413,18 +477,22 @@ final class ProfileManager {
     @ObservationIgnored var ratingOutbox: RatingOutbox = .shared
     /// The downloads on this device; a removed account's go with it.
     @ObservationIgnored var downloads: OfflineDownloads = .shared
+    /// The Plex accounts' ways to their servers.
+    @ObservationIgnored let plexSessions: PlexSessions
     /// Bumps on every switch, connect and removal: an answer for an older one never commits.
     @ObservationIgnored private var generation = 0
     /// A launch argument's source (`-activeSource mock` for screenshots) wins over the account in use.
     @ObservationIgnored private let forcedSource: ActiveSource?
 
     init(store: ProfileStore, session: ServerSession, sources: SourceSelection,
-         appleAuthorized: @escaping () -> Bool, forcedSource: ActiveSource? = nil) {
+         appleAuthorized: @escaping () -> Bool, forcedSource: ActiveSource? = nil, plexSessions: PlexSessions? = nil) {
         self.store = store
         self.session = session
         self.sources = sources
         self.appleAuthorized = appleAuthorized
         self.forcedSource = forcedSource
+        self.plexSessions = plexSessions ?? .shared
+        listenToPlex()
         settle(store.active)
         refresh()
     }
@@ -442,6 +510,7 @@ final class ProfileManager {
         case .appleMusic: false
         // No tokens, signed in before a required scope, or revoked (Android ProfileState.NeedsReconnect).
         case .spotify: spotifyRevoked.contains(p.id) || (store.spotify(p.id).map(\.missingRequiredScopes) ?? true)
+        case .plex: plexRevoked.contains(p.id) || store.plex(p.id)?.revoked != false
         }
     }
 
@@ -458,6 +527,24 @@ final class ProfileManager {
     private(set) var spotifyRevoked: Set<String> = []
 
     func markSpotifyRevoked(_ id: String) { spotifyRevoked.insert(id) }
+
+    /// Plex accounts whose sign-in is over (plex.tv said so): they ask to sign in again.
+    private(set) var plexRevoked: Set<String> = []
+
+    /// What the Plex sessions learn on their own goes to the account list.
+    private func listenToPlex() {
+        plexSessions.credentialsOf = { [weak self] in self?.store.plex($0) }
+        plexSessions.onRenewed = { [weak self] id, credentials in
+            self?.store.updatePlex(credentials, for: id)
+            self?.refresh()
+        }
+        plexSessions.onSignedOut = { [weak self] id in
+            guard let self, var credentials = store.plex(id) else { return }
+            credentials.revoked = true
+            store.updatePlex(credentials, for: id)
+            withAnimation(Yoin.effects) { _ = self.plexRevoked.insert(id) }
+        }
+    }
 
     /// Reconnect on the account card (Android ProfileManager.retryActiveSource): one more try at the account
     /// in use without a switch. A server account's sign-in is read from the Keychain again and, found, put
@@ -532,6 +619,29 @@ final class ProfileManager {
                 return
             }
             commit(target, probe: nil, account: nil)
+        case .plex:
+            guard !needsSignIn(target), let session = plexSessions.of(id) else {
+                failure = Failure(profileId: id, message: String(localized: "Sign in again"))
+                return
+            }
+            withAnimation(Yoin.effects) { switchingTo = id }
+            do {
+                try await PlexSource(session: session).ping()
+                guard gen == generation else {
+                    if switchingTo == id { switchingTo = nil }
+                    return
+                }
+                commit(target, probe: nil, account: nil)
+            } catch {
+                guard gen == generation else {
+                    if switchingTo == id { switchingTo = nil }
+                    return
+                }
+                withAnimation(Yoin.effects) {
+                    switchingTo = nil
+                    failure = Failure(profileId: id, message: Self.short(error))
+                }
+            }
         }
     }
 
@@ -655,6 +765,28 @@ final class ProfileManager {
         }
     }
 
+    /// Saves a finished Plex sign-in (`PlexSignIn`); it becomes the account in use with [activate], when it already was,
+    /// or when there is none. Returns the error to show, nil when it is saved.
+    func connectPlex(_ credentials: PlexCredentials, activate: Bool) -> String? {
+        generation += 1
+        failure = nil
+        switch store.savePlex(credentials) {
+        case .failure(.full):
+            return String(localized: "Up to \(ProfileStore.maxProfiles) accounts")
+        case .failure(.keychain(let status)):
+            return String(localized: "Couldn't save the sign-in (Keychain error \(status))")
+        case .success(let saved):
+            plexRevoked.remove(saved.id)
+            _ = plexSessions.open(saved.id, credentials)
+            if activate || saved.id == activeId || activeId == nil {
+                commit(saved, probe: nil, account: nil)
+            } else {
+                withAnimation(Yoin.spatial) { refresh() }
+            }
+            return nil
+        }
+    }
+
     /// Adds this device's Apple Music (authorized already) and, with [activate] or no account in use,
     /// uses it. False when the list is full.
     @discardableResult
@@ -695,10 +827,13 @@ final class ProfileManager {
             ratingOutbox.forget(scope: scope)
             downloads.forget(scope: scope)
         }
+        if let scope = store.profile(id)?.plexScope { ratingOutbox.forget(scope: scope) }
         withAnimation(Yoin.spatial) {
             if switchingTo == id { switchingTo = nil }
             if failure?.profileId == id { failure = nil }
             SpotifyIssues.shared.forget(id)
+            plexSessions.close(id)
+            plexRevoked.remove(id)
             AppleMusicNameRegionStore.shared.remove(id)
             if store.remove(id) {
                 endPlayback()
@@ -720,6 +855,13 @@ final class ProfileManager {
         spotifyRevoked.remove(saved.id)
         commit(saved, probe: nil, account: nil)
     }
+
+    /// `-plexFake YES`: an account on the made-up Plex server (PlexFake) is saved and put in use. With
+    /// `-plexFakeSignIn YES` it is left to be signed in to.
+    func useFakePlex() {
+        guard let fake = PlexFake.launched, !UserDefaults.standard.bool(forKey: "plexFakeSignIn") else { return }
+        _ = connectPlex(fake.credentials(), activate: true)
+    }
     #endif
 
     // MARK: Cloud sync
@@ -739,7 +881,13 @@ final class ProfileManager {
             return .init(profileId: p.id, userId: user, displayName: p.title, createdAt: p.createdAt,
                          credentialsReadable: tokens != nil)
         }
-        return SyncDomainBridge.Accounts(subsonic: subsonic, appleMusic: apple, storefront: nil, spotify: spotify)
+        let plex = profiles.compactMap { p in
+            p.plex.map {
+                SyncDomainBridge.Accounts.Plex(profileId: p.id, serverId: $0.serverId, userId: $0.userId, displayName: p.title,
+                                               createdAt: p.createdAt, credentialsReadable: store.plex(p.id) != nil)
+            }
+        }
+        return SyncDomainBridge.Accounts(subsonic: subsonic, appleMusic: apple, storefront: nil, spotify: spotify, plex: plex)
     }
 
     // MARK: Pieces
@@ -756,6 +904,9 @@ final class ProfileManager {
         case .spotify:
             session.signOut()
             use(.spotify)
+        case .plex:
+            session.signOut()
+            use(.plex)
         case nil:
             session.signOut()
             use(.mock)
@@ -773,6 +924,7 @@ final class ProfileManager {
 
     /// A transport error arrives as the whole NSError dump: one line is enough on a card.
     static func short(_ error: Error) -> String {
+        if let plex = PlexError(error) { return plex.localizedDescription }
         let message = ServerSession.message(for: error)
         return message.contains("Domain=") || message.count > 90 ? String(localized: "Couldn't reach the server") : message
     }

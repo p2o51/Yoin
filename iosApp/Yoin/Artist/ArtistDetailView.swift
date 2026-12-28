@@ -45,10 +45,11 @@ struct ArtistDetailView: View {
         guard demo == nil, model.store.isReal, let id = ref.id, model.store.artistPage(id) == nil else { return .content }
         return model.store.phase("artist:\(id)") == .failed ? .failed : .loading
     }
-    /// Follow is a favorite: Apple Music has none (Android supportsFavorites),
+    /// Follow is a favorite: Apple Music and Plex have none (Android supportsFavorites),
     /// and there is nothing to follow before the page has loaded.
     private var showFollow: Bool {
         demo == nil && state == .content && page.id.provider != AppleMusicMapping.provider
+            && page.id.provider != PlexSource.provider
     }
     private var app: CoverScheme {
         model.isIdle ? .brand(dark: colorScheme == .dark)

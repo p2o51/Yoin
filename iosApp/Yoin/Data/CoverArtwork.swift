@@ -13,6 +13,10 @@ struct CoverRef: Hashable, Sendable {
 
     init(url: URL) {
         self.url = url
+        if let plex = PlexUrls.coverCacheKey(url) {
+            key = plex
+            return
+        }
         let c = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let keep = Set(["id", "size"])
         let query = (c?.queryItems ?? []).filter { keep.contains($0.name) }

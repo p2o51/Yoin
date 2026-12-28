@@ -41,6 +41,9 @@ enum ErrorDiagnostics {
         if let e = error as? DecodingError {
             return decoding(e)
         }
+        if let e = error as? PlexError {
+            return "Plex \(e.kind)" + (e.httpStatus.map { ", HTTP \($0)" } ?? "")
+        }
         if let e = error as? URLError {
             return "URLError \(e.code.rawValue)"
         }
@@ -54,6 +57,9 @@ enum ErrorDiagnostics {
     nonisolated static func kotlin(_ k: KotlinThrowable) -> String {
         if let s = k as? SubsonicException {
             return "Subsonic \(s.code)" + (s.httpStatus.map { ", HTTP \($0.intValue)" } ?? "")
+        }
+        if let p = k as? PlexException {
+            return "Plex \(p.kind.name)" + (p.httpStatus.map { ", HTTP \($0.intValue)" } ?? "")
         }
         return String(describing: type(of: k))
     }

@@ -37,7 +37,8 @@ enum InboxPlaylistActions {
     static func entry(_ m: InboxPlaylistTrackMatch, number: Int, store: LibraryStore) -> PlaylistEntry? {
         guard m.isPlayable, let provider = m.provider, let rawId = m.rawId else { return nil }
         let albumId = m.albumId.flatMap { $0.isEmpty ? nil : $0 }
-        let palette = provider == MediaRef.companion.PROVIDER_SUBSONIC
+        let palette = provider == PlexSource.provider ? store.placeholderPalette(coverId: m.coverKey)
+            : provider == MediaRef.companion.PROVIDER_SUBSONIC
             ? store.placeholderPalette(coverId: albumId ?? rawId)
             : AppleMusicMapping.palette(nil, key: albumId ?? rawId)
         let album = Album(id: MediaId(provider: provider, rawId: albumId ?? "song:\(rawId)"), title: m.album ?? "",

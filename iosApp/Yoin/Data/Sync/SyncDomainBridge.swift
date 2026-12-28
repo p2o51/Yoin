@@ -64,10 +64,23 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
             var scope: String { AccountScope.spotifyScope(userId: userId) }
         }
 
+        struct Plex: Sendable {
+            var profileId: String
+            var serverId: String
+            var userId: String
+            var displayName: String
+            var createdAt: Int64
+            var credentialsReadable: Bool = true
+
+            /// `AccountScope`'s key for its rows.
+            var scope: String { PlexSource.scope(serverId: serverId, userId: userId) }
+        }
+
         var subsonic: [Subsonic]
         var appleMusic: Bool
         var storefront: String?
         var spotify: [Spotify] = []
+        var plex: [Plex] = []
     }
 
     private let accounts: @MainActor () -> Accounts
@@ -100,6 +113,7 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
     private func provider(of profileId: String) -> String? {
         if profileId == Self.appleMusicProfileId { return AppleMusicMapping.provider }
         if spotifyAccount(profileId) != nil { return AccountScope.spotifyProvider }
+        if plexAccount(profileId) != nil { return PlexSource.provider }
         return subsonicAccount(profileId) == nil ? nil : AccountScope.subsonicProvider
     }
 
@@ -113,6 +127,11 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
         accounts().spotify.first { $0.profileId == profileId }
     }
 
+    @MainActor
+    private func plexAccount(_ profileId: String) -> Accounts.Plex? {
+        accounts().plex.first { $0.profileId == profileId }
+    }
+
     /// The account a row of [provider] under [scope] belongs to (a note carries both).
     @MainActor
     private func profileId(provider: String, scope: String?) -> String? {
@@ -124,6 +143,9 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
         case AccountScope.spotifyProvider:
             guard let scope else { return nil }
             return accounts().spotify.first { $0.scope == scope }?.profileId
+        case PlexSource.provider:
+            guard let scope else { return nil }
+            return accounts().plex.first { $0.scope == scope }?.profileId
         default: return nil
         }
     }
@@ -134,10 +156,11 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
         // A profile that can't be resolved here (gone, or its sign-in unreadable) never borrows the account in
         // use: its rows go to (and are read from) a scope no account has, instead of landing in another's.
         let known = profileId == Self.appleMusicProfileId || subsonicAccount(profileId) != nil
-            || spotifyAccount(profileId) != nil
+            || spotifyAccount(profileId) != nil || plexAccount(profileId) != nil
         let nowhere = known ? nil : "unresolved|\(profileId)"
         return AccountScope.shared.reading(asSubsonic: subsonicAccount(profileId)?.scope ?? nowhere,
-                                           asSpotify: spotifyAccount(profileId)?.scope ?? nowhere, body)
+                                           asSpotify: spotifyAccount(profileId)?.scope ?? nowhere,
+                                           asPlex: plexAccount(profileId)?.scope ?? nowhere, body)
     }
 
     /// Kotlin calls in on the main thread (Dispatchers.Main); Kotlin values aren't Sendable, so the
@@ -183,6 +206,12 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
                                        credentialsReadable: s.credentialsReadable, subsonicServerUrl: nil,
                                        subsonicUsername: nil, spotifyUserId: s.userId, storefront: nil,
                                        plexServerId: nil, plexUserId: nil))
+            }
+            for p in a.plex {
+                out.append(SyncProfile(id: p.profileId, provider: PlexSource.provider, displayName: p.displayName,
+                                       createdAt: p.createdAt, credentialsReadable: p.credentialsReadable,
+                                       subsonicServerUrl: nil, subsonicUsername: nil, spotifyUserId: nil,
+                                       storefront: nil, plexServerId: p.serverId, plexUserId: p.userId))
             }
             return out
         }
@@ -645,6 +674,7 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
             return accounts().appleMusic ? "\(AppleMusicMapping.provider)|\(AppleMusicMapping.provider)" : nil
         }
         if let s = spotifyAccount(profileId) { return "\(AccountScope.spotifyProvider)|\(s.scope)" }
+        if let p = plexAccount(profileId) { return "\(PlexSource.provider)|\(p.scope)" }
         return subsonicAccount(profileId).map { "subsonic|\($0.scope)" }
     }
 

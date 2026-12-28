@@ -66,6 +66,8 @@ final class AppModel {
     var homeScrolledUnder = false
     /// The Spotify sign-in the library's source was built from (account + when it signed in).
     @ObservationIgnored var spotifySignIn: String?
+    /// Tells the Plex sessions about a new network.
+    @ObservationIgnored private var plexNetwork: PlexNetworkWatch?
     /// Bumps on every start: a page read that ends after a newer start doesn't play (F02).
     @ObservationIgnored var startGeneration = 0
     /// Phone: the pill ⇄ page morph (one progress value; see
@@ -286,8 +288,12 @@ final class AppModel {
         playbackSystem.onTrackChange = { [weak sing] track in sing?.onTrackChanged(track) }
         #if DEBUG
         profiles.useFakeSpotify()
+        profiles.useFakePlex()
         #endif
+        PlexCoverLoader.register()
         observeSpotifyAccount()
+        observePlexAccount()
+        plexNetwork = PlexNetworkWatch { [weak self] in self?.profiles.plexSessions.networkChanged() }
         configureOpenIn()
         memories.onOpenChange = { [weak self] open in self?.noteBackSurface(.memories, open: open) }
         #if DEBUG
@@ -575,8 +581,8 @@ final class AppModel {
         let play = d.string(forKey: "serverPlay")
         // `-serverPlay` / `-serverRoute` without `-subsonicURL`: the saved
         // account as it is, answering or not (offline cache QA). With `-spotifyFake` they act on the
-        // stand-in Spotify account (its ids: `-serverPlay album:al00`).
-        guard url != nil || ((session.isSignedIn || SpotifyFake.isOn) && (route != nil || play != nil)) else { return }
+        // stand-in Spotify account, with `-plexFake` on the made-up Plex one (their ids: `-serverPlay album:al00`).
+        guard url != nil || ((session.isSignedIn || SpotifyFake.isOn || PlexFake.launched != nil) && (route != nil || play != nil)) else { return }
         Task {
             if let url {
                 guard await profiles.connectSubsonic(baseUrl: url, username: user, password: pass,
@@ -1052,7 +1058,7 @@ final class AppModel {
             // The discography in order (Codex F01; Android loadArtistPlayTracks): Spotify and Apple
             // Music start with up to 100 songs, a server with every release.
             let page = artistPage(ref)
-            let limit = store.provider == MediaRef.companion.PROVIDER_SUBSONIC ? Int.max : 100
+            let limit = OwnServer.has(store.provider) ? Int.max : 100
             var out: [PlaylistEntry] = []
             // One edition of an explicit / clean pair, as the page lists it.
             for release in discography(page) where out.count < limit {

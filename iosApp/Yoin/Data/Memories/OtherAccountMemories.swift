@@ -200,6 +200,7 @@ final class OtherAccountMemories {
     }
 
     private func coverMapping(_ p: Profile, _ profiles: ProfileManager) -> SubsonicMapping? {
+        if let plex = p.plexMapping { return plex }
         guard p.service == .subsonic, let signIn = profiles.signIn(p.id) else { return nil }
         if let kept = mappings[p.id], kept.signIn == signIn { return kept.mapping }
         let made = SubsonicMapping(client: SubsonicClient(baseUrl: signIn.baseUrl, username: signIn.username,

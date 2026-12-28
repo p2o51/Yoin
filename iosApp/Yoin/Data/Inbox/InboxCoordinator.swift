@@ -230,6 +230,7 @@ extension InboxCoordinator {
         case .subsonic: MediaRef.companion.PROVIDER_SUBSONIC
         case .appleMusic: AppleMusicMapping.provider
         case .spotify: SpotifyMapping.provider
+        case .plex: PlexSource.provider
         }
     }
 
@@ -284,6 +285,7 @@ extension InboxCoordinator {
             let tracks = try await apple.album(mediaId)?.tracks ?? []
             try await inboxAddEveryTrack(tracks) { try await apple.addToLibrary($0.id.rawId) }
         default:
+            // Plex: its library is the files on the server, and it has no favorites.
             throw InboxWriteError(message: "This service can't add it to its library")
         }
     }

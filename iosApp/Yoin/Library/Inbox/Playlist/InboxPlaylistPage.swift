@@ -254,7 +254,8 @@ struct InboxPlaylistPage: View {
             saved: !page.found.isEmpty && matcher.made[key] == page.found.map(\.trackId),
             handoff: tall ? nil : handoff,
             onPlay: { play(account) },
-            onSave: { if let account { matcher.savePlaylist(entryId, profileId: account.id) } },
+            onSave: account?.provider == PlexSource.provider ? nil
+                : { if let account { matcher.savePlaylist(entryId, profileId: account.id) } },
             onContinue: { if let account { matcher.continueMatching(entryId, profileId: account.id) } })
     }
 
@@ -310,7 +311,8 @@ struct InboxPlaylistPage: View {
                         added: slab.match?.trackId.map { added.contains("\(account?.id ?? "")|\($0)") } ?? false,
                         swipe: pulls["\(account?.id ?? "")|\(slab.id)"],
                         onPlay: { play(account, from: slab.id) },
-                        onAdd: { if let account, let match = slab.match { add(match, to: account) } })
+                        onAdd: account?.provider == PlexSource.provider ? nil
+                            : { if let account, let match = slab.match { add(match, to: account) } })
                         .transition(.opacity)
                 }
             }

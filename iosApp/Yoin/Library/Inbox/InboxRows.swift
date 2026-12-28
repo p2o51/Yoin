@@ -253,11 +253,15 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     /// The account in use has it: the row's 加入资料库 (button and pull) is on.
     /// Only a song or an album goes to a library (an artist put in from a menu keeps its own account's match, to
     /// open its page there, not to add it).
-    var canAddHere: Bool { entry.kind.matchable && (accounts.first(where: \.isActive)?.isFound ?? false) }
+    var canAddHere: Bool {
+        foundHere && accounts.first(where: \.isActive).map { InboxLibraryRoute.of(entry.kind, provider: $0.provider) != .unsupported } == true
+    }
+
+    private var foundHere: Bool { entry.kind.matchable && (accounts.first(where: \.isActive)?.isFound ?? false) }
 
     /// A tap on its cover plays it: its own audio, else the version the account in use has.
     var canPlay: Bool {
-        original?.playable == true || (canAddHere && (entry.kind == .song || entry.kind == .album)) || playState != .idle
+        original?.playable == true || (foundHere && (entry.kind == .song || entry.kind == .album)) || playState != .idle
     }
 
     /// One of the accounts found it: there is a library to keep it in (收到我的资料库 lists it).
@@ -333,7 +337,7 @@ struct InboxRowUI: Hashable, Sendable, Identifiable {
     }
 }
 
-/// An entry's cover: a public one, else a Subsonic cover the account in use can draw, else a quiet placeholder.
+/// An entry's cover: a public one, else a server's cover the account in use can draw, else a quiet placeholder.
 @MainActor
 enum InboxCovers {
     static func palette(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
@@ -347,7 +351,7 @@ enum InboxCovers {
     private static func cover(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
         // A file shared in keeps its embedded cover beside its copy (`InboxAudioFiles.resolve`).
         if let url = InboxAudioFiles.resolve(entry.artworkUrl) { return AppleMusicMapping.palette(url, key: entry.id) }
-        if let key = entry.coverKey, entry.coverProfileId == activeId, store.client != nil {
+        if let key = entry.coverKey, entry.coverProfileId == activeId, store.mapping != nil {
             return store.placeholderPalette(coverId: key)
         }
         return AppleMusicMapping.palette(nil, key: entry.dedupeKey)
@@ -358,6 +362,7 @@ enum InboxCovers {
         switch provider {
         case SpotifyMapping.provider: Profile.Service.spotify.glyph
         case AppleMusicMapping.provider: Profile.Service.appleMusic.glyph
+        case PlexSource.provider: Profile.Service.plex.glyph
         default: Profile.Service.subsonic.glyph
         }
     }

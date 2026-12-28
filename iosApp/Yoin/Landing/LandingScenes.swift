@@ -12,7 +12,7 @@ struct LandingReactions {
     var connected: (LandingService) -> Void
 }
 
-/// A service's colours: Subsonic blue, Spotify green, Apple Music rose (Android SettingsHue).
+/// A service's colours: Subsonic blue, Plex violet, Spotify green, Apple Music rose (Android SettingsHue).
 struct LandingTone {
     let scheme: CoverScheme
     var accent: Color { scheme.primary }
@@ -25,6 +25,7 @@ struct LandingTone {
     init(_ service: LandingService, dark: Bool) {
         let seed = switch service {
         case .subsonic: 0xFF3D6FD6
+        case .plex: 0xFF7E5BD0
         case .spotify: 0xFF1DB954
         case .appleMusic: 0xFFF0435E
         }
@@ -37,6 +38,8 @@ extension LandingService {
     var glyph: String {
         switch self {
         case .subsonic: "library"
+        // A home server of two boxes, Yoin's own mark (Android ServiceMarks.Plex).
+        case .plex: "service_plex"
         case .spotify: "equalizer"
         case .appleMusic: "music_note"
         }
@@ -45,6 +48,7 @@ extension LandingService {
     var pickLine: String {
         switch self {
         case .subsonic: String(localized: "Navidrome, Gonic and other servers")
+        case .plex: String(localized: "Your Plex Media Server")
         case .spotify: String(localized: "Premium account")
         case .appleMusic: String(localized: "Subscription")
         }
@@ -53,6 +57,7 @@ extension LandingService {
     var needLine: String {
         switch self {
         case .subsonic: String(localized: "A Subsonic-compatible server")
+        case .plex: String(localized: "A Plex account and a server")
         case .spotify: String(localized: "Spotify Premium and the Spotify app")
         case .appleMusic: String(localized: "An Apple Music subscription")
         }
@@ -61,6 +66,7 @@ extension LandingService {
     var tagline: String {
         switch self {
         case .subsonic: String(localized: "Navidrome, Gonic and other servers")
+        case .plex: String(localized: "Music from your Plex Media Server")
         case .spotify: String(localized: "Your Spotify library, played in the Spotify app")
         case .appleMusic: String(localized: "Your Apple Music library and catalog")
         }
@@ -486,6 +492,60 @@ struct LandingSubsonicScene: View {
         error = message
         shakes += 1
         reactions.refused()
+    }
+}
+
+// MARK: Plex
+
+/// Plex signs in on its own page; what is left to ask here is which server and which library, if there are several.
+struct LandingPlexScene: View {
+    var connected: Bool
+    var scheme: CoverScheme
+    var reactions: LandingReactions
+    /// Bumped by the DEBUG script driver (LandingView `-landingAuto`): Sign in, as if tapped.
+    var connectRequests = 0
+    @Environment(AppModel.self) private var model
+    @State private var signIn: PlexSignIn?
+    @State private var shakes = 0
+
+    private var state: PlexSignIn.State { signIn?.state ?? .idle }
+
+    var body: some View {
+        LandingSceneColumn {
+            ServiceHeader(service: .plex, scheme: scheme)
+            if let signIn, signIn.isPicking {
+                PlexChoices(signIn: signIn, scheme: scheme).padding(.top, 4)
+            } else {
+                ErrorLine(text: problem, scheme: scheme)
+                ServiceCta(service: .plex, label: String(localized: "Sign in to Plex"), busyLabel: PlexSignInTexts.busy(state),
+                           done: connected, action: connect)
+                    .modifier(ShakeOnRefuse(trigger: shakes))
+            }
+        }
+        .animation(Yoin.spatial, value: state)
+        .onChange(of: state) { _, now in
+            switch now {
+            case .failed:
+                shakes += 1
+                reactions.refused()
+            case .done: reactions.connected(.plex)
+            default: break
+            }
+        }
+        .onChange(of: connectRequests) { connect() }
+        .onDisappear { if state != .done { signIn?.cancel() } }
+    }
+
+    private var problem: String? {
+        if case .failed(let p) = state { return p.text }
+        return nil
+    }
+
+    private func connect() {
+        guard !connected, signIn?.isBusy != true else { return }
+        let flow = signIn ?? PlexSignIn(profiles: model.profiles, profileId: nil, activate: { [model] in !model.store.isReal })
+        signIn = flow
+        flow.start()
     }
 }
 

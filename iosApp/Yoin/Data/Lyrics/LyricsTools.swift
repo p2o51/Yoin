@@ -84,6 +84,7 @@ struct LyricsSource: Codable, Equatable, Hashable, Sendable {
         case "netease": "NetEase"
         case "huawei": "Huawei Music"
         case "lrclib": "LRCLIB"
+        case "plex": "Plex"
         default: provider
         }
     }

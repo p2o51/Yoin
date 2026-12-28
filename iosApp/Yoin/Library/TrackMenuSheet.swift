@@ -361,7 +361,7 @@ struct TrackMenuSheet: View {
     private var favoriteQuick: Quick? {
         // A podcast episode can't be liked; the playing Spotify song, until its Liked Songs read answers, offers
         // no heart that would be a guess (Now Playing's heart waits the same way).
-        guard let t = favoriteTrack, !SpotifyEpisodes.isEpisode(t),
+        guard let t = favoriteTrack, FavoritesStore.has(t.provider), !SpotifyEpisodes.isEpisode(t),
               context.kind != .nowPlaying || NowPlayingData.shared.isHeartKnown(t) else { return nil }
         let data = NowPlayingData.shared
         let on = data.isFavorite(t)

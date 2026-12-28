@@ -229,6 +229,7 @@ struct HomeLyricCardsSection: View {
         if c.provider == AccountScope.subsonicProvider, let client = model.store.client {
             return SubsonicMapping(client: client).palette(coverId: c.coverKey ?? c.albumId)
         }
+        if c.provider == PlexSource.provider, let plex = model.store.plex { return plex.mapping.palette(coverId: c.coverKey) }
         return AppleMusicMapping.palette(c.coverKey.flatMap(URL.init(string:)), key: c.id)
     }
 
@@ -370,7 +371,8 @@ private struct LyricCardsDemoPager: ViewModifier {
 extension AppModel {
     /// Plays a card's song from its line (Android "Play from this line").
     func playFromLine(_ c: LyricHighlightRow) {
-        let palette: CoverPalette = store.client.map { SubsonicMapping(client: $0).palette(coverId: c.coverKey ?? c.albumId) }
+        let palette: CoverPalette = store.plex.map { $0.mapping.palette(coverId: c.coverKey) }
+            ?? store.client.map { SubsonicMapping(client: $0).palette(coverId: c.coverKey ?? c.albumId) }
             ?? AppleMusicMapping.palette(c.coverKey.flatMap(URL.init(string:)), key: c.id)
         let album = store.albumDetails[c.albumId]
             ?? Album(id: MediaId(provider: c.provider, rawId: c.albumId.isEmpty ? "song:\(c.songId)" : c.albumId),

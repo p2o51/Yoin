@@ -45,11 +45,11 @@ enum SyncCopy {
         return (String(format: "%.1f", locale: Locale.current, kb / 1024), s("settings_sync_unit_mb"))
     }
 
-    /// The service's name ("Subsonic", "Spotify", "Apple Music") for a provider token.
+    /// The service's name ("Subsonic", "Spotify", "Apple Music", "Plex") for a provider token.
     static func service(_ provider: String?) -> String {
         guard let provider else { return "" }
         switch provider {
-        case AppleMusicMapping.provider, "spotify", "subsonic": return BackupTexts.service(provider).name
+        case AppleMusicMapping.provider, "spotify", "subsonic", PlexSource.provider: return BackupTexts.service(provider).name
         default: return provider
         }
     }

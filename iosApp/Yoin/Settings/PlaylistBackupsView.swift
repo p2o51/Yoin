@@ -600,6 +600,7 @@ enum BackupTexts {
         switch provider {
         case AppleMusicMapping.provider: .appleMusic
         case "spotify": .spotify
+        case PlexSource.provider: .plex
         default: .subsonic
         }
     }
@@ -651,10 +652,10 @@ enum BackupTexts {
     }
 
     /// Where a backup can go on this device (Android `restoreTargets`): every account configured here
-    /// whose service takes a new playlist — each Subsonic server, Apple Music and Spotify — in the accounts' order,
+    /// whose service takes a new playlist — each Subsonic server, Apple Music and Spotify; Plex playlists are only read — in the accounts' order,
     /// whichever is in use. One that can't be used now is listed, not choosable, with why.
     static func targets(_ accounts: BackupAccounts = LiveBackupAccounts.shared) -> [RestoreTarget] {
-        accounts.profiles.map { p in
+        accounts.profiles.compactMap { p in
             let usable = accounts.canRead(p.id)
             switch p.service {
             case .subsonic:
@@ -667,6 +668,8 @@ enum BackupTexts {
                 // A new private playlist through the Web API (Android SpotifyMusicSource.createPlaylist).
                 return RestoreTarget(id: p.id, label: p.title, provider: SpotifyMapping.provider,
                                      available: usable, note: usable ? nil : String(localized: "Sign in again"))
+            case .plex:
+                return nil
             }
         }
     }

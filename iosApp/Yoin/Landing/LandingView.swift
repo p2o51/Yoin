@@ -262,6 +262,9 @@ struct LandingView: View {
         case .subsonic:
             LandingSubsonicScene(form: $subsonicForm, connected: flow.connected.contains(.subsonic),
                                  scheme: scheme, reactions: reactions, connectRequests: connectRequests)
+        case .plex:
+            LandingPlexScene(connected: flow.connected.contains(.plex), scheme: scheme, reactions: reactions,
+                             connectRequests: connectRequests)
         case .spotify:
             LandingSpotifyScene(connected: flow.connected.contains(.spotify), scheme: scheme, reactions: reactions,
                                 importedLine: spotoolfy.writtenLine)

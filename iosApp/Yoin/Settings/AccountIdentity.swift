@@ -2,8 +2,8 @@ import SwiftUI
 import YoinShared
 
 // Who an account is, at a glance (Android ui/settings/AccountIdentity.kt).
-// The service is its colour (the Landing tones: Subsonic blue, Apple Music
-// rose) and its Yoin Symbol on the avatar; the avatar's shape and letter say
+// The service is its colour (the Landing tones: Subsonic blue, Plex violet,
+// Apple Music rose) and its Yoin Symbol on the avatar; the avatar's shape and letter say
 // which account, so two logins on one service never look alike. No brand
 // logos are redrawn.
 
@@ -46,6 +46,7 @@ extension Profile.Service {
         case .subsonic: .subsonic
         case .appleMusic: .appleMusic
         case .spotify: .spotify
+        case .plex: .plex
         }
     }
 
@@ -59,6 +60,7 @@ extension Profile.Service {
         case .subsonic: String(localized: "Quality and downloads")
         case .appleMusic: String(localized: "Song and artist names")
         case .spotify: String(localized: "Connection and devices")
+        case .plex: String(localized: "Streaming quality")
         }
     }
 }

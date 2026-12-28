@@ -7,13 +7,14 @@ import Foundation
 
 /// A service the landing can connect.
 enum LandingService: String, CaseIterable, Sendable {
-    case subsonic, spotify, appleMusic
+    case subsonic, plex, spotify, appleMusic
 
     var availableOnIOS: Bool { true }
 
     var name: String {
         switch self {
         case .subsonic: String(localized: "Subsonic")
+        case .plex: String(localized: "Plex")
         case .spotify: String(localized: "Spotify")
         case .appleMusic: String(localized: "Apple Music")
         }
@@ -25,11 +26,12 @@ enum LandingService: String, CaseIterable, Sendable {
 /// per account) once an account exists; Friends ("What do your friends listen on?": the apps holding Share puts
 /// first, docs/share-elsewhere.md) right before Ready.
 enum LandingStep: String, CaseIterable, Sendable, Hashable {
-    case hello, pick, about, subsonic, spotoolfy, spotify, appleMusic, home, friends, ready
+    case hello, pick, about, subsonic, plex, spotoolfy, spotify, appleMusic, home, friends, ready
 
     var service: LandingService? {
         switch self {
         case .subsonic: .subsonic
+        case .plex: .plex
         case .spotify: .spotify
         case .appleMusic: .appleMusic
         default: nil
@@ -39,6 +41,7 @@ enum LandingStep: String, CaseIterable, Sendable, Hashable {
     static func connect(_ service: LandingService) -> LandingStep? {
         switch service {
         case .subsonic: .subsonic
+        case .plex: .plex
         case .appleMusic: .appleMusic
         case .spotify: .spotify
         }
@@ -144,7 +147,7 @@ struct LandingFlow: Equatable, Sendable {
             // An account already exists (a re-run): nothing new to add is fine.
             if hasAccount { return LandingPrimary(label: String(localized: "Skip"), style: .tonal) }
             return LandingPrimary(label: String(localized: "Next"), style: .unavailable)
-        case .subsonic, .spotify, .appleMusic:
+        case .subsonic, .plex, .spotify, .appleMusic:
             let done = step.service.map(connected.contains) ?? false
             return done ? LandingPrimary(label: String(localized: "Next"), style: .filled) : LandingPrimary(label: String(localized: "Skip"), style: .tonal)
         case .ready: return LandingPrimary(label: String(localized: "Open Yoin"), style: .filled, arrow: true)
@@ -174,6 +177,7 @@ func landingBubble(_ step: LandingStep, noAccounts: Bool) -> (title: String, bod
     case .pick: (String(localized: "What do you listen with?"), nil)
     case .about: (String(localized: "Here's my part, and what stays with your service."), nil)
     case .subsonic: (String(localized: "Where's your server?"), nil)
+    case .plex: (String(localized: "Plex signs you in on its own page."), nil)
     case .spotoolfy: (String(localized: "Using Spotoolfy?"), nil)
     case .spotify: (String(localized: "Spotify wants an app ID from you."), String(localized: "I'll walk you through it."))
     case .appleMusic: (String(localized: "Apple Music needs your OK."), nil)
@@ -268,7 +272,7 @@ extension LaunchConfig {
 
     static var landingLaunch: LandingLaunch {
         if has("screen"), baseScreen == "landing" { return .forced }
-        if demoContent || has("subsonicURL") { return .demo }
+        if demoContent || has("subsonicURL") || UserDefaults.standard.bool(forKey: "plexFake") { return .demo }
         return .normal
     }
 }

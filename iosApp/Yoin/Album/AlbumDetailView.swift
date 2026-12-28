@@ -1241,7 +1241,7 @@ struct AlbumDetailView: View {
                 notStreamedBadge(index)
             } else if t.id.provider == AppleMusicMapping.provider {
                 libraryButton(t)
-            } else {
+            } else if FavoritesStore.has(t.id.provider) {
                 heartButton(t)
             }
         }

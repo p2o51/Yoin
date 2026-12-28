@@ -80,11 +80,15 @@ final class FavoritesStore {
     /// nothing (Codex C10).
     @ObservationIgnored private var generation = 0
 
+    /// Whether [provider]'s songs have a heart at all: Plex has only ratings.
+    static func has(_ provider: String) -> Bool { provider != PlexSource.provider }
+
     /// Flips the heart. Subsonic stars / unstars; Apple Music only adds to
     /// the library (an added song stays added). Without a client (mock) the
     /// heart is local only.
     func toggle(provider: String, songId: String, known: Bool? = nil,
                 client: SubsonicClient?, apple: AppleMusicSource?) {
+        guard Self.has(provider) else { return }
         let was = isFavorite(provider: provider, songId: songId, known: known)
         if provider == AppleMusicMapping.provider {
             guard !was, let apple else { return }

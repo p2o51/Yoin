@@ -550,7 +550,7 @@ struct InboxImageResults: View {
 
     private func hitRow(_ hit: ImageHitUI) -> some View {
         let palette = hit.hit.artworkUrl.flatMap(URL.init(string:)).map { AppleMusicMapping.palette($0, key: hit.id) }
-            ?? (hit.hit.coverKey != nil && hit.hit.profileId == model.profiles.activeId && model.store.client != nil
+            ?? (hit.hit.coverKey != nil && hit.hit.profileId == model.profiles.activeId && model.store.mapping != nil
                 ? model.store.placeholderPalette(coverId: hit.hit.coverKey) : AppleMusicMapping.palette(nil, key: hit.id))
         let title = hit.hit.title ?? ""
         let labels = hit.tags.compactMap(Self.tagLabel)
