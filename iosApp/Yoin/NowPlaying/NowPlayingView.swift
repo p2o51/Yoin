@@ -52,6 +52,9 @@ struct NowPlayingView: View, Equatable {
     /// The expanded page was opened from focus: stepping back returns to focus, not to the resting
     /// player (Android NowPlayingViewModel.expandedFromFocus, owner 2026-11-03: expanded → focus → normal).
     @State private var expandedFromFocus = false
+    /// F7 (Android FocusEntryGate): Focus entry requested while the open morph is in flight waits
+    /// until `npMorph.inFlight` settles, and is dropped if the morph begins closing.
+    @State private var pendingFocusEntry = false
     /// This player's ⌘[ registration with the shell (NowPlayingStageBack.token).
     @State private var backToken = UUID()
     /// The expanded Note page's order (Android NoteSortMode).
@@ -321,16 +324,21 @@ struct NowPlayingView: View, Equatable {
                 onTouch: { if npMorph?.mounted != false { wakeLyricTools() } },
                 onTouchAt: { if npMorph?.mounted != false { glow.touched(at: $0) } }
             ))
-            // Isolated observer so `npMorph?.mounted`, `warming`, `inFlight`, and `focusInk.drives`
-            // transitions never invalidate and rebuild the entire `NowPlayingView.appBody`.
+            // Isolated observer so `npMorph?.mounted`, `warming`, `inFlight`, `focusEntryReady`,
+            // `closing`, and `focusInk.drives` transitions never rebuild `NowPlayingView.appBody`.
             .background {
                 NowPlayingMorphLifecycleHost(
                     demo: demo != nil,
                     focusInk: focusInk,
                     neighboursWarm: $neighboursWarm,
                     focusInkReady: $focusInkReady,
+                    pendingFocusEntry: $pendingFocusEntry,
                     waitingForFocusInk: $waitingForFocusInk,
                     onMountedChanged: { mounted in handleMorphMountedChanged(mounted) },
+                    onPendingFocusReady: {
+                        if npMorph?.inFlight == true { npMorph?.finishOpenForFocus() }
+                        enterFocusWhenReady()
+                    },
                     onFocusInkReady: { enterFocusImmediate() }
                 )
             }
@@ -367,6 +375,7 @@ struct NowPlayingView: View, Equatable {
             glow.stopAll()
             scrubPreview.reset()
             focusInk.resetForClose()
+            pendingFocusEntry = false
             waitingForFocusInk = false
             var t = Transaction()
             t.disablesAnimations = true
@@ -1007,8 +1016,9 @@ struct NowPlayingView: View, Equatable {
         .onChange(of: focusInkSongKey, initial: true) { _, _ in syncFocusInkSong() }
         // Focus v15: light status-bar icons over a dark cover top (Android: the cover's top luminance < .42)
         // and dark ones over a light top, whichever theme the app is in. Check `ownsStatusBar` first so
-        // non-Focus Compact open/close never subscribes `page` to `npMorph?.focusClosing`.
-        .statusBar(focusInk.ownsStatusBar && focusInkMounted && npMorph?.focusClosing != true ? (focusInk.lightStatusBar ? .light : .dark) : nil)
+        // non-Focus Compact open/close never subscribes `page` to `npMorph?.focusClosing` or `SheetRise`.
+        // Suppressed while closing from Focus (F2) or while any sheet is up over Focus (F9).
+        .statusBar(focusInk.ownsStatusBar && focusInkMounted && npMorph?.focusClosing != true && !SheetRise.shared.isActive ? (focusInk.lightStatusBar ? .light : .dark) : nil)
         .onChange(of: focusIdle) { _, _ in reportFocusInkControls() }
         .onChange(of: inkFocus) { _, _ in reportFocusInkControls() }
         .onAppear {
@@ -2762,6 +2772,24 @@ struct NowPlayingView: View, Equatable {
         !demo && hasRenderer && eligible && !drives
     }
 
+    /// Evaluates F7 (`FocusEntryGate`) first, then chains into `FocusInk` readiness wait if needed.
+    private func requestFocusEntry() {
+        guard stage != .focus else { return }
+        switch FocusEntryGate.evaluate(inFlight: npMorph?.inFlight == true,
+                                       closing: npMorph?.closing == true,
+                                       focusEntryReady: npMorph?.focusEntryReady == true) {
+        case .drop:
+            pendingFocusEntry = false
+            waitingForFocusInk = false
+        case .deferUntilSettled:
+            pendingFocusEntry = true
+        case .enterNow:
+            pendingFocusEntry = false
+            if npMorph?.inFlight == true { npMorph?.finishOpenForFocus() }
+            enterFocusWhenReady()
+        }
+    }
+
     /// Enters Focus once `FocusInk` has prepared its first pool texture & glyphs (or immediately when already driving).
     private func enterFocusWhenReady() {
         guard stage != .focus else { return }
@@ -2782,6 +2810,7 @@ struct NowPlayingView: View, Equatable {
     /// Enters Focus immediately (on `FocusInkClock(.pose)` when driving, or fallback spring after timeout).
     private func enterFocusImmediate() {
         guard stage != .focus else { return }
+        if npMorph?.inFlight == true { npMorph?.finishOpenForFocus() }
         withAnimation(stageMotion(to: .focus)) {
             tab = NowPlayingDetailPage.lyrics.rawValue
             stage = .focus
@@ -2798,9 +2827,10 @@ struct NowPlayingView: View, Equatable {
         case .compact: focusOffered ? .focus : .compact
         }
         if next == .focus {
-            enterFocusWhenReady()
+            requestFocusEntry()
             return
         }
+        pendingFocusEntry = false
         waitingForFocusInk = false
         withAnimation(stageMotion(to: next)) {
             switch stage {
@@ -2821,6 +2851,7 @@ struct NowPlayingView: View, Equatable {
     private func openPage(_ page: NowPlayingDetailPage) {
         // The demo phone stays on its resting player.
         guard demo == nil else { return }
+        pendingFocusEntry = false
         waitingForFocusInk = false
         let key = currentNoteKey
         if page == .note, NotesStore.shared.notes(provider: key.provider, trackId: key.rawId).isEmpty {
@@ -2934,6 +2965,7 @@ struct NowPlayingView: View, Equatable {
     /// The chevron: back a stage (the expanded page opened from focus goes back to focus, as on Android),
     /// or (at rest) collapse.
     private func stageBack() {
+        pendingFocusEntry = false
         waitingForFocusInk = false
         if asking {
             askFieldFocused = false
@@ -3052,12 +3084,13 @@ struct NowPlayingView: View, Equatable {
         }
     }
 
-    /// ⌘F: toggle cover focus stage cleanly.
+    /// ⌘F: toggle cover focus stage cleanly (F7: deferred while the open morph is in flight, dropped if closing).
     private func toggleFocusFromKeyboard() {
         if stage != .focus {
-            enterFocusWhenReady()
+            requestFocusEntry()
             return
         }
+        pendingFocusEntry = false
         waitingForFocusInk = false
         withAnimation(stageMotion(to: wide ? .expanded : .compact)) {
             stage = wide ? .expanded : .compact
@@ -3066,6 +3099,7 @@ struct NowPlayingView: View, Equatable {
 
     /// ⌘L: toggle Now Playing lyrics panel/stage cleanly.
     private func toggleLyricsFromKeyboard() {
+        pendingFocusEntry = false
         waitingForFocusInk = false
         withAnimation(Yoin.stageSettle) {
             if stage == .expanded && tab == NowPlayingDetailPage.lyrics.rawValue {
@@ -5676,16 +5710,18 @@ struct SideClip: ViewModifier {
     }
 }
 
-/// Isolated observer for `npMorph?.mounted`, `warming`, `inFlight`, and `focusInk.drives` so
-/// open/close/settle and cold Focus readiness flips never trigger a full rebuild of `NowPlayingView.appBody`.
+/// Isolated observer for `npMorph?.mounted`, `warming`, `inFlight`, `focusEntryReady`, `closing`,
+/// and `focusInk.drives` so open/close/settle and cold Focus readiness flips never rebuild `NowPlayingView.appBody`.
 private struct NowPlayingMorphLifecycleHost: View {
     @Environment(\.npMorph) private var npMorph
     var demo: Bool
     var focusInk: FocusInkHost
     @Binding var neighboursWarm: Bool
     @Binding var focusInkReady: Bool
+    @Binding var pendingFocusEntry: Bool
     @Binding var waitingForFocusInk: Bool
     var onMountedChanged: (Bool) -> Void
+    var onPendingFocusReady: () -> Void
     var onFocusInkReady: () -> Void
 
     var body: some View {
@@ -5694,6 +5730,28 @@ private struct NowPlayingMorphLifecycleHost: View {
         Color.clear
             .onChange(of: mounted) { _, now in
                 if let now { onMountedChanged(now) }
+            }
+            .onChange(of: npMorph?.focusEntryReady) { _, ready in
+                guard pendingFocusEntry else { return }
+                if npMorph?.closing == true || npMorph?.mounted == false {
+                    pendingFocusEntry = false
+                    return
+                }
+                if ready == true {
+                    pendingFocusEntry = false
+                    onPendingFocusReady()
+                }
+            }
+            .onChange(of: npMorph?.inFlight) { _, inFlight in
+                guard pendingFocusEntry else { return }
+                if npMorph?.closing == true || npMorph?.mounted == false {
+                    pendingFocusEntry = false
+                    return
+                }
+                if inFlight != true {
+                    pendingFocusEntry = false
+                    onPendingFocusReady()
+                }
             }
             .onChange(of: focusInk.drives) { _, drives in
                 guard waitingForFocusInk, drives else { return }
@@ -5705,7 +5763,10 @@ private struct NowPlayingMorphLifecycleHost: View {
                 onFocusInkReady()
             }
             .onChange(of: npMorph?.closing) { _, closing in
-                if closing == true { waitingForFocusInk = false }
+                if closing == true {
+                    pendingFocusEntry = false
+                    waitingForFocusInk = false
+                }
             }
             .task(id: waitingForFocusInk) {
                 guard waitingForFocusInk else { return }
@@ -5826,6 +5887,24 @@ private struct QueueDropLayer: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// F7 (Android FocusEntryGate): decides whether a Focus entry request should run now
+/// (already settled or visually landed with `focusEntryReady == true`), wait until the
+/// opening morph reaches `focusReadyProgress` / settles, or be dropped because Now Playing
+/// is already closing.
+enum FocusEntryGate: Sendable {
+    enum Decision: Equatable, Sendable {
+        case enterNow
+        case deferUntilSettled
+        case drop
+    }
+
+    static func evaluate(inFlight: Bool, closing: Bool, focusEntryReady: Bool = false) -> Decision {
+        if closing { return .drop }
+        if !inFlight || focusEntryReady { return .enterNow }
+        return .deferUntilSettled
     }
 }
 

@@ -399,6 +399,7 @@ struct NowPlayingAboutView: View {
             textButton(String(localized: "Settings")) {
                 let model = AppModel.shared
                 if model.npExpanded { model.setNowPlaying(expanded: false) }
+                if model.npPanel { withAnimation(Yoin.spatial) { model.npPanel = false } }
                 if !model.path.contains(.settings) { model.openSettings() }
             }
         }

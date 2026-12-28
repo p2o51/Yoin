@@ -33,9 +33,14 @@ final class NowPlayingPresentation {
     /// Nested button Liquid Glass + shadows are active: staggered ~36 ms after `glassReady` while
     /// the card is stationary so the handover never pauses motion.
     private(set) var controlsGlassReady = false
+    /// Discrete gate for Focus entry (F7): flips `true` once the opening morph has visually landed
+    /// (`progress >= focusReadyProgress`, 0.98) so tapping the cover right at landing enters Focus
+    /// immediately without waiting ~0.2 s for the spring tail or observing 120 Hz `progress`.
+    private(set) var focusEntryReady = false
     private(set) var dragging = false
 
     nonisolated static let chromeOpenThreshold: CGFloat = 0.72
+    nonisolated static let focusReadyProgress: CGFloat = 0.98
     nonisolated static let controlsGlassStaggerMs = 36
     @ObservationIgnored private var controlsGlassTask: Task<Void, Never>?
 
@@ -109,10 +114,15 @@ final class NowPlayingPresentation {
     private(set) var focusClosing = false
     @ObservationIgnored private let pullSpring = NowPlayingSpring()
     @ObservationIgnored private var pulling = false
+    /// True while a Focus pull-down gesture is actively tracking a finger (F8).
+    var isPullingFocus: Bool { pulling }
+    /// True while `pullSpring` is running `pullOffset` back to 0 (exposed for tests).
+    var isPullSpringRunning: Bool { pullSpring.isRunning }
 
     /// Finger moved on Focus: `ty` the drag's vertical translation, `closeTravel` the close's (the window's height).
     func focusPullChanged(_ ty: CGFloat, closeTravel: CGFloat) {
         guard mounted else { return }
+        setFocusEntryReady(false)
         if !pulling {
             pullSpring.stop()
             pulling = true
@@ -174,15 +184,47 @@ final class NowPlayingPresentation {
             progress = 0
             setMounted(true)
         }
-        if open { resetFocusPull() }
+        if open {
+            // F4: reopening mid-`focusClosing` (or while `pullOffset` is still settling) springs
+            // `pullOffset` smoothly back to 0 from its current visual drop instead of snapping in 1 frame.
+            if focusClosing || pullOffset > 0.5 {
+                let startOffset = focusClosing ? pullOffset * min(max(progress, 0), 1) : pullOffset
+                let pullVel: CGFloat = pullSpring.isRunning ? pullSpring.currentVelocity : 0
+                pulling = false
+                focusClosing = false
+                if startOffset > 0.5 {
+                    pullOffset = startOffset
+                    pullSpring.run(from: startOffset, to: 0, velocity: pullVel, spring: springFor(true)) { [weak self] v in
+                        self?.pullOffset = v
+                    } completion: { [weak self] in
+                        self?.pullOffset = 0
+                    }
+                } else {
+                    pullSpring.stop()
+                    pullOffset = 0
+                }
+            } else {
+                resetFocusPull()
+            }
+        }
         guard mounted else { return }
+        // F2: non-pull-down closes from Focus (route links, TrackMenu Go to Album, `isIdle`, etc.)
+        // fold the Focus scene as one and release Focus status-bar polarity immediately.
+        if !open && focusPull {
+            pullSpring.stop()
+            pulling = false
+            focusClosing = true
+        }
         if !dragging, target == to, spring.isRunning || progress == to {
             if open {
                 if fromPanel || progress >= Self.chromeOpenThreshold { chromeReady = true }
+                if progress >= Self.focusReadyProgress && !closing { setFocusEntryReady(true) }
                 if fromPanel || !spring.isRunning {
                     glassReady = true
                     controlsGlassReady = true
                 }
+            } else {
+                setFocusEntryReady(false)
             }
             return
         }
@@ -200,23 +242,22 @@ final class NowPlayingPresentation {
             } else if progress >= Self.chromeOpenThreshold {
                 chromeReady = true
             }
+            setFocusEntryReady(progress >= Self.focusReadyProgress && !closing)
         } else {
+            setFocusEntryReady(false)
             controlsGlassReady = fromPanel
             glassReady = fromPanel
             chromeReady = fromPanel
         }
         spring.run(from: progress, to: to, velocity: v, spring: springFor(open)) { [weak self] v in
-            guard let self else { return }
-            self.progress = v
-            if open && !self.fromPanel && !self.chromeReady && v >= Self.chromeOpenThreshold {
-                self.chromeReady = true
-            }
+            self?.stepSpringProgress(v, open: open)
         } completion: { [weak self] in
             guard let self else { return }
             if to == 1 {
                 inFlight = false
                 chromeReady = true
                 glassReady = true
+                setFocusEntryReady(true)
                 if fromPanel || controlsGlassReady {
                     controlsGlassReady = true
                 } else {
@@ -227,12 +268,51 @@ final class NowPlayingPresentation {
                 chromeReady = false
                 glassReady = false
                 controlsGlassReady = false
+                setFocusEntryReady(false)
                 setMounted(false)
                 progress = 0
                 fromPanel = false
                 resetFocusPull()
             }
         }
+    }
+
+    /// Applies one open/close spring tick and updates discrete thresholds (`chromeReady`, `focusEntryReady`)
+    /// only on boolean flips so observers never wake on intermediate 120 Hz frames.
+    func stepSpringProgress(_ v: CGFloat, open: Bool) {
+        progress = v
+        if open {
+            if !fromPanel && !chromeReady && v >= Self.chromeOpenThreshold {
+                chromeReady = true
+            }
+            if !closing && !dragging && v >= Self.focusReadyProgress {
+                setFocusEntryReady(true)
+            }
+        }
+    }
+
+    /// Immediately finishes the final open-spring tail (`progress >= focusReadyProgress`) so entering
+    /// Focus right as Now Playing visually lands hands over cleanly with zero double cover or lingering
+    /// flight state (F7). Leaves `controlsGlassReady` on its normal +36 ms stagger so both glass layers
+    /// never activate synchronously on the exact frame Focus begins.
+    func finishOpenForFocus() {
+        guard mounted, target == 1, !closing, !dragging, inFlight,
+              progress >= Self.focusReadyProgress else { return }
+        spring.stop()
+        progress = 1
+        inFlight = false
+        chromeReady = true
+        glassReady = true
+        setFocusEntryReady(true)
+        if fromPanel || controlsGlassReady {
+            controlsGlassReady = true
+        } else {
+            scheduleControlsGlassReady()
+        }
+    }
+
+    private func setFocusEntryReady(_ ready: Bool) {
+        if focusEntryReady != ready { focusEntryReady = ready }
     }
 
     private func scheduleControlsGlassReady() {
@@ -256,6 +336,7 @@ final class NowPlayingPresentation {
         chromeReady = fromPanel
         glassReady = fromPanel
         controlsGlassReady = fromPanel
+        setFocusEntryReady(false)
         warming = true
         setMounted(true)
         warmTask?.cancel()
@@ -301,6 +382,7 @@ final class NowPlayingPresentation {
         chromeReady = true
         glassReady = true
         controlsGlassReady = true
+        setFocusEntryReady(true)
         setMounted(true)
     }
 
@@ -312,6 +394,11 @@ final class NowPlayingPresentation {
             spring.stop()
             controlsGlassTask?.cancel()
             controlsGlassTask = nil
+            setFocusEntryReady(false)
+            // F8: clear any settling Focus pull if a normal drag begins so `pullOffset` cannot wedge.
+            if pullSpring.isRunning || pullOffset != 0 || pulling || focusClosing {
+                resetFocusPull()
+            }
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
@@ -361,6 +448,7 @@ final class NowPlayingPresentation {
     }
 
     private func setMounted(_ value: Bool) {
+        if !value { setFocusEntryReady(false) }
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) { mounted = value }
@@ -570,8 +658,11 @@ private struct NowPlayingMorphStage<Page: View>: View {
                     .opacity(max(0.002, smooth(0.04, 0.2, h)))
 
                 if !fromPanel {
+                    // Closing from Focus (or reopening mid-close while Focus is active) the ink scene
+                    // rides as one: its own cover stays on the page, and the app's flying one only takes
+                    // over as the page fades into the pill (never both covers at once).
                     flights(np: np, origin: origin, q: q, rect: rect, scale: scale,
-                            coverOpacity: np.focusClosing ? 1 - smooth(0.04, 0.2, h) : 1)
+                            coverOpacity: (np.focusClosing || np.focusPull) ? 1 - smooth(0.04, 0.2, h) : 1)
                         .opacity(np.inFlight ? 1 : 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -680,12 +771,14 @@ private struct NowPlayingMorphStage<Page: View>: View {
             .onChanged { v in
                 // A drag that starts sideways is the detail pager's (Lyrics /
                 // About / Note), not a fold: it doesn't move the page at all.
-                if !np.dragging && !sidewaysDrag && abs(v.translation.width) > abs(v.translation.height) {
+                if !np.dragging && !np.isPullingFocus && !sidewaysDrag && abs(v.translation.width) > abs(v.translation.height) {
                     sidewaysDrag = true
                 }
                 guard !sidewaysDrag else { return }
-                // Focus (YOI-65): only a preview of the close follows the finger
-                if np.focusPull && !np.dragging {
+                // Focus (YOI-65): only a preview of the close follows the finger.
+                // Once a Focus pull starts (`isPullingFocus`), finish it as a Focus pull even if
+                // `focusPull` flips mid-drag (F8).
+                if (np.isPullingFocus || np.focusPull) && !np.dragging {
                     np.focusPullChanged(v.translation.height, closeTravel: closeTravel)
                     return
                 }
@@ -696,7 +789,7 @@ private struct NowPlayingMorphStage<Page: View>: View {
                     sidewaysDrag = false
                     return
                 }
-                let close = np.focusPull && !np.dragging
+                let close = np.isPullingFocus
                     ? np.focusPullEnded(v.translation.height, velocity: v.velocity.height,
                                         predicted: v.predictedEndTranslation.height)
                     : np.dragEnded(v.translation.height, velocity: v.velocity.height,

@@ -410,23 +410,18 @@ final class FocusInkEngine {
         if let view, view.isPaused { view.isPaused = false }
     }
 
-    /// The ink lyrics' column (stage points). A phone's lines take a little of the page's margins, so most stay on one
-    /// line; beside a cover the column keeps Android's margin on the right.
-    private var lyricColumnDp: (left: Float, width: Float) {
+    /// The ink lyrics' column (stage points). When `!host.coordsAreLocal` (e.g. iPad Side Panel
+    /// `panel == true` or non-morph Split View), `host.lyricColumn.left` is reported in global points,
+    /// so subtracting `originX` aligns Focus ink lyrics inside the off-origin stage; when
+    /// `host.coordsAreLocal` (phone / iPad Full morph), `lyricColumn.left` is already stage-local (F3).
+    private func lyricColumnDp(originX: CGFloat) -> (left: Float, width: Float) {
         let size = view?.bounds.size ?? CGSize(width: 390, height: 844)
-        let w = Float(size.width), h = Float(size.height)
-        var left = host.lyricColumn.map { Float($0.left) } ?? 24
-        var width = host.lyricColumn.map { Float($0.width) } ?? w - 48
-        if host.twoColumn {
-            width = focusWideLyricWidth(w, h, width)
-        } else if w < focusSpineMinWindow {
-            left -= 6
-            width += 12
-        }
-        return (left, max(120, width))
+        return focusLocalLyricColumn(reported: host.lyricColumn, originX: originX,
+                                     coordsAreLocal: host.coordsAreLocal,
+                                     stageSize: size, twoColumn: host.twoColumn)
     }
 
-    private var lyricWidthDp: Float { lyricColumnDp.width }
+    private var lyricWidthDp: Float { lyricColumnDp(originX: 0).width }
 
     /// The current line's type size (points, before the font scale).
     private var typeSize: Double {
@@ -897,7 +892,7 @@ final class FocusInkEngine {
 
         perf.mark("B")
         // ---- geometry (points, stage-local): the cover runs from the app cover's RESTING rect to its focus rect ----
-        let col = lyricColumnDp
+        let col = lyricColumnDp(originX: origin.x)
         let restLatched = handoff.restCover
         // iOS: the two-column focus pose grows the app cover further than Android's, nearly to the title; the
         // stage's cover stops short of it so About keeps three lines under it (owner round 6e: About under the cover)
@@ -1513,6 +1508,26 @@ final class FocusInkEngine {
                              amp: 1.2 * en.stir, soak: Float(sstep(0.35, 1.40, Double(en.tau))), seed: 7.7)
         return Array(base.prefix(2)) + [stir]
     }
+}
+
+/// Converts the reported lyric column `(left, width)` into stage-local points: subtracts the stage
+/// view's global `originX` only when `!coordsAreLocal` (e.g. iPad Side Panel or Split View where
+/// anchors are global), never double-subtracting when `coordsAreLocal == true` (phone/Full morph),
+/// then applies the narrow-column margin and wide-column measure adjustments (F3).
+func focusLocalLyricColumn(reported: (left: CGFloat, width: CGFloat)?, originX: CGFloat,
+                           coordsAreLocal: Bool = false, stageSize: CGSize,
+                           twoColumn: Bool) -> (left: Float, width: Float) {
+    let w = Float(stageSize.width), h = Float(stageSize.height)
+    let shift = coordsAreLocal ? 0 : originX
+    var left = reported.map { Float($0.left - shift) } ?? 24
+    var width = reported.map { Float($0.width) } ?? w - 48
+    if twoColumn {
+        width = focusWideLyricWidth(w, h, width)
+    } else if w < focusSpineMinWindow {
+        left -= 6
+        width += 12
+    }
+    return (left, max(120, width))
 }
 
 /// One frame of Now Playing's stage spring (`Tokens.motion.stageSettle`) from `value` at `speed`, landing on `to`.

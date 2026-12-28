@@ -42,8 +42,6 @@ struct PhoneShell: View {
     @Environment(AppModel.self) private var model
     @Namespace private var zoomNS
     @Namespace private var npNS
-    @State private var searchResident = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var model = model
@@ -100,8 +98,7 @@ struct PhoneShell: View {
                         }
                     }
                     // Slides away under the keyboard while searching (Reduce Motion: only fades).
-                    .offset(y: model.searchActive && !reduceMotion ? 140 : 0)
-                    .opacity(model.searchActive ? 0 : 1)
+                    .modifier(PhoneBarSearchHide())
                     // Memories (pulled down over Home) takes the whole screen; scrolling Home hides it smoothly.
                     .modifier(MemoriesBarRetreat(presentation: model.memories,
                                                  active: model.section == .home && model.path.isEmpty,
@@ -111,27 +108,15 @@ struct PhoneShell: View {
             }
             // Root Home / Library have no inline keyboard inputs (Memories ignores keyboard itself),
             // and while Search is active its keyboard belongs to SearchView rather than the stack behind it.
-            .ignoresSafeArea(model.searchActive || model.path.isEmpty ? .keyboard : [], edges: .bottom)
+            .modifier(PhoneShellKeyboardAvoidance())
             // World: the shell steps back (scale, dim, blur) as Now Playing
             // unfolds over it or a sheet comes up, off the same progress.
             .modifier(WorldRecede(layer: .shell))
 
-            if searchResident || model.searchActive || model.searchWarming {
-                SearchView(npNamespace: npNS)
-                    // In: SearchView stages itself immediately (circle stand-in at 1, surface + chips fade in).
-                    // Out: one fade while the field folds back, keeping the view warm in the hierarchy.
-                    .opacity(model.searchActive ? 1 : 0)
-                    .animation(model.searchActive ? nil : Yoin.effects, value: model.searchActive)
-                    .allowsHitTesting(model.searchActive)
-                    .accessibilityHidden(!model.searchActive)
-                    .zIndex(0.5)
-                    .transition(.identity)
-            }
+            PhoneSearchSlot(npNamespace: npNS)
+                .zIndex(0.5)
 
             PhoneNowPlayingSlot(npNS: npNS)
-        }
-        .onChange(of: model.searchActive || model.searchWarming, initial: true) { _, on in
-            if on && !searchResident { searchResident = true }
         }
         // The plane behind a receding layer is the app surface, never black
         // (labRecede draws it too): black read as a flash at the corners.
@@ -163,6 +148,55 @@ struct PhoneShell: View {
     }
 }
 
+/// Isolates `SearchView` mount/prewarm and `model.searchActive` / `model.searchWarming` observation
+/// from `PhoneShell.body`. Prewarming stays touch-down driven (`model.prewarmSearch()`) rather than
+/// mounting `SearchView` eagerly at launch, which regressed unrelated sheet opens by ~30 ms on device.
+private struct PhoneSearchSlot: View {
+    @Environment(AppModel.self) private var model
+    var npNamespace: Namespace.ID
+    @State private var resident = false
+
+    var body: some View {
+        Group {
+            if resident || model.searchActive || model.searchWarming {
+                SearchView(npNamespace: npNamespace)
+                    // In: SearchView stages itself immediately (circle stand-in at 1, surface + chips fade in).
+                    // Out: one fade while the field folds back, keeping the view warm in the hierarchy.
+                    .opacity(model.searchActive ? 1 : 0)
+                    .animation(model.searchActive ? nil : Yoin.effects, value: model.searchActive)
+                    .allowsHitTesting(model.searchActive)
+                    .accessibilityHidden(!model.searchActive)
+                    .transition(.identity)
+            }
+        }
+        .onChange(of: model.searchActive || model.searchWarming, initial: true) { _, on in
+            if on && !resident { resident = true }
+        }
+    }
+}
+
+/// Isolates the bottom bar's search hide (`.offset` / `.opacity`) so toggling `model.searchActive`
+/// never invalidates `PhoneShell.body` or its `NavigationStack`.
+private struct PhoneBarSearchHide: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: model.searchActive && !reduceMotion ? 140 : 0)
+            .opacity(model.searchActive ? 0 : 1)
+    }
+}
+
+/// Isolates `.ignoresSafeArea(.keyboard)` switching for Search / root pages from `PhoneShell.body`.
+private struct PhoneShellKeyboardAvoidance: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea(model.searchActive || model.path.isEmpty ? .keyboard : [], edges: .bottom)
+    }
+}
+
 /// Isolated observer for `barScrollHide.enabled` so `npExpanded` / `searchActive` / `memories`
 /// changes never invalidate `PhoneShell.body` or its `NavigationStack`.
 private struct PhoneScrollHideSync: View {
@@ -180,6 +214,9 @@ private struct PhoneScrollHideSync: View {
 
     var body: some View {
         Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             .onChange(of: enabled, initial: true) { _, on in
                 model.barScrollHide.enabled = on
             }
@@ -234,7 +271,6 @@ private struct PhoneNowPlayingSlot: View {
         }
     }
 }
-
 /// Android YoinNavHost: the bar group slides down and fades out with the
 /// Memories reveal (1 - q), so it leaves on the pull itself rather than when
 /// Memories settles, and comes back the same way. A page pushed from Memories
@@ -346,7 +382,7 @@ struct ShellMarqueePause: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        let paused = model.np.mounted || model.searchActive || model.memories.isOpen || SheetRise.shared.progress > 0.01
+        let paused = model.np.mounted || model.searchActive || model.memories.isOpen || SheetRise.shared.isActive
         content.environment(\.marqueePaused, paused)
     }
 }
@@ -368,10 +404,14 @@ struct WorldRecede: ViewModifier {
         let enabled = lab.extra("recedeScale") > 0 || lab.extra("recedeDim") > 0 || lab.extra("recedeBlur") > 0
         // Single structural branch across tap-recede, finger drag-down, and sheet rise so SwiftUI
         // never tears down `NavigationStack` / `HomeView` scroll state when switching modes (YOI-187).
-        // When `animatedShellNP` is true, `model.np.progress` is short-circuited and never observed.
-        let sheetProgress = enabled ? SheetRise.shared.progress : 0
+        // When `animatedShellNP` is true, `model.np.progress` is short-circuited and never observed;
+        // when `shellUnderNP`, `!SheetRise.shared.isActive`, or `layer == .nowPlaying && !model.npExpanded`,
+        // `SheetRise.shared.progress` is short-circuited and never observed.
+        let shellUnderNP = enabled && layer == .shell && model.np.mounted && !model.np.warming
+        let sheetProgress: CGFloat = (enabled && !shellUnderNP && SheetRise.shared.isActive
+            && (layer == .shell || model.npExpanded)) ? SheetRise.shared.progress : 0
         let animatedShellNP = enabled && layer == .shell && sheetProgress <= 0.001 && !model.np.dragging
-        let underNP = !animatedShellNP && enabled && layer == .shell && model.np.mounted && !model.np.warming
+        let underNP = !animatedShellNP && shellUnderNP
         let depth: CGFloat = !enabled ? 0
             : animatedShellNP ? (model.npExpanded ? 1 : 0)
             : (layer == .shell ? (underNP ? min(max(model.np.progress, 0), 1) : sheetProgress)
@@ -389,6 +429,9 @@ struct WorldRecede: ViewModifier {
 final class SheetRise {
     static let shared = SheetRise()
     private(set) var progress: CGFloat = 0
+    /// Discrete active flag (`progress > 0.01`) so observers that only need to know whether
+    /// a sheet is up (marquees, pill wash, status bar) don't re-evaluate on every sheet frame.
+    private(set) var isActive = false
     @ObservationIgnored private var sources: [ObjectIdentifier: CGFloat] = [:]
 
     func report(_ source: ObjectIdentifier, _ value: CGFloat?) {
@@ -396,7 +439,11 @@ final class SheetRise {
         let p = sources.values.max() ?? 0
         // Ends are always written; in between, sub-pixel steps are skipped so UIKit's
         // sheet backdrop and WorldRecede don't thrash Gaussian blur passes at 120 Hz.
-        if p != progress && (p == 0 || p == 1 || abs(p - progress) > 0.008) { progress = p }
+        if p != progress && (p == 0 || p == 1 || abs(p - progress) > 0.008) {
+            progress = p
+            let active = p > 0.01
+            if active != isActive { isActive = active }
+        }
     }
 }
 
