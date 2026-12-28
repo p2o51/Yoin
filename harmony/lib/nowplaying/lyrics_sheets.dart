@@ -9,6 +9,7 @@ import '../data/lyrics/lrc_parser.dart';
 import '../data/lyrics/lyric_provider.dart';
 import '../data/lyrics/lyrics_search.dart';
 import '../data/lyrics/lyrics_cache.dart';
+import '../data/lyrics/lyrics_registry.dart' show LyricsSearchSong;
 import '../data/lyrics/lyrics_repository.dart';
 import '../theme/motion.dart';
 import '../ui/component/yoin_dialog.dart';
@@ -20,11 +21,6 @@ import 'nowplaying_strings.dart';
 /// lines with their `[mm:ss.xx]`, untimed ones as they are.
 String editableLyricsText(List<LyricRow> rows) =>
     rows.map((r) => r.startMs == null ? r.text : '${LrcParser.timestamp(r.startMs!)}${r.text}').join('\n');
-
-/// The Search key's query (NowPlayingViewModel.openLyricsSearch): title and
-/// artist, trimmed, joined by a space; empty when the song has neither.
-String lyricsSearchSeed(String? title, String? artist) =>
-    [title?.trim() ?? '', artist?.trim() ?? ''].where((s) => s.isNotEmpty).join(' ');
 
 /// One provider's rows in the search surface.
 @immutable
@@ -42,7 +38,7 @@ final class _Section {
 /// Opens the lyrics search over the player (Android LyricsSearchSheet on
 /// ExpandedFullScreenSearchBar): it grows out of the Search key at [from]
 /// (global; null = rises in place) into the full surface, seeded with
-/// "title artist" and searched at once, every provider in its own section. A
+/// [song]'s "title artist" and searched at once, every provider in its own section. A
 /// result applies its lyrics through [onApply] (false keeps the surface open
 /// with the error). Its own route: the back arrow, a picked result and the
 /// system back all pop it, and it shrinks back into the key on the same spring.
@@ -52,7 +48,7 @@ final class _Section {
 Future<void> showLyricsSearch(
   BuildContext navigatorContext, {
   Rect? from,
-  required String initialQuery,
+  required LyricsSearchSong song,
   required Future<bool> Function(LyricsSearchHit hit) onApply,
   Future<String?> Function()? onRestoreOriginal,
   Widget Function(Widget child)? wrap,
@@ -67,11 +63,7 @@ Future<void> showLyricsSearch(
     LyricsSearchRoute(
       from: local,
       builder: (_) {
-        final surface = LyricsSearchSurface(
-          initialQuery: initialQuery,
-          onApply: onApply,
-          onRestoreOriginal: onRestoreOriginal,
-        );
+        final surface = LyricsSearchSurface(song: song, onApply: onApply, onRestoreOriginal: onRestoreOriginal);
         return wrap?.call(surface) ?? surface;
       },
     ),
@@ -180,9 +172,9 @@ class LyricsSearchRoute extends PageRoute<void> {
 /// The full-screen search surface: the field (back arrow, query, clear /
 /// progress) and the providers' sections. Its route draws the container.
 class LyricsSearchSurface extends ConsumerStatefulWidget {
-  const LyricsSearchSurface({super.key, required this.initialQuery, required this.onApply, this.onRestoreOriginal});
+  const LyricsSearchSurface({super.key, required this.song, required this.onApply, this.onRestoreOriginal});
 
-  final String initialQuery;
+  final LyricsSearchSong song;
   final Future<bool> Function(LyricsSearchHit hit) onApply;
 
   /// See [showLyricsSearch].
@@ -193,7 +185,7 @@ class LyricsSearchSurface extends ConsumerStatefulWidget {
 }
 
 class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with SingleTickerProviderStateMixin {
-  late final TextEditingController _field = TextEditingController(text: widget.initialQuery);
+  late final TextEditingController _field = TextEditingController(text: widget.song.query);
   List<_Section> _sections = const [];
   bool _loading = false;
   String? _error;
@@ -212,7 +204,7 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
     super.initState();
     _toTop;
     _field.addListener(() => setState(() {}));
-    _search(widget.initialQuery);
+    _search(widget.song.query);
   }
 
   @override
@@ -242,7 +234,7 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
       _sections = [for (final name in _service.providerNames) _Section(name, const [], loading: true)];
     });
     try {
-      final sections = await _service.search(q);
+      final sections = await _service.search(q, song: widget.song);
       if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;

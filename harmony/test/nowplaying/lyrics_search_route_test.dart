@@ -45,7 +45,7 @@ void main() {
                   onPressed: () => showLyricsSearch(
                     context,
                     from: key,
-                    initialQuery: 'Song Artist',
+                    song: const LyricsSearchSong(title: 'Song', artist: 'Artist'),
                     onRestoreOriginal: onRestoreOriginal,
                     onApply: (hit) async {
                       applied.add(hit);
