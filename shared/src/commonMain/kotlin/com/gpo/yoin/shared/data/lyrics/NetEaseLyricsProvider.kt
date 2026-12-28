@@ -31,7 +31,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * 自动匹配（[search]）多要几条，交给 [LyricCandidateMatcher] 校验，和 QQ、华为同一套
  * 规则：标题必须对上，艺人能比就必须对上，原版优先于 Live / Remix，伴奏不算。认不出
  * 就返回 null 让下一个 provider 试——网易云的第一条常是翻唱、同名的别人，甚至标题都
- * 不对的歌。手动搜索（[searchMultiple]）保持网易云自己的排序。
+ * 不对的歌。手动搜索怎么排见 [LyricsRegistry.search]。
  */
 internal class NetEaseLyricsProvider(
     engine: HttpClientEngine? = null,
@@ -52,9 +52,7 @@ internal class NetEaseLyricsProvider(
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
         val songs = findSongs(title, artist, SEARCH_PAGE_SIZE) ?: return null
         val picked = matcher.pick(
-            candidates = songs.map {
-                LyricCandidateMatcher.Candidate(it.title.orEmpty(), it.artists, it.album, it.durationMs)
-            },
+            candidates = songs.map(NetEaseSong::toCandidate),
             title = title,
             artist = artist,
             durationMs = durationMs,
@@ -66,11 +64,13 @@ internal class NetEaseLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> {
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> {
         if (limit <= 0) return emptyList()
         return findSongs(title, artist, limit).orEmpty()
             .take(limit)
-            .map { it.toMatch(fallbackTitle = title, fallbackArtist = artist) }
+            .map { FoundSong(it.toMatch(fallbackTitle = title, fallbackArtist = artist), it.toCandidate()) }
     }
 
     /**
@@ -133,6 +133,8 @@ internal class NetEaseLyricsProvider(
             title = title ?: fallbackTitle,
             artist = artists.firstOrNull() ?: fallbackArtist,
         )
+
+        fun toCandidate() = LyricCandidateMatcher.Candidate(title.orEmpty(), artists, album, durationMs)
     }
 
     override suspend fun fetchLyric(songId: String): String? = fetchLyricPayload(songId)?.lyric

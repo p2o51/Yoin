@@ -90,25 +90,26 @@ class HuaweiLyricsProvider extends LyricProvider {
   Future<SongMatch?> search(String title, String artist, {int? durationMs}) async {
     final songs = (await _findSongs(_queryOf(title, artist), _searchPageSize))?.where((s) => s.hasUsableLyric).toList();
     if (songs == null) return null;
-    final picked = _matcher.pick(
-      [for (final s in songs) LyricCandidate(title: s.matcherTitle, artists: s.matcherArtists, album: s.album)],
-      title,
-      artist,
-    );
+    final picked = _matcher.pick([for (final s in songs) s.toCandidate()], title, artist);
     return picked == null ? null : songs[picked].toMatch();
   }
+
+  @override
+  Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async => [
+    for (final s in await searchSongs(title, artist, limit: limit)) s.match,
+  ];
 
   /// Huawei's own order, minus the hits that surely have no lyric (no
   /// address, the instrumental placeholder): its catalogue is full of music
   /// box and karaoke cuts that would otherwise fill the three places, so
   /// more are asked for and the list cut after.
   @override
-  Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async {
+  Future<List<FoundSong>> searchSongs(String title, String artist, {int limit = 3}) async {
     if (limit <= 0) return const [];
     final pageSize = math.min(limit * 2, math.max(limit, _maxPageSize));
     final songs = await _findSongs(_queryOf(title, artist), pageSize);
     if (songs == null) throw const HuaweiUnavailableException();
-    return [for (final s in songs.where((s) => s.hasUsableLyric).take(limit)) s.toMatch()];
+    return [for (final s in songs.where((s) => s.hasUsableLyric).take(limit)) FoundSong(s.toMatch(), s.toCandidate())];
   }
 
   @override
@@ -448,6 +449,8 @@ final class _HuaweiSong {
     title: title,
     artist: artistLine,
   );
+
+  LyricCandidate toCandidate() => LyricCandidate(title: matcherTitle, artists: matcherArtists, album: album);
 
   /// A Chinese name after a foreign title is no version note: dropped before comparing.
   String get matcherTitle => HuaweiLyricsProvider.withoutTranslatedTitle(title);

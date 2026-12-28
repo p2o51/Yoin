@@ -132,7 +132,7 @@ class FindLyricsState(private val app: YoinApp, val item: TrackItem, private val
         highlight = -1
         sections = app.lyricTools.providerNames.map { ProviderSection(it, emptyList(), null) }
         job = scope.launch {
-            val r = app.lyricTools.search(q)
+            val r = app.lyricTools.search(q, item)
             if (searchedFor != q) return@launch
             loading = false
             r.onSuccess { sections = it }.onFailure { failed = true; sections = emptyList() }

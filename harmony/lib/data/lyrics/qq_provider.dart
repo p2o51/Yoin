@@ -27,7 +27,7 @@ import 'lyric_provider.dart';
 ///
 /// The automatic match ([search]) goes through [LyricCandidateMatcher] —
 /// null rather than someone else's same-titled song; the manual search
-/// ([searchMultiple]) keeps QQ's own order.
+/// ([searchSongs]) gives QQ's own order.
 class QQLyricsProvider extends LyricProvider {
   QQLyricsProvider({
     http.Client? client,
@@ -86,24 +86,21 @@ class QQLyricsProvider extends LyricProvider {
   Future<SongMatch?> search(String title, String artist, {int? durationMs}) async {
     final songs = await _findSongs(title, artist, _searchPageSize);
     if (songs == null) return null;
-    final picked = _matcher.pick(
-      [
-        for (final s in songs)
-          LyricCandidate(title: s.title, artists: s.artists, album: s.album, durationMs: s.durationMs),
-      ],
-      title,
-      artist,
-      durationMs: durationMs,
-    );
+    final picked = _matcher.pick([for (final s in songs) s.toCandidate()], title, artist, durationMs: durationMs);
     return picked == null ? null : songs[picked].toMatch();
   }
 
   @override
-  Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async {
+  Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async => [
+    for (final s in await searchSongs(title, artist, limit: limit)) s.match,
+  ];
+
+  @override
+  Future<List<FoundSong>> searchSongs(String title, String artist, {int limit = 3}) async {
     if (limit <= 0) return const [];
     final songs = await _findSongs(title, artist, limit);
     if (songs == null) throw const QQUnavailableException();
-    return [for (final s in songs.take(limit)) s.toMatch()];
+    return [for (final s in songs.take(limit)) FoundSong(s.toMatch(), s.toCandidate())];
   }
 
   /// Only a positive numeric songid; an old cached songmid (letters and digits) is refused.
@@ -451,6 +448,8 @@ final class _QQSong {
 
   SongMatch toMatch() =>
       SongMatch(songId: '$id', title: title, artist: artists.join(QQLyricsProvider._artistSeparator));
+
+  LyricCandidate toCandidate() => LyricCandidate(title: title, artists: artists, album: album, durationMs: durationMs);
 }
 
 /// One host's authoritative answer; [value] itself may be "none". A null answer means: try the next host.

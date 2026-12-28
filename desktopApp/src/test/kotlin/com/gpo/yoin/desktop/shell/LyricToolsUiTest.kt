@@ -49,6 +49,7 @@ import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import com.gpo.yoin.shared.data.lyrics.LrcParser
 import com.gpo.yoin.shared.data.lyrics.LyricsCandidate
 import com.gpo.yoin.shared.data.lyrics.LyricsResult
+import com.gpo.yoin.shared.data.lyrics.LyricsSearchSong
 import com.gpo.yoin.shared.data.lyrics.LyricsTranslationResult
 import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.shared.data.model.LyricLine
@@ -107,7 +108,7 @@ class LyricToolsUiTest {
         override fun servesNative(providerName: String, targetLanguage: String) = false
         override fun switchCandidates(currentProviderName: String, targetLanguage: String) = emptyList<String>()
         override suspend fun translation(providerName: String, providerSongId: String?, title: String, artist: String): LyricsTranslationResult? = null
-        override suspend fun search(query: String) = listOf(
+        override suspend fun search(query: String, song: LyricsSearchSong) = listOf(
             ProviderSection(
                 "qq",
                 listOfNotNull(

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'lyric_candidate_matcher.dart';
+
 /// One hit from a lyrics provider's search: its own id, title and artist.
 @immutable
 final class SongMatch {
@@ -18,6 +20,15 @@ final class SongMatch {
 
   @override
   String toString() => 'SongMatch($songId, $title, $artist)';
+}
+
+/// One row of a manual search, with what [LyricCandidateMatcher] orders it by.
+@immutable
+final class FoundSong {
+  const FoundSong(this.match, this.candidate);
+
+  final SongMatch match;
+  final LyricCandidate candidate;
 }
 
 /// A provider's lyric LRC and its own translation LRC (Android LyricPayload).
@@ -93,6 +104,12 @@ abstract class LyricProvider {
     final match = await search(title, artist);
     return [?match].take(limit).toList();
   }
+
+  /// [searchMultiple] with what ordering the rows needs (every artist, album, length).
+  Future<List<FoundSong>> searchSongs(String title, String artist, {int limit = 3}) async => [
+    for (final m in await searchMultiple(title, artist, limit: limit))
+      FoundSong(m, LyricCandidate(title: m.title, artists: [m.artist])),
+  ];
 
   /// Whether [songId] can be fetched as it is (an old QQ songmid can't).
   bool canFetch(String songId) => true;

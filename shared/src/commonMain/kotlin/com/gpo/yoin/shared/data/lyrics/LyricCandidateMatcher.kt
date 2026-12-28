@@ -82,15 +82,46 @@ internal class LyricCandidateMatcher(
         val cuts = candidates.mapIndexedNotNull { index, candidate ->
             val fit = fitOf(wantedTitle, candidate) ?: return@mapIndexedNotNull null
             val performers = candidate.artists.map(::nameOf).filter { it.key.isNotEmpty() }
-            val offLength = durationMs != null && candidate.durationMs != null &&
-                abs(candidate.durationMs - durationMs) > LYRIC_DURATION_TOLERANCE_MS
-            Cut(index, fit, performers, verdictOf(wantedArtists, performers), offLength)
+            Cut(index, fit, performers, verdictOf(wantedArtists, performers), isOffLength(candidate, durationMs))
         }
         if (cuts.isEmpty()) return null
 
         cuts.filter { it.verdict == Verdict.Match }.preferred()?.let { return it.index }
         return dominantPerformerCut(cuts.filter { it.verdict == Verdict.Unknown })?.index
     }
+
+    /**
+     * [items] with the best match for the song first (Android `bestFirst`): its title and artist, then the title
+     * alone, then the rest. Within those, one that is off [durationMs] is behind the others, then the plain title
+     * leads. Ties keep the order given; nothing is dropped.
+     */
+    fun <T> bestFirst(
+        items: List<T>,
+        title: String,
+        artist: String,
+        durationMs: Long?,
+        candidateOf: (T) -> Candidate,
+    ): List<T> {
+        val wantedTitle = titleOf(title)
+        val wantedArtists = artistNamesOf(artist)
+        return items.map { item ->
+            val candidate = candidateOf(item)
+            val fit = wantedTitle?.let { fitOf(it, candidate) }
+            val group = when {
+                fit == null -> 2
+                isBy(wantedArtists, candidate) -> 0
+                else -> 1
+            }
+            Placed(item, group, isOffLength(candidate, durationMs), fit?.ordinal ?: Int.MAX_VALUE)
+        }.sortedWith(compareBy({ it.group }, { it.offLength }, { it.fit })).map { it.item }
+    }
+
+    private fun isBy(artists: List<Name>, candidate: Candidate): Boolean =
+        verdictOf(artists, candidate.artists.map(::nameOf).filter { it.key.isNotEmpty() }) == Verdict.Match
+
+    private fun isOffLength(candidate: Candidate, durationMs: Long?): Boolean =
+        durationMs != null && candidate.durationMs != null &&
+            abs(candidate.durationMs - durationMs) > LYRIC_DURATION_TOLERANCE_MS
 
     // ── 标题 ─────────────────────────────────────────────────────────────────
 
@@ -257,6 +288,9 @@ internal class LyricCandidateMatcher(
     ) {
         val isOriginal: Boolean get() = masterKey == coreKey
     }
+
+    /** An item's place in [bestFirst]. */
+    private class Placed<T>(val item: T, val group: Int, val offLength: Boolean, val fit: Int)
 
     /** 剥下来的一段注记：[key] 是注记内容，[segmentKey] 连着 `feat` 之类的引导词。 */
     private class Note(val key: String, val segmentKey: String, val sameMaster: Boolean)

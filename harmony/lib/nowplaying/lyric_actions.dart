@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/ai/ai_settings.dart';
+import '../data/lyrics/lyrics_registry.dart' show LyricsSearchSong;
 import '../data/memory/memory_store.dart' show SongNote;
 import '../home/lyric_highlight_view_model.dart' show lyricHighlightKeeperProvider;
 import '../playback/playback_controller.dart';
@@ -182,8 +183,13 @@ class LyricActions extends ChangeNotifier {
   void openSearch(NowPlayingContent? content, Rect? from) {
     if (content == null) return;
     final strings = NowPlayingStrings.of(context());
-    final query = lyricsSearchSeed(content.track.title, content.track.artist);
-    if (query.isEmpty) {
+    final track = content.track;
+    final searched = LyricsSearchSong(
+      title: track.title ?? '',
+      artist: track.artist ?? '',
+      durationMs: track.durationSec == null ? null : track.durationSec! * 1000,
+    );
+    if (searched.query.isEmpty) {
       _say(strings.msgNeedTitleArtist);
       return;
     }
@@ -196,7 +202,7 @@ class LyricActions extends ChangeNotifier {
       sheets,
       wrap: (child) => _whileSong(song, child),
       from: from,
-      initialQuery: query,
+      song: searched,
       onRestoreOriginal: picked ? () => _restoreOriginal(song, strings) : null,
       onApply: (hit) async {
         // Its lyrics took their time and the song moved on.
