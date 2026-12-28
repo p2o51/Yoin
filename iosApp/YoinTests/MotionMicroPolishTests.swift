@@ -64,16 +64,18 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertTrue(np.glassReady)
         XCTAssertTrue(np.controlsGlassReady)
 
-        // Holding / nudging Now Playing in hand (~40 pt) keeps surface glass AND nested controls
-        // live so grabbing the card never shifts backdrop color or pops button glass.
+        // Holding / nudging Now Playing in hand (~40 pt) keeps surface glass continuously live
+        // so grabbing the card never shifts backdrop color, while dropping nested button glass
+        // immediately so dragging never stacks 100+ nested Liquid Glass offscreen passes.
         np.dragChanged(40)
         XCTAssertTrue(np.dragging)
         XCTAssertTrue(np.glassReady)
-        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassReady)
         XCTAssertTrue(np.chromeReady)
 
-        // Pulling down deeply past 0.68 (~80+ pt) drops nested controls & chrome while keeping
-        // the morph's own surface glass continuously live; pulling back up restores all.
+        // Pulling down deeply past 0.68 (~80+ pt) drops chrome while keeping the morph's own
+        // surface glass continuously live; pulling back up restores chrome (nested button glass
+        // returns once the spring settles).
         np.dragChanged(260)
         XCTAssertTrue(np.dragging)
         XCTAssertTrue(np.glassReady)
@@ -83,7 +85,7 @@ final class MotionMicroPolishTests: XCTestCase {
         np.dragChanged(0)
         XCTAssertTrue(np.chromeReady)
         XCTAssertTrue(np.glassReady)
-        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassReady)
 
         // Cancelling a partial pull back open keeps chrome/glass ready.
         let closed = np.dragEnded(40, velocity: 0, predicted: 40)

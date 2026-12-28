@@ -402,6 +402,11 @@ final class NowPlayingPresentation {
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
+            // Drop nested button Liquid Glass for the duration of an active drag (just as
+            // `show(false)` does) so resizing the outer Liquid Glass sheet never stacks 100+
+            // nested offscreen passes; outer `glassReady` stays continuously true so the card
+            // backdrop and cover never flash or change color in hand.
+            if !fromPanel, controlsGlassReady { controlsGlassReady = false }
         }
         // The page's top edge follows the finger 1:1 (it moves with
         // `rise`, not `progress`); past either end a rubber band.
@@ -414,16 +419,8 @@ final class NowPlayingPresentation {
             progress = 1 - (1 - raw).squareRoot()
         }
         if !fromPanel {
-            // Keep background `glassReady` continuously true while mounted so grabbing/dragging
-            // Now Playing in hand never drops Liquid Glass or shifts the backdrop color; nested
-            // button glass only steps down once pulled deeply past `0.68` (~80 pt) alongside chrome.
-            if progress < 0.68 {
-                if controlsGlassReady { controlsGlassReady = false }
-                if chromeReady { chromeReady = false }
-            } else if progress >= Self.chromeOpenThreshold {
-                if !chromeReady { chromeReady = true }
-                if !controlsGlassReady { controlsGlassReady = true }
-            }
+            if progress < 0.68 && chromeReady { chromeReady = false }
+            else if progress >= Self.chromeOpenThreshold && !chromeReady { chromeReady = true }
         }
     }
 

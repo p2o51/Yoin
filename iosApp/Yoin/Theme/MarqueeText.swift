@@ -77,6 +77,7 @@ struct MarqueeText: View {
     /// Non-observed measurement box so non-overflowing titles (~70% of cells) never trigger
     /// a second `body` + `AttributeGraph` layout pass after initial geometry measurement.
     @State private var measure = MeasureBox()
+    @State private var freezeBox = FreezeBox()
     @State private var overflowSize: OverflowSize? = nil
     @State private var isScrollVisible = true
     @State private var scrollingLap = false
@@ -86,6 +87,16 @@ struct MarqueeText: View {
     private final class MeasureBox {
         var box: CGFloat = 0
         var natural: CGFloat = 0
+    }
+
+    /// Non-observed pause snapshot so pausing mid-lap (e.g. Now Playing opening Frame 1 or
+    /// Home scroll start) freezes the marquee in place instead of snapping back to offset 0,
+    /// and resuming picks up seamlessly from that exact offset.
+    private final class FreezeBox {
+        var offset: CGFloat = 0
+        var moving: Bool = false
+        var keyText: String = ""
+        var keyBox: CGFloat = 0
     }
 
     private struct OverflowSize: Equatable {
@@ -107,6 +118,24 @@ struct MarqueeText: View {
             ? OverflowSize(box: b.rounded(), natural: n.rounded())
             : nil
         if next != overflowSize { overflowSize = next }
+    }
+
+    private func recordOffset(_ x: CGFloat, box: CGFloat) -> CGFloat {
+        freezeBox.keyText = text
+        freezeBox.keyBox = box
+        freezeBox.offset = x
+        freezeBox.moving = true
+        return x
+    }
+
+    private func frozenSnapshot(box: CGFloat) -> (offset: CGFloat, moving: Bool) {
+        if freezeBox.keyText != text || abs(freezeBox.keyBox - box) > 0.5 {
+            freezeBox.offset = 0
+            freezeBox.moving = false
+            freezeBox.keyText = text
+            freezeBox.keyBox = box
+        }
+        return (freezeBox.offset, freezeBox.moving)
     }
 
     var body: some View {
@@ -152,12 +181,15 @@ struct MarqueeText: View {
                             let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
                             TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { ctx in
                                 let elapsed = max(0, ctx.date.timeIntervalSince(lapStart))
-                                let x = moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0
+                                let x = recordOffset(moving > 0 ? -CGFloat(min(elapsed, moving)) * velocity : 0, box: box)
                                 marqueeStrip(box: box, offset: x, moving: true, scrolling: true)
                             }
                         } else {
-                            // Resting during initialDelay / repeatDelay or paused: identical faded edge, zero 30 Hz ticks.
-                            marqueeStrip(box: box, offset: 0, moving: active && hasMoved, scrolling: false)
+                            // Resting during initialDelay / repeatDelay or paused mid-lap: holds exact
+                            // frozen offset with zero 30 Hz ticks and zero snap-back on open Frame 1.
+                            let snap = frozenSnapshot(box: box)
+                            let holdMoving = snap.moving || (active && hasMoved)
+                            marqueeStrip(box: box, offset: snap.offset, moving: holdMoving, scrolling: snap.offset < -0.5)
                         }
                     }
                     .transaction { $0.animation = nil }
@@ -168,12 +200,30 @@ struct MarqueeText: View {
             }
             .task(id: cycleKey) {
                 scrollingLap = false
-                hasMoved = false
                 guard cycleKey.active else { return }
                 let moving = Self.lapDuration(natural: natural, box: box, velocity: velocity)
                 guard moving > 0.01 else { return }
-                if initialDelay > 0 {
-                    try? await Task.sleep(for: .seconds(initialDelay))
+                if freezeBox.offset < -0.5 {
+                    let already = Double(-freezeBox.offset / velocity)
+                    let remaining = max(0, moving - already)
+                    hasMoved = true
+                    lapStart = Date().addingTimeInterval(-already)
+                    scrollingLap = true
+                    if remaining > 0.01 {
+                        try? await Task.sleep(for: .seconds(remaining))
+                    }
+                    guard !Task.isCancelled else { return }
+                    scrollingLap = false
+                    freezeBox.offset = 0
+                    freezeBox.moving = true
+                    if repeatDelay > 0 {
+                        try? await Task.sleep(for: .seconds(repeatDelay))
+                    }
+                } else {
+                    hasMoved = false
+                    if initialDelay > 0 {
+                        try? await Task.sleep(for: .seconds(initialDelay))
+                    }
                 }
                 while !Task.isCancelled {
                     hasMoved = true
@@ -182,6 +232,8 @@ struct MarqueeText: View {
                     try? await Task.sleep(for: .seconds(moving))
                     guard !Task.isCancelled else { break }
                     scrollingLap = false
+                    freezeBox.offset = 0
+                    freezeBox.moving = true
                     if repeatDelay > 0 {
                         try? await Task.sleep(for: .seconds(repeatDelay))
                     }
