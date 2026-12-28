@@ -1,6 +1,6 @@
 # Yoin for iOS & iPadOS (`iosApp/`)
 
-Native SwiftUI client (`iOS 26` / `iPadOS 26`, Liquid Glass, also running on macOS via Designed for iPad alongside KMP `desktopApp`) linked against static `YoinShared.xcframework` from `:shared` (`Subsonic`, `Apple MusicKit`, `Spotify`, `CloudKit` + `Google Drive` sync, `CoreML` Sing, `YoinShare` extension, and `WidgetKit`). Guardrail checks live in `YoinTests/SourceGuardrailTests.swift`.
+Native SwiftUI client (`iOS 26` / `iPadOS 26`, Liquid Glass, also running on macOS via Designed for iPad alongside KMP `desktopApp`) linked against static `YoinShared.xcframework` from `:shared` (`Subsonic`, `Plex`, `Apple MusicKit`, `Spotify`, `CloudKit` + `Google Drive` sync, `CoreML` Sing, `YoinShare` extension, and `WidgetKit`). Guardrail checks live in `YoinTests/SourceGuardrailTests.swift`.
 
 ## Build & Test
 
