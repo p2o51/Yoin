@@ -150,7 +150,7 @@ void main() {
   testWidgets('should_sayProviderFailed_when_itCouldNotAnswer', (tester) async {
     await pump(tester, providers: [_Provider('qq', null, fails: true), _Provider('lrclib', null)]);
     await tester.pumpAndSettle();
-    expect(find.text('QQ Music is unavailable right now'), findsOneWidget);
+    expect(find.text("Couldn't search lyrics"), findsOneWidget);
     expect(find.text('No results'), findsOneWidget);
   });
 }

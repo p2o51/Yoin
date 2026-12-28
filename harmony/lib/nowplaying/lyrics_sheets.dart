@@ -25,14 +25,14 @@ String editableLyricsText(List<LyricRow> rows) =>
 /// One provider's rows in the search surface.
 @immutable
 final class _Section {
-  const _Section(this.providerName, this.matches, {this.loading = false, this.error});
+  const _Section(this.providerName, this.matches, {this.loading = false, this.failed = false});
 
   final String providerName;
   final List<SongMatch> matches;
   final bool loading;
 
   /// The provider couldn't answer (shown in the error colour, LyricsProviderStatusRow error).
-  final String? error;
+  final bool failed;
 }
 
 /// Opens the lyrics search over the player (Android LyricsSearchSheet on
@@ -238,7 +238,7 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
       if (!mounted || generation != _generation) return;
       setState(() {
         _loading = false;
-        _sections = [for (final s in sections) _Section(s.providerName, s.matches, error: s.errorMessage)];
+        _sections = [for (final s in sections) _Section(s.providerName, s.matches, failed: s.errorMessage != null)];
       });
     } catch (_) {
       if (!mounted || generation != _generation) return;
@@ -380,8 +380,8 @@ class _LyricsSearchSurfaceState extends ConsumerState<LyricsSearchSurface> with 
             style: text.labelMedium!.copyWith(color: colors.primary, fontWeight: FontWeight.w600),
           ),
         ),
-        if (_sections[i].error != null)
-          _StatusRow(text: _sections[i].error!, error: true)
+        if (_sections[i].failed)
+          _StatusRow(text: strings.msgCouldntSearch, error: true)
         else if (_sections[i].loading)
           _StatusRow(text: strings.lyricsSearching, loading: true)
         else if (_sections[i].matches.isEmpty)
