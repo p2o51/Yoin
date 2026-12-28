@@ -130,6 +130,7 @@ private struct RatingClearSlotBody<Content: View>: View {
     var content: () -> Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.npCoordinateSpace) private var npSpace
 
     var body: some View {
         let armed: CGFloat = target.armed ? 1 : 0
@@ -146,7 +147,7 @@ private struct RatingClearSlotBody<Content: View>: View {
                 .frame(width: RatingClear.buttonSize, height: RatingClear.buttonSize)
                 .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: target.armed)
                 .animation(reduceMotion ? Yoin.effects : Yoin.spatialFast, value: target.over)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { target.buttonFrame = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: npSpace) } action: { target.buttonFrame = $0 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(!target.armed)
                 .accessibilityLabel(Text("Release here to clear the rating"))

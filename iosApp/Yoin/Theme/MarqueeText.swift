@@ -73,6 +73,7 @@ struct MarqueeText: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.marqueePaused) private var envPaused
     @Environment(\.marqueeScrollGate) private var scrollGate
+    @Environment(\.npMorph) private var npMorph
     /// Non-observed measurement box so non-overflowing titles (~70% of cells) never trigger
     /// a second `body` + `AttributeGraph` layout pass after initial geometry measurement.
     @State private var measure = MeasureBox()
@@ -115,7 +116,8 @@ struct MarqueeText: View {
         // Only read the scroll gate when this text actually overflows, so non-overflowing titles
         // never subscribe to scroll phase changes.
         let scrollActive = overflow ? (scrollGate?.scrolling ?? false) : false
-        let active = Self.isActive(overflow: overflow, reduceMotion: reduceMotion, paused: paused,
+        let morphPaused = overflow ? (npMorph?.mounted == false) : false
+        let active = Self.isActive(overflow: overflow, reduceMotion: reduceMotion, paused: paused || morphPaused,
                                    envPaused: envPaused, scrollVisible: isScrollVisible, scrolling: scrollActive)
         let cycleKey = CycleKey(active: active, text: text, tagCount: tags.count,
                                 boxQ: Int(box), naturalQ: Int(natural))

@@ -181,7 +181,7 @@ final class FocusInkEngine {
     private var level = FocusInkTier.normal.startLevel
     private var windowStart = 0.0, windowFrames = 0, windowMissed = 0, lastVsync = 0.0, shortest = Double.greatestFiniteMagnitude
 
-    private let handoff = FocusInkHandoff()
+    private var handoff = FocusInkHandoff()
     /// How long ago Focus was left (s).
     private var leftFor = 0.0
     private(set) var drawing = false
@@ -323,7 +323,24 @@ final class FocusInkEngine {
         host.lyricRows = { [weak self] in self?.lyricRows() ?? [] }
     }
 
-    /// What the layouts last reported (global points), with the stage's own origin at that moment.
+    /// Resets transient Focus animation state when a resident `NowPlayingMorph` closes so
+    /// reopening Compact never flashes a stale Focus Metal canvas or plays an unwanted Focus exit.
+    func resetForClose() {
+        handoff = FocusInkHandoff()
+        leftFor = 0
+        drawing = false
+        controlsValue = 1
+        controlsK = 1
+        controlsSpeed = 0
+        likeT = .nan
+        lastFrame = 0
+        places = nil
+        interactions.clear()
+        view?.layer.opacity = 0
+        view?.layer.isOpaque = false
+    }
+
+    /// What the layouts last reported (global or page-local points), with the stage's own origin at that moment.
     private struct Places {
         var origin: CGPoint
         var size: CGSize
@@ -331,7 +348,7 @@ final class FocusInkEngine {
         var titleRect, timesRect, appCover, restingCover: CGRect?
 
         @MainActor init(_ host: FocusInkHost, _ view: UIView) {
-            origin = view.convert(CGPoint.zero, to: nil)
+            origin = host.coordsAreLocal ? .zero : view.convert(CGPoint.zero, to: nil)
             size = view.bounds.size
             controlsTop = host.controlsTop
             titleTop = host.titleTop
@@ -537,9 +554,14 @@ final class FocusInkEngine {
         return poolArtKey == a.coverKey && renderer.poolB != nil
     }
 
-    /// At rest: the song's pool texture and glyphs are ready for focus.
+    /// At rest: the song's pool texture and glyphs (when the song has synced lines) are ready for focus.
     private func prepared(_ a: FocusInkTrackArt?) -> Bool {
         guard poolReady(a) else { return false }
+        let songHasSynced = host.song.map { !$0.lines.isEmpty } ?? false
+        if songHasSynced {
+            guard let l = lyricsNow, l.key == host.song?.id, l.lineCount > 0 else { return false }
+            return (atlas != nil && atlasLyrics === l) || atlasFailed
+        }
         guard let l = lyricsNow, l.lineCount > 0 else { return true }
         return atlas != nil || atlasFailed
     }
@@ -731,7 +753,7 @@ final class FocusInkEngine {
         let entering = host.request && handoff.e <= 0
         let appCover = (entering ? at.restingCover ?? at.appCover : at.appCover).map(local)
         let appLyricsTop = dpY(at.lyricsTop)
-        let wanted = host.request && host.eligible
+        let wanted = host.request && host.eligible && (art != nil || handoff.e > 0)
         leftFor = wanted ? 0 : leftFor + dt
         let e = handoff.step(wanted ? 1 : 0, wanted || reduced ? dt : focusLeavePace(dt, since: leftFor), reduced: reduced, appCover: appCover, appLyricsTop: appLyricsTop)
         let preparedNow = prepared(art)
@@ -1362,7 +1384,13 @@ final class FocusInkEngine {
             if !drawNow {
                 background.reset()
                 cb.commit()
-                return StepOut(prepared: prepared(art))
+                // Update `host.drives` right after rendering the first pool texture at rest so
+                // idle prewarm / cold Focus entry don't pause `MTKView` with `host.drives == false`.
+                let preparedAfter = prepared(art)
+                let drivesAfter = focusDrives(eligible: host.eligible, prepared: preparedAfter, poolReady: self.poolReady(art),
+                                              driving: host.drives, showing: handoff.active || e > 0)
+                if host.drives != drivesAfter { host.drives = drivesAfter }
+                return StepOut(prepared: preparedAfter)
             }
         }
         // never wait for a drawable on the main thread: with two frames still on their way (a compositor that is
@@ -1561,14 +1589,52 @@ final class FocusInkMetalView: MTKView {
 struct FocusInkStageView: UIViewRepresentable {
     var host: FocusInkHost
     var reduceMotion: Bool
+    /// When false (resident Now Playing closed), the Metal view stays allocated but paused & hidden
+    /// so reopening Now Playing skips synchronous `MTKView` / `CAMetalLayer` / `FocusInkEngine` setup.
+    var active: Bool = true
 
+    @MainActor
     final class Coordinator: NSObject, MTKViewDelegate {
         var engine: FocusInkEngine?
+        weak var metalView: FocusInkMetalView?
+        var active = true
+        var appInBackground = false
+        private var observing = false
+
+        func startLifecycleObservers() {
+            guard !observing else { return }
+            observing = true
+            let nc = NotificationCenter.default
+            nc.addObserver(self, selector: #selector(handleWillResignActive),
+                           name: UIApplication.willResignActiveNotification, object: nil)
+            nc.addObserver(self, selector: #selector(handleDidBecomeActive),
+                           name: UIApplication.didBecomeActiveNotification, object: nil)
+        }
+
+        func stopLifecycleObservers() {
+            guard observing else { return }
+            observing = false
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        @objc private func handleWillResignActive() {
+            appInBackground = true
+            metalView?.isPaused = true
+        }
+
+        @objc private func handleDidBecomeActive() {
+            appInBackground = false
+            if active { engine?.wake() }
+        }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
         func draw(in view: MTKView) {
-            MainActor.assumeIsolated { engine?.frame(in: view) }
+            guard active, !appInBackground else {
+                view.isPaused = true
+                return
+            }
+            engine?.frame(in: view)
         }
     }
 
@@ -1577,11 +1643,15 @@ struct FocusInkStageView: UIViewRepresentable {
     func makeUIView(context: Context) -> FocusInkMetalView {
         let renderer = FocusInkStageView.sharedRenderer
         let view = FocusInkMetalView(frame: .zero, device: renderer?.device)
+        context.coordinator.metalView = view
+        context.coordinator.active = active
+        context.coordinator.startLifecycleObservers()
         if let renderer {
             let engine = FocusInkEngine(renderer: renderer, host: host)
             engine.attach(view)
             context.coordinator.engine = engine
             view.delegate = context.coordinator
+            if !active { view.isPaused = true }
         } else {
             view.isPaused = true
         }
@@ -1590,18 +1660,31 @@ struct FocusInkStageView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: FocusInkMetalView, context: Context) {
+        let wasActive = context.coordinator.active
+        context.coordinator.active = active
         guard let engine = context.coordinator.engine else { return }
+        if !active {
+            view.isPaused = true
+            if wasActive { engine.resetForClose() }
+            view.layer.opacity = 0
+            return
+        }
+        if !wasActive && !context.coordinator.appInBackground {
+            engine.wake()
+        }
         if engine.reduced != reduceMotion {
             engine.reduced = reduceMotion
-            engine.wake()
+            if !context.coordinator.appInBackground { engine.wake() }
         }
     }
 
     static func dismantleUIView(_ view: FocusInkMetalView, coordinator: Coordinator) {
+        coordinator.stopLifecycleObservers()
         view.isPaused = true
         view.delegate = nil
         coordinator.engine?.host.wake = {}
         coordinator.engine = nil
+        coordinator.metalView = nil
     }
 
     /// One renderer (device, pipelines, tiles) for the app's life; loaded asynchronously off-main via `FocusInkRendererStore`.

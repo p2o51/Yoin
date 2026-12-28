@@ -207,6 +207,32 @@ final class FocusInkHost {
         eligible = false
         request = false
     }
+
+    /// True when `NowPlayingView` reports anchor frames in `nowPlayingPageSpace` (stage-local)
+    /// rather than `.global` window coordinates, so `FocusInkEngine` does not subtract global origin.
+    @ObservationIgnored var coordsAreLocal = false
+
+    /// Resets Focus visual ownership when a resident Now Playing page closes so the next open
+    /// never inherits stale `ownsCover`, `keysShown == 0`, or Focus status-bar polarity (YOI-187).
+    func resetForClose() {
+        request = false
+        controlsAway = false
+        if ownsCover { ownsCover = false }
+        if ownsLyrics { ownsLyrics = false }
+        if poolActive { poolActive = false }
+        if ownsStatusBar { ownsStatusBar = false }
+        if keysShown != 1 { keysShown = 1 }
+        if spine != nil { spine = nil }
+        if aboutBlock != nil { aboutBlock = nil }
+        if soloColumnWidth != nil { soloColumnWidth = nil }
+        stageProgress = 0
+        lyricArea = nil
+        stageCover = .zero
+        summonRequest = nil
+        seekRequest = nil
+        stirRequest = nil
+        likeRequest = nil
+    }
 }
 
 /// The app's own lyrics step away in Focus: the ink draws them, or there are none timed to it (Android: the picture

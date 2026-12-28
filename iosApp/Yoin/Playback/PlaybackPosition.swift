@@ -10,15 +10,17 @@ struct PlaybackPosition<Content: View>: View {
     @Environment(\.demoPlayhead) private var demo
     /// YOI-70: Now Playing's progress-bar drag: everything inside shows the song at the finger.
     @Environment(NowPlayingScrubPreview.self) private var scrubPreview: NowPlayingScrubPreview?
+    @Environment(\.npMorph) private var npMorph
     /// False while a resident host (PhoneShell's NowPlayingMorph) is closed and hidden,
     /// so 4 Hz playhead ticks never re-evaluate hidden lyrics or progress subtrees.
     var live = true
     @ViewBuilder var content: (_ positionSec: Double, _ durationSec: Double) -> Content
 
     var body: some View {
+        let isLive = live && npMorph?.mounted != false
         if let demo {
             content(demo.positionSec, max(demo.durationSec, 1))
-        } else if !live {
+        } else if !isLive {
             let d = model.player.currentTrack?.durationSec ?? Double(model.mockPlayback.track.durationSec)
             content(0, max(d, 1))
         } else if model.player.currentTrack != nil {

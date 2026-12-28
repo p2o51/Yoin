@@ -316,7 +316,17 @@ final class NowPlayingGlow {
 extension View {
     /// Reports this control's place for the lights that start from it.
     func glowAnchor(_ anchor: NowPlayingGlow.Anchor, _ glow: NowPlayingGlow?) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { glow?.report(anchor, $0) }
+        modifier(GlowAnchorModifier(anchor: anchor, glow: glow))
+    }
+}
+
+private struct GlowAnchorModifier: ViewModifier {
+    @Environment(\.npCoordinateSpace) private var space
+    var anchor: NowPlayingGlow.Anchor
+    var glow: NowPlayingGlow?
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGRect.self) { $0.frame(in: space) } action: { glow?.report(anchor, $0) }
     }
 }
 
@@ -330,6 +340,7 @@ func ratingGlowPoint(_ bar: CGRect, _ value: Double) -> CGPoint {
 
 /// The lights, behind the page's content, in the cover's colours.
 struct NowPlayingGlowLayer: View {
+    @Environment(\.npCoordinateSpace) private var space
     var glow: NowPlayingGlow
     var primary: Color
     var secondary: Color
@@ -339,11 +350,12 @@ struct NowPlayingGlowLayer: View {
     var body: some View {
         let palette = GlowPalette(primary: primary, secondary: secondary, tertiary: tertiary, dark: dark)
         TimelineView(.animation(paused: !glow.live)) { tl in
-            GeometryReader { g in
-                let origin = g.frame(in: .global).origin
-                Canvas { gc, size in
-                    guard glow.live else { return }
-                    GlowPainter(gc: gc, size: size, origin: origin, pal: palette).draw(glow, now: tl.date)
+            if glow.live {
+                GeometryReader { g in
+                    let origin = g.frame(in: space).origin
+                    Canvas { gc, size in
+                        GlowPainter(gc: gc, size: size, origin: origin, pal: palette).draw(glow, now: tl.date)
+                    }
                 }
             }
         }
@@ -855,6 +867,7 @@ struct PlayModeKey: Equatable {
 /// a song change, a translation's wait and arrival, the song's sheet opened from the cover, playback
 /// moved to another device, Keep screen on.
 struct GlowWiring: ViewModifier {
+    @Environment(\.npMorph) private var npMorph
     var glow: NowPlayingGlow
     var active = true
     var playing: Bool
@@ -863,22 +876,24 @@ struct GlowWiring: ViewModifier {
     var onSongChange: () -> Void
     var lyricsArea: () -> CGRect?
 
+    private var isActive: Bool { active && npMorph?.mounted != false }
+
     func body(content: Content) -> some View {
         let actions = LyricsActions.shared
         content
             .onChange(of: songKey) { onSongChange() }
             .onChange(of: playing) { _, on in
-                guard active else { return }
+                guard isActive else { return }
                 glow.playingChanged(to: on)
             }
             .onChange(of: reduceMotion, initial: true) { _, r in glow.reduceMotion = r }
             .onChange(of: actions.inFlight == .translate) { _, waiting in
-                guard active else { return }
+                guard isActive else { return }
                 glow.setWaiting(waiting, area: lyricsArea())
             }
             // Translation opened or closed: wave across the whole screen bottom + plucked-string haptic.
             .onChange(of: actions.showTranslation) { old, new in
-                guard active else { return }
+                guard isActive else { return }
                 let oldCount = old.values.filter { $0 }.count
                 let newCount = new.values.filter { $0 }.count
                 guard newCount != oldCount else { return }
@@ -888,11 +903,11 @@ struct GlowWiring: ViewModifier {
             }
             // Long-press on the cover: a ring closes in on it.
             .onChange(of: PlaylistActions.shared.menu?.id) { _, id in
-                guard active, id != nil, PlaylistActions.shared.menu?.context.kind == .nowPlaying else { return }
+                guard isActive, id != nil, PlaylistActions.shared.menu?.context.kind == .nowPlaying else { return }
                 glow.glow(.coverHold, from: .cover)
             }
             .onReceive(NotificationCenter.default.publisher(for: SpotifyPlayingDevice.transferred)) { _ in
-                guard active else { return }
+                guard isActive else { return }
                 glow.glow(.deviceHandoff, from: .devices)
             }
             .onReceive(NotificationCenter.default.publisher(for: NowPlayingGlow.roomLift)) { _ in
