@@ -19,10 +19,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -817,6 +819,30 @@ class CloudSyncManagerTest {
         assertEquals(CloudSyncPhase.UpToDate, phone.phase)
     }
 
+    @Test
+    fun should_reportSyncDone_when_aBackupTakesTheLockRightAfterTheCycle() = runTest {
+        val phone = device("Pixel 9")
+        phone.addSubsonic("https://music.example.com", "alice")
+        phone.turnOn()
+        val saving = CompletableDeferred<Unit>()
+        var backup: Job? = null
+        // The clock is last read once the lists are in, so with nothing to upload no network call gives way.
+        phone.onClock = {
+            if (drive.listed && backup == null) {
+                backup = launch(UnconfinedTestDispatcher(testScheduler)) { phone.manager.withReplica { saving.await() } }
+            }
+        }
+        drive.listed = false
+
+        phone.sync()
+
+        assertEquals(true, backup?.isActive)
+        assertEquals(CloudSyncPhase.UpToDate, phone.phase)
+        saving.complete(Unit)
+        backup?.join()
+        assertEquals(CloudSyncPhase.UpToDate, phone.phase)
+    }
+
     private fun TestScope.device(name: String, on: FakeDrive = drive): Device =
         Device(name, on, clock, UnconfinedTestDispatcher(testScheduler)).also { devices += it }
 
@@ -831,6 +857,9 @@ class CloudSyncManagerTest {
 
         /** Simulated clock skew of this device. */
         var clockOffset = 0L
+
+        /** Runs whenever the manager reads the clock: a way into the middle of a cycle. */
+        var onClock: () -> Unit = {}
         private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db: YoinDatabase = Room.inMemoryDatabaseBuilder(context, YoinDatabase::class.java)
             .allowMainThreadQueries()
@@ -854,7 +883,10 @@ class CloudSyncManagerTest {
             versionName = "test",
             versionCode = 1,
             spotifyHttpClient = { OkHttpClient() },
-            clock = { clock.addAndGet(1_000) + clockOffset },
+            clock = {
+                onClock()
+                clock.addAndGet(1_000) + clockOffset
+            },
             hooks = CloudSyncTestHooks(
                 syncDb = syncDb,
                 transport = transport,
@@ -1030,6 +1062,9 @@ class CloudSyncManagerTest {
         @Volatile var listsWaiting = 0
             private set
 
+        /** Set by every list that came back. */
+        @Volatile var listed = false
+
         override suspend fun list(): List<RemoteFile> {
             answers?.let {
                 listsWaiting++
@@ -1041,6 +1076,7 @@ class CloudSyncManagerTest {
                 }
             }
             failListWith?.let { throw it }
+            listed = true
             return files()
         }
 

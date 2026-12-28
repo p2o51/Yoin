@@ -98,6 +98,9 @@ class CloudSyncManager(
     /** User actions waiting for [mutex]. */
     private val waiting = MutableStateFlow(0)
 
+    /** A cycle runs, or starts over after giving way. [mutex] being locked doesn't say so: a backup holds it too. */
+    @Volatile private var cycling = false
+
     private val _state = MutableStateFlow(CloudSyncState())
     override val state: StateFlow<CloudSyncState> = _state.asStateFlow()
 
@@ -486,28 +489,33 @@ class CloudSyncManager(
         if (!force && mutex.isLocked) return
         var gaveWay = false
         mutex.withLock {
-            if (!isEnabled()) return
-            lastCycleStartedAt = clock()
-            setPhase(CloudSyncPhase.Syncing)
-            val outcome = try {
-                cycle()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: CycleGaveWayException) {
-                gaveWay = true
-                return@withLock
-            } catch (error: SyncTransportException) {
-                handleTransportError(error)
-            } catch (error: Exception) {
-                Log.w(TAG, "Cloud sync cycle failed", error)
-                ERROR_PREFIX + (error.message ?: error.javaClass.simpleName)
-            }
-            withContext(NonCancellable) {
-                if (outcome == null) {
-                    dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
-                } else {
-                    putMeta(SyncMetaKeys.LAST_ERROR, outcome)
+            try {
+                if (!isEnabled()) return
+                cycling = true
+                lastCycleStartedAt = clock()
+                setPhase(CloudSyncPhase.Syncing)
+                val outcome = try {
+                    cycle()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: CycleGaveWayException) {
+                    gaveWay = true
+                    return@withLock
+                } catch (error: SyncTransportException) {
+                    handleTransportError(error)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Cloud sync cycle failed", error)
+                    ERROR_PREFIX + (error.message ?: error.javaClass.simpleName)
                 }
+                withContext(NonCancellable) {
+                    if (outcome == null) {
+                        dao.deleteMeta(SyncMetaKeys.LAST_ERROR)
+                    } else {
+                        putMeta(SyncMetaKeys.LAST_ERROR, outcome)
+                    }
+                }
+            } finally {
+                cycling = gaveWay
             }
         }
         refreshState()
@@ -1108,7 +1116,7 @@ class CloudSyncManager(
         val lastError = dao.meta(SyncMetaKeys.LAST_ERROR)
         val phase = when {
             !enabled -> offPhase(lastError)
-            mutex.isLocked && _state.value.phase == CloudSyncPhase.Syncing -> CloudSyncPhase.Syncing
+            cycling && _state.value.phase == CloudSyncPhase.Syncing -> CloudSyncPhase.Syncing
             else -> onPhase(lastError)
         }
         val me = deviceId()
