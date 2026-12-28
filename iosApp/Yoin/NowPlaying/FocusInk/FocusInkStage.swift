@@ -181,7 +181,7 @@ final class FocusInkEngine {
     private var level = FocusInkTier.normal.startLevel
     private var windowStart = 0.0, windowFrames = 0, windowMissed = 0, lastVsync = 0.0, shortest = Double.greatestFiniteMagnitude
 
-    private let handoff = FocusInkHandoff()
+    private var handoff = FocusInkHandoff()
     /// How long ago Focus was left (s).
     private var leftFor = 0.0
     private(set) var drawing = false
@@ -323,7 +323,24 @@ final class FocusInkEngine {
         host.lyricRows = { [weak self] in self?.lyricRows() ?? [] }
     }
 
-    /// What the layouts last reported (global points), with the stage's own origin at that moment.
+    /// Resets transient Focus animation state when a resident `NowPlayingMorph` closes so
+    /// reopening Compact never flashes a stale Focus Metal canvas or plays an unwanted Focus exit.
+    func resetForClose() {
+        handoff = FocusInkHandoff()
+        leftFor = 0
+        drawing = false
+        controlsValue = 1
+        controlsK = 1
+        controlsSpeed = 0
+        likeT = .nan
+        lastFrame = 0
+        places = nil
+        interactions.clear()
+        view?.layer.opacity = 0
+        view?.layer.isOpaque = false
+    }
+
+    /// What the layouts last reported (global or page-local points), with the stage's own origin at that moment.
     private struct Places {
         var origin: CGPoint
         var size: CGSize
@@ -331,7 +348,7 @@ final class FocusInkEngine {
         var titleRect, timesRect, appCover, restingCover: CGRect?
 
         @MainActor init(_ host: FocusInkHost, _ view: UIView) {
-            origin = view.convert(CGPoint.zero, to: nil)
+            origin = host.coordsAreLocal ? .zero : view.convert(CGPoint.zero, to: nil)
             size = view.bounds.size
             controlsTop = host.controlsTop
             titleTop = host.titleTop
@@ -731,7 +748,7 @@ final class FocusInkEngine {
         let entering = host.request && handoff.e <= 0
         let appCover = (entering ? at.restingCover ?? at.appCover : at.appCover).map(local)
         let appLyricsTop = dpY(at.lyricsTop)
-        let wanted = host.request && host.eligible
+        let wanted = host.request && host.eligible && (art != nil || handoff.e > 0)
         leftFor = wanted ? 0 : leftFor + dt
         let e = handoff.step(wanted ? 1 : 0, wanted || reduced ? dt : focusLeavePace(dt, since: leftFor), reduced: reduced, appCover: appCover, appLyricsTop: appLyricsTop)
         let preparedNow = prepared(art)
@@ -1637,6 +1654,7 @@ struct FocusInkStageView: UIViewRepresentable {
         guard let engine = context.coordinator.engine else { return }
         if !active {
             view.isPaused = true
+            if wasActive { engine.resetForClose() }
             view.layer.opacity = 0
             return
         }

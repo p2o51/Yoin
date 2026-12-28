@@ -574,10 +574,11 @@ private struct LabGlass<S: Shape>: ViewModifier {
         let opacity = st.tintOn ? lab.tintOpacity(id, dark: colorScheme == .dark) : 0
         // Inside phone NowPlayingMorph during the fast open/close flight (or while hidden-resident),
         // avoid nested Liquid Glass + 10–12 pt drop shadows that trigger 50–90 offscreen passes/frame;
-        // render a matching tonal fill and restore full Liquid Glass as the card lands (`glassReady`).
+        // render a matching frosted-look tonal fill + subtle rim and restore full Liquid Glass on
+        // `controlsGlassReady` (staggered ~36 ms after the card lands so motion never pauses).
         // iPad panel ⇄ full (`fromPanel`) keeps full glass throughout.
         let morphLight = npMorph != nil && npMorph?.fromPanel != true
-            && (npMorph?.mounted == false || npMorph?.glassReady == false)
+            && (npMorph?.mounted == false || npMorph?.controlsGlassReady == false)
         if lab.solidSurfaces {
             // Solid surfaces: Android's opaque tonal fill, no shadow. A
             // surface whose glass was untinted (or barely tinted) takes the
@@ -1004,6 +1005,14 @@ private struct FullBleedRecedeFrameCutout: Shape {
     var bottomOutset: CGFloat
     var cornerRadius: CGFloat
 
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topOutset, bottomOutset) }
+        set {
+            topOutset = newValue.first
+            bottomOutset = newValue.second
+        }
+    }
+
     func path(in rect: CGRect) -> Path {
         let outer = rect.insetBy(dx: -300, dy: -300)
         let inner = CGRect(
@@ -1036,7 +1045,7 @@ private struct LabRecedeModifier: ViewModifier {
         let k = sheet ? "sheetRecede" : "recede"
         let scale: CGFloat = active ? 1 - lab.extra(k + "Scale") * d : 1
         let dimOpacity: Double = active ? Double(lab.extra(k + "Dim") * d) : 0
-        let insets = active && !animated ? WindowInsets.current : .zero
+        let insets = WindowInsets.current
 
         content
             .overlay {
@@ -1049,9 +1058,13 @@ private struct LabRecedeModifier: ViewModifier {
                     .fill(Yoin.surface, style: FillStyle(eoFill: true))
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
+                    .animation(recedeAnim, value: d)
                 }
             }
-            .scaleEffect(scale)
+            // Drawn scaled, laid out as is: `.ignoredByLayout()` keeps `HomeView`, `safeAreaBar`,
+            // and `NowPlayingView` bleeding into both safe areas with no bottom black strip on close
+            // and no top bar color flash on sheet open.
+            .modifier(RenderScale(scale: scale).ignoredByLayout())
             .animation(recedeAnim, value: scale)
             .background {
                 Yoin.surface
@@ -1069,13 +1082,13 @@ private struct LabRecedeModifier: ViewModifier {
 }
 
 /// A scale about the centre, for `.ignoredByLayout()`: applied only while drawing.
-/// Non-animating (`EmptyAnimatableData`) because `WorldRecede` drives `scale` frame-by-frame
-/// directly from `NowPlayingSpring` / `SheetRise`.
+/// Animatable so tap-driven `WorldRecede` runs on a single spring without moving layout frames
+/// off the screen's safe-area edges; interactive drag passes `animation(nil)`.
 struct RenderScale: GeometryEffect {
     var scale: CGFloat
-    var animatableData: EmptyAnimatableData {
-        get { .init() }
-        set {}
+    var animatableData: CGFloat {
+        get { scale }
+        set { scale = newValue }
     }
     func effectValue(size: CGSize) -> ProjectionTransform {
         guard abs(scale - 1) > 0.0001 else { return ProjectionTransform(.identity) }

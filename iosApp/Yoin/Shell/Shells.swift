@@ -365,25 +365,19 @@ struct WorldRecede: ViewModifier {
 
     func body(content: Content) -> some View {
         let lab = GlassLab.shared
-        if lab.extra("recedeScale") > 0 || lab.extra("recedeDim") > 0 || lab.extra("recedeBlur") > 0 {
-            // Tap open/close drives shell recede from `npExpanded` via a single CoreAnimation spring
-            // (0 SwiftUI / AttributeGraph / ScrollView updates during the 360 ms morph).
-            // Interactive drag-down and sheet rise track continuous progress 1:1 with the finger.
-            let sheetProgress = SheetRise.shared.progress
-            if layer == .shell, sheetProgress <= 0.001, !model.np.dragging {
-                let receded = model.npExpanded
-                content.labRecede(receded ? 1 : 0, sheet: false, animated: true)
-            } else {
-                let underNP = layer == .shell && model.np.mounted && !model.np.warming
-                let depth: CGFloat = switch layer {
-                case .shell: underNP ? min(max(model.np.progress, 0), 1) : sheetProgress
-                case .nowPlaying: model.npExpanded ? sheetProgress : 0
-                }
-                content.labRecede(depth, sheet: !underNP, animated: false)
-            }
-        } else {
-            content
-        }
+        let enabled = lab.extra("recedeScale") > 0 || lab.extra("recedeDim") > 0 || lab.extra("recedeBlur") > 0
+        // Single structural branch across tap-recede, finger drag-down, and sheet rise so SwiftUI
+        // never tears down `NavigationStack` / `HomeView` scroll state when switching modes (YOI-187).
+        // When `animatedShellNP` is true, `model.np.progress` is short-circuited and never observed.
+        let sheetProgress = enabled ? SheetRise.shared.progress : 0
+        let animatedShellNP = enabled && layer == .shell && sheetProgress <= 0.001 && !model.np.dragging
+        let underNP = !animatedShellNP && enabled && layer == .shell && model.np.mounted && !model.np.warming
+        let depth: CGFloat = !enabled ? 0
+            : animatedShellNP ? (model.npExpanded ? 1 : 0)
+            : (layer == .shell ? (underNP ? min(max(model.np.progress, 0), 1) : sheetProgress)
+                               : (model.npExpanded ? sheetProgress : 0))
+        let isSheet = !animatedShellNP && !underNP
+        content.labRecede(depth, sheet: isSheet, animated: animatedShellNP)
     }
 }
 

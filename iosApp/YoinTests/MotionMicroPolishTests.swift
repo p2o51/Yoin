@@ -53,6 +53,7 @@ final class MotionMicroPolishTests: XCTestCase {
         np.prewarm()
         XCTAssertFalse(np.chromeReady)
         XCTAssertFalse(np.glassReady)
+        XCTAssertFalse(np.controlsGlassReady)
 
         // Snap open (e.g. -screen np) makes chrome & glass ready immediately.
         np.snapOpen()
@@ -60,16 +61,19 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertFalse(np.inFlight)
         XCTAssertTrue(np.chromeReady)
         XCTAssertTrue(np.glassReady)
+        XCTAssertTrue(np.controlsGlassReady)
 
-        // Pulling down interactively drops glass first, then chrome; pulling back up restores both.
+        // Pulling down interactively drops glass first, then chrome; pulling back up restores all.
         np.dragChanged(260)
         XCTAssertTrue(np.dragging)
+        XCTAssertFalse(np.controlsGlassReady)
         XCTAssertFalse(np.glassReady)
         XCTAssertFalse(np.chromeReady)
 
         np.dragChanged(0)
         XCTAssertTrue(np.chromeReady)
         XCTAssertTrue(np.glassReady)
+        XCTAssertTrue(np.controlsGlassReady)
 
         // Cancelling a partial pull back open keeps chrome/glass ready.
         let closed = np.dragEnded(40, velocity: 0, predicted: 40)
@@ -80,6 +84,7 @@ final class MotionMicroPolishTests: XCTestCase {
         np.show(false)
         XCTAssertFalse(np.chromeReady)
         XCTAssertFalse(np.glassReady)
+        XCTAssertFalse(np.controlsGlassReady)
 
         np.show(true)
         XCTAssertTrue(np.mounted)
@@ -91,10 +96,12 @@ final class MotionMicroPolishTests: XCTestCase {
         padNP.show(true)
         XCTAssertTrue(padNP.chromeReady)
         XCTAssertTrue(padNP.glassReady)
+        XCTAssertTrue(padNP.controlsGlassReady)
         padNP.snapOpen()
         padNP.show(false)
         XCTAssertTrue(padNP.chromeReady)
         XCTAssertTrue(padNP.glassReady)
+        XCTAssertTrue(padNP.controlsGlassReady)
     }
 
     /// Item 5: on a VC with a `.zoom` `preferredTransition`, UIKit's parallax nav-pop recognizers

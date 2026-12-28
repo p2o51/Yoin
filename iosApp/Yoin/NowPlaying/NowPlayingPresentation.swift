@@ -27,13 +27,17 @@ final class NowPlayingPresentation {
     /// morph nears landing (`progress >= 0.72`, ~170 ms) so fade-in finishes right as the card arrives
     /// rather than popping after `inFlight` settles; always `true` when `fromPanel` or `snapOpen()`.
     private(set) var chromeReady = false
-    /// Settled Liquid Glass + shadows + lyric edge mask are active: flips `true` as the card arrives
-    /// (`progress >= 0.95` or settled) so the fast scaling flight pays zero nested offscreen passes.
+    /// Background Liquid Glass + lyric edge mask are active: flips `true` once the card settles
+    /// (`to == 1` completion) so no GPU offscreen spike interrupts the final frames of the morph.
     private(set) var glassReady = false
+    /// Nested button Liquid Glass + shadows are active: staggered ~36 ms after `glassReady` while
+    /// the card is stationary so the handover never pauses motion.
+    private(set) var controlsGlassReady = false
     private(set) var dragging = false
 
     nonisolated static let chromeOpenThreshold: CGFloat = 0.72
-    nonisolated static let glassOpenThreshold: CGFloat = 0.95
+    nonisolated static let controlsGlassStaggerMs = 36
+    @ObservationIgnored private var controlsGlassTask: Task<Void, Never>?
 
     /// Folding back into the pill on its own (not held). The bar's pill
     /// stays hidden until the spring settles, which is a while after the
@@ -175,7 +179,10 @@ final class NowPlayingPresentation {
         if !dragging, target == to, spring.isRunning || progress == to {
             if open {
                 if fromPanel || progress >= Self.chromeOpenThreshold { chromeReady = true }
-                if fromPanel || !spring.isRunning || progress >= Self.glassOpenThreshold { glassReady = true }
+                if fromPanel || !spring.isRunning {
+                    glassReady = true
+                    controlsGlassReady = true
+                }
             }
             return
         }
@@ -183,19 +190,26 @@ final class NowPlayingPresentation {
         target = to
         dragging = false
         inFlight = true
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         if open {
-            if fromPanel || progress >= Self.chromeOpenThreshold { chromeReady = true }
-            if fromPanel || progress >= Self.glassOpenThreshold { glassReady = true }
+            if fromPanel {
+                chromeReady = true
+                glassReady = true
+                controlsGlassReady = true
+            } else if progress >= Self.chromeOpenThreshold {
+                chromeReady = true
+            }
         } else {
+            controlsGlassReady = fromPanel
             glassReady = fromPanel
             chromeReady = fromPanel
         }
         spring.run(from: progress, to: to, velocity: v, spring: springFor(open)) { [weak self] v in
             guard let self else { return }
             self.progress = v
-            if open && !self.fromPanel {
-                if !self.chromeReady && v >= Self.chromeOpenThreshold { self.chromeReady = true }
-                if !self.glassReady && v >= Self.glassOpenThreshold { self.glassReady = true }
+            if open && !self.fromPanel && !self.chromeReady && v >= Self.chromeOpenThreshold {
+                self.chromeReady = true
             }
         } completion: { [weak self] in
             guard let self else { return }
@@ -203,10 +217,16 @@ final class NowPlayingPresentation {
                 inFlight = false
                 chromeReady = true
                 glassReady = true
+                if fromPanel || controlsGlassReady {
+                    controlsGlassReady = true
+                } else {
+                    scheduleControlsGlassReady()
+                }
             } else {
                 inFlight = false
                 chromeReady = false
                 glassReady = false
+                controlsGlassReady = false
                 setMounted(false)
                 progress = 0
                 fromPanel = false
@@ -215,15 +235,27 @@ final class NowPlayingPresentation {
         }
     }
 
+    private func scheduleControlsGlassReady() {
+        controlsGlassTask?.cancel()
+        controlsGlassTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.controlsGlassStaggerMs))
+            guard let self, !Task.isCancelled, mounted, !inFlight, target == 1 else { return }
+            controlsGlassReady = true
+        }
+    }
+
     /// A finger went down on the pill: build the page now, folded at the pill
     /// (the morph at 0 is the pill). No tap follows (a long-press, a scroll):
     /// it comes down again after a beat.
     func prewarm() {
         guard !mounted else { return }
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         progress = 0
         target = 0
         chromeReady = fromPanel
         glassReady = fromPanel
+        controlsGlassReady = fromPanel
         warming = true
         setMounted(true)
         warmTask?.cancel()
@@ -233,6 +265,7 @@ final class NowPlayingPresentation {
             warming = false
             chromeReady = false
             glassReady = false
+            controlsGlassReady = false
             setMounted(false)
         }
     }
@@ -243,10 +276,13 @@ final class NowPlayingPresentation {
         guard warming else { return }
         warmTask?.cancel()
         warmTask = nil
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         warming = false
         if !dragging && target == 0 {
             chromeReady = false
             glassReady = false
+            controlsGlassReady = false
             setMounted(false)
         }
     }
@@ -257,11 +293,14 @@ final class NowPlayingPresentation {
     /// Launched open (`-screen np`): no morph.
     func snapOpen() {
         spring.stop()
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
         target = 1
         progress = 1
         inFlight = false
         chromeReady = true
         glassReady = true
+        controlsGlassReady = true
         setMounted(true)
     }
 
@@ -271,6 +310,8 @@ final class NowPlayingPresentation {
         let d = dismissDistance
         if !dragging {
             spring.stop()
+            controlsGlassTask?.cancel()
+            controlsGlassTask = nil
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
@@ -286,8 +327,13 @@ final class NowPlayingPresentation {
             progress = 1 - (1 - raw).squareRoot()
         }
         if !fromPanel {
-            if progress < 0.92 && glassReady { glassReady = false }
-            else if progress >= Self.glassOpenThreshold && !glassReady { glassReady = true }
+            if progress < 0.92 {
+                if controlsGlassReady { controlsGlassReady = false }
+                if glassReady { glassReady = false }
+            } else if progress >= 0.99 {
+                if !glassReady { glassReady = true }
+                if !controlsGlassReady { controlsGlassReady = true }
+            }
             if progress < 0.68 && chromeReady { chromeReady = false }
             else if progress >= Self.chromeOpenThreshold && !chromeReady { chromeReady = true }
         }

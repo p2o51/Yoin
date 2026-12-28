@@ -1077,7 +1077,10 @@ struct NowPlayingView: View, Equatable {
     /// Hands the stage the song, its cover and its clock.
     private func syncFocusInkSong() {
         let p = playback
-        focusInk.folding = { [weak npMorph] in npMorph?.inFlight == true }
+        focusInk.coordsAreLocal = npMorph != nil
+        focusInk.folding = { [weak npMorph] in
+            npMorph?.inFlight == true || (npMorph?.pullOffset ?? 0) > 0.5
+        }
         focusInk.coverSource = FocusInkSongs.coverSource(palette: p.album.palette, seed: p.album.seed)
         if let t = engineTrack {
             var lines: [(ms: Int64, text: String)] = []
@@ -5679,7 +5682,7 @@ private struct LyricWindowFlightMask: ViewModifier {
 
     func body(content: Content) -> some View {
         let active = npMorph == nil || npMorph?.fromPanel == true
-            || (npMorph?.mounted == true && npMorph?.glassReady == true)
+            || (npMorph?.mounted == true && npMorph?.chromeReady == true)
         if active {
             content.mask {
                 if under <= 0 {

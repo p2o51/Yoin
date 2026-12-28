@@ -208,6 +208,10 @@ final class FocusInkHost {
         request = false
     }
 
+    /// True when `NowPlayingView` reports anchor frames in `nowPlayingPageSpace` (stage-local)
+    /// rather than `.global` window coordinates, so `FocusInkEngine` does not subtract global origin.
+    @ObservationIgnored var coordsAreLocal = false
+
     /// Resets Focus visual ownership when a resident Now Playing page closes so the next open
     /// never inherits stale `ownsCover`, `keysShown == 0`, or Focus status-bar polarity (YOI-187).
     func resetForClose() {
