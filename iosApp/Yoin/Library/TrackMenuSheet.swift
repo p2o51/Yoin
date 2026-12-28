@@ -603,8 +603,10 @@ struct TrackMenuSheet: View {
             .task(id: track.track.id) { await resolveFromSpotify() }
             .task(id: track.track.id) { await loadLinkedSongs() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
-                // Sub-point differences from the estimate don't re-size the sheet.
-                if abs(new - (height ?? estimatedHeight)) > 0.5 { height = new }
+                // Avoid frame-1 detent re-solve hitches from minor (<= 2 pt) font-metric variance
+                // against `estimatedHeight`; subsequent real content changes still resize above 0.5 pt.
+                let tolerance: CGFloat = height == nil ? 2 : 0.5
+                if abs(new - (height ?? estimatedHeight)) > tolerance { height = new }
             }
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -1029,23 +1031,26 @@ private struct PlaylistActionsHost: ViewModifier {
             }
             .overlay {
                 // The popover's anchor: the window, so the touch's window point is its own.
-                Color.clear
-                    .allowsHitTesting(false)
-                    .ignoresSafeArea()
-                    .popover(item: Binding(get: { pops(actions.menu) ? actions.menu : nil }, set: { actions.menu = $0 }),
-                             attachmentAnchor: .rect(.rect(actions.menu?.anchor ?? .zero)),
-                             // Wherever it fits round the point (a row high up, the mini player at the foot).
-                             arrowEdge: Optional<Edge>.none) { t in
-                        TrackMenuSheet(track: t.entry, context: t.context)
-                            .environment(model)
-                            .environment(\.inPopover, true)
-                            .ySolidSheet()
-                            .presentationCompactAdaptation(.sheet)
-                            .onDisappear {
-                                PlaylistActions.shared.flushPendingAdd()
-                                ShareElsewhereCenter.shared.flushPending(model)
-                            }
-                    }
+                // Skip mounting the `.popover` presentation overlay on iPhone (`!model.isPad`).
+                if model.isPad {
+                    Color.clear
+                        .allowsHitTesting(false)
+                        .ignoresSafeArea()
+                        .popover(item: Binding(get: { pops(actions.menu) ? actions.menu : nil }, set: { actions.menu = $0 }),
+                                 attachmentAnchor: .rect(.rect(actions.menu?.anchor ?? .zero)),
+                                 // Wherever it fits round the point (a row high up, the mini player at the foot).
+                                 arrowEdge: Optional<Edge>.none) { t in
+                            TrackMenuSheet(track: t.entry, context: t.context)
+                                .environment(model)
+                                .environment(\.inPopover, true)
+                                .ySolidSheet()
+                                .presentationCompactAdaptation(.sheet)
+                                .onDisappear {
+                                    PlaylistActions.shared.flushPendingAdd()
+                                    ShareElsewhereCenter.shared.flushPending(model)
+                                }
+                        }
+                }
             }
             .sheet(item: $actions.picker) { session in
                 // Dismissed any way (a swipe, a tap outside, VoiceOver's escape): what it staged is written.

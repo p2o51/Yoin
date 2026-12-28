@@ -142,13 +142,7 @@ struct RootView: View {
                     .transition(.identity)
             }
         }
-        .onChange(
-            of: model.landing != nil || model.friendsPrompt != nil || model.section != .home
-                || !model.path.isEmpty || model.npExpanded || model.searchActive,
-            initial: true
-        ) { _, covered in
-            if covered { LaunchSplash.shared.onHomeCovered() }
-        }
+        .background(LaunchSplashCoverObserver(model: model))
         // Cold-start splash hand-off (YOI-74): renders LaunchScreen.storyboard pixel-for-pixel on Frame 1,
         // holds until Home's feed is ready beneath, then flies the mark into Home's header.
         .overlay { LaunchSplashOverlay() }
@@ -171,6 +165,38 @@ struct RootView: View {
         }
         #endif
         #endif
+    }
+}
+
+/// Isolates `LaunchSplash.onHomeCovered()` observation from `RootView.body` and short-circuits
+/// once the cold-start splash has left `.waiting`, so Search or Now Playing open/close never
+/// re-evaluates `RootView.body`.
+private struct LaunchSplashCoverObserver: View {
+    let model: AppModel
+
+    var body: some View {
+        if LaunchSplash.shared.coversHome {
+            LaunchSplashCoverWatcher(model: model)
+        }
+    }
+}
+
+private struct LaunchSplashCoverWatcher: View {
+    let model: AppModel
+
+    private var homeCovered: Bool {
+        model.landing != nil || model.friendsPrompt != nil || model.section != .home
+            || !model.path.isEmpty || model.npExpanded || model.searchActive
+    }
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: homeCovered, initial: true) { _, covered in
+                if covered { LaunchSplash.shared.onHomeCovered() }
+            }
     }
 }
 
