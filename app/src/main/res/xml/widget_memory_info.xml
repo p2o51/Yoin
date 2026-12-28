@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Memories: one memory a day in its album's colour, Shuffle for another. Default 2×2 (transparent, as it shipped);
      4×2 single memory, 4×4 with the timeline; no one-row sizes (owner, 2026-11-29). Picker: a generated preview on Android 15+
-     (MemoryWidget.providePreview), previewLayout on 12–14, previewImage before. The 6-hour period also turns the
+     (MemoryWidget.providePreview), previewLayout on 12–14, previewImage in launchers that can't draw it. The 6-hour period also turns the
      day's memory over while the app is not running. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_memory_description"
