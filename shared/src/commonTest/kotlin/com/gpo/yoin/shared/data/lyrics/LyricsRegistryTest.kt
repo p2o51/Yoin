@@ -327,6 +327,32 @@ class LyricsRegistryTest {
     }
 
     @Test
+    fun should_leadWithTheOriginal_onlyWhile_theQueryIsTheSongsOwn() = runTest {
+        val web = FakeWeb()
+        web.on("/") { status(500) }
+        web.onExact("/music.163.com/api/cloudsearch/pc") {
+            ok(
+                """{"result":{"songs":[
+                {"id":1,"name":"Yellow","ar":[{"name":"Cover Band"}],"dt":267000},
+                {"id":2,"name":"Yellow","ar":[{"name":"Coldplay"}],"al":{"name":"Live 2003"},"dt":267000},
+                {"id":3,"name":"Yellow","ar":[{"name":"Coldplay"}],"al":{"name":"Parachutes"},"dt":267000}
+                ]}}""",
+            )
+        }
+        val registry = LyricsRegistry.withEngine(web.engine)
+        val song = LyricsSearchSong(" Yellow", "Coldplay ", 266_773)
+        suspend fun ids(query: String, song: LyricsSearchSong?) =
+            registry.search(query, song).single { it.providerName == "netease" }.candidates.map { it.songId }
+
+        assertEquals("Yellow Coldplay", song.query)
+        assertEquals(listOf("3", "2", "1"), ids(" Yellow Coldplay ", song))
+        assertEquals(listOf("1", "2", "3"), ids("Yellow", song), "typed text")
+        assertEquals(listOf("1", "2", "3"), ids("Yellow Coldplay", null))
+        assertEquals(listOf("1", "2", "3"), ids("Yellow", song.copy(artist = " ")), "no artist to go by")
+        registry.close()
+    }
+
+    @Test
     fun should_reportErrorMessage_when_aProviderCannotAnswerManualSearch() = runTest {
         val registry = LyricsRegistry(
             providers = listOf(

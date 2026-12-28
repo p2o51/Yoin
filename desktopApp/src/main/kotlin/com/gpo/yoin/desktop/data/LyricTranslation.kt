@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.shared.data.lyrics.LyricsRegistry
+import com.gpo.yoin.shared.data.lyrics.LyricsSearchSong
 import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.shared.data.lyrics.LyricsResult
 import com.gpo.yoin.shared.data.lyrics.LyricsTranslationResult
@@ -60,8 +61,11 @@ interface LyricsProviders {
     /** The providers Find lyrics asks, in their order (its sections). */
     val providerNames: List<String> get() = DEFAULT_PROVIDER_NAMES
 
-    /** Find lyrics: every provider asked for [query] (title and artist together), one section each, in order. */
-    suspend fun search(query: String): List<ProviderSection> = emptyList()
+    /**
+     * Find lyrics: every provider asked for [query] (title and artist together), one section each, in order; the best
+     * match for [song] leads each while [query] is still its own.
+     */
+    suspend fun search(query: String, song: LyricsSearchSong): List<ProviderSection> = emptyList()
 
     /** The lyrics of a search result the user picked; null when the provider has none for it. */
     suspend fun fetchSelected(providerName: String, songId: String): LyricsResult? = null
@@ -83,7 +87,7 @@ class RegistryLyricsProviders(private val registry: LyricsRegistry = LyricsRegis
     override suspend fun translation(providerName: String, providerSongId: String?, title: String, artist: String) =
         registry.fetchTranslation(providerName, providerSongId, title, artist)
     override val providerNames: List<String> get() = registry.providerNames
-    override suspend fun search(query: String) = registry.search(query)
+    override suspend fun search(query: String, song: LyricsSearchSong) = registry.search(query, song)
     override suspend fun fetchSelected(providerName: String, songId: String) = registry.fetchSelected(providerName, songId)
     override fun close() = registry.close()
 }

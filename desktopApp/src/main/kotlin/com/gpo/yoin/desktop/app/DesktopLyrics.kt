@@ -25,6 +25,7 @@ import com.gpo.yoin.desktop.res.lyrics_translated_from
 import com.gpo.yoin.desktop.res.lyrics_translation_available
 import com.gpo.yoin.desktop.res.lyrics_translation_failed
 import com.gpo.yoin.shared.data.lyrics.LrcParser
+import com.gpo.yoin.shared.data.lyrics.LyricsSearchSong
 import com.gpo.yoin.shared.data.lyrics.ProviderSection
 import com.gpo.yoin.shared.data.model.LyricLine
 import com.gpo.yoin.shared.data.model.Lyrics
@@ -286,12 +287,13 @@ class DesktopLyrics(
     val providerNames: List<String> get() = providers().providerNames
 
     /** Find lyrics' query for [item] (Android `openLyricsSearch`): its title and artist; blank without either. */
-    fun searchQueryFor(item: TrackItem): String =
-        listOf(item.track.title, item.track.artist).map(String::trim).filter(String::isNotEmpty).joinToString(" ")
+    fun searchQueryFor(item: TrackItem): String = searchSong(item).query
 
-    /** Every provider asked for [query]; a failure of the whole search is a failed [Result] (one provider's is in its section). */
-    suspend fun search(query: String): Result<List<ProviderSection>> = try {
-        Result.success(withContext(io) { providers().search(query.trim()) })
+    private fun searchSong(item: TrackItem) = LyricsSearchSong(item.track.title, item.track.artist, item.track.durationMs)
+
+    /** Every provider asked for [query] to find [item]'s lyrics; a failure of the whole search is a failed [Result] (one provider's is in its section). */
+    suspend fun search(query: String, item: TrackItem): Result<List<ProviderSection>> = try {
+        Result.success(withContext(io) { providers().search(query.trim(), searchSong(item)) })
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

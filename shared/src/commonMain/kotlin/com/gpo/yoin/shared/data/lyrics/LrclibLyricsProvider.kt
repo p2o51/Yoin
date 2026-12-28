@@ -43,20 +43,20 @@ internal class LrclibLyricsProvider(
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
         val tracks = findTracks(title, artist, limit = SEARCH_PAGE_SIZE).filterNot(LrclibTrack::instrumental)
         val picked = matcher.pick(
-            candidates = tracks.map { track ->
-                LyricCandidateMatcher.Candidate(
-                    title = track.match.title,
-                    artists = artistsOf(track.match.artist),
-                    album = track.album,
-                    durationMs = track.durationMs,
-                )
-            },
+            candidates = tracks.map(::candidateOf),
             title = title,
             artist = artist,
             durationMs = durationMs,
         )
         return (picked?.let(tracks::get) ?: tracks.firstOrNull())?.match
     }
+
+    private fun candidateOf(track: LrclibTrack) = LyricCandidateMatcher.Candidate(
+        title = track.match.title,
+        artists = artistsOf(track.match.artist),
+        album = track.album,
+        durationMs = track.durationMs,
+    )
 
     /** LRCLIB 的艺人是一整串（`Sam Smith, Kim Petras`）：整串和拆开的每一位都交给匹配器。 */
     private fun artistsOf(credit: String): List<String> =
@@ -69,7 +69,10 @@ internal class LrclibLyricsProvider(
         title: String,
         artist: String,
         limit: Int,
-    ): List<SongMatch> = findTracks(title, artist, limit, freeText = artist.isBlank()).map(LrclibTrack::match)
+    ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
+
+    override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
+        findTracks(title, artist, limit, freeText = artist.isBlank()).map { FoundSong(it.match, candidateOf(it)) }
 
     private suspend fun findTracks(
         title: String,
