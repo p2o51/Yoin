@@ -228,6 +228,9 @@ class OnDeviceSingStreamProvider(
     /** A seekable decode met segments that didn't line up: decode again from the start. */
     private class RetrySequential(cause: Throwable) : Exception(cause)
 
+    /** The song couldn't be read to its end while Sing is on with what there is ([shown]): worth another go. */
+    private class Interrupted(val shown: SingStatus.Ready, cause: Throwable) : Exception(cause)
+
     private suspend fun prepare(request: SingRequest, state: MutableStateFlow<SingStatus>): SingStatus {
         val started = System.nanoTime()
         val key = awaitCacheKey(request) ?: return SingStatus.Failed(SingFailure.Decode, "the player hasn't opened the song")
@@ -235,9 +238,15 @@ class OnDeviceSingStreamProvider(
         val uri = request.streamUri ?: return SingStatus.Unavailable(SingUnavailableReason.NoSource)
         var sequentialOnly = seekUnreliable
         var gated = false
+        var interruptions = 0
         while (true) {
             try {
-                return attempt(request, key, state, uri, started, sequentialOnly, gated) { gated = true }
+                return attempt(request, key, state, uri, started, sequentialOnly, gated, singing = interruptions > 0) { gated = true }
+            } catch (e: Interrupted) {
+                if (interruptions == MAX_INTERRUPTIONS) return e.shown
+                delay((FIRST_RETRY_MS shl interruptions).coerceAtMost(LAST_RETRY_MS))
+                interruptions++
+                Log.d(TAG, "reading the song again (try $interruptions)")
             } catch (e: RetrySequential) {
                 if (sequentialOnly) return SingStatus.Failed(SingFailure.Decode, e.cause?.message)
                 Log.w(TAG, "decoding from the listener's place didn't line up (${e.cause?.message}): from the start", e.cause)
@@ -252,7 +261,8 @@ class OnDeviceSingStreamProvider(
     /**
      * One go at [request]: the decoder starts at once (from the listener's place when the format allows,
      * [SingStreamDecoder]) alongside the model, the gate and the session; a kept partial track is
-     * carried on (Ready at once if it covers the playhead); then [separate] as the PCM comes in.
+     * carried on (Ready at once if it covers the playhead); then [separate] as the PCM comes in. [singing]: Sing is
+     * on from an earlier go, and stays Ready meanwhile.
      */
     private suspend fun attempt(
         request: SingRequest,
@@ -262,6 +272,7 @@ class OnDeviceSingStreamProvider(
         started: Long,
         sequentialOnly: Boolean,
         gated: Boolean,
+        singing: Boolean,
         onGated: () -> Unit,
     ): SingStatus = SingWorkDir(File(context.cacheDir, WORK_DIR)).use { work ->
         coroutineScope {
@@ -320,7 +331,7 @@ class OnDeviceSingStreamProvider(
                         state.value = SingStatus.Ready(live(request, kept))
                     }
                 }
-                if (!ready) state.value = SingStatus.Preparing(0.05f, SingStatus.Preparing.Stage.Reading)
+                if (!ready && !singing) state.value = SingStatus.Preparing(0.05f, SingStatus.Preparing.Stage.Reading)
 
                 val pcm = try {
                     decoder.format.await()
@@ -329,7 +340,7 @@ class OnDeviceSingStreamProvider(
                 } catch (e: SingProgressivePcm.Misplaced) {
                     throw RetrySequential(e)
                 } catch (e: Exception) {
-                    return@coroutineScope decodeFailed(state, e)
+                    return@coroutineScope decodeFailed(state, reader, e)
                 }
                 Log.d(
                     TAG,
@@ -359,7 +370,7 @@ class OnDeviceSingStreamProvider(
                 val lease = sessions.take(model)
                 Log.d(TAG, "session in hand ${(System.nanoTime() - waitStart) / 1_000_000} ms after the format")
                 val done = try {
-                    separate(request, state, lease.session, pcm, decoder, decodeFailure, key, working, work, started, ready)
+                    separate(request, state, lease.session, pcm, decoder, decodeFailure, key, working, work, started, ready, singing)
                 } finally {
                     sessions.give(lease)
                     saveGate()
@@ -382,10 +393,12 @@ class OnDeviceSingStreamProvider(
                 throw e
             } catch (e: RetrySequential) {
                 throw e
+            } catch (e: Interrupted) {
+                throw e
             } catch (e: SingProgressivePcm.Misplaced) {
                 throw RetrySequential(e)
             } catch (e: DecodeFailed) {
-                decodeFailed(state, e.cause ?: e)
+                decodeFailed(state, reader, e.cause ?: e)
             } catch (e: Exception) {
                 Log.w(TAG, "separation failed", e)
                 SingStatus.Failed(SingFailure.Inference, e.message)
@@ -402,11 +415,12 @@ class OnDeviceSingStreamProvider(
     /**
      * The song couldn't be read (the network went, say). Already Ready (a kept track covering the
      * listener, or enough separated): Sing stays on with what's there — the mixer lets the vocal
-     * through where V is missing — and the next request carries on. Otherwise it failed.
+     * through where V is missing — and [prepare] tries again to carry on. Otherwise it failed.
      */
-    private fun decodeFailed(state: MutableStateFlow<SingStatus>, e: Throwable): SingStatus {
+    private fun decodeFailed(state: MutableStateFlow<SingStatus>, reader: SingSourceReader, e: Throwable): SingStatus {
         val shown = state.value as? SingStatus.Ready
         Log.w(TAG, if (shown != null) "decode failed; staying on with the vocal so far" else "decode failed", e)
+        if (shown != null && reader.failure != null) throw Interrupted(shown, e)
         return shown ?: SingStatus.Failed(SingFailure.Decode, e.message)
     }
 
@@ -466,6 +480,7 @@ class OnDeviceSingStreamProvider(
         work: SingWorkDir,
         startedNanos: Long,
         readyAlready: Boolean,
+        singing: Boolean,
     ): SingVocalTrack {
         var track = initial
         val rate = track.sampleRate
@@ -602,7 +617,7 @@ class OnDeviceSingStreamProvider(
                             "(playhead ${"%.1f".format(now / 1000.0)} s)",
                     )
                     state.value = SingStatus.Ready(live(request, track))
-                } else {
+                } else if (!singing) {
                     state.value = SingStatus.Preparing(
                         (0.1f + 0.85f * (run.toFloat() / maxOf(expected, run + 1))).coerceAtMost(0.95f),
                         SingStatus.Preparing.Stage.Working,
@@ -818,6 +833,11 @@ class OnDeviceSingStreamProvider(
         /** How long a song the player hasn't opened yet is waited for. */
         private const val PLAYER_OPENS_MS = 30_000L
         private const val PLAYER_POLL_MS = 50L
+
+        /** The waits before a song that broke off while singing is read again: 3 s, 6 s, … at most 30 s. */
+        private const val FIRST_RETRY_MS = 3_000L
+        private const val LAST_RETRY_MS = 30_000L
+        private const val MAX_INTERRUPTIONS = 12
 
         /** Mix reference written per chunk, at most (seconds of audio). */
         private const val REFERENCE_BUDGET_SECONDS = 20
