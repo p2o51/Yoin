@@ -291,12 +291,11 @@ final class PlexFileUpstream: CacheUpstream, @unchecked Sendable {
 
         func ask(after error: PlexError?) {
             if error != nil { attempt += 1 }
-            let attempt = attempt
+            let (attempt, used) = (attempt, opened)
             Task { @MainActor in
                 let way: Result<PlexSongItem.Way, PlexError>
                 do {
                     guard let item else { throw CancellationError() }
-                    let used = queue.sync { opened }
                     way = .success(try await error == nil
                         ? item.fileRequest() : item.request(after: error!, attempt: attempt, used: used, atSec: 0))
                 } catch {

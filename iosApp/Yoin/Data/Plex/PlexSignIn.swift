@@ -163,6 +163,7 @@ final class PlexSignIn {
 
     private func launch(_ first: State, _ steps: @escaping @MainActor () async throws -> Void) {
         job?.cancel()
+        page.close()
         state = first
         job = Task {
             do {
@@ -185,7 +186,8 @@ final class PlexSignIn {
             (ended, sentBack) = (true, back)
         }
         defer {
-            page.close()
+            // Cancelled, its page is closed already, and the one open now may be the next sign-in's.
+            if !Task.isCancelled { page.close() }
             open.cancel()
         }
         let deadline = ContinuousClock.now + .seconds(Int(pin.expiresInSec))
@@ -292,12 +294,20 @@ extension PlexSignIn {
 final class SystemPlexPage: NSObject, PlexSignInPage {
     private var session: ASWebAuthenticationSession?
     private var answer: CheckedContinuation<Bool, Never>?
+    /// How many pages were opened: which one an answer is from.
+    private var opened = 0
 
     func open(_ url: URL) async -> Bool {
         await withCheckedContinuation { continuation in
             answer = continuation
+            opened += 1
+            let mine = opened
             let s = ASWebAuthenticationSession(url: url, callback: .customScheme("yoin")) { callback, _ in
-                Task { @MainActor [weak self] in self?.finish(callback?.absoluteString.hasPrefix(PlexSignIn.callback) == true) }
+                Task { @MainActor [weak self] in
+                    // A page taken away says so late, when the next one may be open.
+                    guard let self, mine == opened else { return }
+                    finish(callback?.absoluteString.hasPrefix(PlexSignIn.callback) == true)
+                }
             }
             s.presentationContextProvider = self
             session = s

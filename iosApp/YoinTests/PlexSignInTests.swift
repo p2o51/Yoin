@@ -140,6 +140,24 @@ final class PlexSignInTests: XCTestCase {
         XCTAssertTrue(saved.isEmpty)
     }
 
+    func test_should_leaveTheNewPageOpen_when_startedAgainRightAfterCancelling() async {
+        fake.edit { $0.signedIn = false }
+        // Slow to look, so that the cancelled one ends as late as it can.
+        let s = signIn(poll: .milliseconds(400))
+        s.start()
+        await wait { self.fake.asked("/api/v2/pins/77").count == 1 && !self.page.opened.isEmpty }
+        s.cancel()
+        s.start()
+        await wait { self.page.opened.count == 2 }
+        let closed = page.closed
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(page.closed, closed)
+        XCTAssertEqual(s.state, .inBrowser)
+        fake.edit { $0.signedIn = true }
+        let state = await settled(s)
+        XCTAssertEqual(state, .done)
+    }
+
     func test_should_sayItExpired_when_thePinIsGone() async {
         fake.edit { ($0.signedIn, $0.pinGone) = (false, true) }
         let s = signIn()
