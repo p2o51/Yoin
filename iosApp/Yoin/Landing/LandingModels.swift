@@ -171,13 +171,18 @@ struct LandingFlow: Equatable, Sendable {
 }
 
 /// What the mascot says on a step (the one place the copy talks).
-func landingBubble(_ step: LandingStep, noAccounts: Bool) -> (title: String, body: String?) {
+func landingBubble(_ step: LandingStep, noAccounts: Bool, plexAsks: PlexSignIn.Question? = nil) -> (title: String, body: String?) {
     switch step {
     case .hello: (String(localized: "Hi, I'm Yoin."), String(localized: "I play your music library, from your server, Spotify or Apple Music."))
     case .pick: (String(localized: "What do you listen with?"), nil)
     case .about: (String(localized: "Here's my part, and what stays with your service."), nil)
     case .subsonic: (String(localized: "Where's your server?"), nil)
-    case .plex: (String(localized: "Plex signs you in on its own page."), nil)
+    case .plex:
+        switch plexAsks {
+        case nil: (String(localized: "Plex signs you in on its own page."), nil)
+        case .server: (String(localized: "Which server is your music on?"), nil)
+        case .library: (String(localized: "Which library should I play from?"), nil)
+        }
     case .spotoolfy: (String(localized: "Using Spotoolfy?"), nil)
     case .spotify: (String(localized: "Spotify wants an app ID from you."), String(localized: "I'll walk you through it."))
     case .appleMusic: (String(localized: "Apple Music needs your OK."), nil)

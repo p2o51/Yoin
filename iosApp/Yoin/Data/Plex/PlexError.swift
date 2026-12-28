@@ -33,7 +33,7 @@ struct PlexError: LocalizedError, Equatable, Sendable {
         case .unreachable, .noSecureConnection, .timeout, .network: String(localized: "Couldn't reach the server")
         case .maintenance: String(localized: "The Plex server is starting up")
         case .forbidden, .playbackRefused: String(localized: "The Plex server refused this")
-        case .notFound, .wrongServer: String(localized: "Not on the Plex server any more")
+        case .notFound, .wrongServer: String(localized: "No longer on this Plex server")
         case .rateLimited, .http, .parse, .signInExpired: String(localized: "The Plex server had a problem")
         }
     }
