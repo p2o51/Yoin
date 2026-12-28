@@ -136,7 +136,8 @@ final class PlexSingTests: XCTestCase {
         let sound = try await read("303")
         XCTAssertEqual(offsets(), [0])
         XCTAssertEqual(fake.asked(start).last?.query["musicBitrate"], "128")
-        XCTAssertEqual(sound.durationSec, 6)
+        XCTAssertEqual(try XCTUnwrap(sound.durationSec), 6, accuracy: 0.03)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(sound.durationSec), 6)
         XCTAssertEqual(sound.url.pathExtension, "mp3")
         var frames = PlexMp3Frames()
         _ = frames.take(try Data(contentsOf: sound.url))
@@ -178,7 +179,7 @@ final class PlexSingTests: XCTestCase {
         } }
         let sound = try await read("303")
         XCTAssertEqual(waits.count, 1)
-        XCTAssertEqual(sound.durationSec, 6)
+        XCTAssertEqual(try XCTUnwrap(sound.durationSec), 2, accuracy: 0.03)
     }
 
     func test_should_readOnByItself_when_theServerIsBack() async throws {

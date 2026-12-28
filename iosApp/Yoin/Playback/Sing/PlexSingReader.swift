@@ -65,8 +65,8 @@ final class PlexSingReader {
         var cutAt: Double?
         while true {
             do {
-                let (sound, endSec) = try await readOnce(delivery)
-                guard let endSec, let length = sound.durationSec, endSec < length - PlexMp3Loader.mayEndEarlySec,
+                let (sound, length) = try await readOnce(delivery)
+                guard let length, let endSec = sound.durationSec, endSec < length - PlexMp3Loader.mayEndEarlySec,
                       cutAt != endSec else { return sound }
                 cutAt = endSec
                 try? FileManager.default.removeItem(at: sound.url)
@@ -81,8 +81,8 @@ final class PlexSingReader {
 
     static func isInterruption(_ error: PlexError) -> Bool { error.kind == .unreachable || error.isTransient && error.httpStatus != 500 }
 
-    /// [endSec]: where an mp3's sound ends.
-    private func readOnce(_ delivery: Delivery) async throws -> (SingSound, endSec: Double?) {
+    /// [length]: an mp3's, as the server gives it.
+    private func readOnce(_ delivery: Delivery) async throws -> (SingSound, length: Double?) {
         guard let url = playing()?.url,
               let item = PlexSongItem(url: url, startSec: 0, pin: delivery.pin, streams: streams, readsOnce: true)
         else { throw CancellationError() }
@@ -112,7 +112,9 @@ final class PlexSingReader {
         let named = try SingCoreMLSeparator.stageCachedAudioFile(spool.file, contentType: read.contentType, originURL: spool.file)
         try? FileManager.default.removeItem(at: spool.file)
         guard delivery.transcoded else { return (SingSound(url: named), nil) }
-        return (SingSound(url: named, durationSec: item.durationSec ?? read.endSec), read.endSec)
+        // Where the player's own ends, without the silence after it, and never past the song's length.
+        let ends = [read.endSec, item.durationSec].compactMap { $0 }.min()
+        return (SingSound(url: named, durationSec: ends), item.durationSec)
     }
 }
 
