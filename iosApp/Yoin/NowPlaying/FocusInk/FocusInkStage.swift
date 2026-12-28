@@ -1561,14 +1561,52 @@ final class FocusInkMetalView: MTKView {
 struct FocusInkStageView: UIViewRepresentable {
     var host: FocusInkHost
     var reduceMotion: Bool
+    /// When false (resident Now Playing closed), the Metal view stays allocated but paused & hidden
+    /// so reopening Now Playing skips synchronous `MTKView` / `CAMetalLayer` / `FocusInkEngine` setup.
+    var active: Bool = true
 
+    @MainActor
     final class Coordinator: NSObject, MTKViewDelegate {
         var engine: FocusInkEngine?
+        weak var metalView: FocusInkMetalView?
+        var active = true
+        var appInBackground = false
+        private var observing = false
+
+        func startLifecycleObservers() {
+            guard !observing else { return }
+            observing = true
+            let nc = NotificationCenter.default
+            nc.addObserver(self, selector: #selector(handleWillResignActive),
+                           name: UIApplication.willResignActiveNotification, object: nil)
+            nc.addObserver(self, selector: #selector(handleDidBecomeActive),
+                           name: UIApplication.didBecomeActiveNotification, object: nil)
+        }
+
+        func stopLifecycleObservers() {
+            guard observing else { return }
+            observing = false
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        @objc private func handleWillResignActive() {
+            appInBackground = true
+            metalView?.isPaused = true
+        }
+
+        @objc private func handleDidBecomeActive() {
+            appInBackground = false
+            if active { engine?.wake() }
+        }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
         func draw(in view: MTKView) {
-            MainActor.assumeIsolated { engine?.frame(in: view) }
+            guard active, !appInBackground else {
+                view.isPaused = true
+                return
+            }
+            engine?.frame(in: view)
         }
     }
 
@@ -1577,11 +1615,15 @@ struct FocusInkStageView: UIViewRepresentable {
     func makeUIView(context: Context) -> FocusInkMetalView {
         let renderer = FocusInkStageView.sharedRenderer
         let view = FocusInkMetalView(frame: .zero, device: renderer?.device)
+        context.coordinator.metalView = view
+        context.coordinator.active = active
+        context.coordinator.startLifecycleObservers()
         if let renderer {
             let engine = FocusInkEngine(renderer: renderer, host: host)
             engine.attach(view)
             context.coordinator.engine = engine
             view.delegate = context.coordinator
+            if !active { view.isPaused = true }
         } else {
             view.isPaused = true
         }
@@ -1590,18 +1632,30 @@ struct FocusInkStageView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: FocusInkMetalView, context: Context) {
+        let wasActive = context.coordinator.active
+        context.coordinator.active = active
         guard let engine = context.coordinator.engine else { return }
+        if !active {
+            view.isPaused = true
+            view.layer.opacity = 0
+            return
+        }
+        if !wasActive && !context.coordinator.appInBackground {
+            engine.wake()
+        }
         if engine.reduced != reduceMotion {
             engine.reduced = reduceMotion
-            engine.wake()
+            if !context.coordinator.appInBackground { engine.wake() }
         }
     }
 
     static func dismantleUIView(_ view: FocusInkMetalView, coordinator: Coordinator) {
+        coordinator.stopLifecycleObservers()
         view.isPaused = true
         view.delegate = nil
         coordinator.engine?.host.wake = {}
         coordinator.engine = nil
+        coordinator.metalView = nil
     }
 
     /// One renderer (device, pipelines, tiles) for the app's life; loaded asynchronously off-main via `FocusInkRendererStore`.

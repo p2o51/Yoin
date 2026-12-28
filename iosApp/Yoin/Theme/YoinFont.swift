@@ -70,8 +70,19 @@ enum YoinCJKScript: String, Hashable, Sendable {
         let nonJapaneseFallback: YoinCJKScript
     }
 
+    private struct LongDetectKey: Hashable, Sendable {
+        let count: Int
+        let totalUTF8: Int
+        let first: String
+        let mid: String
+        let last: String
+        let resolvedFallback: YoinCJKScript
+        let nonJapaneseFallback: YoinCJKScript
+    }
+
     private struct DetectCacheState: Sendable {
         var shortEntries: [ShortDetectKey: YoinCJKScript] = [:]
+        var longEntries: [LongDetectKey: YoinCJKScript] = [:]
         /// Maps a Han sample string to +1 (simplified), -1 (traditional), or 0 (tie).
         var hanTransformEntries: [String: Int8] = [:]
     }
@@ -84,6 +95,7 @@ enum YoinCJKScript: String, Hashable, Sendable {
     static func clearDetectCache() {
         detectCache.withLock {
             $0.shortEntries.removeAll(keepingCapacity: false)
+            $0.longEntries.removeAll(keepingCapacity: false)
             $0.hanTransformEntries.removeAll(keepingCapacity: false)
         }
     }
@@ -157,24 +169,42 @@ enum YoinCJKScript: String, Hashable, Sendable {
         var totalUTF8 = 0
         for line in lines {
             totalUTF8 += line.utf8.count
-            if totalUTF8 > maxShortCacheUTF8Bytes { break }
         }
-        let shortKey: ShortDetectKey? = totalUTF8 <= maxShortCacheUTF8Bytes
-            ? ShortDetectKey(lines: lines, resolvedFallback: resolvedFallback, nonJapaneseFallback: nonJapaneseFallback)
-            : nil
-        if let shortKey, let hit = detectCache.withLock({ $0.shortEntries[shortKey] }) {
-            return hit
-        }
-
-        let result = computeDetect(forLines: lines, resolvedFallback: resolvedFallback,
-                                   nonJapaneseFallback: nonJapaneseFallback)
-        if let shortKey {
+        if totalUTF8 <= maxShortCacheUTF8Bytes {
+            let shortKey = ShortDetectKey(lines: lines, resolvedFallback: resolvedFallback, nonJapaneseFallback: nonJapaneseFallback)
+            if let hit = detectCache.withLock({ $0.shortEntries[shortKey] }) {
+                return hit
+            }
+            let result = computeDetect(forLines: lines, resolvedFallback: resolvedFallback,
+                                       nonJapaneseFallback: nonJapaneseFallback)
             detectCache.withLock { state in
                 if state.shortEntries.count >= maxDetectCacheEntries {
                     state.shortEntries.removeAll(keepingCapacity: true)
                 }
                 state.shortEntries[shortKey] = result
             }
+            return result
+        }
+
+        let longKey = LongDetectKey(
+            count: lines.count,
+            totalUTF8: totalUTF8,
+            first: lines.first ?? "",
+            mid: lines[lines.count / 2],
+            last: lines.last ?? "",
+            resolvedFallback: resolvedFallback,
+            nonJapaneseFallback: nonJapaneseFallback
+        )
+        if let hit = detectCache.withLock({ $0.longEntries[longKey] }) {
+            return hit
+        }
+        let result = computeDetect(forLines: lines, resolvedFallback: resolvedFallback,
+                                   nonJapaneseFallback: nonJapaneseFallback)
+        detectCache.withLock { state in
+            if state.longEntries.count >= maxDetectCacheEntries {
+                state.longEntries.removeAll(keepingCapacity: true)
+            }
+            state.longEntries[longKey] = result
         }
         return result
     }
