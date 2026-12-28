@@ -11,7 +11,7 @@ final class LyricsSearchSection {
   final String providerName;
   final List<SongMatch> matches;
 
-  /// The provider couldn't answer at all (QQ with every host down).
+  /// The provider couldn't answer at all.
   final String? errorMessage;
 }
 
@@ -40,11 +40,13 @@ class LyricsSearch {
   List<String> get providerNames => registry.providerNames;
 
   /// The whole query as the title, no artist — as Android searches; every
-  /// provider at once, each keeping its own order.
-  Future<List<LyricsSearchSection>> search(String query) async {
+  /// provider at once. While the query is still [song]'s own, its best match
+  /// leads each section; other text keeps the provider's order.
+  Future<List<LyricsSearchSection>> search(String query, {LyricsSearchSong? song}) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
-    final results = await registry.searchByProvider(q, '', limitPerProvider: perProvider);
+    final own = song != null && song.query == q && song.title.trim().isNotEmpty && song.artist.trim().isNotEmpty;
+    final results = await registry.searchByProvider(q, '', limitPerProvider: perProvider, song: own ? song : null);
     return [
       for (final r in results)
         LyricsSearchSection(providerName: r.providerName, matches: r.matches, errorMessage: r.errorMessage),

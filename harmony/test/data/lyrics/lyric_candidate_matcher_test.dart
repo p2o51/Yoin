@@ -462,6 +462,52 @@ void main() {
     expect(watch.elapsedMilliseconds, lessThan(1000));
   });
 
+  group('bestFirst', () {
+    test('should_orderByTitleAndArtistThenTitle_when_rankingForTheSong', () {
+      final rows = [
+        c('Yellow Submarine', ['The Beatles']),
+        c('Yellow', ['Someone Else']),
+        c('Yellow (Live)', ['Coldplay']),
+        c('Yellow', ['Coldplay']),
+        c('Yellow', ['Another One']),
+      ];
+      expect(matcher.bestFirst(rows, 'Yellow', 'Coldplay', candidateOf: (r) => r), [
+        rows[3],
+        rows[2],
+        rows[1],
+        rows[4],
+        rows[0],
+      ]);
+    });
+
+    test('should_leadWithTheRightLength_when_severalRecordingsMatch', () {
+      final rows = [
+        c('駅', ['中森明菜'], seconds: 290),
+        c('駅', ['竹内まりや'], seconds: 350),
+        c('駅 (Live)', ['竹内まりや'], seconds: 289),
+        c('駅', ['竹内まりや']),
+        c('駅', ['竹内まりや'], seconds: 290),
+      ];
+      expect(matcher.bestFirst(rows, '駅', '竹内まりや', durationMs: 290000, candidateOf: (r) => r), [
+        rows[3],
+        rows[4],
+        rows[2],
+        rows[1],
+        rows[0],
+      ]);
+    });
+
+    test('should_keepTheGivenOrder_when_nothingFitsBetter', () {
+      final rows = [
+        c('Up', ['A']),
+        c('Upside Down', ['B']),
+        c('Down', ['C']),
+      ];
+      expect(matcher.bestFirst(rows, 'Something Else', 'D', candidateOf: (r) => r), rows);
+      expect(matcher.bestFirst(rows, '…', 'D', candidateOf: (r) => r), rows);
+    });
+  });
+
   group('the default fold', () {
     test('should_foldTraditionalHan_when_tableHasIt', () {
       expect(traditionalToSimplified('雨愛'), '雨爱');

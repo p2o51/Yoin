@@ -20,14 +20,11 @@ import 'lyric_provider.dart';
 /// [LyricCandidateMatcher] check them — NetEase's first hit is often a cover,
 /// someone else's song of the same name, or not even the same title; none it
 /// can trust → null and the next provider tries. The manual search
-/// ([searchMultiple]) keeps NetEase's own order.
+/// ([searchSongs]) gives NetEase's own order.
 class NetEaseLyricsProvider extends LyricProvider {
-  NetEaseLyricsProvider({
-    http.Client? client,
-    this.baseUrl = 'https://music.163.com',
-    LyricCandidateMatcher? matcher,
-  }) : _client = client ?? http.Client(),
-       _matcher = matcher ?? LyricCandidateMatcher();
+  NetEaseLyricsProvider({http.Client? client, this.baseUrl = 'https://music.163.com', LyricCandidateMatcher? matcher})
+    : _client = client ?? http.Client(),
+      _matcher = matcher ?? LyricCandidateMatcher();
 
   final http.Client _client;
   final String baseUrl;
@@ -54,39 +51,36 @@ class NetEaseLyricsProvider extends LyricProvider {
 
   @override
   Future<SongMatch?> search(String title, String artist, {int? durationMs}) async {
-    final songs = await searchCandidates(title, artist, limit: _searchPageSize);
-    final picked = _matcher.pick(
-      [
-        for (final s in songs)
-          // A hit with no title is never compared as the requested one.
-          LyricCandidate(title: s.title ?? '', artists: s.artists, album: s.album, durationMs: s.durationMs),
-      ],
-      title,
-      artist,
-      durationMs: durationMs,
-    );
+    final songs = await _findSongs(title, artist, limit: _searchPageSize) ?? const [];
+    final picked = _matcher.pick([for (final s in songs) s.candidate], title, artist, durationMs: durationMs);
     return picked == null ? null : songs[picked].match;
   }
 
   @override
   Future<List<SongMatch>> searchMultiple(String title, String artist, {int limit = 3}) async => [
-    for (final c in await searchCandidates(title, artist, limit: limit)) c.match,
+    for (final s in await searchSongs(title, artist, limit: limit)) s.match,
   ];
 
-  /// `cloudsearch/pc` in NetEase's own order, with what the translation lookup
-  /// matches on (artists, album, length). Entries without an id are skipped.
-  Future<List<NetEaseCandidate>> searchCandidates(String title, String artist, {int limit = 10}) async {
+  @override
+  Future<List<FoundSong>> searchSongs(String title, String artist, {int limit = 3}) async =>
+      await _findSongs(title, artist, limit: limit) ?? (throw const NetEaseUnavailableException());
+
+  /// `cloudsearch/pc` in NetEase's own order; entries without an id are
+  /// skipped. Null = no answer (network, non-2xx, unreadable); an empty list
+  /// is a real "nothing found".
+  Future<List<FoundSong>?> _findSongs(String title, String artist, {required int limit}) async {
     if (limit <= 0) return const [];
     final uri = Uri.parse('$baseUrl/api/cloudsearch/pc');
     try {
       final response = await _client
           .post(uri, headers: _headers, body: {'s': '$title $artist', 'type': '1', 'limit': '$limit', 'offset': '0'})
           .timeout(_timeout);
-      if (response.statusCode < 200 || response.statusCode >= 300) return const [];
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
       final root = jsonDecode(utf8.decode(response.bodyBytes));
-      final songs = root is Map ? (root['result'] is Map ? root['result']['songs'] : null) : null;
+      if (root is! Map) return null;
+      final songs = root['result'] is Map ? root['result']['songs'] : null;
       if (songs is! List) return const [];
-      final out = <NetEaseCandidate>[];
+      final out = <FoundSong>[];
       for (final song in songs) {
         if (out.length >= limit) break;
         if (song is! Map || song['id'] == null) continue;
@@ -99,26 +93,25 @@ class NetEaseLyricsProvider extends LyricProvider {
         final name = song['name'] is String ? song['name'] as String : null;
         final dt = song['dt'];
         out.add(
-          NetEaseCandidate(
-            match: SongMatch(
-              songId: '${song['id']}',
-              title: name ?? title,
-              artist: artists.isEmpty ? artist : artists.first,
+          FoundSong(
+            SongMatch(songId: '${song['id']}', title: name ?? title, artist: artists.isEmpty ? artist : artists.first),
+            LyricCandidate(
+              // A hit with no title is never compared as the requested one.
+              title: name ?? '',
+              artists: artists,
+              album: song['al'] is Map && (song['al'] as Map)['name'] is String
+                  ? ((song['al'] as Map)['name'] as String).trim()
+                  : null,
+              // `dt`: milliseconds.
+              durationMs: dt is num && dt > 0 ? dt.toInt() : null,
             ),
-            title: name,
-            artists: artists,
-            album: song['al'] is Map && (song['al'] as Map)['name'] is String
-                ? ((song['al'] as Map)['name'] as String).trim()
-                : null,
-            // `dt`: milliseconds.
-            durationMs: dt is num && dt > 0 ? dt.toInt() : null,
           ),
         );
       }
       return out;
     } catch (e) {
       debugPrint('NetEase search failed: ${e.runtimeType}');
-      return const [];
+      return null;
     }
   }
 
@@ -151,22 +144,12 @@ class NetEaseLyricsProvider extends LyricProvider {
   }
 }
 
-/// One NetEase search hit with what matching needs; [title] is null when NetEase sent none.
-@immutable
-final class NetEaseCandidate {
-  const NetEaseCandidate({
-    required this.match,
-    required this.title,
-    required this.artists,
-    this.album,
-    this.durationMs,
-  });
+/// The manual search's error when NetEase didn't answer (UNAVAILABLE_MESSAGE).
+final class NetEaseUnavailableException implements Exception {
+  const NetEaseUnavailableException();
 
-  final SongMatch match;
-  final String? title;
-  final List<String> artists;
-  final String? album;
-  final int? durationMs;
+  @override
+  String toString() => 'NetEase is unavailable right now';
 }
 
 /// NetEase's word-timed JSON lines (`{"t": 12345, "c": [{"tx": "…"}, …]}`)

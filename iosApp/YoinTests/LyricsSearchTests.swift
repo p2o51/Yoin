@@ -9,10 +9,12 @@ final class LyricsSearchTests: XCTestCase {
     @MainActor
     private final class SlowRegistry {
         private(set) var asked: [String] = []
+        private(set) var songs: [LyricsSearchSong?] = []
         private var waiting: [String: CheckedContinuation<Void, any Error>] = [:]
 
-        func search(_ query: String) async throws -> [ProviderSection] {
+        func search(_ query: String, song: LyricsSearchSong?) async throws -> [ProviderSection] {
             asked.append(query)
+            songs.append(song)
             try await withCheckedThrowingContinuation { waiting[query] = $0 }
             return [ProviderSection(providerName: "qq", candidates: [
                 LyricsCandidate(providerName: "qq", songId: "id-\(query)", title: query, artist: "Artist"),
@@ -34,7 +36,7 @@ final class LyricsSearchTests: XCTestCase {
         let slow = SlowRegistry()
         registry = slow
         actions = LyricsActions()
-        actions.searchProviders = { try await slow.search($0) }
+        actions.searchProviders = { try await slow.search($0, song: $1) }
     }
 
     private func open(_ title: String = "Lantern") async {
@@ -57,6 +59,18 @@ final class LyricsSearchTests: XCTestCase {
         XCTAssertFalse(actions.search.loading)
         XCTAssertEqual(titles, ["Lantern"])
         XCTAssertTrue(actions.search.answered)
+    }
+
+    func test_should_nameTheSongItIsFor_when_searching() async {
+        await open()
+        actions.runSearch("Harbor")
+        await settle()
+        let song = LyricsSearchSong(title: "Lantern", artist: "", durationMs: 200_000)
+        XCTAssertEqual(registry.songs, [song, song])
+        XCTAssertEqual(song.query, "Lantern")
+        registry.answer("Lantern")
+        registry.answer("Harbor")
+        await settle()
     }
 
     func test_should_stopLoadingAndDropTheResult_when_theWordsChangedDuringTheSearch() async {

@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:yoin/data/lyrics/lrc_parser.dart';
 import 'package:yoin/data/lyrics/lrclib_provider.dart';
 import 'package:yoin/data/lyrics/lyric_provider.dart';
+import 'package:yoin/data/lyrics/lyrics_registry.dart';
 import 'package:yoin/data/lyrics/lyrics_search.dart';
 import 'package:yoin/data/lyrics/netease_provider.dart';
 import 'package:yoin/data/model/model.dart';
@@ -62,9 +63,13 @@ void main() {
       );
       final matches = await provider.searchMultiple('Viva La Vida Coldplay', '', limit: 3);
       expect(asked.path, '/api/search');
-      expect(asked.queryParameters['track_name'], 'Viva La Vida Coldplay');
+      expect(asked.queryParameters, {'q': 'Viva La Vida Coldplay'}, reason: 'the artist is no part of the title');
       expect(matches.map((m) => m.songId), ['7', '8', '9']);
       expect(matches.first, const SongMatch(songId: '7', title: 'Viva La Vida', artist: 'Coldplay'));
+
+      // The automatic match knows the title from the artist and says so.
+      expect((await provider.search('Viva La Vida', 'Coldplay'))?.songId, '7');
+      expect(asked.queryParameters, {'track_name': 'Viva La Vida', 'artist_name': 'Coldplay'});
     });
 
     test('should_preferSynced_when_fetching', () async {
@@ -81,9 +86,10 @@ void main() {
       expect(await provider.fetchLyric('7'), 'plain words');
     });
 
-    test('should_returnNothing_when_serverFails', () async {
+    test('should_failOnlyTheManualSearch_when_serverFails', () async {
       final provider = LrclibLyricsProvider(client: MockClient((_) async => http.Response('nope', 500)));
-      expect(await provider.searchMultiple('a', ''), isEmpty);
+      await expectLater(provider.searchMultiple('a', ''), throwsA(isA<LrclibUnavailableException>()));
+      expect(await provider.search('a', 'b'), isNull);
       expect(await provider.fetchLyric('1'), isNull);
     });
   });
@@ -186,10 +192,11 @@ void main() {
       expect(await provider.fetchLyricWithTranslation('22829932'), isNull);
     });
 
-    test('should_returnNothing_when_requestsFail', () async {
+    test('should_failOnlyTheManualSearch_when_requestsFail', () async {
       // The disabled Vercel proxy's answer (YOI-87), now from any host.
       final provider = NetEaseLyricsProvider(client: MockClient((_) async => http.Response('Payment required', 402)));
-      expect(await provider.searchMultiple('a', 'b'), isEmpty);
+      await expectLater(provider.searchMultiple('a', 'b'), throwsA(isA<NetEaseUnavailableException>()));
+      expect(await provider.search('a', 'b'), isNull);
       expect(await provider.fetchLyricWithTranslation('1'), isNull);
     });
 
@@ -210,6 +217,59 @@ void main() {
       expect(a.lastTitle, 'Song Artist');
       expect(a.lastArtist, '');
       expect(a.lastLimit, LyricsSearch.perProvider);
+    });
+
+    test('should_leadWithTheOriginal_onlyWhile_theQueryIsTheSongsOwn', () async {
+      Map<String, Object> hit(int id, String artist, String album) => {
+        'id': id,
+        'name': 'Yellow',
+        'ar': [
+          {'name': artist},
+        ],
+        'al': {'name': album},
+        'dt': 267000,
+      };
+      final search = LyricsSearch(
+        providers: [
+          NetEaseLyricsProvider(
+            client: MockClient(
+              (_) async => _json({
+                'result': {
+                  'songs': [
+                    hit(1, 'Cover Band', 'Covers'),
+                    hit(2, 'Coldplay', 'Live 2003'),
+                    hit(3, 'Coldplay', 'Parachutes'),
+                  ],
+                },
+              }),
+            ),
+          ),
+        ],
+      );
+      const song = LyricsSearchSong(title: ' Yellow', artist: 'Coldplay ', durationMs: 266773);
+      Future<List<String>> ids(String query, LyricsSearchSong? song) async => [
+        for (final m in (await search.search(query, song: song)).single.matches) m.songId,
+      ];
+      expect(song.query, 'Yellow Coldplay');
+      expect(await ids(' Yellow Coldplay ', song), ['3', '2', '1']);
+      expect(await ids('Yellow', song), ['1', '2', '3'], reason: 'typed text');
+      expect(await ids('Yellow Coldplay', null), ['1', '2', '3']);
+      const nameless = LyricsSearchSong(title: 'Yellow', artist: '');
+      expect(await ids('Yellow', nameless), ['1', '2', '3'], reason: 'no artist to go by');
+    });
+
+    test('should_sayWhoFailed_when_sourcesCannotBeReached', () async {
+      final down = MockClient((_) async => throw http.ClientException('offline'));
+      final search = LyricsSearch(
+        providers: [
+          NetEaseLyricsProvider(client: down),
+          LrclibLyricsProvider(client: down),
+        ],
+      );
+      expect((await search.search('Yellow')).map((s) => s.errorMessage), [
+        'NetEase is unavailable right now',
+        'LRCLIB is unavailable right now',
+      ]);
     });
 
     test('should_fetchNormalized_when_resultPicked', () async {

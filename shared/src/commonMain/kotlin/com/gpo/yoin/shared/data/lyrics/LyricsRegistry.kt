@@ -18,7 +18,8 @@
  *     }
  *
  *     // Manual search: one section per provider (qq, netease, huawei, lrclib), in priority order.
- *     let sections = try await lyrics.search(query: "Lemon 米津玄師")
+ *     let song = LyricsSearchSong(title: "Lemon", artist: "米津玄師", durationMs: KotlinLong(value: 255_000))
+ *     let sections = try await lyrics.search(query: song.query, song: song)
  *     for s in sections { s.providerName; s.candidates; s.errorMessage }
  *
  *     // The user picked a candidate:
@@ -73,6 +74,16 @@ data class LyricsCandidate(
     val artist: String,
 )
 
+/** The song a manual search is for. [query] is what its search field starts with. */
+data class LyricsSearchSong(
+    val title: String,
+    val artist: String,
+    val durationMs: Long?,
+) {
+    val query: String
+        get() = listOf(title, artist).map(String::trim).filter(String::isNotEmpty).joinToString(" ")
+}
+
 /** The manual-search result of one provider. A provider with no hits has an empty [candidates]; one that failed has [errorMessage]. */
 data class ProviderSection(
     val providerName: String,
@@ -106,6 +117,7 @@ class LyricsRegistry internal constructor(
     private val providers: List<LyricProvider>,
     private val ownedEngine: HttpClientEngine? = null,
 ) {
+    private val matcher = LyricCandidateMatcher()
 
     /** QQ Music -> NetEase -> Huawei Music (manual search only) -> LRCLIB, on the platform's HTTP engine. */
     constructor() : this(defaultProviders(null))
@@ -255,31 +267,51 @@ class LyricsRegistry internal constructor(
      * [ProviderSection.errorMessage]. Blank query -> empty list.
      */
     @Throws(CancellationException::class)
-    suspend fun search(query: String): List<ProviderSection> {
+    suspend fun search(query: String): List<ProviderSection> = search(query, song = null)
+
+    /**
+     * [search] for [song]: while [query] is still the song's own ([LyricsSearchSong.query]), each section has the
+     * best match for it first ([LyricCandidateMatcher.bestFirst]). Other text keeps the provider's order.
+     */
+    @Throws(CancellationException::class)
+    suspend fun search(query: String, song: LyricsSearchSong?): List<ProviderSection> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        return search(title = q, artist = "", limitPerProvider = 3)
+        val own = song?.takeIf { it.query == q && it.title.isNotBlank() && it.artist.isNotBlank() }
+        return searchProviders(title = q, artist = "", limitPerProvider = 3, song = own)
     }
 
     /** [search] with separate [title] / [artist] and an explicit number of candidates per provider. */
     @Throws(CancellationException::class)
     suspend fun search(title: String, artist: String, limitPerProvider: Int): List<ProviderSection> =
+        searchProviders(title, artist, limitPerProvider, song = null)
+
+    private suspend fun searchProviders(
+        title: String,
+        artist: String,
+        limitPerProvider: Int,
+        song: LyricsSearchSong?,
+    ): List<ProviderSection> =
         coroutineScope {
             providers.map { provider ->
                 async {
                     val tracker = HttpAttemptTracker()
-                    val result: Result<List<SongMatch>> = attempt(onError = { Result.failure(it) }) {
+                    val result: Result<List<FoundSong>> = attempt(onError = { Result.failure(it) }) {
                         Result.success(
                             withContext(LyricAttemptContext(tracker)) {
-                                provider.searchMultiple(title, artist, limit = limitPerProvider)
+                                provider.searchSongs(title, artist, limitPerProvider)
                             },
                         )
                     }
                     // NetEase and LRCLIB answer a failed request with an empty list.
                     val unanswered = result.getOrNull()?.isEmpty() == true && tracker.sawFailure && !tracker.sawClean
+                    val rows = result.getOrDefault(emptyList())
+                    val ordered = song?.let {
+                        matcher.bestFirst(rows, it.title, it.artist, it.durationMs, FoundSong::candidate)
+                    } ?: rows
                     ProviderSection(
                         providerName = provider.name,
-                        candidates = result.getOrDefault(emptyList()).map { match ->
+                        candidates = ordered.map { (match) ->
                             LyricsCandidate(provider.name, match.songId, match.title, match.artist)
                         },
                         errorMessage = if (unanswered) {
