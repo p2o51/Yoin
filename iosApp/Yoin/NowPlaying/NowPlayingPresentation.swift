@@ -19,31 +19,84 @@ final class NowPlayingPresentation {
     /// 0 = the pill, 1 = the full page; above 1 only while dragged up (rubber band).
     private(set) var progress: CGFloat = 0
     /// The morph is in the tree (the bar hides its pill meanwhile).
-    private(set) var mounted = false
+    private(set) var mounted: Bool {
+        get { told(\.mounted, now.mounted) }
+        set { tell(\.mounted, \.mounted, newValue) }
+    }
     /// Away from rest at full size: the flying cover / title are drawn and
     /// the page's own are hidden.
-    private(set) var inFlight = false
+    private(set) var inFlight: Bool {
+        get { told(\.inFlight, now.inFlight) }
+        set { tell(\.inFlight, \.inFlight, newValue) }
+    }
     /// Secondary chrome (top bar, lyrics, bottom pills) is faded in: flips `true` early as an open
     /// morph nears landing (`progress >= 0.72`, ~170 ms) so fade-in finishes right as the card arrives
     /// rather than popping after `inFlight` settles; always `true` when `fromPanel` or `snapOpen()`.
-    private(set) var chromeReady = false
+    private(set) var chromeReady: Bool {
+        get { told(\.chromeReady, now.chromeReady) }
+        set { tell(\.chromeReady, \.chromeReady, newValue) }
+    }
     /// Background Liquid Glass is active while `mounted` (always on from Frame 0 through settle,
     /// drag-in-hand, and collapse until unmount) so the morph surface never swaps between a flat tint
     /// fill and Liquid Glass mid-gesture or at either endpoint (YOI-187).
-    private(set) var glassReady = false
+    private(set) var glassReady: Bool {
+        get { told(\.glassReady, now.glassReady) }
+        set { tell(\.glassReady, \.glassReady, newValue) }
+    }
     /// Nested button Liquid Glass + shadows are visibly faded in: starts after `controlsGlassStaggerMs`
     /// (36 ms) + `controlsGlassMountWarmupMs` (85 ms) once `.yGlassEffect` has materialized behind the
     /// stand-in cover while the card is stationary so the handover never pauses motion or dips mid-fade.
-    private(set) var controlsGlassReady = false
+    private(set) var controlsGlassReady: Bool {
+        get { told(\.controlsGlassReady, now.controlsGlassReady) }
+        set { tell(\.controlsGlassReady, \.controlsGlassReady, newValue) }
+    }
     /// Whether nested button Liquid Glass is structurally enabled (`.regular` vs `.identity`).
     /// Stays `true` while the flight stand-in fades back in front of the glass on drag/close start,
     /// then drops to `.identity` once covered so flight has zero nested offscreen passes (YOI-187).
-    private(set) var controlsGlassMounted = false
+    private(set) var controlsGlassMounted: Bool {
+        get { told(\.controlsGlassMounted, now.controlsGlassMounted) }
+        set { tell(\.controlsGlassMounted, \.controlsGlassMounted, newValue) }
+    }
     /// Discrete gate for Focus entry (F7): flips `true` once the opening morph has visually landed
     /// (`progress >= focusReadyProgress`, 0.98) so tapping the cover right at landing enters Focus
     /// immediately without waiting ~0.2 s for the spring tail or observing 120 Hz `progress`.
-    private(set) var focusEntryReady = false
-    private(set) var dragging = false
+    private(set) var focusEntryReady: Bool {
+        get { told(\.focusEntryReady, now.focusEntryReady) }
+        set { tell(\.focusEntryReady, \.focusEntryReady, newValue) }
+    }
+    private(set) var dragging: Bool {
+        get { told(\.dragging, now.dragging) }
+        set { tell(\.dragging, \.dragging, newValue) }
+    }
+
+    /// The switches above, as they are now. Their readers are told of a change once it is made, not before, as
+    /// `@Observable` does: with another change still waiting, SwiftUI draws right inside that notice (`setMounted`'s
+    /// transaction flushes it). A view then read the old value and was told nothing more: an open page without its
+    /// header, lyrics or progress, or the page under it still stepped back after a close (as `AppModel.path`, YOI-224).
+    private struct Switches {
+        var mounted = false
+        var inFlight = false
+        var chromeReady = false
+        var glassReady = false
+        var controlsGlassReady = false
+        var controlsGlassMounted = false
+        var focusEntryReady = false
+        var dragging = false
+        var warming = false
+        var focusClosing = false
+    }
+    @ObservationIgnored private var now = Switches()
+
+    private func told(_ key: KeyPath<NowPlayingPresentation, Bool>, _ value: Bool) -> Bool {
+        access(keyPath: key)
+        return value
+    }
+
+    private func tell(_ key: KeyPath<NowPlayingPresentation, Bool>, _ part: WritableKeyPath<Switches, Bool>, _ value: Bool) {
+        guard now[keyPath: part] != value else { return }
+        now[keyPath: part] = value
+        withMutation(keyPath: key) {}
+    }
 
     nonisolated static let chromeOpenThreshold: CGFloat = 0.72
     nonisolated static let focusReadyProgress: CGFloat = 0.98
@@ -61,7 +114,10 @@ final class NowPlayingPresentation {
     /// Mounted at rest under the pill on touch-down (`prewarm`): the page's
     /// first build runs while the finger is still down, not on the open's
     /// first frame (60-150 ms on an iPhone Air).
-    private(set) var warming = false
+    private(set) var warming: Bool {
+        get { told(\.warming, now.warming) }
+        set { tell(\.warming, \.warming, newValue) }
+    }
     @ObservationIgnored private var warmTask: Task<Void, Never>?
 
     /// iPad: the side panel's global frame and corner radius. While `fromPanel`, the morph grows out of
@@ -120,7 +176,10 @@ final class NowPlayingPresentation {
     private(set) var pullOffset: CGFloat = 0
     /// The close started from Focus (a committed pull): the preview's drop rides the fold down to the pill, and the
     /// flying cover waits until the page has faded into it (the ink cover and the app's are never both on screen).
-    private(set) var focusClosing = false
+    private(set) var focusClosing: Bool {
+        get { told(\.focusClosing, now.focusClosing) }
+        set { tell(\.focusClosing, \.focusClosing, newValue) }
+    }
     @ObservationIgnored private let pullSpring = NowPlayingSpring()
     @ObservationIgnored private var pulling = false
     /// True while a Focus pull-down gesture is actively tracking a finger (F8).
