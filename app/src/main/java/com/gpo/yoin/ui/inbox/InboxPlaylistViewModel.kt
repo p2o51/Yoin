@@ -13,7 +13,6 @@ import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxPlaylistOn
 import com.gpo.yoin.data.inbox.InboxPlaylistTrackMatch
 import com.gpo.yoin.data.local.Profile
-import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
@@ -22,7 +21,6 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,6 +44,16 @@ internal data class InboxPlaylistAccountTab(
     val isActive: Boolean,
     val canSavePlaylist: Boolean,
     val face: InboxAccountFace = InboxAccountFace(),
+)
+
+/** [profile] as an account to look in. */
+internal fun playlistAccountTab(profile: Profile, activeProfileId: String?, face: InboxAccountFace?) = InboxPlaylistAccountTab(
+    profileId = profile.id,
+    name = profile.displayName.ifBlank { profile.provider },
+    provider = profile.provider,
+    isActive = profile.id == activeProfileId,
+    canSavePlaylist = profile.takesPlaylists,
+    face = face ?: InboxAccountFace(),
 )
 
 @Immutable
@@ -179,8 +187,11 @@ internal class InboxPlaylistViewModel(
     private val saves = combine(_saving, container.inboxCoordinator.making, container.inboxCoordinator.made, ::Saves)
 
     /** Covers only their own account can draw, by account and cover id; "" where it can't. */
-    private val covers = MutableStateFlow<Map<String, String>>(emptyMap())
-    private val coversAsked = HashSet<String>()
+    private val covers = InboxAccountCovers(viewModelScope) { profileId, wanted ->
+        container.profileManager.withSourceFor(profileId) { source ->
+            wanted.mapValues { (_, ref) -> source.resolveCoverUrl(ref, COVER_PX).orEmpty() }
+        }
+    }
 
     /** What the page's writes and plays came to, said on it while it is in front. */
     val notices: AppNotices get() = container.appNotices
@@ -228,7 +239,7 @@ internal class InboxPlaylistViewModel(
 
     private data class Look(val faces: Map<String, InboxAccountFace>, val covers: Map<String, String>)
 
-    private val look = combine(inboxAccountFaces(container).onStart { emit(emptyMap()) }, covers, ::Look)
+    private val look = combine(inboxAccountFaces(container).onStart { emit(emptyMap()) }, covers.known, ::Look)
 
     val uiState: StateFlow<InboxPlaylistPageState> = combine(
         sourceFlow,
@@ -240,12 +251,12 @@ internal class InboxPlaylistViewModel(
         val entry = loaded.entry ?: return@combine InboxPlaylistPageState.Missing
         val playlist = loaded.playlist
         val ordered = profiles.sortedByDescending { it.id == activeProfileId }
-        val tabs = ordered.map { profile -> tabOf(profile, activeProfileId, look.faces[profile.id]) }
+        val tabs = ordered.map { profile -> playlistAccountTab(profile, activeProfileId, look.faces[profile.id]) }
         val selectedId = slice.selectedId?.takeIf { id -> tabs.any { it.profileId == id } }
             ?: tabs.firstOrNull()?.profileId
         val match = selectedId?.let(slice.matches::get)
         val byPos = match?.byPosition.orEmpty()
-        val seen = selectedId?.let { id -> coversOf(id, match?.tracks.orEmpty(), look.covers) }.orEmpty()
+        val seen = selectedId?.let { id -> covers.of(id, match?.tracks.orEmpty().mapNotNull { it.coverKey }, look.covers) }.orEmpty()
         val matched = ArrayList<InboxPlaylistMatchedRow>()
         val unmatched = ArrayList<InboxPlaylistUnmatchedRow>()
         playlist?.tracks.orEmpty().forEachIndexed { idx, sourceTrack ->
@@ -312,7 +323,7 @@ internal class InboxPlaylistViewModel(
         return InboxPlaylistPageState.Content(
             heading = heading,
             playlist = null,
-            accounts = listOfNotNull(account?.let { tabOf(it, it.id, null) }),
+            accounts = listOfNotNull(account?.let { playlistAccountTab(it, it.id, null) }),
             selectedProfileId = account?.id,
             matched = emptyList(),
             unmatched = emptyList(),
@@ -323,15 +334,6 @@ internal class InboxPlaylistViewModel(
             saving = false,
         )
     }
-
-    private fun tabOf(profile: Profile, activeProfileId: String?, face: InboxAccountFace?) = InboxPlaylistAccountTab(
-        profileId = profile.id,
-        name = profile.displayName.ifBlank { profile.provider },
-        provider = profile.provider,
-        isActive = profile.id == activeProfileId,
-        canSavePlaylist = profile.takesPlaylists,
-        face = face ?: InboxAccountFace(),
-    )
 
     private fun headingOf(entry: InboxEntry, playlist: InboxPlaylist?): InboxPlaylistHeading {
         val artwork = entry.artworkUrl ?: heading?.artworkUrl
@@ -344,32 +346,6 @@ internal class InboxPlaylistViewModel(
 
     init {
         matcher.enqueue(entryId)
-    }
-
-    /** The covers of [tracks] that can be drawn now, by their keys; the ones only [profileId] knows are asked for. */
-    private fun coversOf(profileId: String, tracks: List<InboxPlaylistTrackMatch>, known: Map<String, String>): Map<String, String> {
-        val asked = LinkedHashMap<String, CoverRef>()
-        val found = HashMap<String, String>()
-        tracks.forEach { track ->
-            val key = track.coverKey ?: return@forEach
-            when (val ref = CoverRef.fromStorageKey(key)) {
-                null -> Unit
-                is CoverRef.Url -> found[key] = ref.url
-                else -> known["$profileId|$key"]?.let { if (it.isNotEmpty()) found[key] = it } ?: run { asked[key] = ref }
-            }
-        }
-        val fresh = asked.filterKeys { coversAsked.add("$profileId|$it") }
-        if (fresh.isNotEmpty()) {
-            viewModelScope.launch {
-                val urls = runSuspendCatching {
-                    container.profileManager.withSourceFor(profileId) { source ->
-                        fresh.mapValues { (_, ref) -> source.resolveCoverUrl(ref, COVER_PX).orEmpty() }
-                    }
-                }.getOrNull().orEmpty()
-                covers.update { it + urls.mapKeys { (key, _) -> "$profileId|$key" } }
-            }
-        }
-        return found
     }
 
     fun selectAccount(profileId: String) {

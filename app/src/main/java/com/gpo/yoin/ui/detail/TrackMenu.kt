@@ -233,6 +233,8 @@ internal fun TrackMenuSheet(
     // A Home card's own rows (YOI-163): a group right under the song, and one at the end.
     firstRows: List<TrackMenuRow> = emptyList(),
     lastRows: List<TrackMenuRow> = emptyList(),
+    // Directly over "Open in …": another song for the one it is (an Inbox picture's 换一首).
+    beforeOpenIn: List<TrackMenuRow> = emptyList(),
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -469,6 +471,7 @@ internal fun TrackMenuSheet(
             track?.let { song -> if (song.artistId == null) song.copy(artistId = links?.artistId) else song },
             host.onGoToArtist.takeUnless { host.otherAccount },
         ).toTypedArray(),
+        *beforeOpenIn.toTypedArray(),
         menu.onOpenIn?.let { open -> menu.openInLabel?.let { TrackMenuRow(it, YoinSymbols.Launch, onClick = open) } },
     )
     // Last and on its own: the one row that takes something away.

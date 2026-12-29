@@ -281,6 +281,8 @@ internal fun SwipePillFrame(
     modifier: Modifier = Modifier,
     gesturesEnabled: Boolean = true,
     scope: CoroutineScope = rememberCoroutineScope(),
+    // What the row does that isn't a pull, after them (TalkBack reads one list of actions for a row).
+    moreActions: List<CustomAccessibilityAction> = emptyList(),
     content: @Composable (commitStart: () -> Unit, commitEnd: () -> Unit) -> Unit,
 ) {
     val haptics = rememberYoinHaptics()
@@ -344,7 +346,7 @@ internal fun SwipePillFrame(
                 true
             }
         },
-    )
+    ) + moreActions
     Box(
         modifier = modifier
             .fillMaxWidth()

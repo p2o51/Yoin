@@ -14,6 +14,7 @@ import com.gpo.yoin.data.inbox.NavidromeShares
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
+import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
@@ -194,11 +195,7 @@ internal class InboxPlayback(
             mediaId: MediaId,
             title: String,
         ): Boolean {
-            val profileManager = container.profileManager
-            if (profileManager.activeProfileId.value != profileId) profileManager.switchTo(profileId)
-            val source = withTimeoutOrNull(SWITCH_WAIT_MS) {
-                profileManager.activeSource.first { it != null && profileManager.activeProfileId.value == profileId }
-            } ?: return false
+            val source = use(container, profileId) ?: return false
             return try {
                 when (kind) {
                     InboxKind.Album -> {
@@ -224,15 +221,31 @@ internal class InboxPlayback(
             }
         }
 
-        /** [tracks], all of them in [profileId]'s account (switched to first), from [start]. */
-        internal suspend fun playTracks(container: AppContainer, profileId: String, tracks: List<Track>, start: Int): Boolean {
-            if (start !in tracks.indices) return false
+        /** [profileId]'s account, put in use when it isn't; null: it didn't come up in time. */
+        internal suspend fun use(container: AppContainer, profileId: String): MusicSource? {
             val profileManager = container.profileManager
             if (profileManager.activeProfileId.value != profileId) profileManager.switchTo(profileId)
-            val source = withTimeoutOrNull(SWITCH_WAIT_MS) {
+            return withTimeoutOrNull(SWITCH_WAIT_MS) {
                 profileManager.activeSource.first { it != null && profileManager.activeProfileId.value == profileId }
-            } ?: return false
-            container.playbackManager.play(tracks, start, source)
+            }
+        }
+
+        /**
+         * [tracks], all of them in [profileId]'s account (put in use first), from [start], [positionMs] into it. [origin]
+         * names the list they come from, for [com.gpo.yoin.player.PlaybackManager.replaceInQueue].
+         */
+        internal suspend fun playTracks(
+            container: AppContainer,
+            profileId: String,
+            tracks: List<Track>,
+            start: Int,
+            origin: String? = null,
+            positionMs: Long = 0L,
+            paused: Boolean = false,
+        ): Boolean {
+            if (start !in tracks.indices) return false
+            val source = use(container, profileId) ?: return false
+            container.playbackManager.play(tracks, start, source, startPositionMs = positionMs, startPaused = paused, origin = origin)
             return true
         }
 

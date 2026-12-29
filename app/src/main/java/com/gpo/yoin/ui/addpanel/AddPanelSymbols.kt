@@ -55,7 +55,7 @@ internal object AddPanelSymbols {
         )
     }
 
-    /** 选词: a word between the corners of what is being looked at. */
+    /** 分词: a word between the corners of what is being looked at. */
     val Words: ImageVector by lazy {
         line(
             "Words",
@@ -86,6 +86,14 @@ internal object AddPanelSymbols {
 
     /** Hands the field's words on. */
     val Up: ImageVector by lazy { line("Up", "M12 19.5 L12 4.75", "M6.15 10.6 L12 4.75 L17.85 10.6") }
+
+    /** 分词's ↓: the words chosen go into the list under them. */
+    val Down: ImageVector by lazy { line("Down", "M12 4.5 L12 19.25", "M17.85 13.4 L12 19.25 L6.15 13.4") }
+
+    /** 换一首: one goes, another comes. */
+    val Swap: ImageVector by lazy {
+        line("Swap", "M4.75 8.25 L19.25 8.25", "M8.5 4.5 L4.75 8.25 L8.5 12", "M4.75 15.75 L19.25 15.75", "M15.5 12 L19.25 15.75 L15.5 19.5")
+    }
 
     private fun line(name: String, vararg paths: String, mirrored: Boolean = false): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirrored).apply {
