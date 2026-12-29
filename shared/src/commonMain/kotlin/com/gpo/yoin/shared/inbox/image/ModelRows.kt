@@ -49,7 +49,7 @@ object ModelRows {
                 if (before < 0) settled += row to at else settled.add(before, row to at)
             }
         }
-        val unique = settled.map { it.first }.distinctBy { it.key }.toMutableList()
+        val unique = settled.map { it.first }.distinctSongs().toMutableList()
         while (unique.size > limit) {
             val drop = unique.indexOfLast { it.doubtful }
             if (drop < 0) break

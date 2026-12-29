@@ -380,7 +380,7 @@ class InboxImageViewModelTest {
         until { vm.state.value.words!!.hits.isNotEmpty() }
         vm.pickHit(vm.state.value.words!!.hits.single())
         until { vm.state.value.songs.size == 2 }
-        val made = vm.state.value.songs.last()
+        val made = vm.state.value.songs.first()
         assertEquals("Blue Rev", made.title)
         assertEquals("marked where it was picked", listOf(2), made.lines)
         assertEquals(ImageSongState.Found, made.state)

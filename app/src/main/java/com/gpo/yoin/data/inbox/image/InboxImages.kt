@@ -8,6 +8,7 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.util.runSuspendCatching
@@ -23,13 +24,26 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -269,6 +283,7 @@ class InboxImages(
             lookupsAgain.collect {
                 retries = 0
                 if (repository.retryUnreachedImages()) poke()
+                _unanswered.value.forEach { ask -> launch { lookUp(ask.entryId, ask.key, ask.profileId) } }
             }
         }
         // What failed or waited last time is tried again.
@@ -327,8 +342,8 @@ class InboxImages(
             for (entryId in again) {
                 val row = repository.image(entryId) ?: continue
                 // Not when the listener has worked on its songs since (saved, torn off or picked one).
-                val touched = ImageSong.decode(row.songsJson).any { it.saved || it.dismissed || it.fixed }
-                if (row.textState == InboxImageRow.TEXT_READ && !touched) repository.rereadImage(entryId)
+                val touched = ImageSong.decode(row.songsJson).any { it.touched || it.dismissed }
+                if (row.textState == InboxImageRow.TEXT_READ && !touched) restart(entryId, keep = ImageSong::byHand, repository::rereadImage)
             }
         }
         poke()
@@ -346,8 +361,13 @@ class InboxImages(
     /** Reads [row]'s text now (the worker; the opened image's 重新识别 goes through [reread]). */
     private suspend fun read(row: InboxImageRow) {
         val file = File(row.filePath)
+        // The listener's own songs stay on the list, in the lines as they are read now.
+        suspend fun keep(state: String, text: OcrText? = null) = writes.withLock {
+            val own = ImageSong.decode(repository.image(row.entryId)?.songsJson).map { if (it.added) it.readAgain(text?.lines.orEmpty()) else it }
+            repository.setImageText(row.entryId, state, text?.text, text?.let { OcrText.encode(it.lines) }, own.takeIf { it.isNotEmpty() }?.let(ImageSong::encode))
+        }
         if (!file.exists()) {
-            repository.setImageText(row.entryId, InboxImageRow.TEXT_FAILED, null, null)
+            keep(InboxImageRow.TEXT_FAILED)
             return
         }
         val outcome = try {
@@ -360,21 +380,21 @@ class InboxImages(
         val read = outcome.getOrNull()
         when (val state = textStateOf(outcome)) {
             InboxImageRow.TEXT_READ -> {
-                repository.setImageText(row.entryId, state, read!!.text.text, OcrText.encode(read.text.lines))
+                keep(state, read!!.text)
                 if (read.partial) {
                     partial += row.entryId
                     watchModels(OcrScript.entries.toSet() - read.missing)
                 }
             }
             InboxImageRow.TEXT_WAITING -> {
-                repository.setImageText(row.entryId, state, null, null)
+                keep(state)
                 watchModels(OcrScript.entries.toSet() - (read?.missing ?: OcrScript.entries.toSet()))
             }
             InboxImageRow.TEXT_FAILED -> {
                 failedThisRound = true
-                repository.setImageText(row.entryId, state, null, null)
+                keep(state)
             }
-            else -> repository.setImageText(row.entryId, state, null, null)
+            else -> keep(state)
         }
     }
 
@@ -393,24 +413,47 @@ class InboxImages(
             read.candidates
         }
         val songs = if (candidates.isEmpty()) emptyList() else withTimeoutOrNull(lookupTimeoutMs) { finder.find(candidates, text.text) }
-        // Hand-made changes since (a song saved, torn off or picked) stand, and so does a song added by hand.
-        val before = ImageSong.decode(repository.image(row.entryId)?.songsJson)
-        fun List<ImageSong>.withHandMade(): List<ImageSong> {
-            val made = before.filter { it.saved || it.dismissed || it.fixed }.associateBy { it.key }
-            return map { made[it.key] ?: it } + made.values.filter { song -> song.byHand && none { it.key == song.key } }
+        if (songs == null) failedThisRound = true
+        writes.withLock {
+            val before = ImageSong.decode(repository.image(row.entryId)?.songsJson)
+            if (songs == null) {
+                // Not reached: what was found before is no less true.
+                val names = candidates.map { name -> before.firstOrNull { it.names(name.key, name.title, name.artist) } ?: ImageSong.unlooked(name) }
+                repository.setImageUnreached(row.entryId, ImageSong.encode(names.withHandMade(before)))
+            } else {
+                repository.setImageSongs(row.entryId, ImageSong.encode(songs.withHandMade(before)))
+            }
         }
-        if (songs == null) {
-            failedThisRound = true
-            repository.setImageUnreached(row.entryId, ImageSong.encode(candidates.map { ImageSong.unlooked(it) }.withHandMade()))
-            return
-        }
-        repository.setImageSongs(row.entryId, ImageSong.encode(songs.withHandMade()))
     }
+
+    /** Hand-made changes since (a song saved, torn off or picked) stand, and so does a song the listener put there. */
+    private fun List<ImageSong>.withHandMade(before: List<ImageSong>): List<ImageSong> {
+        val made = before.filter { !it.byHand && (it.touched || it.dismissed) }
+        val merged = map { song ->
+            val own = made.firstOrNull { it.names(song.key, song.candidateTitle, song.candidateArtist) } ?: return@map song
+            // Its other accounts' answers are as new as the look-up.
+            own.withAnswers(song.answers.filterKeys { it !in own.answers }).copy(key = song.key, lines = song.lines)
+        }
+        // One put right by hand whose name isn't read this time, too.
+        val lost = made.filter { own -> own.touched && !own.dismissed && none { own.names(it.key, it.candidateTitle, it.candidateArtist) } }
+        return before.filter { it.added } + merged + lost + before.filter { it.byHand && !it.added }
+    }
+
+    /** Whether this is the name [key] ([title] by [artist]) stands for, though another song may have its title now. */
+    private fun ImageSong.names(key: String, title: String, artist: String?): Boolean =
+        this.key == key || !byHand && ImageNoise.fold(candidateTitle) == ImageNoise.fold(title) &&
+            candidateArtist != null && artist != null && ImageNoise.fold(candidateArtist) == ImageNoise.fold(artist)
 
     /** 重新识别: read again from the start (after 清除识别结果, or a read that failed). */
     suspend fun reread(entryId: String) {
-        repository.rereadImage(entryId)
+        restart(entryId, keep = { !it.dismissed && (it.byHand || it.touched) }, repository::rereadImage)
         poke()
+    }
+
+    /** The reading goes ([how]), but for the songs to [keep]. */
+    private suspend fun restart(entryId: String, keep: (ImageSong) -> Boolean, how: suspend (String, String?) -> Unit) = writes.withLock {
+        val kept = ImageSong.decode(repository.image(entryId)?.songsJson).filter(keep)
+        how(entryId, kept.takeIf { it.isNotEmpty() }?.let(ImageSong::encode))
     }
 
     /**
@@ -423,8 +466,8 @@ class InboxImages(
         if (read || looked) poke()
     }
 
-    /** 清除识别结果: the text read and the songs found go; the picture stays. */
-    suspend fun clear(entryId: String) = repository.clearImageReading(entryId)
+    /** 清除识别结果: the text read and the songs found go; the picture stays, and so do the songs the listener put there. */
+    suspend fun clear(entryId: String) = restart(entryId, keep = { !it.dismissed && it.byHand }, repository::clearImageReading)
 
     /**
      * Looks the names up again (an account added since, a search that failed), with the names already picked out:
@@ -434,23 +477,102 @@ class InboxImages(
         if (repository.lookAgainImage(entryId)) poke()
     }
 
-    /** Changes one song of [entryId]'s list ([change] on the one with [key]); a new one when [key] isn't there. */
-    suspend fun updateSong(entryId: String, key: String, change: (ImageSong?) -> ImageSong?) {
-        val row = repository.image(entryId) ?: return
+    /** Every change of a list goes one after the other: look-ups answer whenever they do. */
+    private val writes = Mutex()
+
+    private suspend fun edit(entryId: String, change: (List<ImageSong>) -> List<ImageSong>) = writes.withLock {
+        val row = repository.image(entryId) ?: return@withLock
         val songs = ImageSong.decode(row.songsJson)
-        val at = songs.indexOfFirst { it.key == key }
-        val next = change(songs.getOrNull(at))
-        val updated = when {
-            at >= 0 && next == null -> songs.filterIndexed { i, _ -> i != at }
-            at >= 0 && next != null -> songs.mapIndexed { i, s -> if (i == at) next else s }
-            next != null -> songs + next
-            else -> songs
-        }
-        repository.setImageSongs(entryId, ImageSong.encode(updated))
+        val next = change(songs)
+        if (next != songs) repository.setImageSongsOnly(entryId, ImageSong.encode(next))
     }
 
-    /** The songs a search for [query] turns up in each account: the 改 picker. */
-    suspend fun choices(query: String): List<ImageSongChoice> = finder.choices(query)
+    /** Changes the song [key] of [entryId]'s list; nothing when it isn't there (any more). */
+    suspend fun updateSong(entryId: String, key: String, change: (ImageSong) -> ImageSong) =
+        edit(entryId) { songs -> songs.map { if (it.key == key) change(it) else it } }
+
+    // ---- A song put on the list by the listener, and what one account has (YOI-226) ----
+
+    /** One song asked of one account. */
+    data class LookUp(val entryId: String, val key: String, val profileId: String)
+
+    /** The song [key]; [isNew]: it wasn't on the list before. */
+    data class Added(val key: String, val isNew: Boolean)
+
+    private val _looking = MutableStateFlow<Set<LookUp>>(emptySet())
+
+    /** Asked now. */
+    val looking: StateFlow<Set<LookUp>> = _looking.asStateFlow()
+
+    /** Asked, and the account couldn't be: they are asked again once the network or the accounts change. */
+    private val _unanswered = MutableStateFlow<Set<LookUp>>(emptySet())
+    val unanswered: StateFlow<Set<LookUp>> = _unanswered.asStateFlow()
+
+    private val _same = MutableSharedFlow<LookUp>(extraBufferCapacity = 8)
+
+    /** A song put on the list turned out to be one that is there already: that one ([LookUp.key]), the only one left. */
+    val same: SharedFlow<LookUp> = _same.asSharedFlow()
+
+    private val asking = Semaphore(LOOKUPS_AT_ONCE)
+
+    /** Puts [song] ([ImageSong.added]) on top of [entryId]'s list, unless its words name a song that is there. */
+    suspend fun add(entryId: String, song: ImageSong): Added {
+        var added = Added(song.key, isNew = true)
+        edit(entryId) { songs ->
+            val there = songs.firstOrNull { !it.dismissed && it.reads(song.query) }
+            if (there != null) {
+                added = Added(there.key, isNew = false)
+                songs
+            } else {
+                // The same words thrown out before: wanted after all.
+                listOf(song) + songs.filterNot { it.key == song.key }
+            }
+        }
+        return added
+    }
+
+    /** What [profileId]'s account has for the song [key], asked now and kept. */
+    suspend fun lookUp(entryId: String, key: String, profileId: String) {
+        val ask = LookUp(entryId, key, profileId)
+        if (_looking.getAndUpdate { it + ask }.contains(ask)) return
+        try {
+            _unanswered.update { it - ask }
+            val answer = asking.withPermit {
+                val row = repository.image(entryId) ?: return
+                val song = ImageSong.decode(row.songsJson).firstOrNull { it.key == key } ?: return
+                finder.answerIn(profileId, song, row.text.orEmpty())
+            }
+            if (answer == null) _unanswered.update { it + ask } else edit(entryId) { it.answered(ask, answer) }
+        } finally {
+            _looking.update { it - ask }
+        }
+    }
+
+    private fun List<ImageSong>.answered(ask: LookUp, answer: ImageMatch): List<ImageSong> {
+        val song = firstOrNull { it.key == ask.key } ?: return this
+        val twin = if (!song.added || song.touched || !answer.found) null else firstOrNull {
+            it.key != ask.key && !it.dismissed && it.answers[ask.profileId]?.let { a -> a.found && a.mediaId == answer.mediaId } == true
+        }
+        if (twin != null) {
+            _same.tryEmit(ask.copy(key = twin.key))
+            return filterNot { it.key == ask.key }
+        }
+        // The listener picked it meanwhile: that stands.
+        return map { if (it.key == ask.key && it.answers[ask.profileId]?.fixed != true) it.withAnswer(ask.profileId, answer) else it }
+    }
+
+    /** Every song of [entryId] that [profileId]'s account hasn't answered for, asked now (three at a time). */
+    suspend fun lookIn(entryId: String, profileId: String) = coroutineScope {
+        val row = repository.image(entryId) ?: return@coroutineScope
+        // The names read are the worker's while it is still to look for them.
+        val settled = row.songsState == InboxImageRow.SONGS_CHECKED
+        ImageSong.decode(row.songsJson)
+            .filter { !it.dismissed && it.answers[profileId] == null && (settled || it.byHand) }
+            .forEach { song -> launch { lookUp(entryId, song.key, profileId) } }
+    }
+
+    /** The songs a search for [query] turns up in [profileId]'s account: what 换一首 chooses from; null: not reached. */
+    suspend fun choices(profileId: String, query: String, count: Int = CHOICES): List<ImageSongChoice>? = finder.choices(profileId, query, count)
 
     /**
      * The songs typed or pasted [text] names (YOI-146: the "+" sheet's field, words that were no link and no song
@@ -477,7 +599,7 @@ class InboxImages(
      */
     suspend fun foundIn(entryId: String, profileId: String): FoundIn {
         val row = repository.image(entryId) ?: return FoundIn(emptyList(), 0)
-        val found = ImageSong.decode(row.songsJson).filter { it.found && !it.dismissed }
+        val found = ImageSong.decode(row.songsJson).filter { song -> !song.dismissed && song.answers.values.any { it.found } }
         val ids = found.map { finder.idIn(profileId, it, row.text.orEmpty()) }
         return FoundIn(ids.filterNotNull().distinct(), ids.count { it == null })
     }
@@ -620,6 +742,12 @@ class InboxImages(
          * or the network or the accounts change.
          */
         val RETRY_DELAYS: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L)
+
+        /** Songs asked for at once, whatever they are of: an account is one server. */
+        private const val LOOKUPS_AT_ONCE = 3
+
+        /** How many songs 换一首 offers. */
+        const val CHOICES = 8
 
         /** Most watches for the recognizers in one run of the app (one that came and went keeps it from looping). */
         private const val MAX_WATCHES = 8

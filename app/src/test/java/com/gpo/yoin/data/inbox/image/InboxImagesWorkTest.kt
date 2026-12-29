@@ -22,6 +22,7 @@ import com.gpo.yoin.testutil.testTrack
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -148,6 +150,7 @@ class InboxImagesWorkTest {
         names: ImageNameReader,
         onScreen: MutableStateFlow<Boolean> = MutableStateFlow(true),
         retryDelays: List<Long> = InboxImages.RETRY_DELAYS,
+        reader: InboxTextReader = this.reader,
     ) =
         InboxImages(
             dir = tmp.newFolder().also { imageDir = it },
@@ -368,7 +371,7 @@ class InboxImagesWorkTest {
         val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
         waitFor("found") { state(id) == InboxImageRow.SONGS_CHECKED }
         val key = ImageSong.decode(repository.image(id)!!.songsJson).single().key
-        images.updateSong(id, key) { it?.copy(saved = true) }
+        images.updateSong(id, key) { it.copy(saved = true) }
 
         reach = Reach.No
         images.recheck(id)
@@ -377,23 +380,136 @@ class InboxImagesWorkTest {
         assertTrue("saved by hand, still the song found", kept.saved && kept.found)
     }
 
+    // ---- Songs the listener puts on the list, and what each account has (YOI-226) ----
+
+    private suspend fun songs(id: String) = ImageSong.decode(repository.image(id)!!.songsJson)
+
+    /** A picture looked through, and the page's [InboxImages] over it. */
+    private suspend fun checked(reader: InboxTextReader = this.reader): Pair<String, InboxImages> {
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }), reader = reader)
+        waitFor("found") { state(id) == InboxImageRow.SONGS_CHECKED }
+        return id to images
+    }
+
+    private fun music(id: String, title: String, artist: String) = testTrack(id = MediaId.subsonic(id), title = title, artist = artist)
+
+    @Test
+    fun should_putItOnTopAndLookForItAtOnce_when_wordsAreAdded() = runBlocking {
+        val (id, images) = checked()
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("bluerev", "Blue Rev", "Alvvays")))
+
+        val added = images.add(id, ImageSong.added("Blue Rev Alvvays"))
+        assertTrue(added.isNew)
+        assertEquals(listOf("Blue Rev Alvvays", "Lemon"), songs(id).map { it.candidateTitle })
+        assertEquals(ImageSong.UNLOOKED, songs(id).first().state)
+
+        images.lookUp(id, added.key, "nav")
+        val song = songs(id).first()
+        assertTrue(song.found)
+        assertEquals("bluerev", song.mediaId)
+        assertEquals(emptySet<InboxImages.LookUp>(), images.looking.value)
+    }
+
+    @Test
+    fun should_pointAtTheSongThere_when_theSameWordsAreAddedAgain() = runBlocking {
+        val (id, images) = checked()
+        val first = images.add(id, ImageSong.added("Blue Rev"))
+
+        assertEquals(InboxImages.Added(first.key, isNew = false), images.add(id, ImageSong.added("blue  rev")))
+        val lemon = songs(id).last().key
+        assertEquals(InboxImages.Added(lemon, isNew = false), images.add(id, ImageSong.added("米津玄師 Lemon")))
+        assertEquals(2, songs(id).size)
+    }
+
+    @Test
+    fun should_keepOneRow_when_theWordsTurnOutToBeASongAlreadyThere() = runBlocking {
+        val (id, images) = checked()
+        val lemon = songs(id).single().key
+        val said = CompletableDeferred<InboxImages.LookUp>()
+        val hears = scope.launch { said.complete(images.same.first()) }
+        waitFor("listening") { hears.isActive }
+        delay(50)
+
+        // A name read wrong the first time, say: the words differ, the song is the same.
+        val added = images.add(id, ImageSong.added("lemon single version"))
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("lemon", "lemon single version", "米津玄師")))
+        images.lookUp(id, added.key, "nav")
+
+        assertEquals(listOf(lemon), songs(id).map { it.key })
+        assertEquals(lemon, said.await().key)
+    }
+
+    @Test
+    fun should_keepTwoSongs_when_twoArtistsShareATitle() = runBlocking {
+        val (id, images) = checked()
+        images.add(id, ImageSong.added("花火 aiko"))
+        images.add(id, ImageSong.added("花火 三浦大知"))
+        assertEquals(3, songs(id).map { it.key }.distinct().size)
+    }
+
+    @Test
+    fun should_keepWhatTheListenerAdded_when_thePictureIsReadAgainOrItsReadingCleared() = runBlocking {
+        val again = object : InboxTextReader {
+            override suspend fun read(file: File) = InboxTextRead(OcrText(listOf(OcrLine("a line above", 40, 40, 600, 80), OcrLine("Blue Rev", 40, 200, 600, 240)) + lemon))
+        }
+        val (id, images) = checked(again)
+        val added = images.add(id, ImageSong.added("Blue Rev", spans = listOf(ImageSpan(7, 0, 8))))
+
+        images.reread(id)
+        waitFor("read again") { state(id) == InboxImageRow.SONGS_CHECKED && songs(id).size == 2 }
+        assertEquals(listOf(added.key, "lemon"), songs(id).map { it.key })
+        assertEquals("where its words are now", listOf(1), songs(id).first().lines)
+
+        images.clear(id)
+        assertEquals("the names the app read go", listOf(added.key), songs(id).map { it.key })
+    }
+
     @Test
     fun should_keepASongAddedByHand_when_theNamesAreLookedForAgain() = runBlocking {
-        val id = keepRead(lemon)
-        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }))
-        waitFor("found") { state(id) == InboxImageRow.SONGS_CHECKED }
-        val key = ImageSong.handKey(MediaId.subsonic("bluerev"))
-        images.updateSong(id, key) {
-            ImageSong(key, "Blue Rev", state = ImageSong.FOUND, profileId = "nav", provider = MediaId.PROVIDER_SUBSONIC, mediaId = "bluerev", fixed = true)
-        }
+        val (id, images) = checked()
+        val added = images.add(id, ImageSong.added("Blue Rev"))
 
         reach = Reach.No
         images.recheck(id)
         waitFor("not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        assertEquals("what was found stays found", ImageSong.FOUND, songs(id).last().state)
         reach = Reach.Yes
         images.recheck(id)
         waitFor("found again") { state(id) == InboxImageRow.SONGS_CHECKED }
-        assertEquals(listOf("Lemon", "Blue Rev"), ImageSong.decode(repository.image(id)!!.songsJson).map { it.candidateTitle })
+        assertEquals(listOf(added.key, "lemon"), songs(id).map { it.key })
+    }
+
+    @Test
+    fun should_leaveTheNamesToBeLookedFor_when_aSongIsAddedMeanwhile() = runBlocking {
+        reach = Reach.No
+        val id = keepRead(lemon)
+        val images = images(ImageNameReader(device = { lemonNano }, cloud = { null }), retryDelays = emptyList())
+        waitFor("not reached") { state(id) == InboxImageRow.SONGS_UNREACHED }
+
+        val added = images.add(id, ImageSong.added("Blue Rev"))
+        images.lookUp(id, added.key, "nav")
+        assertEquals("still to be tried again", InboxImageRow.SONGS_UNREACHED, state(id))
+        assertEquals(setOf(InboxImages.LookUp(id, added.key, "nav")), images.unanswered.value)
+
+        // The network back: asked again by itself.
+        reach = Reach.Yes
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("bluerev", "Blue Rev", "Alvvays")))
+        lookupsAgain.emit(Unit)
+        waitFor("asked again") { songs(id).first().mediaId == "bluerev" }
+        assertEquals(emptySet<InboxImages.LookUp>(), images.unanswered.value)
+    }
+
+    @Test
+    fun should_askOnlyForWhatAnAccountHasNotAnswered_when_itIsChosen() = runBlocking {
+        val (id, images) = checked()
+        assertEquals(setOf("nav"), songs(id).single().answers.keys)
+
+        images.lookIn(id, "other")
+        assertEquals(setOf("nav", "other"), songs(id).single().answers.keys)
+        val asked = accountAsked.get()
+        images.lookIn(id, "other")
+        assertEquals(asked, accountAsked.get())
     }
 
     // ---- A long playlist (the Fold: five songs of a twelve-song screenshot, the rest dropped without a word) ----

@@ -148,7 +148,7 @@ object SongNamePrompt {
     /**
      * The candidates a model's [names] make in [text]: the model's and only the model's, even when it names none (the
      * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), each marked with the lines it
-     * was read from, each title once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
+     * was read from, each song once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
      * even nearly: a misread letter or two, [writtenIn]) was made up, not read, and is left out. Weighed against the
      * picture's rows ([ModelRows]): a name that doesn't sit like a song is shown only if a search finds it, and a
      * row the model skipped is put back.
@@ -163,7 +163,7 @@ object SongNamePrompt {
                 album = name.album,
             )
         }
-        return ModelRows.settle(text, byModel.distinctBy { it.key }, CombinedExtractor.MAX_CANDIDATES)
+        return ModelRows.settle(text, byModel.distinctSongs(), CombinedExtractor.MAX_CANDIDATES)
     }
 
     /** The lines the title (and the artist) were read from, for the opened picture's marks. */

@@ -174,6 +174,70 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
     }
 
     /**
+     * The words a listener picked (or typed) for one song, in one account: a title, or a title and who sings it, in
+     * either order and with nothing to say where the one ends ("微光 周杰伦", "Kiri Ono Night Ferry"). They are searched
+     * as they are, each hit weighed against every way to read them; when none is it for sure, the likeliest readings are
+     * looked for as a name read off the picture is ([judge]). [lineBreaks]: how many words each picked line holds, where
+     * one line is the title and the next the artist. [readText] is the picture's whole text.
+     */
+    suspend fun <T> judgeWords(
+        words: String,
+        lineBreaks: List<Int>,
+        readText: String,
+        search: suspend (String) -> List<T>,
+        titleOf: (T) -> String?,
+        artistOf: (T) -> String?,
+        searchSongs: suspend (query: String, count: Int) -> List<T> = { query, _ -> search(query) },
+    ): JudgedSong<T> {
+        val asked = words.trim()
+        val readings = readingsOf(asked, lineBreaks)
+        val searched = HashMap<String, List<T>>()
+        val once: suspend (String) -> List<T> = { query -> searched.getOrPut(query) { search(query) } }
+        // Who sings it may be among the words themselves: they needn't be the picture's.
+        val text = asked + "\n" + readText
+        for (hit in once(asked).take(SEARCH_DEPTH)) {
+            for ((title, artist) in readings) {
+                if (verdict(title, artist, text, titleOf(hit), artistOf(hit)) == ImageVerdict.Found) {
+                    return JudgedSong(ImageVerdict.Found, hit, title, artist)
+                }
+            }
+        }
+        var review: JudgedSong<T>? = null
+        for ((title, artist) in readings.take(MAX_READINGS)) {
+            val candidate = SongCandidate(title, artist, CandidateRule.Labeled)
+            val judged = judge(candidate, text, once, titleOf, artistOf, searchSongs)
+            if (judged.verdict == ImageVerdict.Found) return judged
+            if (judged.verdict == ImageVerdict.Review && review == null) review = judged
+        }
+        return review ?: JudgedSong(ImageVerdict.NotFound, null, asked, null)
+    }
+
+    /**
+     * How [words] can be read, likeliest first: a title and its artist where a line ends, the same the other way round,
+     * all of it one title, then every other place to part them.
+     */
+    private fun readingsOf(words: String, lineBreaks: List<Int>): List<Pair<String, String?>> {
+        val parts = words.split(Regex("""\s+""")).filter(String::isNotEmpty)
+        fun parted(at: Int) = parts.take(at).joinToString(" ") to parts.drop(at).joinToString(" ")
+        val all = 1 until parts.size
+        val byLine = lineBreaks.runningReduce(Int::plus).dropLast(1).filter { it in all }
+        val likely = byLine.ifEmpty { all.filter { parts.size == 2 } }
+        return buildList {
+            likely.forEach { at ->
+                val (a, b) = parted(at)
+                add(a to b)
+                add(b to a)
+            }
+            add(words to null)
+            all.filterNot { it in likely }.forEach { at ->
+                val (a, b) = parted(at)
+                add(a to b)
+                add(b to a)
+            }
+        }
+    }
+
+    /**
      * The verdict on a song ([trackTitle] by [trackArtist]) for a candidate [title] by [artist] read off a picture.
      * A name that says who sings it is found only by that artist: the picture naming another one elsewhere (周杰伦 a
      * few rows down a playlist) says nothing about this row. A name without one is found by an artist the picture
@@ -242,6 +306,9 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
 
         /** How long one account gets to answer for one name before it counts as not reached. */
         const val ACCOUNT_TIMEOUT_MS = 15_000L
+
+        /** How many readings of a listener's words are searched for on their own. */
+        private const val MAX_READINGS = 3
 
         private const val TITLE_SURE = 0.9
         private const val TITLE_NEAR = 0.75

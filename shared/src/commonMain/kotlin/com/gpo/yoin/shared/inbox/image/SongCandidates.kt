@@ -50,9 +50,12 @@ data class SongCandidate(
      * [weak] one, shown only once a search finds it.
      */
     val doubtful: Boolean = false,
+    /** Another song of the picture has this title, by someone else ([distinctSongs]): the artist is part of the [key]. */
+    val sharesTitle: Boolean = false,
 ) {
-    /** The same candidate however it was written: folded title (and artist). */
-    val key: String get() = ImageNoise.fold(title)
+    /** The same candidate however it was written: folded title, with the artist where the title alone names two songs. */
+    val key: String
+        get() = ImageNoise.fold(title) + if (sharesTitle && artist != null) "|" + ImageNoise.fold(artist) else ""
 
     /**
      * Read by a rule that guesses ([ImageNoise.isWeak]): big letters with nothing under them, or one Latin word with no
@@ -66,11 +69,34 @@ fun interface SongCandidateExtractor {
     fun extract(text: OcrText): List<SongCandidate>
 }
 
-/** Several extractors in turn, each title once (the first extractor's reading of it), at most [limit]. */
+/**
+ * Each song once, by its title: the first reading of it stays. The same title again is another song when it stands
+ * somewhere else in the picture and both say who sings it, differently (a list with two songs called 花火).
+ */
+internal fun List<SongCandidate>.distinctSongs(): List<SongCandidate> {
+    val kept = ArrayList<SongCandidate>()
+    for (candidate in this) {
+        val same = kept.filter { ImageNoise.fold(it.title) == ImageNoise.fold(candidate.title) }
+        when {
+            same.isEmpty() -> kept += candidate.copy(sharesTitle = false)
+            same.all { it.isAnotherThan(candidate) } -> kept += candidate.copy(sharesTitle = true)
+        }
+    }
+    return kept
+}
+
+private fun SongCandidate.isAnotherThan(other: SongCandidate): Boolean {
+    val mine = ImageNoise.fold(artist ?: return false)
+    val theirs = ImageNoise.fold(other.artist ?: return false)
+    if (mine in theirs || theirs in mine) return false
+    return lines.isNotEmpty() && other.lines.isNotEmpty() && lines.none { it in other.lines }
+}
+
+/** Several extractors in turn, each song once (the first extractor's reading of it), at most [limit]. */
 class CombinedExtractor(private val extractors: List<SongCandidateExtractor>, private val limit: Int = MAX_CANDIDATES) :
     SongCandidateExtractor {
     override fun extract(text: OcrText): List<SongCandidate> =
-        extractors.flatMap { it.extract(text) }.distinctBy { it.key }.take(limit)
+        extractors.flatMap { it.extract(text) }.distinctSongs().take(limit)
 
     companion object {
         /**
@@ -102,7 +128,7 @@ object RuleSongExtractor : SongCandidateExtractor {
         found += bracketedAcross(lines)
         return found
             .mapNotNull { it.cleaned() }
-            .distinctBy { it.key }
+            .distinctSongs()
             .take(CombinedExtractor.MAX_CANDIDATES)
     }
 

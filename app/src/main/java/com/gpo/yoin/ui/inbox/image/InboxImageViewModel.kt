@@ -8,8 +8,10 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.ImageSongChoice
+import com.gpo.yoin.data.inbox.image.ImageSpan
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.NamesBy
+import com.gpo.yoin.data.inbox.image.corrected
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
@@ -280,13 +282,13 @@ class InboxImageViewModel internal constructor(
         val id = MediaId(song.provider ?: return true, song.mediaId ?: return true)
         val done = addSong(song.profileId ?: return true, id).isSuccess
         // Keeping a likely one says it's the one.
-        if (done) images.updateSong(entryId, key) { it?.copy(saved = true, state = ImageSong.FOUND, fixed = true) }
+        if (done) images.updateSong(entryId, key) { it.copy(saved = true, state = ImageSong.FOUND, fixed = true) }
         return done
     }
 
     /** 就是这首. */
     override fun confirm(key: String) {
-        viewModelScope.launch { images.updateSong(entryId, key) { it?.copy(state = ImageSong.FOUND, fixed = true) } }
+        viewModelScope.launch { images.updateSong(entryId, key) { it.copy(state = ImageSong.FOUND, fixed = true) } }
     }
 
     // ---- Words picked on the picture ----
@@ -348,10 +350,7 @@ class InboxImageViewModel internal constructor(
     }
 
     private suspend fun search(query: String): List<ImageHitUi> {
-        val found = runCatching { images.choices(query) }.getOrElse {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-            emptyList()
-        }
+        val found = profilesNow.flatMap { images.choices(it.id, query).orEmpty() }
         val active = activeProfileId.value
         val names = profilesNow.associate { it.id to it.displayName }
         // Swapped for itself it would still be wrong.
@@ -388,8 +387,8 @@ class InboxImageViewModel internal constructor(
             val key = words.target
                 ?: same?.key
                 ?: listed.firstOrNull { it.wears(words, lines) }?.key
-                ?: ImageSong.handKey(choice.track.id)
-            images.updateSong(entryId, key) { song -> choice.into(song ?: made(key, words, choice)) }
+                ?: images.add(entryId, made(words, choice)).key
+            images.updateSong(entryId, key) { it.corrected(choice.profileId, choice.track) }
             local.update { it.copy(words = null, landed = key) }
         }
     }
@@ -398,26 +397,9 @@ class InboxImageViewModel internal constructor(
     private fun ImageSong.wears(words: ImageWordsUi, lines: List<OcrLine>): Boolean =
         words.picked.isNotEmpty() && tilesIn(lines, words.tiles, nameSpans(lines, this.lines, candidateTitle, candidateArtist)).any { it in words.picked }
 
-    private fun made(key: String, words: ImageWordsUi, choice: ImageSongChoice): ImageSong = ImageSong(
-        key = key,
-        candidateTitle = words.query.trim().takeIf { words.picked.isNotEmpty() && it.isNotEmpty() } ?: choice.track.title.orEmpty(),
-        state = ImageSong.FOUND,
-        lines = words.tiles.filter { it.index in words.picked }.map { it.line }.distinct(),
-    )
-
-    private fun ImageSongChoice.into(song: ImageSong): ImageSong = song.copy(
-        state = ImageSong.FOUND,
-        profileId = profileId,
-        provider = track.id.provider,
-        mediaId = track.id.rawId,
-        title = track.title,
-        artist = track.artist,
-        album = track.album,
-        coverKey = CoverRef.toStorageKey(track.coverArt),
-        durationSec = track.durationSec,
-        saved = song.saved && song.mediaId == track.id.rawId,
-        fixed = true,
-        dismissed = false,
+    private fun made(words: ImageWordsUi, choice: ImageSongChoice): ImageSong = ImageSong.added(
+        words = words.query.takeIf(String::isNotBlank) ?: choice.track.title.orEmpty(),
+        spans = words.tiles.filter { it.index in words.picked }.map { ImageSpan(it.line, 0, it.text.length) },
     )
 
     /** Back from Google Lens with [text] copied there: looked for at once, as words picked are. */
