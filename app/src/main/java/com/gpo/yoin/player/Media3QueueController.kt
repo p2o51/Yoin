@@ -278,7 +278,7 @@ internal class Media3QueueController(
     /** See [replaceInQueue]; on the Cast device too while one plays this queue. */
     fun replaceInQueue(old: MediaId, item: () -> MediaItem) = executeOrQueue { player ->
         player.replaceInQueue(old, restarts = controllerUsesMusicKit, item = item)
-        castManager?.editCastQueue { it.replaceInQueue(old, item = item) }
+        castManager?.editCastQueue { it.replaceInQueue(old, restarts = true, item = item) }
     }
 
     fun clearUserQueue() = executeOrQueue { player ->

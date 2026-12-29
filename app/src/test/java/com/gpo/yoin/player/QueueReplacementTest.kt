@@ -149,6 +149,104 @@ class QueueReplacementTest {
         assertEquals(0, player.currentMediaItemIndex)
     }
 
+    @Test
+    fun should_playTheNewSong_when_theCastDeviceTellsItsQueueLate() {
+        start("a", "b", "c", at = 1)
+        val cast = LateQueue(player)
+
+        cast.replaceInQueue(MediaId.subsonic("b"), restarts = true) { item("x") }
+
+        assertEquals(listOf("a", "x", "c"), cast.ids())
+        assertEquals("x", cast.plays?.toTrack()?.id?.rawId)
+        assertTrue(cast.playWhenReady)
+    }
+
+    @Test
+    fun should_playTheNewSong_when_theCastQueueEndsWithIt_pausedAsItWas() {
+        start("a", "b", at = 1)
+        val cast = LateQueue(player)
+        cast.playWhenReady = false
+
+        cast.replaceInQueue(MediaId.subsonic("b"), restarts = true) { item("x") }
+
+        assertEquals(listOf("a", "x"), cast.ids())
+        assertEquals("x", cast.plays?.toTrack()?.id?.rawId)
+        assertFalse(cast.playWhenReady)
+    }
+
+    @Test
+    fun should_replaceEveryPlaceAtOnce_when_theCastQueueHasTheSongTwice() {
+        start("b", "a", "b", "c", "b", at = 2)
+        val cast = LateQueue(player)
+
+        cast.replaceInQueue(MediaId.subsonic("b"), restarts = true) { item("x") }
+
+        assertEquals(listOf("x", "a", "x", "c", "x"), cast.ids())
+        assertEquals("c", cast.after(cast.plays!!)?.toTrack()?.id?.rawId)
+    }
+
+    @Test
+    fun should_goOnPlaying_when_aSongToComeIsReplacedOnTheCastDevice() {
+        start("a", "b", "c", "b", at = 0)
+        val cast = LateQueue(player)
+
+        cast.replaceInQueue(MediaId.subsonic("b"), restarts = true) { item("x") }
+
+        assertEquals(listOf("a", "x", "c", "x"), cast.ids())
+        assertEquals("a", cast.plays?.toTrack()?.id?.rawId)
+        assertEquals("not handed over again", 0, cast.loads)
+    }
+
+    /**
+     * A queue on another device, as media3's RemoteCastPlayer edits it: what [seen] tells of it stays the old one until
+     * the device answers (never, here). Entries are named by what [seen] has at an index; a seek past its end is dropped.
+     */
+    private class LateQueue(private val seen: ExoPlayer) : Player by seen {
+        private var queue = List(seen.mediaItemCount, seen::getMediaItemAt)
+        private var playing = true
+        var plays: MediaItem? = seen.currentMediaItem
+            private set
+        var loads = 0
+            private set
+
+        fun ids() = queue.map { it.toTrack().id.rawId }
+        fun after(item: MediaItem) = queue.getOrNull(at(item) + 1)
+        private fun at(item: MediaItem) = queue.indexOfFirst { it === item }
+
+        private fun seenAt(index: Int) = if (index in 0 until seen.mediaItemCount) seen.getMediaItemAt(index) else null
+
+        override fun getPlayWhenReady() = playing
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            playing = playWhenReady
+        }
+
+        override fun addMediaItem(index: Int, mediaItem: MediaItem) {
+            val at = seenAt(index)?.let(::at) ?: queue.size
+            queue = queue.take(at) + mediaItem + queue.drop(at)
+        }
+
+        override fun seekToDefaultPosition(mediaItemIndex: Int) {
+            seenAt(mediaItemIndex)?.let { plays = it }
+        }
+
+        override fun removeMediaItem(index: Int) {
+            val gone = seenAt(index) ?: return
+            if (plays === gone) plays = after(gone)
+            queue = queue.filterNot { it === gone }
+        }
+
+        override fun replaceMediaItem(index: Int, mediaItem: MediaItem) {
+            addMediaItem(index + 1, mediaItem)
+            removeMediaItem(index)
+        }
+
+        override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+            queue = mediaItems.toList()
+            plays = queue[startIndex]
+            loads++
+        }
+    }
+
     private fun start(vararg ids: String, at: Int) {
         player.setMediaItems(ids.map { item(it) }, at, 0L)
         player.prepare()

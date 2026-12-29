@@ -643,9 +643,15 @@ class AppleMusicMedia3Player(
     override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, items: List<MediaItem>): ListenableFuture<*> {
         val order = published
         if (order == null) {
-            // Not handed to MusicKit yet, or about to be: the request is what it gets.
+            // Not handed to MusicKit yet: the request is what it gets.
             endGate.queueEdited()
             requestedItems = requestedItems.take(fromIndex) + items + requestedItems.drop(toIndex)
+            // On its way there with the old song in it: handed over again, from the same place.
+            if (preparing) {
+                musicKitToken.dropWaiting()
+                queuePrepared = false
+                handlePrepare()
+            }
             return Futures.immediateVoidFuture()
         }
         when (val way = MusicKitReplacement.of(fromIndex, toIndex, order.currentIndex, order.entries.size)) {
