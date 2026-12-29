@@ -41,13 +41,26 @@ final class AppModel {
         // a push, HomeView): Memories goes with it, unseen.
         didSet { if section != .home { memories.snapClosed() } }
     }
-    var path: [Route] = [] {
-        // A page shown on the stack is the newest step entered (in the iPad's column, Android's pushPane).
-        didSet {
-            if path.count > oldValue.count { noteBackSurface(.column, open: true) }
-            else if path.isEmpty, padSelection == nil { noteBackSurface(.column, open: false) }
+    /// The pages on the stack. Its readers are told of a change once it is made (`pathTurn`), not before, as
+    /// `@Observable` does: SwiftUI sometimes draws inside that notice (another change was waiting, Search closing).
+    /// The stack then read the old path, was told nothing more, and the page never came (iOS 27.2, YOI-224).
+    var path: [Route] {
+        get {
+            _ = pathTurn
+            return pages
+        }
+        set {
+            let old = pages
+            pages = newValue
+            // A page shown on the stack is the newest step entered (in the iPad's column, Android's pushPane).
+            if newValue.count > old.count { noteBackSurface(.column, open: true) }
+            else if newValue.isEmpty, padSelection == nil { noteBackSurface(.column, open: false) }
+            // The stack writes back the path it was given: no news.
+            if newValue != old { pathTurn &+= 1 }
         }
     }
+    @ObservationIgnored private var pages: [Route] = []
+    private var pathTurn = 0
     /// A Settings page to open on arrival (the scrapbook's "Sign in to sync" → NeoDB); taken once.
     var settingsDestination: SettingsDestination?
     /// The pages pushed on the two-pane Settings' page side, topmost last: ⌘[ pops the topmost
