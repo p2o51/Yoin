@@ -45,23 +45,24 @@ enum SoftTopEdge {
     }
 }
 
-/// What the system's edge doesn't give a page's header: enough of the page's colour behind its title. The soft
-/// edge dims less the further down it reaches, so a bright paper under a dark page's pale title kept too much of
-/// its light. Colour only, no material: whole behind the title, clear at its foot, and at rest the page's own
-/// colour over itself.
+/// What the system's edge doesn't give a page's header: enough of the page's colour behind its two lines. The soft
+/// edge dims less the further down it reaches, so over a white cover in dark (a black one in light) the title's
+/// lines lost their contrast. Colour only, no material, and at rest the page's own colour over itself. It grows as
+/// the system's dimming falls off, thin behind the clock and whole behind the lines, or the covers up there would
+/// be gone again; under the lines it eases to clear.
 struct HeaderEdgeWash: View {
     var tint: Color
 
-    /// The least that keeps the title and the line under it readable over a white cover in dark and a black one
-    /// in light; more, and the covers are gone again.
-    static let strength = 0.6
-    /// Where it starts to ease out (0-1 of its height): under the header's second line.
-    static let solid = 0.78
+    /// How much, from the top of the screen to the header's foot. The most is what keeps the title about 3:1 over
+    /// a black cover in light and the small line at 4.5:1 over a white one in dark.
+    static let stops: [(location: Double, opacity: Double)] = [
+        (0, 0.1), (0.2, 0.18), (0.32, 0.42), (0.44, 0.66), (0.55, 0.7), (0.78, 0.64),
+        (0.87, 0.36), (0.94, 0.1), (1, 0),
+    ]
 
     var body: some View {
-        Rectangle().fill(tint.opacity(Self.strength))
-            .mask { LinearGradient(stops: ProgressiveEdgeBlur.easedFalloff(from: Self.solid),
-                                   startPoint: .top, endPoint: .bottom) }
+        LinearGradient(stops: Self.stops.map { .init(color: tint.opacity($0.opacity), location: $0.location) },
+                       startPoint: .top, endPoint: .bottom)
             .allowsHitTesting(false)
     }
 }
