@@ -12,10 +12,6 @@ app/src/main/java/com/gpo/yoin/ui/component/UnavailableTrackBadge.kt | shrinkVer
 app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | expandVertically | enter = expandVertically(
 app/src/main/java/com/gpo/yoin/ui/home/HomeEditorialContent.kt | shrinkVertically | exit = shrinkVertically(
 app/src/main/java/com/gpo/yoin/ui/home/edit/HomeEditTokens.kt | SpringSpec | (this as? SpringSpec<Float>)?.let { SpringSpec(it.dampingRatio, it.stiffness, threshold) } ?: this
-app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val container by animateColorAsState(if (on) scheme.primary else scheme.surfaceContainerHigh, label = "inboxBigBangToggle")
-app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val container by animateColorAsState(if (picked) scheme.primary else scheme.surfaceContainerHigh, label = "inboxTile")
-app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val content by animateColorAsState(if (on) scheme.onPrimary else scheme.onSurfaceVariant, label = "inboxBigBangToggleText")
-app/src/main/java/com/gpo/yoin/ui/inbox/image/InboxImageScreen.kt | animateColorAsState | val content by animateColorAsState(if (picked) scheme.onPrimary else scheme.onSurface, label = "inboxTileText")
 app/src/main/java/com/gpo/yoin/ui/landing/LandingMascot.kt | tween | animationSpec = infiniteRepeatable(tween(BreathPeriodMs, easing = LinearEasing), RepeatMode.Restart),
 app/src/main/java/com/gpo/yoin/ui/landing/LandingScreen.kt | tween | val value by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(BackdropPeriodMs, easing = LinearEasing), RepeatMode.Reverse), label = "backdropPhase")
 app/src/main/java/com/gpo/yoin/ui/landing/LandingSpotoolfyStep.kt | expandVertically | expandVertically(YoinMotion.defaultSpatialSpec()),

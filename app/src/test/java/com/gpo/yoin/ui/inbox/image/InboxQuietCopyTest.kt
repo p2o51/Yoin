@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
@@ -29,7 +31,7 @@ import org.robolectric.annotation.Config
 /**
  * The Inbox says what's there and leaves the explaining out (YOI-97, the Fold's device test): the "+" sheet's ways
  * in are each a name and a few words (YOI-146: the drop area's 选图片 moved there); a picture's page has no "read on this device" line and no "Check these" explainer; the
- * words picker has no how-to line once there are words. Only the text sent to the AI service is said.
+ * words picker has no how-to line once there are words. Only the text sent to the AI service is said, in the ⋮ menu.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-w412dp-h915dp")
@@ -46,6 +48,7 @@ class InboxQuietCopyTest {
         "inbox_drop_title",
         "inbox_drop_more",
         "inbox_image_privacy",
+        "inbox_image_section_review",
         "inbox_image_section_review_body",
         "inbox_bigbang_hint",
         "share_inbox_image_body",
@@ -84,7 +87,7 @@ class InboxQuietCopyTest {
         reading = InboxImageReading.Done,
         text = "糸 中島みゆき",
         songs = listOf(
-            ImageSongUi("ito", ImageSongState.Review, "糸 中島みゆき", "糸", "菅田将暉", null, null, null, saved = false, fixed = false, lines = listOf(0)),
+            ImageSongUi("ito", ImageSongState.Review, "糸", "中島みゆき", "糸", "菅田将暉", null, null, saved = false, lines = listOf(0)),
         ),
         namesBy = namesBy,
     )
@@ -93,19 +96,24 @@ class InboxQuietCopyTest {
         YoinTheme { InboxImageScreen(state, object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {}) }
     }
 
+    private fun openMenu() = rule.onNodeWithContentDescription(context.getString(R.string.inbox_image_more)).performClick()
+
     @Test
     fun should_showTheSongsToCheck_withoutExplainingThem_orSayingTheWordsStayedHere() {
         show(page(NamesBy.Device))
-        rule.onNodeWithText(context.getString(R.string.inbox_image_section_review)).assertExists()
         rule.onNodeWithText("菅田将暉", substring = true).assertExists()
         rule.onNodeWithText("another song by that name", substring = true).assertDoesNotExist()
+        openMenu()
         rule.onNodeWithText("never uploaded", substring = true).assertDoesNotExist()
         rule.onNodeWithText(context.getString(R.string.inbox_image_privacy_cloud)).assertDoesNotExist()
     }
 
+    /** Said in the ⋮ menu, off the page itself. */
     @Test
     fun should_sayTheTextWentToTheAiService_when_itDid() {
         show(page(NamesBy.Cloud))
+        rule.onNodeWithText(context.getString(R.string.inbox_image_privacy_cloud)).assertDoesNotExist()
+        openMenu()
         rule.onNodeWithText(context.getString(R.string.inbox_image_privacy_cloud)).assertExists()
     }
 }

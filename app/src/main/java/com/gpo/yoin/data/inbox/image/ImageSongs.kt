@@ -49,6 +49,25 @@ data class ImageSong(
     /** What to search for it again (改, 换一首): the words read. */
     val query: String get() = listOfNotNull(candidateTitle, candidateArtist).joinToString(" ")
 
+    /** Not a name read off the picture: the listener picked its words and the song. */
+    val byHand: Boolean get() = key.startsWith(BY_HAND)
+
+    /** As the player takes it; null when no song was found for it. */
+    fun toTrack(): Track? = Track(
+        id = MediaId(provider ?: return null, mediaId ?: return null),
+        title = title ?: candidateTitle,
+        artist = artist,
+        artistId = null,
+        album = album,
+        albumId = null,
+        coverArt = coverKey?.let(CoverRef::fromStorageKey),
+        durationSec = durationSec,
+        trackNumber = null,
+        year = null,
+        genre = null,
+        userRating = null,
+    )
+
     /**
      * What 改 opens searching for: the song a search turned up for it (水时计 by 乐正绫, not the misread "水时计 冈乐正续"
      * that finds nothing), else the words read.
@@ -63,6 +82,11 @@ data class ImageSong(
 
         /** A name picked out but not looked for yet: no account could be asked ([InboxImageRow.SONGS_UNREACHED]). */
         const val UNLOOKED = "unlooked"
+
+        private const val BY_HAND = "hand:"
+
+        /** The key of a song added by hand: [id], once a picture. */
+        fun handKey(id: MediaId): String = "$BY_HAND${id.provider}:${id.rawId}"
 
         /** [candidate] as a name not looked for yet. */
         fun unlooked(candidate: SongCandidate) =

@@ -49,7 +49,8 @@ import com.gpo.yoin.ui.detail.applyDetailCloseTransition
 import com.gpo.yoin.ui.detail.detailWindowKey
 import com.gpo.yoin.ui.detail.launchDetailFromDetail
 import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
-import com.gpo.yoin.ui.nowplaying.PlaylistPickerSheet
+import com.gpo.yoin.ui.inbox.readClipboardText
+import com.gpo.yoin.ui.settings.SettingsActivity
 import com.gpo.yoin.ui.settings.service.ServiceSetupContract
 import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
 import com.gpo.yoin.ui.settings.service.SetupService
@@ -57,11 +58,11 @@ import java.io.File
 import kotlinx.coroutines.flow.first
 
 /**
- * An Inbox picture, opened (YOI-97): its songs, 选词搜索 and Google Lens ([InboxImageScreen]). Its own window over
+ * An Inbox picture, opened (YOI-97): its songs, the words on it and Google Lens ([InboxImageScreen]). Its own window over
  * the app, as the Inbox's playlist page is; back finishes it.
  *
  * Back surface: full-screen destination; native cross-Activity predictive back ([FromWall]: the detail pages' own).
- * 改 and 选词搜索 take back first.
+ * The menu, 选词 and the playlists take back first.
  */
 open class InboxImageActivity : ComponentActivity() {
     /** The wall is under it, its piece there: what leaves here leaves there. */
@@ -93,13 +94,17 @@ open class InboxImageActivity : ComponentActivity() {
                     // the names are looked for again (a renewed sign-in tries the look-ups no account answered).
                     LaunchedEffect(viewModel) {
                         viewModel.openAccount.collect { profile ->
+                            if (profile == null) {
+                                startActivity(SettingsActivity.intent(context))
+                                return@collect
+                            }
                             val service = ProviderKind.fromKey(profile.provider)?.let(SetupService::forProvider) ?: return@collect
                             runCatching {
                                 startActivity(ServiceSetupContract().createIntent(context, ServiceSetupRequest(service, profileId = profile.id)))
                             }.onFailure { if (it !is ActivityNotFoundException) throw it }
                         }
                     }
-                    // 全部收进歌单 (YOI-97): the Add to playlist sheet's Done says what it did, with Undo, as everywhere.
+                    // 全部添加到播放列表: what went where, with Undo, as everywhere.
                     val undoLabel = stringResource(R.string.np_msg_playlist_undo)
                     LaunchedEffect(viewModel) {
                         viewModel.playlistNotices.collect { notice ->
@@ -113,7 +118,7 @@ open class InboxImageActivity : ComponentActivity() {
                         }
                     }
                     // Back from Google Lens: the clipboard read once, when the window has focus again (Android reads it
-                    // only then), and what was copied there offered as a search.
+                    // only then), and what was copied there looked for.
                     var awaitingLens by rememberSaveable { mutableStateOf(false) }
                     val windowInfo = LocalWindowInfo.current
                     LaunchedEffect(awaitingLens) {
@@ -141,13 +146,14 @@ open class InboxImageActivity : ComponentActivity() {
                                 }
                             },
                             onGoogle = { words ->
-                                // 「Google 搜索」: the words picked, as a web search in the browser.
+                                // The words picked, as a web search in the browser.
                                 val uri = Uri.parse(GOOGLE_SEARCH).buildUpon().appendQueryParameter("q", words).build()
                                 val opened = runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                                     .onFailure { if (it !is ActivityNotFoundException && it !is SecurityException) throw it }
                                     .isSuccess
                                 if (!opened) container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_google_failed)))
                             },
+                            onPaste = { readClipboardText(context) },
                             onCopy = { text ->
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.inbox_image_copy_text), text))
@@ -157,10 +163,6 @@ open class InboxImageActivity : ComponentActivity() {
                                 }
                             },
                         )
-                        val picker by viewModel.playlistPicker.collectAsState()
-                        val pickerActions = viewModel.playlistPickerActions
-                        val pickerState = picker
-                        if (pickerState != null && pickerActions != null) PlaylistPickerSheet(pickerState, pickerActions)
                         YoinSnackbarHost(
                             hostState = snackbar,
                             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
@@ -169,13 +171,6 @@ open class InboxImageActivity : ComponentActivity() {
                 }
             }
         }
-    }
-
-    private fun readClipboardText(context: Context): String? {
-        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
-        return runCatching {
-            clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        }.getOrNull()
     }
 
     companion object {
