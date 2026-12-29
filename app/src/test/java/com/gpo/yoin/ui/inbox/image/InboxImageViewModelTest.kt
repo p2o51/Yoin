@@ -7,6 +7,8 @@ import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.inbox.image.withAnswer
+import com.gpo.yoin.data.inbox.image.ImageMatch
 import com.gpo.yoin.data.inbox.image.ImageSongFinder
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxTextRead
@@ -375,6 +377,28 @@ class InboxImageViewModelTest {
         vm.chooseSource("nav")
         until { vm.state.value.found.size == 2 }
         assertEquals("and back at once, nothing asked again", emptyList<ImageSongUi>(), vm.state.value.hanging)
+    }
+
+    @Test
+    fun should_leaveTheListAlone_when_anotherAccountOfTheServiceNumbersItsSongsTheSame() = runTest(UnconfinedTestDispatcher()) {
+        profiles.value = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC), testProfile(id = "nav2", provider = MediaId.PROVIDER_SUBSONIC))
+        val theirs = ImageMatch.of(testTrack(id = MediaId.subsonic("lemon"), title = "Citron", artist = "水野ハル"), ImageSong.FOUND)
+        val vm = page(lemon.withAnswer("nav2", theirs))
+        vm.playAll()
+        until { vm.state.value.nowKey == "lemon" }
+
+        vm.chooseSource("nav2")
+        until { vm.state.value.source == "nav2" }
+        assertNull("another song than the one heard", vm.state.value.nowKey)
+        finds(blueRev)
+        vm.openWords("lemon")
+        until { vm.state.value.words?.hits.orEmpty().any { it.title == "Blue Rev" } }
+        vm.pickHit(vm.state.value.words!!.hits.first { it.title == "Blue Rev" })
+        until { vm.state.value.words == null }
+        assertEquals(emptyList<Pair<String, String>>(), player.replaced)
+        vm.playAll()
+        until { played.size == 2 }
+        assertEquals(Triple("nav2", listOf("bluerev"), 0), played.last())
     }
 
     @Test

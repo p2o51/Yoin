@@ -39,7 +39,7 @@ internal class AppImagePlayer(private val container: AppContainer, entryId: Stri
 
     override fun hasList(): Boolean = player.playsFrom(origin)
 
-    override fun positionMs(): Long = player.playbackState.value.position
+    override fun positionMs(): Long = player.livePositionMs()
 
     override suspend fun playList(profileId: String, tracks: List<Track>, start: Int, positionMs: Long, paused: Boolean): Boolean =
         InboxPlayback.playTracks(container, profileId, tracks, start, origin, positionMs, paused)

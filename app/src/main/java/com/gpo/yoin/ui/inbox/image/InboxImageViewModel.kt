@@ -248,7 +248,8 @@ internal class InboxImageViewModel(
             }
             songUi(song, state, source, accounts, asked.covers)
         }
-        val playing = now?.takeIf { it.entryId == null }?.let { n -> here.firstOrNull { it.found && it.provider == n.provider && it.mediaId == n.rawId } }
+        // What plays is the account in use's: another one of the same service may have a song of its own under that id.
+        val playing = now?.takeIf { it.entryId == null && source == accounts.active }?.let { n -> here.firstOrNull { it.found && it.provider == n.provider && it.mediaId == n.rawId } }
         val lost = reading == InboxImageReading.Unreached || songs.any { it.state == ImageSongState.Unlooked }
         return InboxImageScreenState(
             loaded = true,
@@ -648,7 +649,7 @@ internal class InboxImageViewModel(
         viewModelScope.launch {
             val old = songsIn(profileId).firstOrNull { it.key == key }?.takeIf { it.found }?.id
             images.updateSong(entryId, key) { it.corrected(profileId, track) }
-            if (heard == null && old != null && old != track.id) player.replace(old, track)
+            if (heard == null && old != null && old != track.id && profileId == activeProfileId.value) player.replace(old, track)
             local.update { it.copy(words = null, landed = key) }
             backToList(key, track.id)
         }
