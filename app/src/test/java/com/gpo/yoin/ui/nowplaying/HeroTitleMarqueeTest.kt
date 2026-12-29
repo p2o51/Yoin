@@ -134,7 +134,6 @@ class HeroTitleMarqueeTest {
                 Box(modifier = Modifier.width(426.dp)) {
                     CompactBottomHero(
                         state = state,
-                        heroBoundsSpec = androidx.compose.animation.core.spring(),
                         titleStretchScale = { stretch },
                         artistStretchScale = { 1f },
                         titleRouteInteraction = null,
@@ -192,7 +191,6 @@ class HeroTitleMarqueeTest {
                 Box(modifier = Modifier.width(320.dp)) {
                     CompactBottomHero(
                         state = state,
-                        heroBoundsSpec = androidx.compose.animation.core.spring(),
                         titleStretchScale = { 1.03f },
                         artistStretchScale = { 1f },
                         titleRouteInteraction = null,
