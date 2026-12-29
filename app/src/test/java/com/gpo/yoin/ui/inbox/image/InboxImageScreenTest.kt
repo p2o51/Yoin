@@ -292,6 +292,28 @@ class InboxImageScreenTest {
     }
 
     @Test
+    fun should_keepWhatWasTyped_when_anEarlierLetterComesBackLate() {
+        fun said(query: String) {
+            state = state.copy(words = (state.words ?: ImageWordsUi(tiles = WordTiles.words(OcrText(lines).text))).copy(query = query))
+            rule.waitForIdle()
+        }
+        said("")
+        show()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Z")
+        field.performTextInput("e")
+        field.performTextInput("b")
+        said("Z")
+        said("Ze")
+        rule.onNode(hasSetTextAction() and hasText("Zeb")).assertExists()
+        said("Zeb")
+        said("Citron")
+        rule.onNode(hasSetTextAction() and hasText("Citron")).assertExists()
+        said("")
+        rule.onNode(hasSetTextAction() and hasText("Citron")).assertDoesNotExist()
+    }
+
+    @Test
     fun should_dropTheWords_goOn_andBeDone() {
         show()
         choosing(1)

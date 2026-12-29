@@ -295,21 +295,26 @@ private fun WordsField(
     val keyboard = LocalFocusManager.current
     val style = MaterialTheme.typography.titleMedium
     var text by remember { mutableStateOf(state.words?.query.orEmpty().let { TextFieldValue(it, TextRange(it.length)) }) }
-    var sent by remember { mutableStateOf(text.text) }
+    // Typed here and still on its way back: letters follow each other faster than that.
+    val sent = remember { ArrayDeque<String>() }
     val query = state.words?.query
     val adding = state.mode == ImageMode.Words
     LaunchedEffect(query) {
-        // Chosen on the picture, or gone to the list: not what was typed here, coming back.
-        if (query != null && query != sent) {
-            text = TextFieldValue(query, TextRange(query.length))
-            sent = query
+        if (query == null) return@LaunchedEffect
+        val back = sent.indexOf(query)
+        if (back >= 0) {
+            repeat(back + 1) { sent.removeFirst() }
+        } else {
+            // Not typed here: chosen on the picture, or gone to the list.
+            sent.clear()
+            if (query != text.text) text = TextFieldValue(query, TextRange(query.length))
         }
     }
     fun change(to: TextFieldValue) {
         val changed = to.text != text.text
         text = to
         if (changed) {
-            sent = to.text
+            sent.addLast(to.text)
             actions.setQuery(to.text)
         }
     }
