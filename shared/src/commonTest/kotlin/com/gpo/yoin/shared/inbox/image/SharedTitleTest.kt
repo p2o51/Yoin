@@ -25,6 +25,7 @@ class SharedTitleTest {
             SongCandidate("Lemon", null, CandidateRule.Bracketed, listOf(5)),
             SongCandidate("Lemon", "Someone", CandidateRule.By, listOf(0)),
         )
-        assertEquals(listOf(twice.first()), twice.distinctSongs())
+        // Each place it is named at is one of its own.
+        assertEquals(listOf(twice.first().copy(lines = listOf(0, 3, 5))), twice.distinctSongs())
     }
 }

@@ -87,6 +87,14 @@ class ChartNamesTest {
         assertEquals(emptyList(), rules("推荐 | 关注"))
     }
 
+    @Test
+    fun should_notTakeAChartsFirstRow_forWhoSingsItsHeading() {
+        val chart = listOf(OcrLine("本周热歌榜", 40, 20, 340, 82)) + column("1 Paper Moonrise |白瀬ナギ", "2 踊る影法師 |水野ハル", "3 Night Swim |Nagi")
+        val names = RuleSongExtractor.extract(OcrText(chart))
+        assertTrue(names.first { it.title == "本周热歌榜" }.weak, "shown only if a search finds it")
+        assertEquals(listOf("Paper Moonrise", "踊る影法師", "Night Swim"), names.filterNot { it.weak }.map { it.title })
+    }
+
     private val post = OcrText(
         listOf(
             OcrLine("昨日ずっと聴いてた「また明日の駅", 40, 100, 1000, 140),

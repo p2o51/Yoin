@@ -70,7 +70,7 @@ fun interface SongCandidateExtractor {
 }
 
 /**
- * Each song once, by its title: the first reading of it stays. The same title again is another song when it stands
+ * Each song once, by its title: the first reading of it stays, with the lines of the others. The same title again is another song when it stands
  * somewhere else in the picture and both say who sings it, differently (a list with two songs called 花火). One read
  * without its artist takes it from the other.
  */
@@ -88,6 +88,7 @@ internal fun List<SongCandidate>.distinctSongs(): List<SongCandidate> {
             )
             same.isEmpty() -> kept += candidate.copy(sharesTitle = false)
             same.all { it.isAnotherThan(candidate) } -> kept += candidate.copy(sharesTitle = true)
+            same.size == 1 -> kept[kept.indexOf(same.single())] = same.single().let { it.copy(lines = (it.lines + candidate.lines).distinct().sorted()) }
         }
     }
     return kept
@@ -120,7 +121,8 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     override fun extract(text: OcrText): List<SongCandidate> {
         // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first, and a chart's places are no names.
-        val lines = text.forNames().lines
+        val read = text.dashesNormalized().lines
+        val lines = OcrRanks.dropped(read)
         val found = ArrayList<SongCandidate>()
         found += labeled(lines)
         // "Also try “Winter” by Iris Kade.": the quotes say which words are the title and "by" says who sang it, so
@@ -128,7 +130,8 @@ object RuleSongExtractor : SongCandidateExtractor {
         val byLines = lines.mapIndexedNotNull { i, line -> by(line.text, i) }
         found += byLines.filter { it.second }.map { it.first }
         lines.forEachIndexed { i, line -> found += possessive(line.text, i) }
-        found += layout(lines)
+        // The chart's first row isn't who sings its heading.
+        found += layout(lines, rows = lines.indices.filterTo(HashSet()) { lines[it] !== read[it] })
         lines.forEachIndexed { i, line -> found += bracketed(line.text, i) }
         lines.forEachIndexed { i, line -> dash(line.text, i)?.let(found::add) }
         found += byLines.filterNot { it.second }.map { it.first }
@@ -207,7 +210,7 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     // ── The layout: a big title, a smaller artist just below ───────────────────────────────────────
 
-    private fun layout(lines: List<OcrLine>): List<SongCandidate> {
+    private fun layout(lines: List<OcrLine>, rows: Set<Int>): List<SongCandidate> {
         val usable = lines.withIndex().filter { (_, l) -> !ImageNoise.isNoise(l.text) && l.text.length <= MAX_TITLE }
         if (usable.size < 2) return emptyList()
         val heights = lines.map { it.height }.sorted()
@@ -218,7 +221,7 @@ object RuleSongExtractor : SongCandidateExtractor {
             .take(2)
             .map { (i, big) ->
                 val below = lines.withIndex().firstOrNull { (j, l) ->
-                    j != i && l.top >= big.bottom - big.height * 0.2f && l.top - big.bottom <= big.height * 1.2f &&
+                    j != i && j !in rows && l.top >= big.bottom - big.height * 0.2f && l.top - big.bottom <= big.height * 1.2f &&
                         l.height in (big.height * 0.4f).toInt()..(big.height * 0.95f).toInt() &&
                         (kotlin.math.abs(l.left - big.left) <= big.width / 2 || kotlin.math.abs(l.centerX - big.centerX) <= big.width / 3) &&
                         !ImageNoise.isNoise(l.text)

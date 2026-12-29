@@ -24,9 +24,17 @@ import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.image.ImageMatch
+import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.NamesBy
+import com.gpo.yoin.data.inbox.image.oneRowEach
+import com.gpo.yoin.data.inbox.image.withAnswer
+import com.gpo.yoin.shared.inbox.image.AiSongName
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
+import com.gpo.yoin.shared.inbox.image.SongCandidate
+import com.gpo.yoin.shared.inbox.image.SongNamePrompt
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -66,7 +74,7 @@ class InboxImageRenders {
         Found, Playing, Waiting, Menu, Sources, Big,
         Words, WordsNone, WordsMenu, Drop, Dropped, Zoomed, Clip,
         Fix, FixMissing, PullKeep, PullSwap,
-        Unsure, Other, Many, ManyBig, Playlists, Listed,
+        Unsure, Other, Many, ManyBig, Broken, Chart, Playlists, Listed,
         NoSong, NoWords, Typing,
         Reading, Downloading, NoAccount, Reconnect, Offline, Cleared, Gone,
     }
@@ -141,7 +149,7 @@ class InboxImageRenders {
                 }
             }
         }
-        for (name in listOf("weibo", "xhs", "many", "photo")) {
+        for (name in listOf("weibo", "xhs", "many", "photo", "broken", "chart")) {
             lines.clear()
             phase = Phase.Draw(name)
             settle()
@@ -231,6 +239,11 @@ class InboxImageRenders {
         Screen.Unsure -> note()
         Screen.Other -> note().let { s -> s.copy(source = "nav", songs = s.songs.map { if (it.found) it else it.copy(state = ImageSongState.NotFound) }) }
         Screen.Many, Screen.ManyBig -> many()
+        Screen.Broken -> asRead("broken", listOf("水野ハル" to "また明日の駅で", "ミナトノオト" to Idol)) { text ->
+            // As Nano says it: once broken, once whole.
+            SongNamePrompt.candidates(text, listOf(AiSongName("また明日の 駅で", "水野ハル", null), AiSongName("また明日の駅で", null, null), AiSongName(Idol, "ミナトノオト", null)))
+        }
+        Screen.Chart -> asRead("chart", ChartSongs).copy(appName = null)
         Screen.NoSong -> post().copy(songs = emptyList())
         Screen.NoWords, Screen.Typing -> shown("photo", emptyList()).copy(
             reading = InboxImageReading.NoText,
@@ -330,6 +343,28 @@ class InboxImageRenders {
     ).copy(appName = "小红书")
 
     private fun many() = shown("many", ManySongs.mapIndexed { i, (artist, title) -> song(title, title, artist, 30 + i * 3, listOf(i * 2, i * 2 + 1)) })
+
+    /** The songs as Yoin itself takes them off the picture, in an account that has [songs]. */
+    private fun asRead(
+        picture: String,
+        songs: List<Pair<String, String>>,
+        names: (OcrText) -> List<SongCandidate> = RuleSongExtractor::extract,
+    ): InboxImageScreenState {
+        val empty = shown(picture, emptyList())
+        val rows = names(OcrText(empty.lines)).filterNot { it.weak }.map { read ->
+            val has = songs.firstOrNull { it.second == read.title }
+            val row = ImageSong.unlooked(read)
+            val answer = has?.let { (artist, title) -> ImageMatch(ImageSong.FOUND, "spotify", title, title, artist) } ?: ImageMatch.NONE
+            row.withAnswer("spot", answer)
+        }.oneRowEach()
+        return empty.copy(
+            songs = rows.mapIndexed { i, row ->
+                val state = if (row.found) ImageSongState.Found else ImageSongState.NotFound
+                song(row.key, row.candidateTitle, row.candidateArtist.orEmpty(), 21 + i * 4, row.lines, state, found = (row.title ?: row.query) to row.artist.orEmpty()).copy(also = row.also)
+            },
+            sources = accounts(rows.count { it.found }),
+        )
+    }
 
     private fun unasked(trouble: ImageLookupTrouble) = post().let { s ->
         s.copy(

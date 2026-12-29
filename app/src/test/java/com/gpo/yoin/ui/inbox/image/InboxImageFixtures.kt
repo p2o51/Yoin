@@ -78,7 +78,7 @@ internal const val WeiboBody = "下班路上随机到水野ハル的《また明
 internal const val BodyLine = "body:"
 
 @Composable
-internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modifier) {
+internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modifier, body: String = WeiboBody) {
     Column(modifier.fillMaxWidth().background(Color.White)) {
         StatusBar("21:06")
         Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -103,7 +103,7 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
         }
         var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(
-            WeiboBody,
+            body,
             style = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, color = Ink),
             onTextLayout = { layout = it },
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).onGloballyPositioned { at ->
@@ -111,7 +111,7 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
                 val l = layout ?: return@onGloballyPositioned
                 val origin = at.boundsInRoot().topLeft
                 repeat(l.lineCount) { i ->
-                    val text = WeiboBody.substring(l.getLineStart(i), l.getLineEnd(i, visibleEnd = true))
+                    val text = body.substring(l.getLineStart(i), l.getLineEnd(i, visibleEnd = true))
                     onLine(BodyLine + text, Rect(l.getLineLeft(i), l.getLineTop(i) + 8f, l.getLineRight(i), l.getLineBottom(i) - 8f).translate(origin))
                 }
             },
@@ -249,6 +249,9 @@ internal fun Shot(name: String, onLine: (String, Rect) -> Unit) {
                 "weibo" -> WeiboShot(onLine)
                 "xhs" -> XhsShot(onLine)
                 "many" -> ManyShot(onLine)
+                // Its first title breaks over two lines.
+                "broken" -> WeiboShot(onLine, body = "昨天下班路上" + WeiboBody.removePrefix("下班路上"))
+                "chart" -> ChartShot(onLine)
                 else -> RecordPhoto(seed = 4, modifier = Modifier.size(360.dp, 420.dp))
             }
         }
@@ -263,6 +266,20 @@ internal fun ComposeContentTestRule.keepShot(name: String, dir: File, lines: Map
     val file = File(dir, "$name.png")
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return KeptShot(file.absolutePath, bitmap.width, bitmap.height, lines.mapValues { (_, r) -> r.translate(-origin.left, -origin.top) })
+}
+
+/** A chart as its app lists it: the place, the title and the artist on one line; the fourth title begins with a number. */
+internal val ChartSongs = XhsSongs.take(3) + ("NORTH LAMP" to "7 Lanterns") + XhsSongs.drop(3)
+
+@Composable
+internal fun ChartShot(onLine: (String, Rect) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFFEFF4FA)).padding(horizontal = 20.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Text("本周热歌榜", style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink), modifier = Modifier.line("本周热歌榜", onLine))
+        ChartSongs.forEachIndexed { i, (artist, song) ->
+            val text = "${i + 1} $song |$artist"
+            Text(text, style = TextStyle(fontSize = 19.sp, color = Ink), modifier = Modifier.line(text, onLine))
+        }
+    }
 }
 
 internal val ManySongs = XhsSongs + listOf(
