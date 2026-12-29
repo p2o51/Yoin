@@ -168,20 +168,20 @@ class ImageNameReader(
 
     /** The names in [read]; null when Gemini Nano will answer once Yoin is on screen again (leave it till then). */
     suspend fun read(read: OcrText): Read? {
-        // "海阔天空 一 Beyond": the misread dash is a dash again before anyone looks for names.
-        val text = read.dashesNormalized()
-        if (text.isEmpty) return Read(rules.extract(text), NamesBy.Rules)
+        // "海阔天空 一 Beyond": the misread dash is a dash again before anyone looks for names, and a chart's places are gone.
+        val text = read.forNames()
+        if (text.isEmpty) return Read(rules.extract(read), NamesBy.Rules)
         val nano = runSuspendCatching { device() }.getOrNull()
         val (model, by, timeout) = when {
             nano != null -> Triple(nano, NamesBy.Device, deviceTimeoutMs)
             else -> runSuspendCatching { cloud() }.getOrNull()?.let { Triple(it, NamesBy.Cloud, cloudTimeoutMs) }
-                ?: return Read(rules.extract(text), NamesBy.Rules)
+                ?: return Read(rules.extract(read), NamesBy.Rules)
         }
         val answer = withTimeoutOrNull(timeout) { runSuspendCatching { model.names(SongNamePrompt.layout(text)) }.getOrNull() }
         val names = when (answer) {
             is NamesAnswer.Named -> answer.names
             NamesAnswer.Later -> return null
-            NamesAnswer.None, null -> return Read(rules.extract(text), NamesBy.Rules)
+            NamesAnswer.None, null -> return Read(rules.extract(read), NamesBy.Rules)
         }
         // A title nowhere in the text (not even nearly: a misread letter or two) was made up, not read; a name that
         // doesn't sit like the picture's songs shows only if a search finds it; a row the model skipped is put back.

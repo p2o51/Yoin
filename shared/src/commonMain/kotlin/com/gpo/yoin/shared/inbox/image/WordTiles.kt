@@ -1,5 +1,7 @@
 package com.gpo.yoin.shared.inbox.image
 
+import kotlin.math.abs
+
 /**
  * One tile of 大爆炸 (Big Bang, after Smartisan's): a word of the text read off a picture, [start]..[end] in it.
  * [line] is the line it is on.
@@ -119,6 +121,28 @@ object WordTiles {
         }
         return out.toString().trim()
     }
+
+    /**
+     * Whether the words [above], picked in one line, go on with those picked in the next, [below]: nothing but the line's
+     * end stands between them, and it is running text — a bracket still open, or a line that is full while not both are
+     * picked whole. A title over its artist isn't: those are two names.
+     */
+    fun goesOn(lines: List<OcrLine>, text: String, tiles: List<WordTile>, above: Set<Int>, below: Set<Int>): Boolean {
+        val last = tiles.filter { it.index in above }.maxByOrNull { it.start } ?: return false
+        val first = tiles.filter { it.index in below }.minByOrNull { it.start } ?: return false
+        val a = lines.getOrNull(last.line) ?: return false
+        val b = lines.getOrNull(first.line) ?: return false
+        if (first.index != last.index + 1 || first.line != last.line + 1 || last.text.last().isAsciiWord() && first.text.first().isAsciiWord()) return false
+        if (text.substring(last.end, first.start).any { !it.isWhitespace() }) return false
+        if (abs(a.height - b.height) > minOf(a.height, b.height) / 4) return false
+        val open = a.text.indexOfLast { it in OPEN }
+        if (open >= 0 && a.text.indexOfLast { it in CLOSE } < open) return true
+        val whole = tiles.none { it.line == last.line && it.index !in above || it.line == first.line && it.index !in below }
+        return !whole && a.right >= lines.maxOf { it.right } - 2 * a.height
+    }
+
+    private const val OPEN = "《「『“〈【（("
+    private const val CLOSE = "》」』”〉】）)"
 
     private fun Char.isAsciiWord(): Boolean = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
 

@@ -110,7 +110,7 @@ private suspend fun YoinApp.readPicture(entryId: String) {
 private suspend fun YoinApp.checkPicture(entryId: String) {
     val image = entryOf(entryId)?.image ?: return
     val text = OcrText(image.lines).dashesNormalized()
-    val candidates = RuleSongExtractor.extract(text)
+    val candidates = RuleSongExtractor.extract(OcrText(image.lines))
     if (candidates.isEmpty()) {
         updatePicture(entryId) { it.copy(songsChecked = true) }
         return

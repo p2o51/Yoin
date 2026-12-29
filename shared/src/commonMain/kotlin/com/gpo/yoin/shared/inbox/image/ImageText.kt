@@ -51,6 +51,15 @@ data class OcrText(val lines: List<OcrLine>) {
         return if (fixed.indices.all { fixed[it] === lines[it] }) this else OcrText(fixed)
     }
 
+    /**
+     * As names are looked for in it: misread dashes put right, a chart's places left out ([OcrRanks]). The same lines,
+     * in the same places. Once per reading: what is left of "3 3 Doors Up" is a name.
+     */
+    fun forNames(): OcrText = dashesNormalized().let { text ->
+        val names = OcrRanks.dropped(text.lines)
+        if (names === text.lines) text else OcrText(names)
+    }
+
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         private val serializer = ListSerializer(OcrLine.serializer())

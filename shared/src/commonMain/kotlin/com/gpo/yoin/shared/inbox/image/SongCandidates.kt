@@ -71,13 +71,21 @@ fun interface SongCandidateExtractor {
 
 /**
  * Each song once, by its title: the first reading of it stays. The same title again is another song when it stands
- * somewhere else in the picture and both say who sings it, differently (a list with two songs called 花火).
+ * somewhere else in the picture and both say who sings it, differently (a list with two songs called 花火). One read
+ * without its artist takes it from the other.
  */
 internal fun List<SongCandidate>.distinctSongs(): List<SongCandidate> {
     val kept = ArrayList<SongCandidate>()
     for (candidate in this) {
         val same = kept.filter { ImageNoise.fold(it.title) == ImageNoise.fold(candidate.title) }
+        val nameless = same.singleOrNull()?.takeIf { it.artist == null && candidate.artist != null }
         when {
+            nameless != null -> kept[kept.indexOf(nameless)] = nameless.copy(
+                artist = candidate.artist,
+                lines = (nameless.lines + candidate.lines).distinct().sorted(),
+                swappable = candidate.swappable,
+                doubtful = nameless.doubtful && candidate.doubtful,
+            )
             same.isEmpty() -> kept += candidate.copy(sharesTitle = false)
             same.all { it.isAnotherThan(candidate) } -> kept += candidate.copy(sharesTitle = true)
         }
@@ -111,8 +119,8 @@ class CombinedExtractor(private val extractors: List<SongCandidateExtractor>, pr
 object RuleSongExtractor : SongCandidateExtractor {
 
     override fun extract(text: OcrText): List<SongCandidate> {
-        // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first.
-        val lines = text.dashesNormalized().lines
+        // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first, and a chart's places are no names.
+        val lines = text.forNames().lines
         val found = ArrayList<SongCandidate>()
         found += labeled(lines)
         // "Also try “Winter” by Iris Kade.": the quotes say which words are the title and "by" says who sang it, so
@@ -247,7 +255,9 @@ object RuleSongExtractor : SongCandidateExtractor {
         if (open < 0 || a.indexOfFirst { it in CLOSE } > open) return@mapNotNull null
         val close = b.indexOfFirst { it in CLOSE }
         if (close < 0) return@mapNotNull null
-        val title = a.substring(open + 1) + b.substring(0, close)
+        val before = a.substring(open + 1).trimEnd()
+        val after = b.substring(0, close).trimStart()
+        val title = before + (if (SongNamePrompt.spaced(before, after)) " " else "") + after
         val particle = a.substring(0, open).trimEnd()
         val artist = when {
             particle.endsWith("的") || particle.endsWith("の") || particle.endsWith("의") -> artistBefore(particle.dropLast(1), withParticle = true)
@@ -265,10 +275,10 @@ object RuleSongExtractor : SongCandidateExtractor {
     /**
      * "A - B": a dash (-, －, –, —) with a space on at least one side ("晴天 -周杰伦", "夜曲黄昏- 周杰伦"); a wide or long
      * dash needs none ("花火とカセット－米津玄師"), nor does a hyphen between Han, kana or Hangul ("夜曲黄昏-周杰伦": ML Kit
-     * drops the spaces in Chinese lines); " / ". An ASCII hyphen inside a Latin word never splits it (Jay-Z, K-pop, Wi-Fi).
+     * drops the spaces in Chinese lines); a slash with a space on at least one side; a bar. An ASCII hyphen inside a Latin word never splits it (Jay-Z, K-pop, Wi-Fi).
      */
     private val DASH = Regex(
-        """^(.{1,40}?)\s*(?:\s[-－–—―]|[-－–—―]\s|[－–—―]|(?<=[$CJK])-(?=[$CJK])|\s/\s)\s*(.{1,40})$""",
+        """^(.{1,40}?)\s*(?:\s[-－–—―]|[-－–—―]\s|[－–—―]|(?<=[$CJK])-(?=[$CJK])|\s/|/\s|[|｜])\s*(.{1,40})$""",
     )
     private val BY = Regex("""^(.{1,40}?)\s+by\s+(.{1,40})$""", RegexOption.IGNORE_CASE)
 
