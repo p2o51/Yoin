@@ -365,6 +365,9 @@ internal fun InboxPrintArt(
     }
 }
 
+/** A picture of the wall's in the memory cache (a kept picture never changes), for its page to show until its own is read. */
+internal fun printMemoryKey(filePath: String, sizePx: Int = InboxCoverPx): String = "inbox-print:$sizePx:$filePath"
+
 /** The picture itself (a long screenshot shows its top). */
 @Composable
 internal fun PrintPicture(
@@ -378,6 +381,7 @@ internal fun PrintPicture(
         ImageRequest.Builder(context)
             .data(File(image.filePath))
             .size(requestSizePx)
+            .memoryCacheKey(printMemoryKey(image.filePath, requestSizePx))
             .build()
     }
     AsyncImage(

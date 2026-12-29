@@ -334,8 +334,7 @@ fun Modifier.detailEnterIntroTransform(state: DetailEnterIntroState): Modifier {
     val back = state.back
     val piece = back?.piece
     if (piece != null) {
-        // Called back before it was all out, it goes back the way it was coming.
-        return growsFrom(piece, home = { back.goesHome && state.slide.value == 0f }) {
+        return growsFrom(piece) {
             val ahead = state.slide.value
             if (back.goesHome) ahead + (1f - ahead) * back.exit.value else ahead
         }

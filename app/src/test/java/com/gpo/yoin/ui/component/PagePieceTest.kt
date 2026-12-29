@@ -33,7 +33,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** An opened picture going back into its print on the Inbox's wall (YOI-186). */
+/** A picture opened out of its print on the Inbox's wall, and going back into it: one way, both ways (YOI-186). */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w412dp-h915dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -46,26 +46,34 @@ class PagePieceTest {
     private lateinit var face: LayoutCoordinates
     private val spot = PagePieceSpot()
 
-    /** The print: white paper, and a green mark in the middle of its picture, a fifth of that wide. */
+    /** The print: white paper, a green mark in the middle of its picture, a fifth of that wide, and a blue strip at its foot. */
     private fun print() = ImageBitmap(PrintPx, PrintPx).also { bitmap ->
         val canvas = Canvas(bitmap)
         val mark = PrintPx * (1 - 2 * Rim) * Mark
         canvas.drawRect(Rect(0f, 0f, PrintPx.toFloat(), PrintPx.toFloat()), Paint().apply { color = Color.White })
         canvas.drawRect(Rect(Offset(PrintPx / 2f, PrintPx / 2f), mark / 2), Paint().apply { color = Color.Green })
+        val edge = PrintPx * Rim
+        val inside = PrintPx * (1 - 2 * Rim)
+        canvas.drawRect(Rect(edge, edge + inside * (1 - Strip), edge + inside, edge + inside), Paint().apply { color = Color.Blue })
     }
 
-    /** A print at the wall's end, leaning, and over it the page with the same picture, taller than it is wide. */
-    private fun show(home: Boolean) {
+    /** A print at the wall's end, leaning, and over it the page with the same picture, [wide] by [tall]. */
+    private fun show(wide: Int = 380, tall: Int = 520) {
+        val side = minOf(wide, tall)
+        val start = (wide - side) / 2
         val piece = PagePiece("a", print(), corner = 0.02f, lean = Lean, rim = Rim, spot = spot)
         rule.setContent {
             Box(Modifier.offset(212.dp, 540.dp).graphicsLayer { rotationZ = Lean }.size(180.dp).pagePieceSpot("a", spot))
-            Box(Modifier.fillMaxSize().growsFrom(piece, home = { home }) { left }) {
+            Box(Modifier.fillMaxSize().growsFrom(piece) { left }) {
                 Box(
-                    Modifier.offset(16.dp, 90.dp).size(380.dp, 520.dp).onPlaced {
+                    Modifier.offset(16.dp, 90.dp).size(wide.dp, tall.dp).onPlaced {
                         face = it
                         piece.face = it
                     }.background(Color.Gray),
-                ) { Box(Modifier.offset(152.dp, 152.dp).size(380.dp * Mark).background(Color.Green)) }
+                ) {
+                    Box(Modifier.offset((start + side * 0.4f).dp, (side * 0.4f).dp).size((side * Mark).dp).background(Color.Green))
+                    Box(Modifier.offset(start.dp, (side * (1 - Strip)).dp).size(side.dp, (side * Strip).dp).background(Color.Blue))
+                }
             }
         }
         rule.waitForIdle()
@@ -82,7 +90,7 @@ class PagePieceTest {
 
     @Test
     fun the_pages_picture_goes_back_into_its_print_in_even_steps() {
-        show(home = true)
+        show()
         val seen = List(21) { picture(it / 20f) }
         val whole = seen.last().first - seen.first().first
         seen.zipWithNext { (a, wide), (b, narrow) ->
@@ -113,7 +121,7 @@ class PagePieceTest {
 
     @Test
     fun what_is_seen_of_the_picture_goes_in_even_steps_too() {
-        show(home = true)
+        show()
         // The print comes over the page's picture on the way: it must not go at a pace of its own.
         val seen = List(11) { mark(it / 10f) }
         val whole = seen.last() - seen.first()
@@ -123,9 +131,50 @@ class PagePieceTest {
         }
     }
 
+    /** How many pixels of the strip are seen [left] of the way back. */
+    private fun strip(at: Float): Int {
+        left = at
+        val pixels = rule.onRoot().captureToImage().toPixelMap()
+        return (0 until pixels.height).sumOf { y ->
+            (0 until pixels.width).count { x -> pixels[x, y].let { it.blue > 0.8f && it.red < 0.4f && it.green < 0.4f } }
+        }
+    }
+
+    /** At its foot a second copy of the picture, beside the print, would show its strip again. */
+    private fun assertOnePicture(share: Float) {
+        for (at in listOf(0f, 0.1f, 0.25f, 0.4f, 0.55f, 0.65f, 0.75f, 0.9f)) {
+            val side = picture(at).second * share
+            assertEquals("at $at", side * side * Strip, strip(at).toFloat(), side * 3)
+        }
+    }
+
+    @Test
+    fun one_picture_is_seen_on_the_way_not_two() {
+        show()
+        assertOnePicture(1f)
+    }
+
+    @Test
+    fun a_wide_picture_is_one_too() {
+        show(wide = 380, tall = 220)
+        assertOnePicture(220f / 380)
+    }
+
+    @Test
+    fun the_white_paper_goes_bit_by_bit_while_the_print_is_whole() {
+        val piece = PagePiece("a", print(), corner = 0.02f, lean = Lean, rim = Rim, spot = spot)
+        val off = List(101) { piece.paperOff(it / 100f) }
+        assertEquals(1f, off.first(), 0f)
+        assertEquals(0f, off.last(), 0f)
+        // A frame at the quickest is a sixth of the way: never more than half of the paper with it.
+        off.zip(off.drop(16)).forEach { (more, less) -> assertTrue("$more $less", more >= less && more - less < 0.5f) }
+        // From here down the page's picture comes through it.
+        assertEquals(1f, piece.paperOff(piece.landed), 0.001f)
+    }
+
     @Test
     fun the_pages_picture_ends_where_the_print_shows_it() {
-        show(home = true)
+        show()
         val (middle, width) = picture(1f)
         val print = checkNotNull(spot.place())
         assertEquals(print.center.x, middle.x, 0.1f)
@@ -136,7 +185,7 @@ class PagePieceTest {
 
     @Test
     fun the_open_page_and_the_first_of_the_way_back_look_the_same() {
-        show(home = true)
+        show()
         val open = picture(0f)
         val gone = picture(0.0001f)
         assertTrue("$open $gone", (gone.first - open.first).getDistance() < 0.2f && abs(gone.second - open.second) < 0.2f)
@@ -147,5 +196,6 @@ class PagePieceTest {
         const val Rim = 0.036f
         const val PrintPx = 200
         const val Mark = 0.2f
+        const val Strip = 0.1f
     }
 }
