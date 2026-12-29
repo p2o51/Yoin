@@ -423,12 +423,53 @@ class ShareToInbox(
         }
     }
 
+    /** A playlist's songs being read, or read ahead of its page and not asked for yet. */
+    private class SongsRead(val songs: Deferred<InboxPlaylist?>) {
+        var asked = false
+        var doneAt: Long? = null
+    }
+
+    private val songsReads = HashMap<String, SongsRead>()
+
+    /**
+     * Starts reading what [playlistOf] gives, for a page about to open (the tap on the wall). The page joins this
+     * read, or takes its answer, a failed one too, if it comes within [HANDOFF_MS]: never a second read for one tap.
+     */
+    fun prefetchPlaylist(entryId: String) {
+        songsRead(entryId, asked = false)
+    }
+
     /**
      * The songs kept with [entryId], read from its link now when they weren't (the share's read had its title but
      * not its songs): what opening a shared NetEase / QQ Music playlist shows. Null when its link names no playlist
      * Yoin reads whole, or it can't be read now.
      */
-    suspend fun playlistOf(entryId: String): InboxPlaylist? {
+    suspend fun playlistOf(entryId: String): InboxPlaylist? =
+        repository.playlist(entryId) ?: songsRead(entryId, asked = true).songs.await()
+
+    private fun songsRead(entryId: String, asked: Boolean): SongsRead {
+        val read = synchronized(songsReads) {
+            val known = songsReads[entryId]?.takeIf { read -> read.doneAt?.let { clock() - it < HANDOFF_MS } ?: true }
+            val read = known ?: SongsRead(scope.async(start = CoroutineStart.LAZY) { readPlaylist(entryId) })
+                .also { songsReads[entryId] = it }
+            if (asked) {
+                read.asked = true
+                if (read.doneAt != null) songsReads.remove(entryId)
+            }
+            if (known != null) return read
+            read
+        }
+        read.songs.invokeOnCompletion {
+            synchronized(songsReads) {
+                read.doneAt = clock()
+                if (read.asked && songsReads[entryId] === read) songsReads.remove(entryId)
+            }
+        }
+        read.songs.start()
+        return read
+    }
+
+    private suspend fun readPlaylist(entryId: String): InboxPlaylist? {
         repository.playlist(entryId)?.let { return it }
         val entry = repository.entry(entryId)?.takeIf { it.kind == InboxKind.Playlist } ?: return null
         val url = entry.linkUrl ?: return null
@@ -468,6 +509,9 @@ class ShareToInbox(
     companion object {
         /** How long a link that couldn't be read rests before the Inbox opening tries it again. */
         const val PENDING_COOLDOWN_MS: Long = 60_000L
+
+        /** How long songs read ahead of a page wait for it, as the detail pages' do. */
+        const val HANDOFF_MS: Long = 5_000L
 
         /**
          * The first music link Yoin reads in shared text, wherever it sits ("听这首：https://…，好听", a title

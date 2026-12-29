@@ -142,6 +142,8 @@ class InboxViewModel internal constructor(
     private val undoMs: () -> Long = { UNDO_MS },
     /** The accounts' emblems, by profile. */
     faces: Flow<Map<String, InboxAccountFace>> = flowOf(emptyMap()),
+    /** Starts reading a playlist's songs, its page about to open ([com.gpo.yoin.data.inbox.ShareToInbox.prefetchPlaylist]). */
+    private val readSongsAhead: (entryId: String) -> Unit = {},
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -181,6 +183,7 @@ class InboxViewModel internal constructor(
         },
         undoMs = { inboxUndoMillis(container.appContext, UNDO_MS) },
         faces = inboxAccountFaces(container),
+        readSongsAhead = container.shareToInbox::prefetchPlaylist,
         sweepFiles = { delayMs ->
             container.backgroundScope.launch {
                 delay(delayMs)
@@ -439,6 +442,16 @@ class InboxViewModel internal constructor(
 
     private suspend fun accountName(profileId: String): String =
         profiles.first().firstOrNull { it.id == profileId }?.let { it.displayName.ifBlank { it.provider } }.orEmpty()
+
+    /** A piece of the wall tapped, its [page] coming: a playlist's songs are read from here on, not once it is up. */
+    internal fun onPageAhead(id: String, page: InboxPage) {
+        if (page == InboxPage.Songs) readSongsAhead(id)
+    }
+
+    /** What the wall shows of playlist [id], for its page to be headed with at once. */
+    internal fun playlistHeading(id: String): InboxPlaylistHeading? =
+        state.value.run { rows.firstOrNull { it.id == id } ?: archived.firstOrNull { it.id == id } }
+            ?.let { InboxPlaylistHeading.of(it.title, it.artist, it.coverUrl, it.linkUrl) }
 
     /**
      * Opens a shared entry from its link ([com.gpo.yoin.data.openin.OpenInRouting.way]): a song or album on

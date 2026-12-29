@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
@@ -85,6 +86,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.AppNotices
+import com.gpo.yoin.ui.component.SHORT_WAIT_MS
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.ShowAppNotices
@@ -119,6 +121,7 @@ import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 
 /** Shared NetEase / QQ Music playlist page opened from the Inbox (auto-matched per account). */
 @Composable
@@ -186,7 +189,7 @@ internal fun InboxPlaylistScreen(
     notices: AppNotices? = null,
 ) {
     val content = state as? InboxPlaylistPageState.Content
-    val title = content?.entry?.title ?: stringResource(R.string.inbox_tab)
+    val title = content?.heading?.title ?: stringResource(R.string.inbox_tab)
     val viewportTop = remember { mutableFloatStateOf(0f) }
     val headlineTop = remember { mutableFloatStateOf(Float.NaN) }
     val headlineHeight = remember { mutableFloatStateOf(1f) }
@@ -216,7 +219,7 @@ internal fun InboxPlaylistScreen(
                             )
                         },
                         navigationIcon = { SettingsBackButton(onClick = onBackClick) },
-                        actions = { content?.let { PlaylistMenu(it, onRefresh) } },
+                        actions = { content?.takeIf { it.playlist != null }?.let { PlaylistMenu(it, onRefresh) } },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
@@ -229,19 +232,12 @@ internal fun InboxPlaylistScreen(
                     InboxPlaylistPageState.Loading -> Box(
                         Modifier.fillMaxSize().padding(innerPadding),
                         contentAlignment = Alignment.Center,
-                    ) { YoinLoadingIndicator() }
+                    ) { SlowWait() }
 
                     InboxPlaylistPageState.Missing -> Box(
                         Modifier.fillMaxSize().padding(innerPadding),
                         contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.inbox_playlist_unreadable),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 32.dp),
-                        )
-                    }
+                    ) { Unreadable() }
 
                     is InboxPlaylistPageState.Content -> PlaylistContent(
                         state = state,
@@ -272,6 +268,31 @@ internal fun InboxPlaylistScreen(
             }
         }
     }
+}
+
+/** The spinner, once the wait is one: what comes from the device is there before it. */
+@Composable
+private fun SlowWait() {
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SHORT_WAIT_MS)
+        long = true
+    }
+    AnimatedVisibility(
+        visible = long,
+        enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+        exit = ExitTransition.None,
+    ) { YoinLoadingIndicator() }
+}
+
+@Composable
+private fun Unreadable() {
+    Text(
+        text = stringResource(R.string.inbox_playlist_unreadable),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 32.dp),
+    )
 }
 
 /** The top bar's "…": what is done with the whole page. */
@@ -322,6 +343,9 @@ private val TwoPanes = 840.dp
 
 /** The card beside them is as wide as an opened one on the wall. */
 private val HeadPane = 404.dp
+
+/** How much of the page the wait for the songs takes, or the word that they can't be read. */
+private val SongsWait = 200.dp
 
 /** Songs in one column read no wider than this. */
 private val OneColumn = 640.dp
@@ -402,10 +426,24 @@ private fun LazyListScope.songs(
     swipes: SwipePillStates,
     scope: CoroutineScope,
 ) {
+    // Where the songs go: the wait for them, or that they can't be had.
+    val tracks = state.playlist?.tracks
+    if (tracks == null) {
+        item(key = if (state.unreadable) "unreadable" else "reading") {
+            Box(
+                Modifier.fillMaxWidth().height(SongsWait).animateItem(
+                    fadeInSpec = YoinMotion.effectsSpring(),
+                    placementSpec = null,
+                    fadeOutSpec = YoinMotion.effectsSpring(),
+                ),
+                contentAlignment = Alignment.Center,
+            ) { if (state.unreadable) Unreadable() else SlowWait() }
+        }
+        return
+    }
     // The share's own songs first (Inbox phase 2): they play from the share as they are.
     val original = state.original
     if (original != null) {
-        val tracks = state.playlist.tracks
         item(key = "original-group") {
             InboxPlaylistOriginalHead(original, onPlay = { actions.playOriginal(0) }, modifier = Modifier.padding(horizontal = PlaylistEdge))
         }
@@ -433,7 +471,6 @@ private fun LazyListScope.songs(
     // Nothing said about any of them yet: the list as it came, each to turn into the song found for it.
     val none = state.matched.isEmpty() && state.unmatched.isEmpty()
     if (original == null && none && (state.activeProgress != null || state.remainingUnchecked > 0)) {
-        val tracks = state.playlist.tracks
         itemsIndexed(tracks, key = { index, _ -> index }) { index, track ->
             PlaylistWaiting(
                 title = track.title,

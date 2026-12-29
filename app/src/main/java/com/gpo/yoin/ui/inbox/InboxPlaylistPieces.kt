@@ -94,8 +94,10 @@ import kotlinx.coroutines.CoroutineScope
 /** The page's edge, for everything but what scrolls sideways through it. */
 internal val PlaylistEdge = 16.dp
 
-/** How far each song of the list is, in its order: 1 found, a half looked for just now, next to nothing the rest. */
-internal fun playlistStrip(state: InboxPlaylistPageState.Content): List<Float> {
+/** How far each song of the list is, in its order: 1 found, a half looked for just now, next to nothing the rest. Null without its songs. */
+internal fun playlistStrip(state: InboxPlaylistPageState.Content): List<Float>? {
+    // Nothing to mark yet; the strip's place is kept.
+    if (state.playlist == null) return null
     val found = state.matched.mapTo(HashSet()) { it.position }
     val missing = state.unmatched.mapTo(HashSet()) { it.position }
     val running = state.activeProgress != null
@@ -123,7 +125,7 @@ internal fun PlaylistHead(
     modifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier,
 ) {
-    val title = state.entry.title
+    val title = state.heading.title
     val ground by animateColorAsState(
         rememberInboxColor(state.coverUrl, InboxKind.Playlist, title),
         YoinMotion.effectsSpring(),
@@ -153,8 +155,8 @@ internal fun PlaylistHead(
                 modifier = titleModifier.seamFade(),
             )
             val from = listOfNotNull(
-                state.playlist.service?.let { stringResource(serviceNameRes(it)) },
-                state.playlist.owner?.takeIf(String::isNotBlank),
+                state.heading.service?.let { stringResource(serviceNameRes(it)) },
+                state.heading.owner?.takeIf(String::isNotBlank),
             ).joinToString(" · ")
             if (from.isNotEmpty()) {
                 Text(
@@ -213,29 +215,35 @@ internal fun PlaylistHead(
     }
 }
 
-/** How much of the list the account has: a mark for each song, tall once it is found, and the count in words. */
+/**
+ * How much of the list the account has: a mark for each song, tall once it is found, and the count in words. While the
+ * songs are read its place is kept, empty: what is under it doesn't move when they come.
+ */
 @Composable
 private fun PlaylistFound(state: InboxPlaylistPageState.Content, ink: Color, ground: Color, onContinueMatching: () -> Unit) {
-    val strip = remember(state.matched, state.unmatched, state.removed, state.checkedCount, state.totalTracks, state.activeProgress != null) {
+    val strip = remember(state.matched, state.unmatched, state.removed, state.checkedCount, state.totalTracks, state.activeProgress != null, state.playlist == null) {
         playlistStrip(state)
     }
-    if (strip.isEmpty()) return
+    if (strip?.isEmpty() == true) return
+    val there = animateFloatAsState(if (strip != null) 1f else 0f, YoinMotion.effectsSpring(), label = "playlistFound")
     val active = state.activeProgress
-    val count = if (active != null) {
+    val count = if (strip == null) {
+        ""
+    } else if (active != null) {
         stringResource(R.string.inbox_playlist_matching_count, active.done, active.total)
     } else {
         stringResource(R.string.inbox_playlist_found_count, state.matched.size, strip.size)
     }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp)) {
-        PlaylistStrip(strip, ink)
+        Box(Modifier.fillMaxWidth().height(StripHeight).graphicsLayer { alpha = there.value }) { if (strip != null) PlaylistStrip(strip, ink) }
         Text(
             text = count,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
             color = ink,
-            modifier = Modifier.padding(top = 8.dp).seamFade(),
+            modifier = Modifier.padding(top = 8.dp).seamFade().graphicsLayer { alpha = there.value },
         )
         AnimatedVisibility(
-            visible = active == null && state.remainingUnchecked > 0,
+            visible = active == null && !state.queued && state.remainingUnchecked > 0,
             enter = YoinMotion.expandVertically(YoinMotionRole.Standard) + YoinMotion.fadeIn(YoinMotionRole.Standard),
             exit = YoinMotion.shrinkVertically(YoinMotionRole.Standard) + YoinMotion.fadeOut(YoinMotionRole.Standard),
         ) {
@@ -266,6 +274,8 @@ private fun PlaylistFound(state: InboxPlaylistPageState.Content, ink: Color, gro
     }
 }
 
+private val StripHeight = 28.dp
+
 /** [levels] side by side, in the playlist's order; more songs than there is room for share a mark. */
 @Composable
 private fun PlaylistStrip(levels: List<Float>, ink: Color) {
@@ -284,7 +294,7 @@ private fun PlaylistStrip(levels: List<Float>, ink: Color) {
         way.animateTo(1f, springs.place)
     }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Canvas(Modifier.fillMaxWidth().height(28.dp).clearAndSetSemantics { }) {
+    Canvas(Modifier.fillMaxWidth().height(StripHeight).clearAndSetSemantics { }) {
         val gap = 3.dp.toPx()
         val most = ((size.width + gap) / (3.dp.toPx() + gap)).toInt().coerceAtLeast(1)
         val marks = to.size.coerceAtMost(most)

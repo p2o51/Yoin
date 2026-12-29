@@ -21,7 +21,6 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylist
@@ -168,11 +167,7 @@ class InboxMatchAndDeleteRenders {
     private fun page(): InboxPlaylistPageState.Content {
         val tracks = (Titles + Missing).map { InboxPlaylistTrack(it, listOf("Mira Sol"), "Slow Light", 214) }
         return InboxPlaylistPageState.Content(
-            entry = InboxEntry(
-                id = "pl1", kind = InboxKind.Playlist, title = "周末慢慢听", artist = "", album = null,
-                artworkUrl = cover("list", 6), coverKey = null, coverProfileId = null, isrc = null, upc = null, durationSec = null,
-                origin = InboxOrigin.Shared, originService = null, originProvider = null, originId = null, addedAt = 0, listedAt = 0,
-            ),
+            heading = InboxPlaylistHeading("周末慢慢听", cover("list", 6)),
             playlist = InboxPlaylist("pl1", null, null, null, false, tracks.size, tracks, 0),
             accounts = listOf(InboxPlaylistAccountTab("nav", "Navidrome", MediaId.PROVIDER_SUBSONIC, isActive = true, canSavePlaylist = true)),
             selectedProfileId = "nav",

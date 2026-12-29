@@ -380,10 +380,11 @@ private fun rememberLibraryInboxSlot(
                 // Open in Yoin's routing for kept links: a NetEase / QQ Music playlist no account opens comes back as its
                 // page of songs (YOI-63), a playlist or artist nothing in Yoin opens as its link ([viewModel.elsewhere]).
                 onOpen = viewModel::open,
+                onPageAhead = viewModel::onPageAhead,
                 onOpenPage = { id, page ->
                     when (page) {
                         InboxPage.Picture -> launchDetailFromDetail(context, InboxImageActivity.fromWall(context, id), fromNowPlaying = false)
-                        InboxPage.Songs -> launchDetailFromDetail(context, PlaylistBackupActivity.fromWall(context, id), fromNowPlaying = false)
+                        InboxPage.Songs -> launchDetailFromDetail(context, PlaylistBackupActivity.fromWall(context, id, viewModel.playlistHeading(id)), fromNowPlaying = false)
                         is InboxPage.Detail -> when (page.kind) {
                             InboxKind.Artist -> onOpenArtist(page.id)
                             InboxKind.Playlist -> onOpenPlaylist(page.id)

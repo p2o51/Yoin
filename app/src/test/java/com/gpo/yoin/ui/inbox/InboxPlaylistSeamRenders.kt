@@ -13,9 +13,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
-import com.gpo.yoin.data.inbox.InboxEntry
-import com.gpo.yoin.data.inbox.InboxKind
-import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.model.MediaId
@@ -109,15 +106,9 @@ class InboxPlaylistSeamRenders {
     }
 
     private fun sampleState(): InboxPlaylistPageState.Content {
-        val entry = InboxEntry(
-            id = "pl1", kind = InboxKind.Playlist, title = "周末慢慢听", artist = "", album = null,
-            artworkUrl = null, coverKey = null, coverProfileId = null, isrc = null, upc = null, durationSec = null,
-            origin = InboxOrigin.Searched, originService = null, originProvider = null, originId = null,
-            addedAt = 0, listedAt = 0,
-        )
         val tracks = (Titles + Missing).map { InboxPlaylistTrack(it, listOf("Mira Sol"), "Slow Light", 214) }
         return InboxPlaylistPageState.Content(
-            entry = entry,
+            heading = InboxPlaylistHeading("周末慢慢听", artworkUrl = null, service = YoinMusicLinkService.NetEaseMusic, owner = "p2o51"),
             playlist = InboxPlaylist(
                 entryId = "pl1",
                 service = YoinMusicLinkService.NetEaseMusic,

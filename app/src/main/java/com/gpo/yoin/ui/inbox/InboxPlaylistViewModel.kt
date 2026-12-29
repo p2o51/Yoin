@@ -12,9 +12,13 @@ import com.gpo.yoin.data.inbox.InboxPlaylistMatch
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxPlaylistOn
 import com.gpo.yoin.data.inbox.InboxPlaylistTrackMatch
+import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
@@ -84,14 +88,38 @@ internal data class InboxPlaylistReplaceSearch(
     val failed: Boolean = false,
 )
 
+/**
+ * What the Inbox knows of a playlist before its songs: its page is headed with it from the first frame.
+ * [service] and [owner] as its songs will name them, so the line they stand in is there from the start.
+ */
+@Immutable
+internal data class InboxPlaylistHeading(
+    val title: String,
+    val artworkUrl: String?,
+    val service: YoinMusicLinkService? = null,
+    val owner: String? = null,
+) {
+    companion object {
+        fun of(title: String, artist: String, artworkUrl: String?, linkUrl: String?): InboxPlaylistHeading {
+            // Only a playlist's link says whose it is: beside a list split from text stand its songs' artists.
+            val link = linkUrl?.let(YoinMusicLinkParser::parse)?.takeIf { it.kind == YoinMusicLinkKind.Playlist }
+            return InboxPlaylistHeading(title, artworkUrl, link?.service, artist.takeIf { link != null })
+        }
+    }
+}
+
 internal sealed interface InboxPlaylistPageState {
+    /** Not even its heading is known yet: a page opened from outside the wall, for the moment that takes. */
     data object Loading : InboxPlaylistPageState
+
+    /** Gone from the Inbox. */
     data object Missing : InboxPlaylistPageState
 
     @Immutable
     data class Content(
-        val entry: InboxEntry,
-        val playlist: InboxPlaylist,
+        val heading: InboxPlaylistHeading,
+        /** Its songs; null while they are read, and when they can't be ([unreadable]). */
+        val playlist: InboxPlaylist?,
         val accounts: List<InboxPlaylistAccountTab>,
         val selectedProfileId: String?,
         val matched: List<InboxPlaylistMatchedRow>,
@@ -107,6 +135,10 @@ internal sealed interface InboxPlaylistPageState {
         val original: InboxOriginalUi? = null,
         /** The places of the songs taken out by hand. */
         val removed: Set<Int> = emptySet(),
+        /** Its songs couldn't be read, and nothing is being read now. */
+        val unreadable: Boolean = false,
+        /** Waiting to be looked for in the selected account for the first time: "Continue" is not the listener's yet. */
+        val queued: Boolean = false,
     ) : InboxPlaylistPageState {
         /** Songs an account may have by now, or that a run never came to; none are looked for just now. */
         val refreshable: Boolean
@@ -117,7 +149,7 @@ internal sealed interface InboxPlaylistPageState {
 
         /** Its own cover, else the first song's found. */
         val coverUrl: String?
-            get() = entry.artworkUrl ?: matched.firstNotNullOfOrNull { it.coverUrl }
+            get() = heading.artworkUrl ?: matched.firstNotNullOfOrNull { it.coverUrl }
     }
 }
 
@@ -129,6 +161,8 @@ internal sealed interface InboxPlaylistPageState {
 internal class InboxPlaylistViewModel(
     private val container: AppContainer,
     private val entryId: String,
+    /** What the wall it was opened from shows of it. */
+    private val heading: InboxPlaylistHeading? = null,
 ) : ViewModel() {
     private val repository = container.inboxCoordinator.repository
     private val matcher = container.inboxPlaylistMatcher
@@ -155,7 +189,7 @@ internal class InboxPlaylistViewModel(
     val replaceSearch: StateFlow<InboxPlaylistReplaceSearch?> = _replaceSearch.asStateFlow()
     private var searchJob: Job? = null
 
-    private data class LoadedSource(val entry: InboxEntry?, val playlist: InboxPlaylist?)
+    private data class LoadedSource(val entry: InboxEntry?, val playlist: InboxPlaylist?, val reading: Boolean = false)
 
     private val sourceFlow = flow {
         val entry = repository.entry(entryId)
@@ -163,10 +197,9 @@ internal class InboxPlaylistViewModel(
             emit(LoadedSource(null, null))
             return@flow
         }
-        // Lazily fetch songs if only the title was kept initially.
-        if (container.shareToInbox.playlistOf(entryId) == null) {
-            emit(LoadedSource(entry, null))
-        }
+        // Lazily fetch songs if only the title was kept initially; the page is headed meanwhile.
+        if (!entry.songsKept) emit(LoadedSource(entry, null, reading = true))
+        container.shareToInbox.playlistOf(entryId)
         emitAll(
             repository.observePlaylist(entryId).combine(container.profileManager.profiles) { playlist, _ ->
                 LoadedSource(repository.entry(entryId) ?: entry, playlist)
@@ -180,16 +213,17 @@ internal class InboxPlaylistViewModel(
         val selectedId: String?,
         val saves: Saves,
         val added: Set<String>,
+        val queued: Boolean,
     )
 
     private val matchSlice = combine(
         repository.observePlaylistMatches(entryId),
-        matcher.active,
+        combine(matcher.active, matcher.pendingEntryIds) { active, pending -> active to (entryId in pending) },
         _selectedProfileId,
         saves,
         addedSongs,
-    ) { matches, active, selected, saves, added ->
-        MatchSlice(matches, active, selected, saves, added)
+    ) { matches, (active, queued), selected, saves, added ->
+        MatchSlice(matches, active, selected, saves, added, queued)
     }
 
     private data class Look(val faces: Map<String, InboxAccountFace>, val covers: Map<String, String>)
@@ -204,18 +238,9 @@ internal class InboxPlaylistViewModel(
         combine(repository.observeOriginal(entryId), look) { original, look -> original to look },
     ) { loaded, profiles, activeProfileId, slice, (original, look) ->
         val entry = loaded.entry ?: return@combine InboxPlaylistPageState.Missing
-        val playlist = loaded.playlist ?: return@combine InboxPlaylistPageState.Missing
+        val playlist = loaded.playlist
         val ordered = profiles.sortedByDescending { it.id == activeProfileId }
-        val tabs = ordered.map { profile ->
-            InboxPlaylistAccountTab(
-                profileId = profile.id,
-                name = profile.displayName.ifBlank { profile.provider },
-                provider = profile.provider,
-                isActive = profile.id == activeProfileId,
-                canSavePlaylist = profile.takesPlaylists,
-                face = look.faces[profile.id] ?: InboxAccountFace(),
-            )
-        }
+        val tabs = ordered.map { profile -> tabOf(profile, activeProfileId, look.faces[profile.id]) }
         val selectedId = slice.selectedId?.takeIf { id -> tabs.any { it.profileId == id } }
             ?: tabs.firstOrNull()?.profileId
         val match = selectedId?.let(slice.matches::get)
@@ -223,7 +248,7 @@ internal class InboxPlaylistViewModel(
         val seen = selectedId?.let { id -> coversOf(id, match?.tracks.orEmpty(), look.covers) }.orEmpty()
         val matched = ArrayList<InboxPlaylistMatchedRow>()
         val unmatched = ArrayList<InboxPlaylistUnmatchedRow>()
-        playlist.tracks.forEachIndexed { idx, sourceTrack ->
+        playlist?.tracks.orEmpty().forEachIndexed { idx, sourceTrack ->
             val m = byPos[idx]
             when {
                 m != null && m.isRemoved -> Unit
@@ -258,10 +283,10 @@ internal class InboxPlaylistViewModel(
         }
         val activeForSelected = slice.active?.takeIf { it.entryId == entryId && it.profileId == selectedId }
         val checkedCount = activeForSelected?.checked ?: (match?.checkedCount ?: 0)
-        val total = playlist.tracks.size
+        val total = playlist?.tracks?.size ?: 0
         val here = selectedId?.let { InboxPlaylistOn(entryId, it) }
         InboxPlaylistPageState.Content(
-            entry = entry,
+            heading = headingOf(entry, playlist),
             playlist = playlist,
             accounts = tabs,
             selectedProfileId = selectedId,
@@ -275,8 +300,47 @@ internal class InboxPlaylistViewModel(
             saved = matched.isNotEmpty() && slice.saves.made[here] == matched.map { it.trackId },
             original = original?.let(::originalUi),
             removed = match?.tracks.orEmpty().filter { it.isRemoved }.mapTo(HashSet()) { it.position },
+            unreadable = playlist == null && !loaded.reading,
+            queued = slice.queued && match == null,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxPlaylistPageState.Loading)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), opening())
+
+    /** The page's first frame: what the wall knew, and the account in use. */
+    private fun opening(): InboxPlaylistPageState {
+        val heading = heading ?: return InboxPlaylistPageState.Loading
+        val account = container.profileManager.activeProfile.value
+        return InboxPlaylistPageState.Content(
+            heading = heading,
+            playlist = null,
+            accounts = listOfNotNull(account?.let { tabOf(it, it.id, null) }),
+            selectedProfileId = account?.id,
+            matched = emptyList(),
+            unmatched = emptyList(),
+            checkedCount = 0,
+            totalTracks = 0,
+            remainingUnchecked = 0,
+            activeProgress = null,
+            saving = false,
+        )
+    }
+
+    private fun tabOf(profile: Profile, activeProfileId: String?, face: InboxAccountFace?) = InboxPlaylistAccountTab(
+        profileId = profile.id,
+        name = profile.displayName.ifBlank { profile.provider },
+        provider = profile.provider,
+        isActive = profile.id == activeProfileId,
+        canSavePlaylist = profile.takesPlaylists,
+        face = face ?: InboxAccountFace(),
+    )
+
+    private fun headingOf(entry: InboxEntry, playlist: InboxPlaylist?): InboxPlaylistHeading {
+        val artwork = entry.artworkUrl ?: heading?.artworkUrl
+        return if (playlist != null) {
+            InboxPlaylistHeading(entry.title, artwork, playlist.service, playlist.owner)
+        } else {
+            InboxPlaylistHeading.of(entry.title, entry.artist, artwork, entry.linkUrl)
+        }
+    }
 
     init {
         matcher.enqueue(entryId)
@@ -477,10 +541,11 @@ internal class InboxPlaylistViewModel(
     class Factory(
         private val container: AppContainer,
         private val entryId: String,
+        private val heading: InboxPlaylistHeading? = null,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            InboxPlaylistViewModel(container, entryId) as T
+            InboxPlaylistViewModel(container, entryId, heading) as T
     }
 
     companion object {
