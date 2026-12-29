@@ -131,11 +131,11 @@ final class OnDeviceAITests: XCTestCase {
             XCTAssertEqual(d.occasion?.id, str(v["occasion"]), "\(v)")
             XCTAssertEqual(d.season?.name, str(v["season"]), "\(v)")
             XCTAssertEqual(d.slot?.name, str(v["slot"]), "\(v)")
-            XCTAssertEqual(d.hint(lang: ai.normalizeLocale(languageTag: v["localeTag"] as? String)), str(v["hint"]), "\(v)")
+            XCTAssertEqual(d.hint(lang: ai.normalizeLocale(languageTag: v["localeTag"] as! String)), str(v["hint"]), "\(v)")
         }
         for v in vectors("dayValidate") {
             let c = ai.todayCues(cues: cues(v["cues"]), today: greetingDay(v), currentSlot: .morning, existing: nil)
-            let lang = ai.normalizeLocale(languageTag: v["localeTag"] as? String)
+            let lang = ai.normalizeLocale(languageTag: v["localeTag"] as! String)
             same(ai.validateGreetings(morning: str(v["morning"]), afternoon: str(v["afternoon"]), evening: str(v["evening"]),
                                       day: i64(v["day"]), localeTag: lang, profileId: "p1", cues: c, avoidRecent: []),
                  v["result"], "\(v)")
