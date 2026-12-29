@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.R
@@ -33,6 +34,7 @@ import com.gpo.yoin.ui.component.PagePieces
 import com.gpo.yoin.ui.component.YoinChromeGroup
 import com.gpo.yoin.ui.component.stamp
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
+import com.gpo.yoin.ui.experience.EdgeSplitContentStart
 import com.gpo.yoin.ui.experience.EdgeSplitSide
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
@@ -40,7 +42,10 @@ import com.gpo.yoin.ui.experience.ShellChromeForm
 import com.gpo.yoin.ui.experience.rememberEdgeSplitSide
 import com.gpo.yoin.ui.experience.windowChromeInfo
 import com.gpo.yoin.ui.navigation.YoinSection
+import com.gpo.yoin.ui.navigation.back.BarTravel
 import com.gpo.yoin.ui.navigation.back.OverlayChromeVisibility
+import com.gpo.yoin.ui.navigation.back.barEnter
+import com.gpo.yoin.ui.navigation.back.barExit
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import java.util.UUID
@@ -140,20 +145,13 @@ fun DetailBottomBar(
             risen = true
         }
     }
+    val capsuleTravelPx = with(LocalDensity.current) { EdgeSplitContentStart.roundToPx() }
+    val barTravel = if (edge) BarTravel(edgeOut) { capsuleTravelPx } else BarTravel()
     OverlayChromeVisibility(
         expanded = nowPlayingOpen,
         enabled = risen,
-
-        enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + if (edge) {
-            YoinMotion.slideInHorizontally(role = YoinMotionRole.Standard) { edgeOut * it }
-        } else {
-            YoinMotion.slideInVertically(role = YoinMotionRole.Standard) { it }
-        },
-        exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) + if (edge) {
-            YoinMotion.slideOutHorizontally(role = YoinMotionRole.Standard) { edgeOut * it }
-        } else {
-            YoinMotion.slideOutVertically(role = YoinMotionRole.Standard) { it }
-        },
+        enter = barEnter(barTravel),
+        exit = barExit(barTravel),
         modifier = modifier.then(
             if (interactionsEnabled) {
                 Modifier

@@ -35,6 +35,31 @@ fun OverlayChromeVisibility(
 }
 
 /**
+ * The bar's way back as Now Playing goes down, on the same spring; see [barExit].
+ */
+internal fun barEnter(travel: BarTravel): EnterTransition = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + if (travel.side != 0) {
+    YoinMotion.slideInHorizontally(role = YoinMotionRole.Standard) { travel.side * travel.length(it) }
+} else {
+    YoinMotion.slideInVertically(role = YoinMotionRole.Standard) { travel.length(it) }
+}
+
+/**
+ * The bar's way out as Now Playing rises: its own length and no more, on the spring the player rises on. Sent the
+ * whole screen's length it was gone within a frame, with the page barely up.
+ */
+internal fun barExit(travel: BarTravel): ExitTransition = YoinMotion.fadeOut(role = YoinMotionRole.Standard) + if (travel.side != 0) {
+    YoinMotion.slideOutHorizontally(role = YoinMotionRole.Expressive) { travel.side * travel.length(it) }
+} else {
+    YoinMotion.slideOutVertically(role = YoinMotionRole.Expressive) { travel.length(it) }
+}
+
+/**
+ * Where the bar goes: down (0), or over the [side] edge the capsules sit on (-1 left, 1 right), and how far (px).
+ * [length] is given the size of what slides, which is the bar's own only where nothing full-size holds it.
+ */
+internal class BarTravel(val side: Int = 0, val length: (Int) -> Int = { it })
+
+/**
  * The NP entrance/exit, on every window (51, YOI-146 / YOI-151): rises from the bottom on the
  * Expressive spatial spring with a fade, and goes back down the same way. Nothing enters or
  * leaves by a side edge — Now Playing only ever opens full window. [alreadyOffscreen]: the Focus

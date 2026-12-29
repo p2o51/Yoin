@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.shared.inbox.image.OcrLine
@@ -86,6 +88,7 @@ import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxImageUi
 import com.gpo.yoin.ui.inbox.imageName
+import com.gpo.yoin.ui.inbox.printMemoryKey
 import com.gpo.yoin.ui.inbox.shapeKind
 import com.gpo.yoin.ui.inbox.squeezeClick
 import com.gpo.yoin.ui.settings.SettingsBackButton
@@ -325,9 +328,15 @@ private fun PictureWithLines(state: InboxImageScreenState, maxHeight: Dp?, modif
         val ratio = if (state.width > 0 && state.height > 0) state.height.toFloat() / state.width else 1f
         val full = maxWidth * ratio
         val shown = if (maxHeight != null) min(full, maxHeight) else full
-        Box(Modifier.fillMaxWidth().height(shown).pagePieceFace().clip(RoundedCornerShape(16.dp)).background(scheme.surfaceContainerHigh)) {
+        val context = LocalPlatformContext.current
+        val request = remember(path) {
+            // Opened, the page grows out of its print: until the picture is read the wall's smaller one stands here, not
+            // an empty box for the print to fade into.
+            ImageRequest.Builder(context).data(File(path)).placeholderMemoryCacheKey(printMemoryKey(path)).build()
+        }
+        Box(Modifier.fillMaxWidth().height(shown).pagePieceFace(PictureCorner).clip(RoundedCornerShape(PictureCorner)).background(scheme.surfaceContainerHigh)) {
             AsyncImage(
-                model = File(path),
+                model = request,
                 contentDescription = imageName(state.asImageUi()),
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
@@ -362,6 +371,8 @@ private fun PictureWithLines(state: InboxImageScreenState, maxHeight: Dp?, modif
         }
     }
 }
+
+private val PictureCorner = 16.dp
 
 private fun OcrLine.scaled(scale: Float) = Rect(left * scale, top * scale, right * scale, bottom * scale)
 

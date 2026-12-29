@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
@@ -66,8 +65,11 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.experience.LocalWindowCovered
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.navigation.NowPlayingHeroTextResize
+import com.gpo.yoin.ui.navigation.PillTextHandOver
 import com.gpo.yoin.ui.navigation.nowPlayingCoverSharedKey
 import com.gpo.yoin.ui.navigation.rememberActiveOnlySharedContentConfig
+import com.gpo.yoin.ui.navigation.rememberPillBoundsTransform
+import com.gpo.yoin.ui.navigation.rememberPillFlight
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -135,10 +137,7 @@ fun NowPlayingPill(
     val waveHold = rememberCoveredWaveHold(wave)
     val windowCovered = LocalWindowCovered.current
     val progressSmoother = LocalPlaybackProgressSmoother.current
-    val sharedBoundsSpec = YoinMotion.defaultSpatialSpec<Rect>(
-        role = YoinMotionRole.Standard,
-        expressiveScheme = MaterialTheme.motionScheme,
-    )
+    val sharedBounds = rememberPillBoundsTransform()
     val clampedProgress = playbackProgress.coerceIn(0f, 1f)
 
     // Track-change PUSH: every hand-off — manual skip, auto-advance, or a
@@ -295,8 +294,10 @@ fun NowPlayingPill(
                                     key = "np_title",
                                     config = sharedContentConfig,
                                 ),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                boundsTransform = { _, _ -> sharedBoundsSpec },
+                                animatedVisibilityScope = rememberPillFlight(animatedVisibilityScope),
+                                enter = PillTextHandOver.targetContentEnter,
+                                exit = PillTextHandOver.initialContentExit,
+                                boundsTransform = sharedBounds,
                                 // The hero's twin: both scale, neither reflows (NowPlayingHeroTextResize).
                                 resizeMode = NowPlayingHeroTextResize,
                             )
@@ -342,8 +343,10 @@ fun NowPlayingPill(
                                     key = "np_artist",
                                     config = sharedContentConfig,
                                 ),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                boundsTransform = { _, _ -> sharedBoundsSpec },
+                                animatedVisibilityScope = rememberPillFlight(animatedVisibilityScope),
+                                enter = PillTextHandOver.targetContentEnter,
+                                exit = PillTextHandOver.initialContentExit,
+                                boundsTransform = sharedBounds,
                                 // The hero's twin: both scale, neither reflows (NowPlayingHeroTextResize).
                                 resizeMode = NowPlayingHeroTextResize,
                             )
@@ -660,10 +663,7 @@ private fun NowPlayingPillArtwork(
     modifier: Modifier = Modifier,
 ) {
     val baseModifier = modifier.size(34.dp)
-    val sharedBoundsSpec = YoinMotion.defaultSpatialSpec<Rect>(
-        role = YoinMotionRole.Standard,
-        expressiveScheme = MaterialTheme.motionScheme,
-    )
+    val sharedBounds = rememberPillBoundsTransform()
     val finalModifier = if (
         sharedTransitionScope != null &&
         animatedVisibilityScope != null &&
@@ -677,8 +677,8 @@ private fun NowPlayingPillArtwork(
                     key = nowPlayingCoverSharedKey(currentTrackId),
                     config = sharedContentConfig,
                 ),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> sharedBoundsSpec },
+                animatedVisibilityScope = rememberPillFlight(animatedVisibilityScope),
+                boundsTransform = sharedBounds,
             )
         }
     } else {

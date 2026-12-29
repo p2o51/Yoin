@@ -264,8 +264,11 @@ import com.gpo.yoin.ui.experience.ReportMotionPressure
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.voteHighFrameRate
 import com.gpo.yoin.ui.navigation.NowPlayingHeroTextResize
+import com.gpo.yoin.ui.navigation.PillTextHandOver
 import com.gpo.yoin.ui.navigation.nowPlayingCoverSharedKey
 import com.gpo.yoin.ui.navigation.rememberActiveOnlySharedContentConfig
+import com.gpo.yoin.ui.navigation.rememberPillBoundsTransform
+import com.gpo.yoin.ui.navigation.rememberPillFlight
 import com.gpo.yoin.ui.nowplaying.compact.NoteCompactPane
 import com.gpo.yoin.ui.theme.ContinuousRoundedCornerShape
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
@@ -2817,10 +2820,6 @@ private fun CompactPlayingContent(
 
                     CompactBottomHero(
                         state = state,
-                        heroBoundsSpec = YoinMotion.slowSpatialSpec<Rect>(
-                            role = YoinMotionRole.Expressive,
-                            expressiveScheme = MaterialTheme.motionScheme,
-                        ),
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
                         titleStretchScale = { titleStretchScale },
@@ -4878,10 +4877,6 @@ private fun TwoColumnLeftPage(
         Column(modifier = Modifier.graphicsLayer { alpha = leftPageCame(opened()) }) {
             CompactBottomHero(
                 state = state,
-                heroBoundsSpec = YoinMotion.slowSpatialSpec<Rect>(
-                    role = YoinMotionRole.Expressive,
-                    expressiveScheme = MaterialTheme.motionScheme,
-                ),
                 titleStretchScale = { 1f },
                 artistStretchScale = { 1f },
                 titleRouteInteraction = albumRoute,
@@ -6428,7 +6423,6 @@ private fun Modifier.spreadSideways(by: () -> Dp): Modifier = layout { measurabl
 @Composable
 internal fun CompactBottomHero(
     state: NowPlayingUiState.Playing,
-    heroBoundsSpec: androidx.compose.animation.core.FiniteAnimationSpec<Rect>,
     // Read in the layer and draw only: every press of the transport springs them.
     titleStretchScale: () -> Float,
     artistStretchScale: () -> Float,
@@ -6453,6 +6447,7 @@ internal fun CompactBottomHero(
     val heroOpenGeneration = remember(heroOpening) {
         if (heroOpening) ++heroOpenCount[0] else heroOpenCount[0]
     }
+    val heroBounds = rememberPillBoundsTransform()
     StageHeightSlot(height = height, alpha = alpha, modifier = modifier) {
         key(heroOpenGeneration) {
             val titleModifier = if (
@@ -6470,8 +6465,10 @@ internal fun CompactBottomHero(
                                 key = "np_title",
                                 config = sharedContentConfig,
                             ),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ -> heroBoundsSpec },
+                            animatedVisibilityScope = rememberPillFlight(animatedVisibilityScope),
+                            enter = PillTextHandOver.targetContentEnter,
+                            exit = PillTextHandOver.initialContentExit,
+                            boundsTransform = heroBounds,
                             resizeMode = NowPlayingHeroTextResize,
                         )
                 }
@@ -6505,8 +6502,10 @@ internal fun CompactBottomHero(
                                 key = "np_artist",
                                 config = sharedContentConfig,
                             ),
-                            animatedVisibilityScope = animatedVisibilityScope,
-                            boundsTransform = { _, _ -> heroBoundsSpec },
+                            animatedVisibilityScope = rememberPillFlight(animatedVisibilityScope),
+                            enter = PillTextHandOver.targetContentEnter,
+                            exit = PillTextHandOver.initialContentExit,
+                            boundsTransform = heroBounds,
                             resizeMode = NowPlayingHeroTextResize,
                         )
                 }
@@ -7151,10 +7150,7 @@ internal fun AlbumCover(
 ) {
     val baseModifier = modifier
         .aspectRatio(1f)
-    val coverBoundsSpec = YoinMotion.slowSpatialSpec<Rect>(
-        role = YoinMotionRole.Expressive,
-        expressiveScheme = MaterialTheme.motionScheme,
-    )
+    val coverBounds = rememberPillBoundsTransform()
 
     val finalModifier = if (
         sharedTransitionScope != null &&
@@ -7171,8 +7167,8 @@ internal fun AlbumCover(
                     key = nowPlayingCoverSharedKey(songId),
                     config = sharedContentConfig,
                 ),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ -> coverBoundsSpec },
+                animatedVisibilityScope = rememberPillFlight(animatedVisibilityScope),
+                boundsTransform = coverBounds,
             )
         }
     } else {
