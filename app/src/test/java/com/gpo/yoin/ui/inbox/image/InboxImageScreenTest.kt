@@ -361,6 +361,34 @@ class InboxImageScreenTest {
         assertTrue("on top of the list", first < second)
     }
 
+    /** A quick server answers before the song has landed: it goes to the prints, and leaves no row behind, whichever frame it is. */
+    @Test
+    fun should_leaveTheList_when_itIsAnsweredOnItsWayIn() {
+        show()
+        choosing()
+        rule.mainClock.autoAdvance = false
+        (1..30).forEachIndexed { n, frames ->
+            listOf(true, false).forEach { falls ->
+                val new = song("moon$n$falls", "Moonrise", ImageSongState.Looking, 1)
+                val before = state
+                rule.runOnUiThread {
+                    state = state.copy(songs = listOf(new) + state.songs, dropped = if (falls) ImageBeat(new.key, n + 1) else state.dropped)
+                }
+                repeat(frames) {
+                    rule.mainClock.advanceTimeByFrame()
+                    rule.waitForIdle()
+                }
+                rule.runOnUiThread { state = state.copy(songs = listOf(new.copy(state = ImageSongState.Review)) + before.songs) }
+                later()
+                val row = rule.onNodeWithText("Citron").fetchSemanticsNode().boundsInRoot
+                val over = rule.onAllNodesWithText("Moonrise").fetchSemanticsNodes().filter { it.boundsInRoot.overlaps(row) }
+                assertTrue("still over the first row, answered after $frames frames, falling: $falls", over.isEmpty())
+                rule.runOnUiThread { state = state.copy(songs = before.songs) }
+                later()
+            }
+        }
+    }
+
     @Test
     fun should_sayWhatWasFound_onceItIs() {
         state = state.copy(songs = listOf(song("moon", "Moonrise", ImageSongState.Looking, 1)))

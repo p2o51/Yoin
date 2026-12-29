@@ -85,6 +85,7 @@ import com.gpo.yoin.ui.inbox.LiveCorner
 import com.gpo.yoin.ui.inbox.rememberArrival
 import com.gpo.yoin.ui.inbox.rememberInboxSprings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -173,6 +174,12 @@ internal class ImageRowSlot(val id: Int, row: ImageRow, at: Float, shown: Float)
     /** On its way down from the keys: 0 there, 1 in its place. Null: it isn't. */
     var fall by mutableStateOf<Animatable<Float, *>?>(null)
 
+    /** Its way in, under way. */
+    var entrance: Job? = null
+
+    /** How much of it is there while it falls: it may be answered, and leave, before it has landed. */
+    val air = Animatable(1f)
+
     /** 1 as it is asked for again, on its way back to 0. */
     val stir = Animatable(0f)
 }
@@ -236,12 +243,14 @@ internal fun BoxScope.ImageRows(
                 scope.launch { scroll.animateScrollTo(0, springs.place) }
             }
             slots += slot
-            scope.launch {
+            slot.entrance = scope.launch {
                 val fall = slot.fall
                 when {
                     lands -> slot.at.animateTo(i.toFloat(), springs.place)
                     fall != null -> {
                         fall.animateTo(1f, springs.place)
+                        // Leaving, it goes from the air.
+                        if (slot.leaving) return@launch
                         slot.shown.snapTo(1f)
                         slot.fall = null
                     }
@@ -256,7 +265,13 @@ internal fun BoxScope.ImageRows(
         here.values.filter { it.row.key !in keys }.forEach { slot ->
             slot.leaving = true
             scope.launch {
-                slot.shown.animateTo(0f, springs.close)
+                if (slot.fall != null) {
+                    slot.air.animateTo(0f, springs.close)
+                } else {
+                    // One still on its way in would take the row back, and it would stay.
+                    slot.entrance?.cancel()
+                    slot.shown.animateTo(0f, springs.close)
+                }
                 slots.remove(slot)
             }
         }
@@ -334,7 +349,11 @@ internal fun BoxScope.ImageFalling(list: ImageRowList, live: LivePlan, rowHeight
                         { lerp(fieldWidth(), live.columnWidth.value, fall.value) },
                         { lerp(live.toolsHeight.value, rowHeight, fall.value) },
                     )
-                    .clip(CircleShape)
+                    .graphicsLayer {
+                        alpha = slot.air.value
+                        clip = true
+                        shape = CircleShape
+                    }
                     .drawBehind { drawRect(scheme.surfaceContainerHighest, alpha = 1f - step(.55f, 1f, fall.value)) }
                     .clearAndSetSemantics {},
             ) { content(slot.row, { 1f }, slot.swipe, scope) }
