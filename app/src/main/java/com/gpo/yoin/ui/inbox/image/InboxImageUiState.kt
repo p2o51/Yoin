@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.inbox.image
 
 import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.inbox.image.ImagePlace
 import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTile
@@ -17,7 +18,7 @@ enum class ImageSongState { Found, Review, NotFound, Looking, Unlooked }
 /**
  * One song of the picture: a name the app read, or words the listener chose ([words], as they are written there), and
  * the song it is in the account looked at ([title] … [coverUrl], when there is one). Its words stand in the picture's
- * [lines]; [spans] where exactly, when the listener chose them. [saved]: in that account's library from here.
+ * [lines]; [spans] where exactly, when the listener chose them; [also]: its other places on the picture. [saved]: in that account's library from here.
  */
 @Immutable
 internal data class ImageSongUi(
@@ -32,6 +33,7 @@ internal data class ImageSongUi(
     val lines: List<Int>,
     val words: String = listOfNotNull(readTitle, readArtist).joinToString(" "),
     val spans: List<LineSpan> = emptyList(),
+    val also: List<ImagePlace> = emptyList(),
 ) {
     val found: Boolean get() = state == ImageSongState.Found
 

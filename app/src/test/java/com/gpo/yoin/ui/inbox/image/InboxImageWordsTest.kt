@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.inbox.image
 
+import com.gpo.yoin.data.inbox.image.ImagePlace
+import com.gpo.yoin.data.inbox.image.ImageSpan
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTile
 import org.junit.Assert.assertEquals
@@ -95,6 +97,22 @@ class InboxImageWordsTest {
         val broken = listOf(OcrLine("听到水野ハル的《また明日の駅", 0, 0, 900, 50), OcrLine("で》，前奏一出来", 0, 60, 900, 110))
         val spans = nameSpans(broken, listOf(0, 1), "また明日の駅で", null)
         assertEquals(listOf("また明日の駅", "で"), spans.map { broken[it.line].text.substring(it.start, it.end) })
+    }
+
+    @Test
+    fun should_markBothPlaces_when_thePictureNamesItTwice() {
+        val twice = listOf(
+            OcrLine("听到水野ハル的《また明日の駅", 0, 0, 900, 50),
+            OcrLine("で》，前奏一出来", 0, 60, 900, 110),
+            OcrLine("また明日の駅で - 水野ハル", 0, 300, 700, 350),
+        )
+        fun words(spans: List<LineSpan>) = spans.map { twice[it.line].text.substring(it.start, it.end) }
+        assertEquals(listOf("また明日の駅", "で", "また明日の駅で - 水野ハル"), words(nameSpans(twice, listOf(0, 1, 2), "また明日の駅で", "水野ハル")))
+
+        val song = ImageSongUi("k", ImageSongState.Found, "また明日の駅で", "水野ハル", "また明日の駅で", "水野ハル", null, false, listOf(2))
+        val both = song.copy(also = listOf(ImagePlace("また明日の駅 で", null, listOf(0, 1), listOf(ImageSpan(0, 8, 14), ImageSpan(1, 0, 1))), ImagePlace("また明日の駅で", null, listOf(2))))
+        assertEquals("each word once", listOf("また明日の駅で - 水野ハル", "また明日の駅", "で"), words(spansOf(twice, both)))
+        assertEquals("nothing to mark for typed words", 1, spansOf(twice, song.copy(also = listOf(ImagePlace("typed")))).size)
     }
 
     @Test

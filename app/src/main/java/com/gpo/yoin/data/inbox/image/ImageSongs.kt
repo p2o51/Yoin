@@ -31,6 +31,8 @@ import kotlinx.serialization.json.Json
  *
  * [added]: put on the list by the listener out of the picture's [words] ([spans]: where they stand; [wordsPerLine]: how
  * many of them each of its lines gave), not a name the app read by itself: it outlives a new reading.
+ *
+ * [also]: where else on the picture it is named.
  */
 @Serializable
 data class ImageSong(
@@ -55,6 +57,7 @@ data class ImageSong(
     val words: String? = null,
     val spans: List<ImageSpan> = emptyList(),
     val wordsPerLine: List<Int> = emptyList(),
+    val also: List<ImagePlace> = emptyList(),
 ) {
     val found: Boolean get() = state == FOUND && mediaId != null
 

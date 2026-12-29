@@ -117,7 +117,7 @@ private const val BetweenNames = 6
 /**
  * Where a song's name is written: [title] (with [artist], when it stands beside it) in the lines it was read from
  * ([at]). A word between the two is neither's: they are two places then. A title broken over lines has them all; one the
- * lines don't spell out as it was read, its whole lines.
+ * lines don't spell out as it was read, its whole lines. Named at two places, it is marked at both.
  */
 internal fun nameSpans(lines: List<OcrLine>, at: List<Int>, title: String, artist: String?): List<LineSpan> =
     writtenSpans(lines, at, title, artist).ifEmpty { at.distinct().filter { it in lines.indices }.map { LineSpan(it, 0, lines[it].text.length) } }
@@ -125,9 +125,9 @@ internal fun nameSpans(lines: List<OcrLine>, at: List<Int>, title: String, artis
 /** [nameSpans], only where the lines do spell it out. */
 private fun writtenSpans(lines: List<OcrLine>, at: List<Int>, title: String, artist: String?): List<LineSpan> {
     val own = at.distinct().filter { it in lines.indices }
-    if (own.none { find(lines[it].text, title) != null }) brokenSpans(lines, own.sorted(), title)?.let { return it }
+    val broken = brokenSpans(lines, own.sorted(), title)
     val whole = title.filter(Char::isLetterOrDigit).lowercase()
-    val written = (own.ifEmpty { lines.indices.toList() }).map { i ->
+    val written = (own.filter { i -> broken.none { it.line == i } }.ifEmpty { if (own.isEmpty()) lines.indices.toList() else emptyList() }).map { i ->
         val text = lines[i].text
         val name = find(text, title)
         if (name == null) {
@@ -150,30 +150,35 @@ private fun writtenSpans(lines: List<OcrLine>, at: List<Int>, title: String, art
     }.filter { it.isNotEmpty() }
     // Named once: a word that is also said elsewhere in the text is not the song's name there.
     if (own.isEmpty()) return written.firstOrNull().orEmpty()
-    return written.flatten()
+    return (broken + written.flatten()).sortedBy { it.line }
 }
 
 /** [title] begun in one of the lines [own] and gone on with in the next ("…《また明日の駅" / "で》…"). */
-private fun brokenSpans(lines: List<OcrLine>, own: List<Int>, title: String): List<LineSpan>? {
-    own.zipWithNext().filter { (a, b) -> b == a + 1 }.forEach { (a, b) ->
+private fun brokenSpans(lines: List<OcrLine>, own: List<Int>, title: String): List<LineSpan> =
+    own.zipWithNext().filter { (a, b) -> b == a + 1 && find(lines[a].text, title) == null && find(lines[b].text, title) == null }.flatMap { (a, b) ->
         val first = lines[a].text
-        val name = find(first + "\n" + lines[b].text, title) ?: return@forEach
-        return listOf(LineSpan(a, name.first, first.length), LineSpan(b, 0, name.last - first.length))
+        val name = find(first + "\n" + lines[b].text, title) ?: return@flatMap emptyList()
+        listOf(LineSpan(a, name.first, first.length), LineSpan(b, 0, name.last - first.length))
     }
-    return null
-}
 
-/** Where [song]'s words stand: as the listener chose them, or as its name was read. */
-internal fun spansOf(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> =
+/** Where [song]'s words stand: as the listener chose them, or as its name was read; at each of its places, once. */
+internal fun spansOf(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> {
     // Words typed, not on the picture anywhere: nothing to mark.
-    chosenSpans(lines, song).ifEmpty { nameSpans(lines, song.lines, song.readTitle, song.readArtist) }
+    val spans = chosenSpans(lines, song.spans).ifEmpty { nameSpans(lines, song.lines, song.readTitle, song.readArtist) }.toMutableList()
+    song.also.forEach { place ->
+        val there = chosenSpans(lines, place.spans.map { LineSpan(it.line, it.start, it.end) })
+            .ifEmpty { if (place.lines.isEmpty()) emptyList() else nameSpans(lines, place.lines, place.title, place.artist) }
+        spans += there.filter { new -> spans.none { it.line == new.line && it.start < new.end && it.end > new.start } }
+    }
+    return spans
+}
 
 /** [spansOf] only where the picture spells the name out: what may stand for it as words. */
 internal fun ownSpans(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> =
-    chosenSpans(lines, song).ifEmpty { writtenSpans(lines, song.lines, song.readTitle, song.readArtist) }
+    chosenSpans(lines, song.spans).ifEmpty { writtenSpans(lines, song.lines, song.readTitle, song.readArtist) }
 
-private fun chosenSpans(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> =
-    song.spans.filter { it.line in lines.indices && it.end <= lines[it.line].text.length }
+private fun chosenSpans(lines: List<OcrLine>, spans: List<LineSpan>): List<LineSpan> =
+    spans.filter { it.line in lines.indices && it.end <= lines[it.line].text.length }
 
 /** The words [spans] are made of. */
 internal fun tilesIn(lines: List<OcrLine>, tiles: List<WordTile>, spans: List<LineSpan>): Set<Int> {

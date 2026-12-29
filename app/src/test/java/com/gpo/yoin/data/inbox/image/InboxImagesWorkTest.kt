@@ -106,10 +106,25 @@ class InboxImagesWorkTest {
         override suspend fun profiles(): List<Profile> = profiles
         override fun activeProfileId(): String = "nav"
         override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = when (reach.also { accountAsked.incrementAndGet() }) {
-            Reach.Yes -> block(nav)
+            Reach.Yes -> {
+                gate?.await()
+                block(others[profileId] ?: nav)
+            }
             Reach.No -> null
             Reach.Hangs -> awaitCancellation()
         }
+    }
+
+    /** What accounts besides [nav] have. */
+    private val others = HashMap<String, FakeMusicSource>()
+
+    /** Held: an account answers once it opens. */
+    @Volatile
+    private var gate: CompletableDeferred<Unit>? = null
+
+    private fun other(id: String, vararg songs: com.gpo.yoin.data.model.Track) {
+        others[id] = FakeMusicSource(id = MediaId.PROVIDER_SUBSONIC, profileId = id).apply { fakeLibrary.searchResults = SearchResults(tracks = songs.toList()) }
+        profiles = profiles + testProfile(id = id, provider = MediaId.PROVIDER_SUBSONIC)
     }
 
     private val lookupsAgain = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
@@ -434,10 +449,136 @@ class InboxImagesWorkTest {
         // A name read wrong the first time, say: the words differ, the song is the same.
         val added = images.add(id, ImageSong.added("lemon single version"))
         nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("lemon", "lemon single version", "米津玄師")))
-        images.lookUp(id, added.key, "nav")
+        images.lookUp(id, added.key, "nav", justAdded = true)
 
         assertEquals(listOf(lemon), songs(id).map { it.key })
         assertEquals(lemon, said.await().key)
+    }
+
+    @Test
+    fun should_keepBothRows_when_anotherAccountHasOneSongForTheTwo() = runBlocking {
+        val (id, images) = checked()
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("blue", "Blue", "Ann Rivers")))
+        val blue = images.add(id, ImageSong.added("Blue Ann Rivers"))
+        images.lookUp(id, blue.key, "nav", justAdded = true)
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("blue11", "Blue Harbour", "Ann Rivers")))
+        val other = images.add(id, ImageSong.added("Blue Harbour Ann Rivers"))
+        images.lookUp(id, other.key, "nav", justAdded = true)
+        assertEquals(3, songs(id).size)
+
+        other("b", music("blue", "Blue Harbour", "Ann Rivers"))
+        others.getValue("b").fakeLibrary.searchResults = SearchResults(tracks = listOf(music("one", "Blue", "Ann Rivers"), music("one", "Blue Harbour", "Ann Rivers")))
+        images.lookIn(id, "b")
+
+        assertEquals("asking another account takes no row away", setOf(blue.key, other.key, "lemon"), songs(id).map { it.key }.toSet())
+        assertEquals("blue11", songs(id).first { it.key == other.key }.answers["nav"]?.mediaId)
+        assertEquals("one", songs(id).first { it.key == other.key }.answers["b"]?.mediaId)
+    }
+
+    @Test
+    fun should_dropALateAnswer_when_theSongWasPutRightMeanwhile() = runBlocking {
+        val (id, images) = checked()
+        val key = songs(id).single().key
+        other("b", music("lemonB", "Lemon", "米津玄師"), music("rainB", "Rain Letters", "Ann Rivers"))
+        gate = CompletableDeferred()
+        val asked = scope.launch { images.lookIn(id, "b") }
+        waitFor("asked") { images.looking.value.isNotEmpty() && accountAsked.get() > 1 }
+
+        images.updateSong(id, key) { it.corrected("nav", music("rain", "Rain Letters", "Ann Rivers")) }
+        gate!!.complete(Unit)
+        asked.join()
+        assertEquals("asked again, for the song it is now", "rainB", songs(id).single().answers["b"]?.mediaId)
+        assertEquals("rain", songs(id).single().answers["nav"]?.mediaId)
+    }
+
+    @Test
+    fun should_notTakeTheOldNamesAnswers_when_theNamesAreLookedForAgain() = runBlocking {
+        val (id, images) = checked()
+        val key = songs(id).single().key
+        images.updateSong(id, key) { it.corrected("nav", music("rain", "Rain Letters", "Ann Rivers")) }
+        other("b", music("lemonB", "Lemon", "米津玄師"))
+        nav.fakeLibrary.searchResults = SearchResults()
+        images.recheck(id)
+        waitFor("checked") { state(id) == InboxImageRow.SONGS_CHECKED && accountAsked.get() > 1 }
+        delay(50)
+        assertEquals(setOf("nav"), songs(id).single().answers.keys)
+    }
+
+    @Test
+    fun should_putASongBack_when_thePictureWasReadAgainOrClearedSince() = runBlocking {
+        val again = object : InboxTextReader {
+            override suspend fun read(file: File) = InboxTextRead(OcrText(lemon))
+        }
+        val (id, images) = checked(again)
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("bluerev", "Blue Rev", "Alvvays"), music("lemon", "Lemon", "米津玄師")))
+        val added = images.add(id, ImageSong.added("Blue Rev"))
+        images.lookUp(id, added.key, "nav")
+
+        val removed = images.remove(id, added.key)!!
+        images.reread(id)
+        waitFor("read again") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(listOf("lemon"), songs(id).map { it.key })
+        images.putBack(id, removed)
+        assertEquals(listOf(added.key, "lemon"), songs(id).filterNot { it.dismissed }.map { it.key })
+        assertEquals("with what was found for it", "bluerev", songs(id).first().mediaId)
+
+        val twice = images.remove(id, added.key)!!
+        images.clear(id)
+        images.putBack(id, twice)
+        assertEquals(listOf(added.key), songs(id).filterNot { it.dismissed }.map { it.key })
+    }
+
+    @Test
+    fun should_haveOneRow_when_aSongPutThereIsReadByItselfLater() = runBlocking {
+        val again = object : InboxTextReader {
+            override suspend fun read(file: File) = InboxTextRead(OcrText(lemon + OcrLine("Blue Rev - Alvvays", 40, 200, 600, 240)))
+        }
+        val names = SongNameModel { NamesAnswer.Named(listOf(AiSongName("Lemon", "米津玄師", null)) + if ("Blue" in it) listOf(AiSongName("Blue Rev", "Alvvays", null)) else emptyList()) }
+        val id = keepRead(lemon)
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("bluerev", "Blue Rev", "Alvvays"), music("lemon", "Lemon", "米津玄師")))
+        val images = images(ImageNameReader(device = { names }, cloud = { null }), reader = again)
+        waitFor("checked") { state(id) == InboxImageRow.SONGS_CHECKED }
+        val added = images.add(id, ImageSong.added("Blue Rev"))
+        images.lookUp(id, added.key, "nav", justAdded = true)
+
+        images.reread(id)
+        waitFor("read again") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals("the listener's stays, the one read goes into it", listOf(added.key, "lemon"), songs(id).map { it.key })
+        assertEquals(listOf(1), songs(id).first().also.single().lines)
+        images.recheck(id)
+        delay(100)
+        waitFor("looked again") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(listOf(added.key, "lemon"), songs(id).map { it.key })
+        assertEquals(1, songs(id).first().also.size)
+    }
+
+    @Test
+    fun should_haveOneRow_when_thePictureNamesASongTwice() = runBlocking {
+        val names = SongNameModel { NamesAnswer.Named(listOf(AiSongName("また明日の駅 で", null, null), AiSongName("また明日の駅で", "水野ハル", null))) }
+        val lines = listOf(OcrLine("歌:「また明日の駅", 40, 100, 600, 140), OcrLine("で」を聴いた", 40, 150, 600, 190), OcrLine("また明日の駅で - 水野ハル", 40, 300, 600, 340))
+        nav.fakeLibrary.searchResults = SearchResults(tracks = listOf(music("eki", "また明日の駅で", "水野ハル")))
+        val id = keepRead(lines)
+        images(ImageNameReader(device = { names }, cloud = { null }))
+        waitFor("checked") { state(id) == InboxImageRow.SONGS_CHECKED }
+        val song = songs(id).single()
+        assertTrue(song.found)
+        assertEquals("both places are its own", setOf(0, 1, 2), (song.lines + song.also.flatMap { it.lines }).toSet())
+    }
+
+    @Test
+    fun should_makeOneRow_onlyOfWhatIsOneSong() {
+        val lemonHere = ImageMatch.of(music("lemon", "Lemon", "米津玄師"), ImageSong.FOUND)
+        fun read(title: String, artist: String?, vararg answers: Pair<String, ImageMatch>) =
+            ImageSong("$title|$artist", title, artist, ImageSong.NOT_FOUND, listOf(title.length)).withAnswers(answers.toMap())
+        val found = read("Lemon", "米津玄師", "nav" to lemonHere)
+        val likely = lemonHere.copy(state = ImageSong.REVIEW)
+        assertEquals("read without its artist", listOf(found.key), listOf(read("LEMON!", null, "nav" to likely), found).oneRowEach().map { it.key })
+        assertEquals("by someone else", 2, listOf(found, read("Lemon", "Ann Rivers", "nav" to likely)).oneRowEach().size)
+        assertEquals("another title", 2, listOf(found, read("Lemon Tree Harbour", null, "nav" to likely)).oneRowEach().size)
+        assertEquals("another version", 2, listOf(found, read("Lemon (Live)", "米津玄師", "nav" to lemonHere)).oneRowEach().size)
+        val two = read("Lemon ", null, "nav" to lemonHere, "b" to lemonHere.copy(mediaId = "x"))
+        assertEquals("two songs elsewhere", 2, listOf(found.withAnswer("b", lemonHere.copy(mediaId = "y")), two).oneRowEach().size)
+        assertEquals("nothing found is nothing in common", 2, listOf(read("A song", null), read("Another", null)).oneRowEach().size)
     }
 
     @Test

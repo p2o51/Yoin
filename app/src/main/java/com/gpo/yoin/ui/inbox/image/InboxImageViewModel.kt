@@ -304,6 +304,7 @@ internal class InboxImageViewModel(
         lines = song.lines,
         words = song.query,
         spans = song.spans.map { LineSpan(it.line, it.start, it.end) },
+        also = song.also,
     )
 
     /** The account chosen; else the one in use, unless it has none of the songs and another has. Not asked yet isn't none. */
@@ -423,9 +424,9 @@ internal class InboxImageViewModel(
 
     override fun remove(key: String) {
         scope.launch {
-            images.updateSong(entryId, key) { it.copy(dismissed = true) }
+            val song = images.remove(entryId, key) ?: return@launch
             val back = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
-                scope.launch { images.updateSong(entryId, key) { it.copy(dismissed = false) } }
+                scope.launch { images.putBack(entryId, song) }
             }
             notices.post(AppNotice(UiText.Res(R.string.inbox_image_removed), back))
         }
@@ -474,7 +475,7 @@ internal class InboxImageViewModel(
         val elsewhere = words.given && words.tiles.none { it.index in words.picked && it.line in lines }
         val picked = if (on) (if (elsewhere) emptySet() else words.picked) + indices else words.picked - indices
         if (picked == words.picked) return
-        asked(words.copy(given = false, picked = picked, query = linesOf(words.tiles, picked).joinToString(" ") { it.said }))
+        asked(words.copy(given = false, picked = picked, query = partsOf(words.tiles, picked).joinToString(" ") { it.said }))
     }
 
     /** Typed, pasted or cleared: the words on the picture are no longer what is meant. */
@@ -500,6 +501,22 @@ internal class InboxImageViewModel(
         }
     }
 
+    /** [linesOf], with one name where running text only breaks it ("…「また明日の駅" / "で」…" is one word). */
+    private fun partsOf(tiles: List<WordTile>, picked: Set<Int>): List<ChosenLine> {
+        val lines = OcrText.decode(row?.linesJson)
+        val text = row?.text.orEmpty()
+        val on = tiles.filter { it.index in picked }.groupBy({ it.line }, { it.index }).toSortedMap().values.toList()
+        val parts = ArrayList<ChosenLine>()
+        linesOf(tiles, picked).forEachIndexed { i, line ->
+            if (i > 0 && WordTiles.goesOn(lines, text, tiles, on[i - 1].toSet(), on[i].toSet())) {
+                parts[parts.lastIndex] = parts.last().let { ChosenLine(it.said + line.said, it.spans + line.spans) }
+            } else {
+                parts += line
+            }
+        }
+        return parts
+    }
+
     /** Words side by side are one place on the picture. */
     private fun runsOf(line: Int, own: List<WordTile>, at: Int): List<ImageSpan> {
         val runs = ArrayList<ImageSpan>()
@@ -517,7 +534,7 @@ internal class InboxImageViewModel(
 
     override fun drop() {
         val words = local.value.words?.takeIf { it.target == null && it.query.isNotBlank() } ?: return
-        val lines = linesOf(words.tiles, words.picked)
+        val lines = partsOf(words.tiles, words.picked)
         local.update { it.copy(words = words.copy(picked = emptySet(), query = "")) }
         put(ImageSong.added(words.query, lines.map { l -> l.said.split(' ').size }, lines.flatMap { it.spans }))
     }
@@ -528,7 +545,7 @@ internal class InboxImageViewModel(
         val profileId = sourceId
         scope.launch {
             val added = images.add(entryId, song)
-            if (added.isNew) profileId?.let { images.lookUp(entryId, added.key, it) } else nudge(added.key)
+            if (added.isNew) profileId?.let { images.lookUp(entryId, added.key, it, justAdded = true) } else nudge(added.key)
         }
     }
 

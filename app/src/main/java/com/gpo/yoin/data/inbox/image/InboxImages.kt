@@ -145,7 +145,7 @@ class InboxImages(
             val unread = Unread.Downloading.takeIf { read.partial }
             if (read.partial) fetchModels()
             if (read.text.isEmpty) return@withContext Look(text, null, if (read.partial) null else emptyList(), unread)
-            val names = names.read(read.text.dashesNormalized()) ?: return@withContext Look(text, null, null, unread)
+            val names = names.read(read.text) ?: return@withContext Look(text, null, null, unread)
             if (names.candidates.isEmpty()) return@withContext Look(text, names, emptyList(), unread)
             Look(text, names, withTimeoutOrNull(lookupTimeoutMs) { finder.find(names.candidates, read.text.text) }, unread)
         } catch (c: CancellationException) {
@@ -363,7 +363,7 @@ class InboxImages(
         val file = File(row.filePath)
         // The listener's own songs stay on the list, in the lines as they are read now.
         suspend fun keep(state: String, text: OcrText? = null) = writes.withLock {
-            val own = ImageSong.decode(repository.image(row.entryId)?.songsJson).map { if (it.added) it.readAgain(text?.lines.orEmpty()) else it }
+            val own = ImageSong.decode(repository.image(row.entryId)?.songsJson).map { if (it.added) it.readAgain(text?.lines.orEmpty()) else it.copy(also = emptyList()) }
             repository.setImageText(row.entryId, state, text?.text, text?.let { OcrText.encode(it.lines) }, own.takeIf { it.isNotEmpty() }?.let(ImageSong::encode))
         }
         if (!file.exists()) {
@@ -406,7 +406,7 @@ class InboxImages(
      * model again.
      */
     private suspend fun check(row: InboxImageRow) {
-        val text = OcrText(OcrText.decode(row.linesJson)).dashesNormalized()
+        val text = OcrText(OcrText.decode(row.linesJson))
         val candidates = ImageName.decode(row.namesJson) ?: run {
             val read = names.read(text) ?: return
             repository.setImageNames(row.entryId, read.by.code, ImageName.encode(read.candidates))
@@ -418,25 +418,34 @@ class InboxImages(
             val before = ImageSong.decode(repository.image(row.entryId)?.songsJson)
             if (songs == null) {
                 // Not reached: what was found before is no less true.
-                val names = candidates.map { name -> before.firstOrNull { it.names(name.key, name.title, name.artist) } ?: ImageSong.unlooked(name) }
+                val names = candidates.map { name ->
+                    before.firstOrNull { it.names(name.key, name.title, name.artist) || !it.added && it.alsoNamed(name.title, name.artist) } ?: ImageSong.unlooked(name)
+                }.distinctBy { it.key }
                 repository.setImageUnreached(row.entryId, ImageSong.encode(names.withHandMade(before)))
             } else {
-                repository.setImageSongs(row.entryId, ImageSong.encode(songs.withHandMade(before)))
+                repository.setImageSongs(row.entryId, ImageSong.encode(songs.oneRowEach().withHandMade(before)))
             }
         }
     }
 
-    /** Hand-made changes since (a song saved, torn off or picked) stand, and so does a song the listener put there. */
+    /**
+     * Hand-made changes since (a song saved, torn off or picked) stand, and so does a song the listener put there; one
+     * read now that is that very song is another place it stands at, not a second row.
+     */
     private fun List<ImageSong>.withHandMade(before: List<ImageSong>): List<ImageSong> {
         val made = before.filter { !it.byHand && (it.touched || it.dismissed) }
-        val merged = map { song ->
-            val own = made.firstOrNull { it.names(song.key, song.candidateTitle, song.candidateArtist) } ?: return@map song
-            // Its other accounts' answers are as new as the look-up.
-            own.withAnswers(song.answers.filterKeys { it !in own.answers }).copy(key = song.key, lines = song.lines)
+        val merged = map { read ->
+            val was = before.firstOrNull { !it.byHand && it.names(read.key, read.candidateTitle, read.candidateArtist) }
+            // Words of the picture that turned out to be this song are marked still.
+            val song = read.copy(also = (read.also + was?.also.orEmpty().filter { it.spans.isNotEmpty() }).distinct())
+            val own = was?.takeIf { it in made } ?: return@map song
+            // Its other accounts' answers are as new as the look-up; but not once the listener made it another song.
+            val told = song.answers.takeIf { own.isStill(song) }.orEmpty().filterKeys { it !in own.answers }
+            own.withAnswers(told).copy(key = song.key, lines = song.lines, also = song.also)
         }
         // One put right by hand whose name isn't read this time, too.
         val lost = made.filter { own -> own.touched && !own.dismissed && none { own.names(it.key, it.candidateTitle, it.candidateArtist) } }
-        return before.filter { it.added } + merged + lost + before.filter { it.byHand && !it.added }
+        return (before.filter { it.added } + merged + lost + before.filter { it.byHand && !it.added }).takenIn()
     }
 
     /** Whether this is the name [key] ([title] by [artist]) stands for, though another song may have its title now. */
@@ -487,6 +496,29 @@ class InboxImages(
         if (next != songs) repository.setImageSongsOnly(entryId, ImageSong.encode(next))
     }
 
+    /** 从图片中移除: the song [key] torn off, as it was before; null when it isn't there. */
+    suspend fun remove(entryId: String, key: String): ImageSong? {
+        var was: ImageSong? = null
+        updateSong(entryId, key) { song -> song.also { was = it }.copy(dismissed = true) }
+        return was
+    }
+
+    /**
+     * [remove] undone. The picture may have been read again since, or its reading cleared, and what was torn off isn't
+     * kept then: a song the listener had a hand in comes back all the same, in the lines as they are now.
+     */
+    suspend fun putBack(entryId: String, song: ImageSong) = writes.withLock {
+        val row = repository.image(entryId) ?: return@withLock
+        val songs = ImageSong.decode(row.songsJson)
+        val next = when {
+            songs.any { it.key == song.key } -> songs.map { if (it.key == song.key) it.copy(dismissed = false) else it }
+            song.added -> listOf(song.readAgain(OcrText.decode(row.linesJson))) + songs
+            song.byHand || song.touched -> songs + song.copy(also = emptyList())
+            else -> songs
+        }.takenIn()
+        if (next != songs) repository.setImageSongsOnly(entryId, ImageSong.encode(next))
+    }
+
     /** Changes the song [key] of [entryId]'s list; nothing when it isn't there (any more). */
     suspend fun updateSong(entryId: String, key: String, change: (ImageSong) -> ImageSong) =
         edit(entryId) { songs -> songs.map { if (it.key == key) change(it) else it } }
@@ -531,31 +563,45 @@ class InboxImages(
         return added
     }
 
-    /** What [profileId]'s account has for the song [key], asked now and kept. */
-    suspend fun lookUp(entryId: String, key: String, profileId: String) {
+    /**
+     * What [profileId]'s account has for the song [key], asked now and kept. [justAdded]: the listener put it on the list
+     * this moment, and if it turns out to be one that is there already, there is one row ([same]). At any other time no
+     * answer takes a row away: another account may know two songs of the list as one.
+     */
+    suspend fun lookUp(entryId: String, key: String, profileId: String, justAdded: Boolean = false) {
         val ask = LookUp(entryId, key, profileId)
         if (_looking.getAndUpdate { it + ask }.contains(ask)) return
         try {
             _unanswered.update { it - ask }
-            val answer = asking.withPermit {
+            var told = false
+            while (!told) {
                 val row = repository.image(entryId) ?: return
                 val song = ImageSong.decode(row.songsJson).firstOrNull { it.key == key } ?: return
-                finder.answerIn(profileId, song, row.text.orEmpty())
+                val answer = asking.withPermit { finder.answerIn(profileId, song, row.text.orEmpty()) }
+                if (answer == null) {
+                    _unanswered.update { it + ask }
+                    return
+                }
+                edit(entryId) { songs ->
+                    val now = songs.firstOrNull { it.key == key }
+                    // Put right meanwhile: that was the answer for the name it had. This account's own pick stands.
+                    told = now == null || now.answers[profileId]?.fixed == true || now.asked == song.asked
+                    if (told) songs.answered(ask, answer, justAdded) else songs
+                }
             }
-            if (answer == null) _unanswered.update { it + ask } else edit(entryId) { it.answered(ask, answer) }
         } finally {
             _looking.update { it - ask }
         }
     }
 
-    private fun List<ImageSong>.answered(ask: LookUp, answer: ImageMatch): List<ImageSong> {
+    private fun List<ImageSong>.answered(ask: LookUp, answer: ImageMatch, justAdded: Boolean): List<ImageSong> {
         val song = firstOrNull { it.key == ask.key } ?: return this
-        val twin = if (!song.added || song.touched || !answer.found) null else firstOrNull {
+        val twin = if (!justAdded || !song.added || song.answers.isNotEmpty() || !answer.found) null else firstOrNull {
             it.key != ask.key && !it.dismissed && it.answers[ask.profileId]?.let { a -> a.found && a.mediaId == answer.mediaId } == true
         }
         if (twin != null) {
             _same.tryEmit(ask.copy(key = twin.key))
-            return filterNot { it.key == ask.key }
+            return filterNot { it.key == ask.key }.map { if (it.key == twin.key) it.alsoAt(song) else it }
         }
         // The listener picked it meanwhile: that stands.
         return map { if (it.key == ask.key && it.answers[ask.profileId]?.fixed != true) it.withAnswer(ask.profileId, answer) else it }

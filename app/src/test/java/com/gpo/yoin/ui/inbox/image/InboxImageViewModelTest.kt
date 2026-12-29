@@ -145,7 +145,7 @@ class InboxImageViewModelTest {
     fun tearDown() = database.close()
 
     /** The picture's words: two songs and a line of talk. */
-    private val lines = listOf(
+    private var lines = listOf(
         OcrLine("Citron - 水野ハル", 40, 100, 600, 140),
         OcrLine("夜明けの自転車 ミナトノオト", 40, 200, 600, 240),
         OcrLine("Blue Rev, Half Lantern again", 40, 300, 600, 340),
@@ -332,6 +332,29 @@ class InboxImageViewModelTest {
 
     private fun onSpotify(vararg titles: Pair<String, String>) {
         spot.fakeLibrary.searchResults = SearchResults(tracks = titles.mapIndexed { i, (title, artist) -> testTrack(id = MediaId(MediaId.PROVIDER_SPOTIFY, "s$i"), title = title, artist = artist) })
+    }
+
+    @Test
+    fun should_takeATitleBrokenOverTwoLines_asOneWord() = runTest(UnconfinedTestDispatcher()) {
+        lines = listOf(OcrLine("昨日聴いた「また明日の駅", 40, 100, 1000, 140), OcrLine("で」がよかった", 40, 150, 400, 190), OcrLine("水野ハル", 40, 300, 300, 340))
+        val vm = page()
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.byLetter(true)
+        until { vm.state.value.words!!.letters }
+        val tiles = vm.state.value.words!!.tiles
+        val name = tiles.filter { it.line == 0 }.dropWhile { it.text != "ま" }.map { it.index } + tiles.first { it.line == 1 }.index
+        vm.pickWords(name.toSet(), on = true)
+        until { vm.state.value.words!!.picked.size == name.size }
+        assertEquals("また明日の駅で", vm.state.value.words!!.query)
+        vm.pickWords(tiles.filter { it.line == 2 }.map { it.index }.toSet(), on = true)
+        until { vm.state.value.words!!.picked.size > name.size }
+        assertEquals("the artist is a word of its own", "また明日の駅で 水野ハル", vm.state.value.words!!.query)
+        vm.drop()
+        until { vm.state.value.songs.isNotEmpty() }
+        val song = ImageSong.decode(repository.image(entryId)!!.songsJson).single()
+        assertEquals(listOf(1, 1), song.wordsPerLine)
+        assertEquals("marked where it stands", 3, song.spans.size)
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.gpo.yoin.data.inbox.image
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.transfer.TrackMatcher
 import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import kotlinx.serialization.Serializable
@@ -50,6 +51,10 @@ data class ImageMatch(
 /** Words of the picture a song was put together from: [start] until [end] in [line]. */
 @Serializable
 data class ImageSpan(val line: Int, val start: Int, val end: Int)
+
+/** Where the picture names a song: [title] by [artist] as read in [lines], or the words chosen there ([spans]). */
+@Serializable
+data class ImagePlace(val title: String, val artist: String? = null, val lines: List<Int> = emptyList(), val spans: List<ImageSpan> = emptyList())
 
 /** Every account's answer, by its id; an account that isn't here wasn't asked, or didn't answer. */
 val ImageSong.answers: Map<String, ImageMatch>
@@ -118,7 +123,7 @@ val ImageSong.touched: Boolean get() = answers.values.any { it.saved || it.fixed
 fun ImageSong.reads(words: String): Boolean {
     val asked = letters(words)
     if (asked.isEmpty()) return false
-    val names = listOf(this.words to null, candidateTitle to candidateArtist) + answers.values.map { it.title to it.artist }
+    val names = listOf(this.words to null, candidateTitle to candidateArtist) + also.map { it.title to it.artist } + answers.values.map { it.title to it.artist }
     return names.any { (title, artist) ->
         val t = letters(title.orEmpty())
         val a = letters(artist.orEmpty())
@@ -134,8 +139,78 @@ fun ImageSong.readAgain(lines: List<OcrLine>): ImageSong {
     val own = lines.indices.filter { i ->
         letters(lines[i].text).let { line -> line.length > 1 && names.any { name -> name.length > 1 && (line in name || name in line) } }
     }
-    return copy(lines = own, spans = emptyList())
+    return copy(lines = own, spans = emptyList(), also = emptyList())
 }
+
+/** What an account is asked for it: the words, or the song the listener said it is. */
+internal val ImageSong.asked: Any
+    get() = listOf(query) + answers.values.filter { it.fixed }.map { it.title to it.artist }.distinct()
+
+// ---- One song, one row: a picture may name it twice, and the listener put it there before it was read ----
+
+/** The picture names it where [other] is, too. */
+internal fun ImageSong.alsoAt(other: ImageSong): ImageSong {
+    val place = ImagePlace(other.candidateTitle, other.candidateArtist, other.lines, other.spans)
+    return copy(also = (also + place + other.also).distinct())
+}
+
+/** Whether [title] by [artist] is what it is called at another of its places. */
+internal fun ImageSong.alsoNamed(title: String, artist: String?): Boolean =
+    also.any { ImageNoise.fold(it.title) == ImageNoise.fold(title) && ImageNoise.fold(it.artist.orEmpty()) == ImageNoise.fold(artist.orEmpty()) }
+
+/** Whether [read], looked up by its name, is still the song the listener settled on. */
+internal fun ImageSong.isStill(read: ImageSong): Boolean {
+    val picked = answers.filterValues { it.fixed }
+    return picked.isEmpty() || picked.any { (id, it) -> read.answers[id]?.let { r -> r.mediaId == it.mediaId && r.provider == it.provider } == true }
+}
+
+/** The names read, with one row for a song named twice: a found one takes in the others that are it. */
+internal fun List<ImageSong>.oneRowEach(): List<ImageSong> {
+    val rows = ArrayList<ImageSong>()
+    // The found ones first, so a likely one finds its row wherever it stands; then the picture's order again.
+    sortedBy { !it.found }.forEach { song ->
+        val at = rows.indexOfFirst { it.found && it.isReadAs(song) }
+        if (at < 0) rows += song else rows[at] = rows[at].alsoAt(song)
+    }
+    return rows.sortedBy { row -> indexOfFirst { it.key == row.key } }
+}
+
+/** Whether [other], another name of the picture, is this found song. */
+private fun ImageSong.isReadAs(other: ImageSong): Boolean {
+    if (!oneSongAs(other)) return false
+    val by = candidateArtist
+    val otherBy = other.candidateArtist
+    // The same title by two artists, one of whom the account doesn't have: two songs.
+    if (by != null && otherBy != null && TrackMatcher.artistSimilarity(by, otherBy) < SAME_ARTIST) return false
+    if (candidateTitle.filter(Char::isDigit) != other.candidateTitle.filter(Char::isDigit)) return false
+    return other.found || TrackMatcher.titleSimilarity(candidateTitle, other.candidateTitle) >= SAME_TITLE
+}
+
+/** Both are one song in some account, and two in none. Another version of it (live, remastered) is another song. */
+private fun ImageSong.oneSongAs(other: ImageSong): Boolean {
+    val pairs = answers.mapNotNull { (id, it) -> other.answers[id]?.let { o -> it to o } }.filter { (a, b) -> a.found && b.mediaId != null }
+    if (pairs.none { (a, b) -> a.mediaId == b.mediaId } || pairs.any { (a, b) -> b.found && a.mediaId != b.mediaId }) return false
+    return TrackMatcher.versionTags(words ?: candidateTitle) == TrackMatcher.versionTags(other.words ?: other.candidateTitle)
+}
+
+/** What the listener put on the list takes in the same song read off the picture by itself; it is never the one to go. */
+internal fun List<ImageSong>.takenIn(): List<ImageSong> {
+    val own = filter { it.added }.toMutableList()
+    if (own.isEmpty()) return this
+    val rest = filterNot { it.added }.filter { read ->
+        if (read.byHand || read.touched || read.dismissed) return@filter true
+        val at = own.indexOfFirst {
+            it.alsoNamed(read.candidateTitle, read.candidateArtist) || !it.dismissed && (it.reads(read.query) || it.oneSongAs(read) && read.found)
+        }
+        if (at < 0) return@filter true
+        own[at] = own[at].alsoAt(read).let { mine -> mine.withAnswers(read.answers.filterKeys { it !in mine.answers && mine.isStill(read) }) }
+        false
+    }
+    return own + rest
+}
+
+private const val SAME_TITLE = .85
+private const val SAME_ARTIST = .6
 
 /** The provider's own id of the song, once there is one. */
 val ImageSong.id: MediaId? get() = provider?.let { p -> mediaId?.let { MediaId(p, it) } }
