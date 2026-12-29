@@ -24,8 +24,11 @@ extension View {
         background { OutsideShell { Color.clear.fullScreenCover(item: item, content: content) } }
     }
 
-    /// Round the shell, inside what the root puts in the environment.
-    func keepsShellEnvironment() -> some View { modifier(KeepsShellEnvironment()) }
+    /// Round the shell, inside what the root puts in the environment. Nothing on iOS 26, which keeps the look it had
+    /// (SoftTopEdge): a view round the shell's NavigationStack there reads as little as it can (YOI-224).
+    @ViewBuilder func keepsShellEnvironment() -> some View {
+        if SoftTopEdge.systemBlurs { modifier(KeepsShellEnvironment()) } else { self }
+    }
 }
 
 private extension EnvironmentValues {
@@ -40,6 +43,14 @@ private struct KeepsShellEnvironment: ViewModifier {
 
 private struct OutsideShell<Content: View>: View {
     @ViewBuilder var content: Content
+
+    var body: some View {
+        if SoftTopEdge.systemBlurs { WithShellEnvironment { content } } else { content }
+    }
+}
+
+private struct WithShellEnvironment<Content: View>: View {
+    @ViewBuilder var content: Content
     @Environment(\.self) private var here
 
     var body: some View {
@@ -48,8 +59,7 @@ private struct OutsideShell<Content: View>: View {
 
     /// A sheet opened from one of these sheets finds it too.
     private var values: EnvironmentValues {
-        // iOS 26 keeps the look it had (SoftTopEdge).
-        guard SoftTopEdge.systemBlurs, let outside = here.outsideShell else { return here }
+        guard let outside = here.outsideShell else { return here }
         var values = outside
         values.outsideShell = outside
         return values
