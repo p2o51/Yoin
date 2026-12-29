@@ -363,6 +363,16 @@ class InboxImageViewModelTest {
         assertEquals(2, vm.state.value.found.size)
     }
 
+    @Test
+    fun should_stayWithTheAccountInUse_when_itWasNotAskedYet_andHasThem() = runTest(UnconfinedTestDispatcher()) {
+        twoAccounts()
+        onSpotify("Citron" to "水野ハル")
+        active.value = "spot"
+        val vm = page(lemon)
+        until { vm.state.value.found.isNotEmpty() }
+        assertEquals("spot", vm.state.value.source)
+    }
+
     // ---- Keeping ----
 
     @Test
@@ -514,6 +524,16 @@ class InboxImageViewModelTest {
         assertFalse("the ears are wanted: the list waits", vm.state.value.playing)
         vm.showSongs()
         until { vm.state.value.playing }
+    }
+
+    @Test
+    fun should_openWithTheNameAsRead_when_thePictureSpellsItOtherwise() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(song("tide", "満ちる潮", "柊そら", 2))
+        vm.openWords("tide")
+        until { vm.state.value.words != null }
+        val words = vm.state.value.words!!
+        assertEquals("not the whole line it was read from", emptySet<Int>(), words.picked)
+        assertTrue("its name: ${words.query}", "満ちる潮" in words.query && "Blue" !in words.query)
     }
 
     @Test

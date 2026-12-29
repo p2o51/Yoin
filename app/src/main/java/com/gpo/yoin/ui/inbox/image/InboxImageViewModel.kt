@@ -236,7 +236,7 @@ internal class InboxImageViewModel(
     private fun shown(image: InboxImageRow, accounts: Accounts, asked: Asked, now: InboxNowPlaying?, l: Local): InboxImageScreenState {
         val kept = ImageSong.decode(image.songsJson).filterNot { it.dismissed }
         val reading = imageReadingOf(image)
-        val source = sourceOf(l.source, accounts, kept)
+        val source = sourceOf(l.source, accounts, kept, asked.unanswered)
         val here = kept.map { song -> source?.let(song::inAccount) ?: song }
         fun ask(key: String, profileId: String) = InboxImages.LookUp(entryId, key, profileId)
         val songs = here.map { song ->
@@ -306,12 +306,15 @@ internal class InboxImageViewModel(
         spans = song.spans.map { LineSpan(it.line, it.start, it.end) },
     )
 
-    /** The account chosen; else the one in use, unless it has none of the songs and another has. */
-    private fun sourceOf(chosen: String?, accounts: Accounts, kept: List<ImageSong>): String? {
+    /** The account chosen; else the one in use, unless it has none of the songs and another has. Not asked yet isn't none. */
+    private fun sourceOf(chosen: String?, accounts: Accounts, kept: List<ImageSong>, unanswered: Set<InboxImages.LookUp>): String? {
         val ids = accounts.all.map { it.id }
         (chosen ?: pinned)?.takeIf { it in ids }?.let { return it }
         val has = ids.associateWith { id -> kept.count { it.answers[id]?.found == true } }
         val active = accounts.active?.takeIf { it in ids }
+        val untold = active != null && has.getValue(active) == 0 &&
+            kept.any { it.answers[active] == null && InboxImages.LookUp(entryId, it.key, active) !in unanswered }
+        if (untold) return active
         val best = active?.takeIf { has.getValue(it) > 0 } ?: has.filterValues { it > 0 }.maxByOrNull { it.value }?.key
         if (best != null) pinned = best
         return best ?: active ?: ids.firstOrNull()
@@ -439,7 +442,7 @@ internal class InboxImageViewModel(
         val tiles = tiles(letters = false)
         val song = target?.let { key -> state.value.songs.firstOrNull { it.key == key } }
         if (target != null && song == null) return
-        val picked = song?.let { tilesIn(lines, tiles, spansOf(lines, it)) }.orEmpty()
+        val picked = song?.let { tilesIn(lines, tiles, ownSpans(lines, it)) }.orEmpty()
         val query = when {
             song == null -> ""
             picked.isNotEmpty() -> WordTiles.join(row?.text.orEmpty(), tiles, picked)

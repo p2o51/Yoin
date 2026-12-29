@@ -91,6 +91,13 @@ class InboxImageWordsTest {
     }
 
     @Test
+    fun should_markOnlyTheName_when_itGoesOnInTheNextLine() {
+        val broken = listOf(OcrLine("听到水野ハル的《また明日の駅", 0, 0, 900, 50), OcrLine("で》，前奏一出来", 0, 60, 900, 110))
+        val spans = nameSpans(broken, listOf(0, 1), "また明日の駅で", null)
+        assertEquals(listOf("また明日の駅", "で"), spans.map { broken[it.line].text.substring(it.start, it.end) })
+    }
+
+    @Test
     fun should_markTheWholeLine_when_theNameWasReadOtherwise() {
         assertEquals(listOf(LineSpan(3, 0, lines[3].text.length)), nameSpans(lines, listOf(3), "Meridian Song", null))
         assertTrue("nothing to go by", nameSpans(lines, emptyList(), "Nowhere", null).isEmpty())
