@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -650,6 +652,7 @@ fun NowPlayingOverlayHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .footStaysDown { playerTravel.host }
                 .onGloballyPositioned(playerTravel::update),
         ) {
             Box(
@@ -896,9 +899,30 @@ internal fun playerCornerRadiusPx(travelPx: Float, rampPx: Float, fullRadiusPx: 
 }
 
 /**
+ * The player's spring carries it a little past its place as it comes up. Its foot stays at the screen's all the same:
+ * the player stretches by as much, from its top, and no strip of the page behind is seen under it.
+ */
+internal fun Modifier.footStaysDown(host: () -> LayoutCoordinates?): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        // Read while placing, so it is this frame's: a frame late, the strip would be there again.
+        val top = if (isLookingAhead) null else coordinates?.let { player -> host()?.takeIf { it.isAttached }?.localPositionOf(player, Offset.Zero)?.y }
+        placeable.placeWithLayer(0, 0) {
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            scaleY = playerFootStretch(topPx = top ?: 0f, heightPx = placeable.height.toFloat())
+        }
+    }
+}
+
+/** The stretch that keeps the foot of a player [heightPx] tall at the screen's while its top is at [topPx]: 1 at or below its place. */
+internal fun playerFootStretch(topPx: Float, heightPx: Float): Float =
+    if (topPx >= 0f || heightPx <= 0f) 1f else (heightPx - topPx) / heightPx
+
+/**
  * How far the player sits from where it rests, as laid out (px, the larger
  * axis): the entrance / exit slide of [OverlayPlayerVisibility], measured
- * against the host it rests in. A snapshot read for layer blocks.
+ * against the host it rests in; past its place on the way up is no travel
+ * ([footStaysDown]). A snapshot read for layer blocks.
  */
 @Stable
 private class PlayerTravel {
@@ -915,7 +939,7 @@ private class PlayerTravel {
         val host = host?.takeIf { it.isAttached } ?: return
         if (!player.isAttached) return
         val at = host.localPositionOf(player, Offset.Zero)
-        px = max(abs(at.x), abs(at.y))
+        px = max(abs(at.x), at.y)
     }
 }
 

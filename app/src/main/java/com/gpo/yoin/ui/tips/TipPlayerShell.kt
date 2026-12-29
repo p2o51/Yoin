@@ -28,8 +28,11 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.component.YoinButtonGroup
 import com.gpo.yoin.ui.navigation.YoinSection
+import com.gpo.yoin.ui.navigation.back.BarTravel
 import com.gpo.yoin.ui.navigation.back.OverlayChromeVisibility
 import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
+import com.gpo.yoin.ui.navigation.back.barEnter
+import com.gpo.yoin.ui.navigation.back.barExit
 import com.gpo.yoin.ui.nowplaying.PlayerCornerRamp
 import com.gpo.yoin.ui.nowplaying.focusPullTravel
 import com.gpo.yoin.ui.nowplaying.playerCornerRadiusPx
@@ -68,8 +71,8 @@ internal fun BoxScope.DemoPlayerShell(
             DemoLibraryPage(gridState = gridState, onSearch = {}, withBar = false)
             OverlayChromeVisibility(
                 expanded = open,
-                enter = YoinMotion.fadeIn(YoinMotionRole.Standard) + YoinMotion.slideInVertically(YoinMotionRole.Standard) { it },
-                exit = YoinMotion.fadeOut(YoinMotionRole.Standard) + YoinMotion.slideOutVertically(YoinMotionRole.Standard) { it },
+                enter = barEnter(BarTravel()),
+                exit = barExit(BarTravel()),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 YoinButtonGroup(
