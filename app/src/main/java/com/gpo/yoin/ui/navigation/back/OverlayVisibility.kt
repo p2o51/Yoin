@@ -4,8 +4,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import com.gpo.yoin.ui.component.SeamBarFieldShown
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -60,6 +64,19 @@ internal fun barExit(travel: BarTravel): ExitTransition = YoinMotion.fadeOut(rol
 internal class BarTravel(val side: Int = 0, val length: (Int) -> Int = { it })
 
 /**
+ * Takes every touch away from what is on its way out while [leaving]. Still drawn, it lies over the page it leaves:
+ * a tap meant for the mini player coming back there would press the closing player's own button.
+ */
+internal fun Modifier.untouchableWhile(leaving: () -> Boolean): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (leaving()) event.changes.forEach { it.consume() }
+        }
+    }
+}
+
+/**
  * The NP entrance/exit, on every window (51, YOI-146 / YOI-151): rises from the bottom on the
  * Expressive spatial spring with a fade, and goes back down the same way. Nothing enters or
  * leaves by a side edge — Now Playing only ever opens full window. [alreadyOffscreen]: the Focus
@@ -83,6 +100,8 @@ fun OverlayPlayerVisibility(
             YoinMotion.slideOutVertically(role = YoinMotionRole.Standard) { it } +
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard)
         },
-        content = content,
-    )
+    ) {
+        val open = rememberUpdatedState(expanded)
+        Box(Modifier.untouchableWhile { !open.value }, propagateMinConstraints = true) { this@AnimatedVisibility.content() }
+    }
 }
