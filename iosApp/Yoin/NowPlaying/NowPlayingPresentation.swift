@@ -31,9 +31,13 @@ final class NowPlayingPresentation {
     /// drag-in-hand, and collapse until unmount) so the morph surface never swaps between a flat tint
     /// fill and Liquid Glass mid-gesture or at either endpoint (YOI-187).
     private(set) var glassReady = false
-    /// Nested button Liquid Glass + shadows are active: staggered ~36 ms after landing while
+    /// Nested button Liquid Glass + shadows are visibly faded in: staggered ~36 ms after landing while
     /// the card is stationary so the handover never pauses motion.
     private(set) var controlsGlassReady = false
+    /// Whether nested button Liquid Glass is structurally enabled (`.regular` vs `.identity`).
+    /// Stays `true` across the ~150 ms fade-out when `controlsGlassReady` drops on drag/close start
+    /// so the glass layer's opacity dissolves cleanly to 0 before disabling `.glassEffect` (YOI-187).
+    private(set) var controlsGlassMounted = false
     /// Discrete gate for Focus entry (F7): flips `true` once the opening morph has visually landed
     /// (`progress >= focusReadyProgress`, 0.98) so tapping the cover right at landing enters Focus
     /// immediately without waiting ~0.2 s for the spring tail or observing 120 Hz `progress`.
@@ -43,7 +47,9 @@ final class NowPlayingPresentation {
     nonisolated static let chromeOpenThreshold: CGFloat = 0.72
     nonisolated static let focusReadyProgress: CGFloat = 0.98
     nonisolated static let controlsGlassStaggerMs = 36
+    nonisolated static let controlsGlassCrossfadeMs = 150
     @ObservationIgnored private var controlsGlassTask: Task<Void, Never>?
+    @ObservationIgnored private var controlsGlassUnmountTask: Task<Void, Never>?
 
     /// Folding back into the pill on its own (not held). The bar's pill
     /// stays hidden until the spring settles, which is a while after the
@@ -222,7 +228,7 @@ final class NowPlayingPresentation {
                 if progress >= Self.focusReadyProgress && !closing { setFocusEntryReady(true) }
                 glassReady = true
                 if fromPanel || !spring.isRunning {
-                    controlsGlassReady = true
+                    enableControlsGlass()
                 }
             } else {
                 setFocusEntryReady(false)
@@ -239,14 +245,18 @@ final class NowPlayingPresentation {
         if open {
             if fromPanel {
                 chromeReady = true
-                controlsGlassReady = true
+                enableControlsGlass()
             } else if progress >= Self.chromeOpenThreshold {
                 chromeReady = true
             }
             setFocusEntryReady(progress >= Self.focusReadyProgress && !closing)
         } else {
             setFocusEntryReady(false)
-            controlsGlassReady = fromPanel
+            if fromPanel {
+                enableControlsGlass()
+            } else {
+                fadeOutControlsGlass()
+            }
             chromeReady = fromPanel
         }
         spring.run(from: progress, to: to, velocity: v, spring: springFor(open)) { [weak self] v in
@@ -259,7 +269,7 @@ final class NowPlayingPresentation {
                 glassReady = true
                 setFocusEntryReady(true)
                 if fromPanel || controlsGlassReady {
-                    controlsGlassReady = true
+                    enableControlsGlass()
                 } else {
                     scheduleControlsGlassReady()
                 }
@@ -267,7 +277,7 @@ final class NowPlayingPresentation {
                 inFlight = false
                 chromeReady = false
                 glassReady = false
-                controlsGlassReady = false
+                resetControlsGlassImmediately()
                 setFocusEntryReady(false)
                 setMounted(false)
                 progress = 0
@@ -305,7 +315,7 @@ final class NowPlayingPresentation {
         glassReady = true
         setFocusEntryReady(true)
         if fromPanel || controlsGlassReady {
-            controlsGlassReady = true
+            enableControlsGlass()
         } else {
             scheduleControlsGlassReady()
         }
@@ -315,12 +325,44 @@ final class NowPlayingPresentation {
         if focusEntryReady != ready { focusEntryReady = ready }
     }
 
+    private func enableControlsGlass() {
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
+        controlsGlassUnmountTask?.cancel()
+        controlsGlassUnmountTask = nil
+        controlsGlassMounted = true
+        controlsGlassReady = true
+    }
+
+    private func fadeOutControlsGlass() {
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
+        if !controlsGlassReady && !controlsGlassMounted { return }
+        controlsGlassReady = false
+        guard controlsGlassMounted else { return }
+        controlsGlassUnmountTask?.cancel()
+        controlsGlassUnmountTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.controlsGlassCrossfadeMs + 20))
+            guard let self, !Task.isCancelled, !controlsGlassReady else { return }
+            controlsGlassMounted = false
+        }
+    }
+
+    private func resetControlsGlassImmediately() {
+        controlsGlassTask?.cancel()
+        controlsGlassTask = nil
+        controlsGlassUnmountTask?.cancel()
+        controlsGlassUnmountTask = nil
+        controlsGlassReady = false
+        controlsGlassMounted = false
+    }
+
     private func scheduleControlsGlassReady() {
         controlsGlassTask?.cancel()
         controlsGlassTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(Self.controlsGlassStaggerMs))
             guard let self, !Task.isCancelled, mounted, !inFlight, target == 1 else { return }
-            controlsGlassReady = true
+            enableControlsGlass()
         }
     }
 
@@ -329,13 +371,12 @@ final class NowPlayingPresentation {
     /// it comes down again after a beat.
     func prewarm() {
         guard !mounted else { return }
-        controlsGlassTask?.cancel()
-        controlsGlassTask = nil
+        resetControlsGlassImmediately()
         progress = 0
         target = 0
         chromeReady = fromPanel
         glassReady = true
-        controlsGlassReady = fromPanel
+        if fromPanel { enableControlsGlass() }
         setFocusEntryReady(false)
         warming = true
         setMounted(true)
@@ -346,7 +387,7 @@ final class NowPlayingPresentation {
             warming = false
             chromeReady = false
             glassReady = false
-            controlsGlassReady = false
+            resetControlsGlassImmediately()
             setMounted(false)
         }
     }
@@ -357,13 +398,11 @@ final class NowPlayingPresentation {
         guard warming else { return }
         warmTask?.cancel()
         warmTask = nil
-        controlsGlassTask?.cancel()
-        controlsGlassTask = nil
         warming = false
         if !dragging && target == 0 {
             chromeReady = false
             glassReady = false
-            controlsGlassReady = false
+            resetControlsGlassImmediately()
             setMounted(false)
         }
     }
@@ -374,14 +413,12 @@ final class NowPlayingPresentation {
     /// Launched open (`-screen np`): no morph.
     func snapOpen() {
         spring.stop()
-        controlsGlassTask?.cancel()
-        controlsGlassTask = nil
         target = 1
         progress = 1
         inFlight = false
         chromeReady = true
         glassReady = true
-        controlsGlassReady = true
+        enableControlsGlass()
         setFocusEntryReady(true)
         setMounted(true)
     }
@@ -402,11 +439,10 @@ final class NowPlayingPresentation {
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
-            // Drop nested button Liquid Glass for the duration of an active drag (just as
-            // `show(false)` does) so resizing the outer Liquid Glass sheet never stacks 100+
-            // nested offscreen passes; outer `glassReady` stays continuously true so the card
-            // backdrop and cover never flash or change color in hand.
-            if !fromPanel, controlsGlassReady { controlsGlassReady = false }
+            // Fade out nested button Liquid Glass on drag start (same as `show(false)`) and disable
+            // `.glassEffect` once its opacity reaches 0 so resizing the outer Liquid Glass sheet never
+            // stacks 100+ nested offscreen passes while avoiding a 1-frame snap.
+            if !fromPanel { fadeOutControlsGlass() }
         }
         // The page's top edge follows the finger 1:1 (it moves with
         // `rise`, not `progress`); past either end a rubber band.
@@ -633,6 +669,9 @@ private struct NowPlayingMorphStage<Page: View>: View {
         let scale = max(0.01, rect.width / max(screen.width, 1))
         let liveGlass = np.mounted
 
+        let miniStyle = lab.style("miniPlayer")
+        let miniShadow = (fromPanel || lab.solidSurfaces) ? 0.0
+            : miniStyle.shadowOpacity * Double(1 - smooth(0, 0.25, q))
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 surface(shape: shape, rect: rect, screen: screen, q: q,
@@ -669,6 +708,9 @@ private struct NowPlayingMorphStage<Page: View>: View {
             }
             .frame(width: rect.width, height: rect.height, alignment: .topLeading)
             .clipShape(shape)
+            .shadow(color: miniShadow > 0.001 ? lab.shadowColor(scheme.background).opacity(miniShadow) : .clear,
+                    radius: miniShadow > 0.001 ? miniStyle.shadowRadius : 0,
+                    y: miniShadow > 0.001 ? miniStyle.shadowY : 0)
             .offset(x: rect.minX, y: rect.minY + np.pullOffset * (np.focusClosing ? q : 1))
 
             if np.closing {

@@ -2394,7 +2394,7 @@ struct NowPlayingView: View, Equatable {
                 let shown = NPChrome.lyricsVisibleKeys(maxWidth: maxWidth, iconSize: keySize, singSupported: showSing)
                 let fit = NPChrome.lyricsKeyFit(maxWidth: maxWidth, iconSize: keySize, keyCount: shown.count,
                                                 singSupported: showSing, singExpanded: showSing && model.sing.isActive)
-                GlassEffectContainer(spacing: 0) {
+                optionalGlassContainer(spacing: 0) {
                     HStack(spacing: fit.gap) {
                         if showSing {
                             SingLyricsCapsuleKey(
@@ -3553,7 +3553,11 @@ struct NowPlayingView: View, Equatable {
         // container spacing keeps them separate at rest (10 bridged Pause and
         // Prev into one blob) and lets neighbours blend as interactive glass
         // swells on press.
-        return GlassEffectContainer(spacing: lab.extra("containerSpacing")) {
+        // Inside phone `NowPlayingMorph` (`npMorph != nil && !fromPanel`), omit
+        // `GlassEffectContainer`: inside one, SwiftUI hoists background `.glassEffect`
+        // layers above non-glass labels and blocks child `.opacity` crossfades
+        // (same iOS 26/27 constraint as `SearchView.header`, YOI-187).
+        return optionalGlassContainer(spacing: lab.extra("containerSpacing")) {
         VStack(spacing: rowGap) {
             HStack(spacing: gap) {
                 // PLAY ⇄ PAUSE (Android PlaybackControls): one spring reshapes
@@ -4188,7 +4192,7 @@ struct NowPlayingView: View, Equatable {
 
     // 8. Bottom pills: Queue · Devices · Write.
     private var pills: some View {
-        GlassEffectContainer(spacing: 0) {
+        optionalGlassContainer(spacing: 0) {
             HStack(spacing: 2) {
                 // Songs, albums or playlists dragged here (from the shell beside the panel) join the queue.
                 pill("queue", String(localized: "Queue"), shape: AnyShape(Capsule()), dropsToQueue: demo == nil) {
@@ -4259,6 +4263,21 @@ struct NowPlayingView: View, Equatable {
             .labGlass("npPills", scheme: scheme, brand: brand, auto: scheme.primary, in: shape)
         }
         .buttonStyle(PressScale())
+    }
+
+    /// Wraps `content` in a `GlassEffectContainer` except inside phone `NowPlayingMorph`, where
+    /// `LabGlass` crossfades a dedicated background glass layer's `.opacity` (`0 ↔ 1`) and
+    /// `GlassEffectContainer` would hoist that glass above button labels / ignore child opacity.
+    @ViewBuilder
+    private func optionalGlassContainer<Content: View>(
+        spacing: CGFloat,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        if npMorph != nil && npMorph?.fromPanel != true {
+            content()
+        } else {
+            GlassEffectContainer(spacing: spacing) { content() }
+        }
     }
 
     // MARK: Notes

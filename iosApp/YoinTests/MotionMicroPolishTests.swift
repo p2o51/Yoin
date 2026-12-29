@@ -112,11 +112,48 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertTrue(padNP.chromeReady)
         XCTAssertTrue(padNP.glassReady)
         XCTAssertTrue(padNP.controlsGlassReady)
+        XCTAssertTrue(padNP.controlsGlassMounted)
         padNP.snapOpen()
         padNP.show(false)
         XCTAssertTrue(padNP.chromeReady)
         XCTAssertTrue(padNP.glassReady)
         XCTAssertTrue(padNP.controlsGlassReady)
+        XCTAssertTrue(padNP.controlsGlassMounted)
+    }
+
+    func test_nowPlayingPresentation_controlsGlassMountedStaysLiveDuringFadeOutThenUnmounts() async {
+        let np = NowPlayingPresentation()
+        np.pillFrame = CGRect(x: 90, y: 780, width: 220, height: 60)
+
+        np.prewarm()
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassMounted)
+
+        np.snapOpen()
+        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+
+        // Starting a drag fades out `controlsGlassReady` immediately while keeping
+        // `controlsGlassMounted` true across the 150 ms crossfade so `.glassEffect` dissolves
+        // to opacity 0 before switching to `.identity`.
+        np.dragChanged(40)
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+
+        try? await Task.sleep(for: .milliseconds(NowPlayingPresentation.controlsGlassCrossfadeMs + 80))
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassMounted)
+
+        // Re-opening cancels any pending fade-out unmount.
+        np.snapOpen()
+        XCTAssertTrue(np.controlsGlassMounted)
+        np.show(false)
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+        np.snapOpen()
+        try? await Task.sleep(for: .milliseconds(NowPlayingPresentation.controlsGlassCrossfadeMs + 80))
+        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
     }
 
     func test_nowPlayingView_shouldWaitForFocusInkOnlyWhenColdEligibleAndNotDriving() {
