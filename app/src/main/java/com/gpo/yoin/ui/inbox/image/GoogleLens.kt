@@ -36,13 +36,12 @@ object GoogleLens {
     }
 
     /**
-     * The intent that shows [file] to Lens: a copy in the shared cache folder (what the FileProvider hands out), sent
+     * The intent that shows [file], [entryId]'s picture, to Lens: a copy of it ([PictureOut.handOut]), sent
      * to [resolve]'s pick, else the share sheet titled [chooserTitle]. Null when the copy couldn't be made.
      */
-    fun intentFor(context: Context, file: File, mimeType: String?, chooserTitle: CharSequence): Intent? {
-        val type = PictureOut.typeOf(mimeType)
-        val uri = PictureOut.handOut(context, file, type, "lens") ?: return null
-        val send = PictureOut.sendIntent(uri, type)
+    suspend fun intentFor(context: Context, entryId: String, file: File, chooserTitle: CharSequence): Intent? {
+        val handed = PictureOut.handOut(context, entryId, file) ?: return null
+        val send = PictureOut.sendIntent(handed.uri, handed.type)
         val target = resolve(context.packageManager, send)
         return if (target != null) {
             send.setComponent(target)

@@ -67,6 +67,7 @@ import com.gpo.yoin.ui.settings.service.ServiceSetupContract
 import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
 import com.gpo.yoin.ui.settings.service.SetupService
 import java.io.File
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -145,6 +146,16 @@ open class InboxImageActivity : ComponentActivity() {
                         if ((clipboard?.primaryClipDescription?.timestamp ?: 0L) >= leftAt) viewModel.onClipboard(readClipboardText(context))
                     }
                     val scope = rememberCoroutineScope()
+                    // The picture on its way to another app: one tap, one copy.
+                    val handing = remember { arrayOfNulls<Job>(1) }
+                    fun handOver(intent: suspend (File) -> Intent?, onOpen: () -> Unit = {}) {
+                        val path = viewModel.state.value.filePath
+                        if (path == null || handing[0]?.isActive == true) return
+                        handing[0] = scope.launch {
+                            val out = intent(File(path))
+                            if (out != null && open(out)) onOpen() else container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_lens_failed)))
+                        }
+                    }
                     // The song whose menu is open.
                     var menuKey by rememberSaveable { mutableStateOf<String?>(null) }
                     val does = remember(viewModel, container) {
@@ -168,11 +179,7 @@ open class InboxImageActivity : ComponentActivity() {
                                     say(if (saved) R.string.inbox_image_picture_saved else R.string.inbox_image_picture_save_failed)
                                 }
                             },
-                            sharePicture = {
-                                val shown = viewModel.state.value
-                                val share = shown.filePath?.let { PictureOut.shareIntent(context, File(it), shown.mimeType) }
-                                if (share == null || !open(share)) say(R.string.inbox_image_lens_failed)
-                            },
+                            sharePicture = { handOver({ PictureOut.shareIntent(context, entryId, it) }) },
                         )
                     }
                     Box(Modifier.fillMaxSize()) {
@@ -181,13 +188,9 @@ open class InboxImageActivity : ComponentActivity() {
                             actions = viewModel,
                             onBack = onBack,
                             onLens = {
-                                val path = state.filePath ?: return@InboxImageScreen
-                                val lens = GoogleLens.intentFor(context, File(path), state.mimeType, getString(R.string.inbox_image_lens_chooser))
-                                if (lens != null && open(lens)) {
+                                handOver({ GoogleLens.intentFor(context, entryId, it, getString(R.string.inbox_image_lens_chooser)) }) {
                                     leftAt = System.currentTimeMillis()
                                     awaitingLens = true
-                                } else {
-                                    container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_lens_failed)))
                                 }
                             },
                             does = does,

@@ -78,6 +78,8 @@ class InboxImages(
     private val lookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
     /** Where the camera's photos wait to be saved ([PHOTO_DIR]); null: nowhere. */
     private val photos: File? = null,
+    /** Where the copies handed to other apps lie ([SHARED_DIR]); null: nowhere. */
+    private val shared: File? = null,
     /** How long after a failed round the worker tries again, one after another ([RETRY_DELAYS]). */
     private val retryDelays: List<Long> = RETRY_DELAYS,
 ) {
@@ -655,17 +657,20 @@ class InboxImages(
 
     /**
      * Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else
-     * in the folder that old no entry holds.
+     * in the folder that old no entry holds. And the copies other apps were handed ([shared]): a day after, or once their
+     * entry is gone and [SHARED_MS] have passed — one may still be on its way out.
      */
     suspend fun sweep(graceMs: Long = this.graceMs()) = withContext(Dispatchers.IO) {
         val now = clock()
         val keep = HashSet<String>()
         val drop = HashSet<String>()
+        val listed = HashSet<String>()
         repository.imagesWithEntries().forEach { (image, entry) ->
-            val listed = entry?.state == InboxEntryRow.STATE_INBOX
+            val here = entry?.state == InboxEntryRow.STATE_INBOX
+            if (here) listed += image.entryId
             val leftLately = entry != null && now - entry.updatedAt < graceMs
             val name = File(image.filePath).name
-            if (listed || leftLately) {
+            if (here || leftLately) {
                 keep += name
             } else {
                 repository.deleteImage(image.entryId)
@@ -676,6 +681,14 @@ class InboxImages(
             if (file.name in keep) return@forEach
             if (file.name in drop || now - file.lastModified() >= graceMs) file.delete()
         }
+        shared?.listFiles()?.forEach { entry ->
+            val keptFor = if (entry.name in listed) SHARED_LISTED_MS else SHARED_MS
+            entry.listFiles()?.forEach { if (now - it.lastModified() >= keptFor) it.deleteRecursively() }
+            // Gone only when empty.
+            entry.delete()
+        }
+        // As they were called before each had a folder of its own.
+        shared?.parentFile?.listFiles { file -> file.nameWithoutExtension == "lens" }?.forEach { if (now - it.lastModified() >= SHARED_MS) it.delete() }
     }
 
     /** Sweeps whenever an image entry leaves the list, once its Undo has had its time; and once now. */
@@ -689,6 +702,8 @@ class InboxImages(
             if (left) {
                 scope.launch {
                     delay(graceMs() + SWEEP_MARGIN_MS)
+                    sweep()
+                    delay(SHARED_MS)
                     sweep()
                 }
             }
@@ -776,6 +791,11 @@ class InboxImages(
 
         /** The camera's photos, in the cache, until each is saved or thrown away. */
         const val PHOTO_DIR = "inbox-camera"
+
+        /** The copies handed to other apps, in the cache: a folder an entry, in it one for each time. */
+        const val SHARED_DIR = "shared/pictures"
+        const val SHARED_MS: Long = 10 * 60_000L
+        private const val SHARED_LISTED_MS: Long = 24 * 60 * 60_000L
 
         /** A beat past the grace before a watched sweep, so the entry that left is surely past it. */
         private const val SWEEP_MARGIN_MS = 1_000L

@@ -254,6 +254,41 @@ class InboxImagesWorkTest {
         assertNull(repository.image(id))
     }
 
+    @Test
+    fun should_takeTheHandedCopiesAway_onceTheyAreOld_orTheirPictureIsGone() = runBlocking {
+        val now = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        val cache = tmp.newFolder()
+        val shared = File(cache, InboxImages.SHARED_DIR)
+        val images = InboxImages(
+            dir = tmp.newFolder(),
+            repository = repository,
+            reader = reader,
+            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
+            clock = now::get,
+            shared = shared,
+        )
+        val stays = keepRead(lemon)
+        val goes = keepRead(listOf(OcrLine("晴天 - 周杰伦", 40, 100, 600, 140)))
+        fun handed(entry: String) = File(shared, "$entry/one/Yoin.jpg").apply { parentFile!!.mkdirs(); writeText("copy") }
+        val kept = handed(stays)
+        val left = handed(goes)
+        val notOurs = File(cache, "shared/lyrics.png").apply { writeText("another share's") }
+
+        repository.archive(goes)
+        images.sweep()
+        assertTrue("may still be on its way out", left.exists())
+
+        now.addAndGet(InboxImages.SHARED_MS + 1_000)
+        images.sweep()
+        assertFalse(File(shared, goes).exists())
+        assertTrue("its picture is still in the Inbox", kept.exists())
+
+        now.addAndGet(24 * 60 * 60_000L)
+        images.sweep()
+        assertFalse(kept.exists())
+        assertTrue(notOurs.exists())
+    }
+
     // ---- A look-up no account answered (the Fold: 查找歌曲 forever, Nano asked again on every new picture) ----
 
     @Test
