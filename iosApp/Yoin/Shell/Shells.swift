@@ -122,10 +122,9 @@ struct PhoneShell: View {
         // (labRecede draws it too): black read as a flash at the corners.
         .background(Yoin.surface.ignoresSafeArea())
         .overlay(alignment: .top) {
-            // Home's top under the status bar (Library's and Search's headers
-            // carry their own). The system scroll-edge effect only runs under
-            // a real bar, and Home has none (its header scrolls), so this is
-            // the album page's top over the status bar (StatusEdgeBand).
+            // Home's top under the status bar where the system's soft edge doesn't
+            // blur it (SoftTopEdge; Library's and Search's headers carry their own):
+            // the band over the status bar (StatusEdgeBand).
             // Off the morph's own progress (a frame of the fold fades it in
             // step), not an insert on `npExpanded`, which landed in one frame
             // at the end of the close.
@@ -325,9 +324,10 @@ struct MemoriesBarRetreat: ViewModifier {
     }
 }
 
-/// Home's top under the status bar. The system scroll-edge effect only runs
-/// under a real bar, and Home has none (its header scrolls with the feed), so
-/// this is the album page's top there (TopEdgeBlur, 51 2026-11-14): its strong
+/// Home's top under the status bar where the system's soft edge can't do it
+/// (SoftTopEdge: iOS 26, Reduce Transparency, solid surfaces); elsewhere nothing,
+/// and the feed's own soft edge blurs it (51, 2026-12-29). The band is the
+/// album page's top there (TopEdgeBlur, 51 2026-11-14): its strong
 /// progressive blur in Home's top colour, solid over the status bar and easing
 /// out over [tail] below it. It comes in once the feed has scrolled up under the status
 /// bar (at rest it would frost the greeting) and steps aside for Library and
@@ -336,6 +336,7 @@ struct MemoriesBarRetreat: ViewModifier {
 struct StatusEdgeBand: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// How far below the status bar it falls off: long enough to read as soft (51, 2026-11-15: 22 was short
     /// and showed as an edge in dark).
@@ -343,11 +344,13 @@ struct StatusEdgeBand: View {
 
     var body: some View {
         let home = model.section == .home && !model.searchActive && model.homeScrolledUnder
-        StatusEdgeBlurBody(tint: CoverScheme(seed: model.accent, dark: colorScheme == .dark).surfaceContainer,
-                           home: home)
-            .equatable()
-            .modifier(StatusEdgeBandMorphFade())
-            .allowsHitTesting(false)
+        if SoftTopEdge.keepsBand(solid: GlassLab.solidSurfaces, reduceTransparency: reduceTransparency) {
+            StatusEdgeBlurBody(tint: CoverScheme(seed: model.accent, dark: colorScheme == .dark).surfaceContainer,
+                               home: home)
+                .equatable()
+                .modifier(StatusEdgeBandMorphFade())
+                .allowsHitTesting(false)
+        }
     }
 }
 

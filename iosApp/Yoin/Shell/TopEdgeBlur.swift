@@ -28,3 +28,59 @@ extension View {
         }
     }
 }
+
+/// The top on iOS where the system's soft scroll edge does the blur (51, 2026-12-29: the top should blur as the
+/// bottom does, up over the Dynamic Island, with the covers still faintly there; it replaces the album's strong
+/// blur of 11-14). The system blurs what scrolls under the status bar and a page's top safe-area bar; the app
+/// lays no material of its own over it.
+///
+/// The band before it stays where the system's edge can't stand in: Reduce Transparency, the solid surfaces, and
+/// iOS 26, whose soft edge only fades what is under it, unblurred (a cover stayed sharp behind the clock), and
+/// doesn't run at all on Home, which has no bar.
+enum SoftTopEdge {
+    static let systemBlurs: Bool = if #available(iOS 27, *) { true } else { false }
+
+    static func keepsBand(solid: Bool, reduceTransparency: Bool, systemBlurs: Bool = SoftTopEdge.systemBlurs) -> Bool {
+        solid || reduceTransparency || !systemBlurs
+    }
+}
+
+/// What the system's edge doesn't give a page's header: enough of the page's colour behind its title. The soft
+/// edge dims less the further down it reaches, so a bright paper under a dark page's pale title kept too much of
+/// its light. Colour only, no material: whole behind the title, clear at its foot, and at rest the page's own
+/// colour over itself.
+struct HeaderEdgeWash: View {
+    var tint: Color
+
+    /// The least that keeps the title and the line under it readable over a white cover in dark and a black one
+    /// in light; more, and the covers are gone again.
+    static let strength = 0.6
+    /// Where it starts to ease out (0-1 of its height): under the header's second line.
+    static let solid = 0.78
+
+    var body: some View {
+        Rectangle().fill(tint.opacity(Self.strength))
+            .mask { LinearGradient(stops: ProgressiveEdgeBlur.easedFalloff(from: Self.solid),
+                                   startPoint: .top, endPoint: .bottom) }
+            .allowsHitTesting(false)
+    }
+}
+
+/// The album page's header over what scrolls under it, by the same rule: the wash over the system's edge, or
+/// [band], the blur it had, where that stays.
+struct AlbumHeaderEdge: View {
+    var tint: Color
+    /// The band's own strength: strong over the pulled-up list, plain over the scrapbook.
+    var strong: Bool
+    /// A tip's demo phone has no system edge (it is drawn at the window's scale), so it keeps the band.
+    var demo = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if demo || SoftTopEdge.keepsBand(solid: GlassLab.solidSurfaces, reduceTransparency: reduceTransparency) {
+            ProgressiveEdgeBlur(tint: tint, strong: strong)
+        } else {
+            HeaderEdgeWash(tint: tint)
+        }
+    }
+}

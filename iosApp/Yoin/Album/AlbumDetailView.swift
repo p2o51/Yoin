@@ -314,7 +314,8 @@ struct AlbumDetailView: View {
                         stripFeather: currentStripFeather,
                         stripBlur: currentStripBlur,
                         allowSyncMock: demo != nil || LaunchConfig.screen != "home",
-                        isPlaylist: currentPlaylist != nil
+                        isPlaylist: currentPlaylist != nil,
+                        demo: demo != nil
                     )
                 }
                 .modifier(AlbumPage0OffsetModifier(motion: motion, width: w))
@@ -367,8 +368,9 @@ struct AlbumDetailView: View {
                         .frame(width: w)
                         // Clip the sides only: it scrolls under the status bar and header.
                         .mask { Rectangle().padding(.vertical, -2000) }
-                        // Its top edge: a progressive blur under the header, not a hard cut.
-                        ProgressiveEdgeBlur(tint: topTint)
+                        // Its top edge: the system's soft edge (its safeAreaBar), and the page's colour
+                        // behind the header.
+                        AlbumHeaderEdge(tint: topTint, strong: false)
                             .frame(width: w, height: geo.safeAreaInsets.top + headerContent + 4)
                             .offset(y: -geo.safeAreaInsets.top)
                     }
@@ -2041,6 +2043,7 @@ private struct AlbumTopBarEffectOverlay: View {
     var stripBlur: CGFloat
     var allowSyncMock: Bool
     var isPlaylist = false
+    var demo = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var s: CoverScheme { CoverScheme(album: album, dark: colorScheme == .dark) }
@@ -2063,7 +2066,7 @@ private struct AlbumTopBarEffectOverlay: View {
                 .offset(y: -top)
                 .opacity(AlbumDetailView.smooth(p, 0.3, 0.85))
         case 4:
-            ProgressiveEdgeBlur(tint: topTint, strong: true)
+            AlbumHeaderEdge(tint: topTint, strong: true, demo: demo)
                 .frame(width: w, height: top + listTop + 4)
                 .offset(y: -top)
                 .opacity(AlbumDetailView.smooth(p, 0.3, 0.85))

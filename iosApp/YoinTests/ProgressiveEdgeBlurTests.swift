@@ -20,4 +20,13 @@ final class ProgressiveEdgeBlurTests: XCTestCase {
         XCTAssertEqual(alpha[5], 0.5, accuracy: 1e-3, "half way down, half")
         XCTAssertEqual(alpha, alpha.sorted(by: >), "never brighter further down")
     }
+
+    /// The top blur is the system's soft edge (51, 2026-12-29); the app's own band stays only where glass is off or
+    /// the system's edge doesn't blur.
+    func test_should_keepTheBand_only_when_theSystemEdgeCantStandIn() {
+        XCTAssertFalse(SoftTopEdge.keepsBand(solid: false, reduceTransparency: false, systemBlurs: true))
+        XCTAssertTrue(SoftTopEdge.keepsBand(solid: true, reduceTransparency: false, systemBlurs: true))
+        XCTAssertTrue(SoftTopEdge.keepsBand(solid: false, reduceTransparency: true, systemBlurs: true))
+        XCTAssertTrue(SoftTopEdge.keepsBand(solid: false, reduceTransparency: false, systemBlurs: false))
+    }
 }
