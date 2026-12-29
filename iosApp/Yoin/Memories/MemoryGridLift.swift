@@ -165,7 +165,7 @@ struct MemoryGridLiftLayer: View {
     let grid: MemoryGrid
     let covers: [String: CoverPalette]
     let faint: Color
-    /// The page's colour: the album page's top blur (TopEdgeBlur) under the bar while the squares make it,
+    /// The page's colour: the top blur under the bar while the squares make it,
     /// taking over from the bar's own as that one gives way (51, 2026-11-16: the formed bar cut the page off
     /// with a hard edge; the album page's top is the one to match).
     var under: Color? = nil

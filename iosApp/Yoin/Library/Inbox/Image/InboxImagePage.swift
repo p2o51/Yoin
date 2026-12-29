@@ -69,7 +69,7 @@ struct InboxImagePage: View {
                 }
             }
         }
-        .safeAreaBar(edge: .top) { topRow(image, listed: listed) }
+        .pageTopBar(scheme.surface, lines: 14...42, band: .dense) { topRow(image, listed: listed) }
         .safeAreaInset(edge: .bottom) {
             // While picking words, the picker's own field and Yoin 搜索 stand in for the dock.
             if image != nil, listed, page.words == nil { dock }
@@ -85,7 +85,7 @@ struct InboxImagePage: View {
         }
         .animation(Yoin.spatial, value: PlaylistActions.shared.toast)
         .background(scheme.surface.ignoresSafeArea())
-        .sheet(item: $page.fix) { _ in InboxImageFixSheet(page: page, scheme: scheme) }
+        .pageSheet(item: $page.fix) { _ in InboxImageFixSheet(page: page, scheme: scheme) }
         .onChange(of: page.leave) { _, leave in if leave { dismiss() } }
         #if DEBUG
         .onDisappear { InboxImagesDemo.pageShown = false }
@@ -126,11 +126,6 @@ struct InboxImagePage: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(alignment: .top) {
-            ProgressiveEdgeBlur(tint: scheme.surface, dense: true)
-                .padding(.bottom, -10)
-                .ignoresSafeArea(edges: .top)
-        }
     }
 
     private func menu(_ image: InboxImage) -> some View {
@@ -607,21 +602,25 @@ struct InboxImageFixSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(InboxImageCopy.fixTitle).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
-                Spacer()
-            }
-            .padding(.top, 20)
-            InboxLightField(text: Binding(get: { page.fix?.search.query ?? "" }, set: { page.fix?.search.query = $0 }),
-                            placeholder: InboxImageCopy.searchHint, scheme: scheme, focused: $focused) { page.runFix() }
-            ScrollView {
-                if let search = page.fix?.search {
-                    InboxImageResults(search: search, page: page, scheme: scheme) { page.pickFix($0) }
-                }
+        ScrollView {
+            if let search = page.fix?.search {
+                InboxImageResults(search: search, page: page, scheme: scheme) { page.pickFix($0) }
+                    .padding(.horizontal, 16)
             }
         }
-        .padding(.horizontal, 16)
+        .sheetHead(page: scheme.surfaceContainerLow, titleInsets: (20, 64)) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(InboxImageCopy.fixTitle).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
+                    Spacer()
+                }
+                .padding(.top, 20)
+                InboxLightField(text: Binding(get: { page.fix?.search.query ?? "" }, set: { page.fix?.search.query = $0 }),
+                                placeholder: InboxImageCopy.searchHint, scheme: scheme, focused: $focused) { page.runFix() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())

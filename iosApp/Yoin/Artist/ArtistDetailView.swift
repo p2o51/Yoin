@@ -18,6 +18,7 @@ struct ArtistDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var kindFilter: ReleaseMarks.Filter = .all
     @State private var showAll = false
     @State private var scroll = ArtistScrollModel()
@@ -75,7 +76,6 @@ struct ArtistDetailView: View {
                                        tertiary: s.tertiary,
                                        coverPalette: isMock ? hero.palette : page.palette,
                                        coverSeed: hero.seed + 3)
-                            .padding(.top, headerHeight)
                         Spacer().frame(height: 32)
                         VStack(alignment: .leading, spacing: 0) {
                             mostPlayed.padding(.bottom, 32)
@@ -94,7 +94,6 @@ struct ArtistDetailView: View {
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                     scroll.y = y
                 }
-                // Content starts below the header and scrolls up under it, into the album page's top.
                 .scrollPosition($scrollPosition)
                 .task {
                     // `-screen artist-bottom`: the default anchor settled short of
@@ -105,16 +104,25 @@ struct ArtistDetailView: View {
                     try? await Task.sleep(for: .milliseconds(300))
                     if y > 0 { scrollPosition.scrollTo(y: y) } else { scrollPosition.scrollTo(edge: .bottom) }
                 }
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+                // The header (which stays while the page loads, outside the scroll view) as a bar, as on the album
+                // page: content scrolls up under it into the system's soft edge.
+                .scrollEdgeEffectHidden(demo != nil || SoftTopEdge.keepsBand(solid: GlassLab.solidSurfaces,
+                                                                            reduceTransparency: reduceTransparency),
+                                        for: .top)
+                .safeAreaBar(edge: .top, spacing: 0) { AlbumScrapbookView.edgeBar(height: headerHeight) }
                 .transition(.opacity)
                 }
                 header
-                    .background(alignment: .top) {
+                    .background {
                         // The album page's top, exactly (51, 2026-11-16: the denser, longer band of 11-15 read
-                        // as a slab over the ring; line it up with the album page): its strong progressive blur
-                        // in the page's top colour from the top of the screen to just past the header's foot,
-                        // coming in as content goes under it.
-                        ArtistTopBlur(scroll: scroll, tint: topTint, blurIn: Self.blurIn)
+                        // as a slab over the ring; line it up with the album page), coming in as content goes
+                        // under it.
+                        ArtistTopEdge(scroll: scroll,
+                                      page: PageEdgeColor(top: topTint, below: app.background,
+                                                          reach: (geo.size.height + geo.safeAreaInsets.top
+                                                                  + geo.safeAreaInsets.bottom) / 2),
+                                      lines: 4...(headerHeight - 6), demo: demo != nil, blurIn: Self.blurIn)
                     }
             }
         }
@@ -481,13 +489,15 @@ final class ArtistScrollModel {
     var y: CGFloat = 0
 }
 
-private struct ArtistTopBlur: View {
+private struct ArtistTopEdge: View {
     var scroll: ArtistScrollModel
-    var tint: Color
+    var page: PageEdgeColor
+    var lines: ClosedRange<CGFloat>
+    var demo: Bool
     var blurIn: CGFloat
 
     var body: some View {
-        TopEdgeBlur(tint: tint)
+        PageTopEdge(page: page, lines: lines, washOverhang: 48, demo: demo)
             .opacity(min(1, max(0, scroll.y / blurIn)))
     }
 }

@@ -52,9 +52,10 @@ struct AlbumScrapbookView: View {
 
     /// A top safe-area bar that only holds room for the album header (which
     /// floats above, outside the scroll view). Not `Color.clear`: an empty bar
-    /// draws no scroll edge effect.
+    /// draws no scroll edge effect. Under half a step of a screen's 255, or its
+    /// foot is a line across the page (at 0.01 it was, in dark).
     static func edgeBar(height: CGFloat) -> some View {
-        Rectangle().fill(.white.opacity(0.01)).frame(height: height).allowsHitTesting(false)
+        Rectangle().fill(.white.opacity(0.002)).frame(height: height).allowsHitTesting(false)
     }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -410,9 +411,9 @@ struct AlbumScrapbookView: View {
         }
         .scrollIndicators(.hidden)
         // The header's room as a bar: pieces fade under the status bar with
-        // the system's soft edge; the host lays a ProgressiveEdgeBlur over
-        // the header band, so nothing meets it in a hard cut.
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        // the system's soft edge; the host lays the page's
+        // colour behind the header's lines (PageTopEdge). Its foot is as soft under the shell's bar.
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .safeAreaBar(edge: .top) { Self.edgeBar(height: topInset) }
         .defaultScrollAnchor(LaunchConfig.screen == "album-scrapbook-bottom" ? .bottom : .top)
         .onChange(of: emblemKey, initial: true) { _, _ in
@@ -471,7 +472,7 @@ struct AlbumScrapbookView: View {
                 .reportsSheetRise()
                 .ySolidSheet(s.surfaceContainerLow)
         }
-        .sheet(isPresented: $aboutSheetOpen, onDismiss: { aboutNotice = nil }) {
+        .pageSheet(isPresented: $aboutSheetOpen, onDismiss: { aboutNotice = nil }) {
             AlbumAboutSheet(album: aboutAlbum, content: aboutContent, piece: aboutPiece(aboutContent),
                             credits: creditItems(aboutContent), scheme: s, notice: aboutNotice,
                             onRegenerate: regenerateAbout, onAsk: askAbout)

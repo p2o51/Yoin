@@ -185,6 +185,9 @@ struct AlbumDetailView: View {
     /// Playlists have no dots row: 4 + 52 + 6 (PlaylistTopHeader).
     private var headerContent: CGFloat { playlist == nil ? 4 + 52 + 25 + 6 : 4 + 52 + 6 }
 
+    /// The title row's two lines in it.
+    static let headerLines: ClosedRange<CGFloat> = 6...54
+
     /// The pulled-up list's room under the header, and its blur's: the album's for playlists too (their
     /// header has no dots row), so a song scrolling up is under the full blur before it reaches the title,
     /// and the blur falls off over empty room, not over the first song (51, 2026-11-14: every page's top
@@ -302,7 +305,7 @@ struct AlbumDetailView: View {
                         motion: motion,
                         album: currentAlbum,
                         topBar: currentTopBar,
-                        topTint: topTint,
+                        page: edgeColor(height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom),
                         w: w,
                         side: side,
                         top: geo.safeAreaInsets.top,
@@ -314,7 +317,8 @@ struct AlbumDetailView: View {
                         stripFeather: currentStripFeather,
                         stripBlur: currentStripBlur,
                         allowSyncMock: demo != nil || LaunchConfig.screen != "home",
-                        isPlaylist: currentPlaylist != nil
+                        isPlaylist: currentPlaylist != nil,
+                        demo: demo != nil
                     )
                 }
                 .modifier(AlbumPage0OffsetModifier(motion: motion, width: w))
@@ -367,10 +371,12 @@ struct AlbumDetailView: View {
                         .frame(width: w)
                         // Clip the sides only: it scrolls under the status bar and header.
                         .mask { Rectangle().padding(.vertical, -2000) }
-                        // Its top edge: a progressive blur under the header, not a hard cut.
-                        ProgressiveEdgeBlur(tint: topTint)
-                            .frame(width: w, height: geo.safeAreaInsets.top + headerContent + 4)
-                            .offset(y: -geo.safeAreaInsets.top)
+                        // Its top edge: the system's soft edge (its safeAreaBar), and the page's colour
+                        // behind the header.
+                        PageTopEdge(page: edgeColor(height: geo.size.height + geo.safeAreaInsets.top
+                                                    + geo.safeAreaInsets.bottom),
+                                    lines: Self.headerLines, band: .plain, top: geo.safeAreaInsets.top)
+                            .frame(width: w, height: headerContent)
                     }
                     .modifier(AlbumScrapbookOffsetModifier(motion: motion, width: w))
                     .zIndex(1)
@@ -666,6 +672,11 @@ struct AlbumDetailView: View {
                                 app.background, app.surfaceContainerLow],
                        startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
+    }
+
+    /// The [background] as an edge over it needs it: from its top colour to its middle one halfway down.
+    private func edgeColor(height: CGFloat) -> PageEdgeColor {
+        PageEdgeColor(top: topTint, below: app.background, reach: height / 2)
     }
 
     private func header(album: Album, playlist: PlaylistInfo?, white: Bool, w: CGFloat, stripBar: Bool, dark: Bool) -> some View {
@@ -1138,7 +1149,7 @@ struct AlbumDetailView: View {
         .contentMargins(.bottom, 112, for: .scrollContent)
         // The header's room as a bar, so the blur variant's soft scroll edge
         // runs under it (spectrum and glass cover it themselves).
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         // (Not on the demo phone: the system draws the edge at the window's scale, over the phone's rim.)
         .scrollEdgeEffectHidden((topBar != 2 && topBar != 4) || demo != nil, for: .top)
         .safeAreaBar(edge: .top) { AlbumScrapbookView.edgeBar(height: listTop + bandFade) }
@@ -2028,7 +2039,7 @@ private struct AlbumTopBarEffectOverlay: View {
     var motion: AlbumDetailMotionState
     var album: Album
     var topBar: Int
-    var topTint: Color
+    var page: PageEdgeColor
     var w: CGFloat
     var side: CGFloat
     var top: CGFloat
@@ -2041,6 +2052,7 @@ private struct AlbumTopBarEffectOverlay: View {
     var stripBlur: CGFloat
     var allowSyncMock: Bool
     var isPlaylist = false
+    var demo = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var s: CoverScheme { CoverScheme(album: album, dark: colorScheme == .dark) }
@@ -2058,14 +2070,13 @@ private struct AlbumTopBarEffectOverlay: View {
                 .offset(y: -top)
                 .allowsHitTesting(false)
         case 2:
-            ProgressiveEdgeBlur(tint: topTint)
+            ProgressiveEdgeBlur(tint: page.top)
                 .frame(width: w, height: top + listTop + 4)
                 .offset(y: -top)
                 .opacity(AlbumDetailView.smooth(p, 0.3, 0.85))
         case 4:
-            ProgressiveEdgeBlur(tint: topTint, strong: true)
-                .frame(width: w, height: top + listTop + 4)
-                .offset(y: -top)
+            PageTopEdge(page: page, lines: AlbumDetailView.headerLines, top: top, demo: demo)
+                .frame(width: w, height: listTop)
                 .opacity(AlbumDetailView.smooth(p, 0.3, 0.85))
             spectrum(p: p)
         default:

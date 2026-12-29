@@ -162,11 +162,11 @@ struct InboxPane: View {
             matcher.matchMissing()
             InboxImages.shared.retryUnreached()
         }
-        .fullScreenCover(item: $songsPage) { page in
+        .pageCover(item: $songsPage) { page in
             InboxPlaylistPage(entryId: page.entryId)
                 .navigationTransition(.zoom(sourceID: InboxZoom.source(page.entryId), in: zoom))
         }
-        .fullScreenCover(item: $imagePage) { page in
+        .pageCover(item: $imagePage) { page in
             InboxImagePage(entryId: page.entryId, onArchive: { archivedOnPage(page.entryId) })
                 .navigationTransition(.zoom(sourceID: InboxZoom.source(page.entryId), in: zoom))
         }

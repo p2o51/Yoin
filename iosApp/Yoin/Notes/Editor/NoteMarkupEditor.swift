@@ -34,8 +34,8 @@ struct NoteMarkupEditor: View {
                     prompt.font(.gsf(size)).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .sheet(isPresented: Binding(get: { model.pickerOpen }, set: { if !$0 { model.dismissPicker() } }),
-                   onDismiss: { model.pickerGone() }) {
+            .pageSheet(isPresented: Binding(get: { model.pickerOpen }, set: { if !$0 { model.dismissPicker() } }),
+                       onDismiss: { model.pickerGone() }) {
                 MentionPickerSheet(model: model, scheme: scheme)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
