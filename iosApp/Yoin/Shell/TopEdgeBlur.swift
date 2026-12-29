@@ -45,43 +45,84 @@ enum SoftTopEdge {
     }
 }
 
-/// What the system's edge doesn't give a page's header: enough of the page's colour behind its two lines. The soft
-/// edge dims less the further down it reaches, so over a white cover in dark (a black one in light) the title's
-/// lines lost their contrast. Colour only, no material, and at rest the page's own colour over itself. It grows as
-/// the system's dimming falls off, thin behind the clock and whole behind the lines, or the covers up there would
-/// be gone again; under the lines it eases to clear.
-struct HeaderEdgeWash: View {
-    var tint: Color
+/// The page's own colour at a height from the top of the screen: what an edge drawn over the page has to be made of,
+/// or its foot shows as a band of another colour (51, 2026-12-29: "there is still a bit of colour left").
+struct PageEdgeColor {
+    /// At the top of the screen.
+    var top: Color
+    /// What the page's background has become [reach] points down, evenly; nil on a page of one colour.
+    var below: Color? = nil
+    var reach: CGFloat = 0
 
-    /// How much, from the top of the screen to the header's foot. The most is what keeps the title about 3:1 over
-    /// a black cover in light and the small line at 4.5:1 over a white one in dark.
-    static let stops: [(location: Double, opacity: Double)] = [
-        (0, 0.1), (0.2, 0.18), (0.32, 0.42), (0.44, 0.66), (0.55, 0.7), (0.78, 0.64),
-        (0.87, 0.36), (0.94, 0.1), (1, 0),
-    ]
+    func at(_ y: CGFloat) -> Color {
+        guard let below, reach > 0 else { return top }
+        return top.mix(with: below, by: Double(min(max(y / reach, 0), 1)), in: .device)
+    }
+}
+
+/// What the system's edge doesn't give a page's header: enough of the page's colour behind its lines. The soft
+/// edge dims less the further down it reaches, so over a white cover in dark (a black one in light) the title's
+/// lines lost their contrast. Colour only, no material, and at every height the page's own, so over the page itself
+/// it is nothing. Thin behind the clock, or the covers up there would be gone again; whole behind the lines; from
+/// there one long ease to clear, gone well before the system's blur is (28 pt past a bar's foot, on iOS 27.2).
+struct HeaderEdgeWash: View {
+    var page: PageEdgeColor
+    /// The status bar's height.
+    var top: CGFloat
+    /// The header's lines, from the status bar's foot down.
+    var lines: ClosedRange<CGFloat>
+    /// Where it is gone, from the status bar's foot down: the header's foot and a little past it.
+    var foot: CGFloat
+
+    /// Behind the clock and behind the lines. The second keeps the title about 3:1 over a black cover in light and
+    /// the small line at 4.5:1 over a white one in dark.
+    static let clock = 0.1
+    static let title = 0.7
+
+    /// How much, [y] points from the top of the screen.
+    static func opacity(at y: CGFloat, top: CGFloat, lines: ClosedRange<CGFloat>, foot: CGFloat) -> Double {
+        func eased(_ from: CGFloat, _ to: CGFloat) -> Double {
+            let t = Double(min(max((y - from) / max(to - from, 1), 0), 1))
+            return 0.5 * (1 - cos(.pi * t))
+        }
+        return (clock + (title - clock) * eased(top * 0.3, top + lines.lowerBound))
+            * (1 - eased(top + lines.upperBound - 12, top + foot))
+    }
 
     var body: some View {
-        LinearGradient(stops: Self.stops.map { .init(color: tint.opacity($0.opacity), location: $0.location) },
-                       startPoint: .top, endPoint: .bottom)
+        let height = top + foot, steps = 32
+        LinearGradient(stops: (0...steps).map { i in
+            let y = height * CGFloat(i) / CGFloat(steps)
+            return .init(color: page.at(y).opacity(Self.opacity(at: y, top: top, lines: lines, foot: foot)),
+                         location: y / height)
+        }, startPoint: .top, endPoint: .bottom)
+            .frame(height: height)
             .allowsHitTesting(false)
     }
 }
 
-/// The album page's header over what scrolls under it, by the same rule: the wash over the system's edge, or
-/// [band], the blur it had, where that stays.
+/// The album page's header over what scrolls under it, by the same rule: the wash over the system's edge, or the
+/// blur it had, where that stays. Laid from the very top of the screen.
 struct AlbumHeaderEdge: View {
-    var tint: Color
+    var page: PageEdgeColor
+    /// The status bar's height, and the header's under it.
+    var top: CGFloat
+    var header: CGFloat
     /// The band's own strength: strong over the pulled-up list, plain over the scrapbook.
     var strong: Bool
     /// A tip's demo phone has no system edge (it is drawn at the window's scale), so it keeps the band.
     var demo = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    /// The title and the small line under it (AlbumDetailView.header).
+    static let lines: ClosedRange<CGFloat> = 6...54
+
     var body: some View {
         if demo || SoftTopEdge.keepsBand(solid: GlassLab.solidSurfaces, reduceTransparency: reduceTransparency) {
-            ProgressiveEdgeBlur(tint: tint, strong: strong)
+            ProgressiveEdgeBlur(tint: page.top, strong: strong)
+                .frame(height: top + header + TopEdgeBlur.overhang)
         } else {
-            HeaderEdgeWash(tint: tint)
+            HeaderEdgeWash(page: page, top: top, lines: Self.lines, foot: header + TopEdgeBlur.overhang)
         }
     }
 }
