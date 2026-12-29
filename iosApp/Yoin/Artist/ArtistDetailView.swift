@@ -497,7 +497,7 @@ private struct ArtistTopEdge: View {
     var blurIn: CGFloat
 
     var body: some View {
-        PageTopEdge(page: page, lines: lines, washOverhang: 20, demo: demo)
+        PageTopEdge(page: page, lines: lines, washOverhang: 48, demo: demo)
             .opacity(min(1, max(0, scroll.y / blurIn)))
     }
 }

@@ -8,16 +8,45 @@ extension View {
     /// demo phone, where the system would draw the edge at the window's scale, over the phone's rim.
     func pageTopBar(_ page: PageEdgeColor, lines: ClosedRange<CGFloat>? = nil, band: PageTopEdge.Band = .strong,
                     spacing: CGFloat? = nil, on: Bool = true, @ViewBuilder bar: () -> some View) -> some View {
-        let bar = bar()
-        return scrollEdgeEffectStyle(.soft, for: .top)
-            .safeAreaBar(edge: .top, spacing: spacing) {
-                bar.background { if on { PageTopEdge(page: page, lines: lines, band: band) } }
-            }
+        modifier(PageTopBar(page: page, lines: lines, band: band, spacing: spacing, on: on, bar: bar()))
     }
 
     func pageTopBar(_ color: Color, lines: ClosedRange<CGFloat>? = nil, band: PageTopEdge.Band = .strong,
                     spacing: CGFloat? = nil, on: Bool = true, @ViewBuilder bar: () -> some View) -> some View {
         pageTopBar(PageEdgeColor(top: color), lines: lines, band: band, spacing: spacing, on: on, bar: bar)
+    }
+}
+
+private struct PageTopBar<Bar: View>: ViewModifier {
+    var page: PageEdgeColor
+    var lines: ClosedRange<CGFloat>?
+    var band: PageTopEdge.Band
+    var spacing: CGFloat?
+    var on: Bool
+    var bar: Bar
+    /// How much of the wash is there: none at rest, whole once something is well under the bar. So it may run on
+    /// past the bar's foot, as far as the system's blur does, and end without a line across a cover.
+    @State private var scrolled: CGFloat = 0
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var keepsBand: Bool {
+        SoftTopEdge.keepsBand(solid: GlassLab.solidSurfaces, reduceTransparency: reduceTransparency)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                lines == nil ? 0 : min(max((g.contentOffset.y + g.contentInsets.top) / 24, 0), 1)
+            } action: { _, now in scrolled = now }
+            .safeAreaBar(edge: .top, spacing: spacing) {
+                bar.background {
+                    if on {
+                        PageTopEdge(page: page, lines: lines, band: band, washOverhang: PageTopEdge.blurOverhang)
+                            .opacity(keepsBand ? 1 : scrolled)
+                    }
+                }
+            }
     }
 }
 
@@ -80,8 +109,11 @@ struct PageTopEdge: View {
     var band: Band = .strong
     /// The status bar's height, where the caller knows it better than the layout here does.
     var top: CGFloat? = nil
-    /// How far past the bar's foot the wash runs out (it may run on where it is faded in by the scroll).
+    /// How far past the bar's foot the wash runs out: hardly, or it would lie over the page's first lines at rest.
+    /// Where the scroll fades it in it may run on, as far as the blur does or further.
     var washOverhang: CGFloat = 4
+    /// How far past a bar's foot the system's soft edge blurs (iOS 27.2).
+    static let blurOverhang: CGFloat = 28
     /// A tip's demo phone has no system edge, so it keeps the band.
     var demo = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -138,7 +170,7 @@ struct PageEdgeColor {
 /// edge dims less the further down it reaches, so over a white cover in dark (a black one in light) the title's
 /// lines lost their contrast. Colour only, no material, and at every height the page's own, so over the page itself
 /// it is nothing. Thin behind the clock, or the covers up there would be gone again; whole behind the lines; from
-/// there one long ease to clear, gone well before the system's blur is (28 pt past a bar's foot, on iOS 27.2).
+/// there one long ease to clear, gone no later than the system's blur is (PageTopEdge.blurOverhang).
 struct HeaderEdgeWash: View {
     var page: PageEdgeColor
     /// The status bar's height.
