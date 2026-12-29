@@ -33,27 +33,25 @@ struct ShareRepickContent: View {
     @State private var tapped = 0
 
     var body: some View {
-        // The next search's rows, its placeholder and what it says fade over each other.
-        ZStack(alignment: .topLeading) { results }
-            .animation(Yoin.effects, value: state.slot(service)?.result)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .sheetHead {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
-                        ShareServiceBadge(service: service, scheme: scheme, size: 28)
-                        Text("shareElsewhere.repickTitle \(ShareElsewhereCopy.serviceName(service))",
-                             comment: "Android share_elsewhere_repick_title")
-                            .yoinRole(Tokens.type.titleMedium, weight: .semibold)
-                            .foregroundStyle(scheme.onSurface)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 12)
-                    field.padding(.horizontal, 16)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                ShareServiceBadge(service: service, scheme: scheme, size: 28)
+                Text("shareElsewhere.repickTitle \(ShareElsewhereCopy.serviceName(service))",
+                     comment: "Android share_elsewhere_repick_title")
+                    .yoinRole(Tokens.type.titleMedium, weight: .semibold)
+                    .foregroundStyle(scheme.onSurface)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .sensoryFeedback(.selection, trigger: tapped)
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            .padding(.bottom, 12)
+            field.padding(.horizontal, 16)
+            // The next search's rows, its placeholder and what it says fade over each other.
+            ZStack(alignment: .topLeading) { results }
+                .animation(Yoin.effects, value: state.slot(service)?.result)
+            Spacer(minLength: 0)
+        }
+        .sensoryFeedback(.selection, trigger: tapped)
     }
 
     private var field: some View {

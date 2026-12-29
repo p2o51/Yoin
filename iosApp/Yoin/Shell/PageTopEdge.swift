@@ -24,14 +24,20 @@ extension View {
 extension View {
     /// A sheet's head (its title, its search field) over the list under it: the list scrolls up under the head into the
     /// system's soft edge, as on a page. Where that edge can't stand in (SoftTopEdge), and on a tip's demo phone, the
-    /// head stands above the list, which is cut at its foot.
-    func sheetHead(alignment: HorizontalAlignment = .leading, @ViewBuilder head: () -> some View) -> some View {
-        modifier(SheetHead(alignment: alignment, head: head()))
+    /// head stands above the list, which is cut at its foot. A head with a bare title gives the sheet's own colour,
+    /// where it has one, to be laid behind the title's lines (HeaderEdgeWash): [titleInsets] is how far they stand
+    /// from the head's top and from its foot. Opened from a page, the sheet has to be a `pageSheet`.
+    func sheetHead(alignment: HorizontalAlignment = .leading, page: Color? = nil,
+                   titleInsets: (top: CGFloat, bottom: CGFloat) = (0, 0),
+                   @ViewBuilder head: () -> some View) -> some View {
+        modifier(SheetHead(alignment: alignment, page: page, titleInsets: titleInsets, head: head()))
     }
 }
 
 private struct SheetHead<Head: View>: ViewModifier {
     var alignment: HorizontalAlignment
+    var page: Color?
+    var titleInsets: (top: CGFloat, bottom: CGFloat)
     var head: Head
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.demoTargets) private var demoTargets
@@ -46,7 +52,16 @@ private struct SheetHead<Head: View>: ViewModifier {
         } else {
             content
                 .scrollEdgeEffectStyle(.soft, for: .top)
-                .safeAreaBar(edge: .top, alignment: alignment, spacing: 0) { head }
+                .safeAreaBar(edge: .top, alignment: alignment, spacing: 0) {
+                    head.background {
+                        if let page {
+                            GeometryReader { geo in
+                                let last = max(titleInsets.top, geo.size.height - titleInsets.bottom)
+                                PageTopEdge(page: PageEdgeColor(top: page), lines: titleInsets.top...last)
+                            }
+                        }
+                    }
+                }
         }
     }
 }

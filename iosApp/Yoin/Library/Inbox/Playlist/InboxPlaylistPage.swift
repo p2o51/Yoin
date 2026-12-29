@@ -142,7 +142,7 @@ struct InboxPlaylistPage: View {
             }
             matcher.enqueue(entryId)
         }
-        .sheet(item: $replacing) { replace in
+        .pageSheet(item: $replacing) { replace in
             InboxPlaylistReplaceSheet(request: replace, scheme: scheme, palette: { hit in
                 palette(InboxPlaylistTrackMatch(position: 0, status: .picked, trackId: hit.track.id, title: hit.track.title, albumId: hit.albumId,
                                                 artworkUrl: hit.artwork, coverKey: hit.coverId), in: replace.profileId)

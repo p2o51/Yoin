@@ -85,7 +85,7 @@ struct InboxImagePage: View {
         }
         .animation(Yoin.spatial, value: PlaylistActions.shared.toast)
         .background(scheme.surface.ignoresSafeArea())
-        .sheet(item: $page.fix) { _ in InboxImageFixSheet(page: page, scheme: scheme) }
+        .pageSheet(item: $page.fix) { _ in InboxImageFixSheet(page: page, scheme: scheme) }
         .onChange(of: page.leave) { _, leave in if leave { dismiss() } }
         #if DEBUG
         .onDisappear { InboxImagesDemo.pageShown = false }
@@ -605,9 +605,10 @@ struct InboxImageFixSheet: View {
         ScrollView {
             if let search = page.fix?.search {
                 InboxImageResults(search: search, page: page, scheme: scheme) { page.pickFix($0) }
+                    .padding(.horizontal, 16)
             }
         }
-        .sheetHead {
+        .sheetHead(page: scheme.surfaceContainerLow, titleInsets: (20, 64)) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(InboxImageCopy.fixTitle).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
@@ -617,9 +618,9 @@ struct InboxImageFixSheet: View {
                 InboxLightField(text: Binding(get: { page.fix?.search.query ?? "" }, set: { page.fix?.search.query = $0 }),
                                 placeholder: InboxImageCopy.searchHint, scheme: scheme, focused: $focused) { page.runFix() }
             }
+            .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
-        .padding(.horizontal, 16)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())

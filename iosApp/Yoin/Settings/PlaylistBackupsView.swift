@@ -187,7 +187,7 @@ struct PlaylistBackupView: View {
         }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: Binding(get: { restore.sheetOpen }, set: { if !$0 { restore.sheetClosed() } })) {
+        .pageSheet(isPresented: Binding(get: { restore.sheetOpen }, set: { if !$0 { restore.sheetClosed() } })) {
             PlaylistRestoreSheet(model: restore, targets: BackupTexts.targets())
                 .ySolidSheet()
         }

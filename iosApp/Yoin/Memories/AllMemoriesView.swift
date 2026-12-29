@@ -829,7 +829,7 @@ private struct LedgerTopBarEdgeBlur: View {
     let page: Color
 
     var body: some View {
-        PageTopEdge(page: PageEdgeColor(top: page))
+        PageTopEdge(page: PageEdgeColor(top: page), lines: 10...46)
             .opacity(lifts ? 1 - min(max(lift.progress / MemoryGridLiftMath.formed, 0), 1) : 1)
     }
 }

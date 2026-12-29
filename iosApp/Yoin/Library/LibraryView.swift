@@ -316,7 +316,7 @@ struct LibraryView: View {
             inboxCapacity = false
             InboxAddModel.shared.open(taken.way)
         }
-        .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
+        .pageSheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
             // Screenshots (DEBUG): `-inboxSheetDemo pick|…` (InboxAddDemo.open), `-inboxCapacityDemo YES`.
             guard memory.inbox else { return }

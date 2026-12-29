@@ -76,7 +76,7 @@ struct AlbumAboutSheetBody: View {
         if scrolls {
             ScrollView { sheetContent }
                 .scrollDismissesKeyboard(.interactively)
-                .sheetHead { head }
+                .sheetHead(page: scheme.surfaceContainerLow, titleInsets: (28, 8)) { head.frame(maxWidth: .infinity, alignment: .leading) }
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 head

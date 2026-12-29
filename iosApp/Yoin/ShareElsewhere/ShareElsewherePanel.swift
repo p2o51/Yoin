@@ -67,11 +67,6 @@ struct ShareElsewherePanel: View {
     var initiallyEditing = false
 
     var body: some View {
-        ShareTilesLayout(state: state, scheme: scheme, actions: actions)
-            .sheetHead { head }
-    }
-
-    private var head: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("shareElsewhere.title", tableName: nil, comment: "Android share_elsewhere_title")
                 .yoinRole(Tokens.type.titleMedium, weight: .semibold)
@@ -83,6 +78,7 @@ struct ShareElsewherePanel: View {
             ShareSourceReference(subject: state.subject, query: state.query, scheme: scheme,
                                  onSearch: actions.onSearch, initiallyEditing: initiallyEditing)
                 .padding(.horizontal, 16)
+            ShareTilesLayout(state: state, scheme: scheme, actions: actions)
         }
     }
 }

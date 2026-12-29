@@ -50,7 +50,7 @@ struct InboxPlaylistReplaceSheet: View {
             }
         }
         .animation(Yoin.effects, value: search.shows)
-        .sheetHead {
+        .sheetHead(page: scheme.surfaceContainerLow, titleInsets: (28, 60)) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(InboxPlaylistCopy.searchTitle)
                     .yoinRole(Tokens.type.titleMedium)

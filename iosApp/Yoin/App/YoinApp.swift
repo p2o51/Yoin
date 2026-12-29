@@ -46,6 +46,7 @@ struct RootView: View {
                 PhoneShell()
             }
         }
+        .keepsShellEnvironment()
         // Covered by the landing: out of VoiceOver's reach until it hands off.
         .accessibilityHidden(model.landing != nil || model.friendsPrompt != nil)
         // Song sheet, Add to playlist, playlist dialogs, confirmations (Library/TrackMenuSheet.swift).

@@ -472,7 +472,7 @@ struct AlbumScrapbookView: View {
                 .reportsSheetRise()
                 .ySolidSheet(s.surfaceContainerLow)
         }
-        .sheet(isPresented: $aboutSheetOpen, onDismiss: { aboutNotice = nil }) {
+        .pageSheet(isPresented: $aboutSheetOpen, onDismiss: { aboutNotice = nil }) {
             AlbumAboutSheet(album: aboutAlbum, content: aboutContent, piece: aboutPiece(aboutContent),
                             credits: creditItems(aboutContent), scheme: s, notice: aboutNotice,
                             onRegenerate: regenerateAbout, onAsk: askAbout)
