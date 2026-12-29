@@ -189,11 +189,38 @@ private struct PhoneBarSearchHide: ViewModifier {
 }
 
 /// Isolates `.ignoresSafeArea(.keyboard)` switching for Search / root pages from `PhoneShell.body`.
+/// Keeps `.keyboard` ignored while Search is dismissing so pushing a detail page from Search
+/// never flips `NavigationStack`'s safe-area edges mid-push while Search's keyboard animates down
+/// (which intermittently stalls `NavigationStack` pushes on iOS 26.5, YOI-224).
 private struct PhoneShellKeyboardAvoidance: ViewModifier {
     @Environment(AppModel.self) private var model
+    @State private var searchKeyboardSettling = false
+    @State private var settleTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
-        content.ignoresSafeArea(model.searchActive || model.path.isEmpty ? .keyboard : [], edges: .bottom)
+        content
+            .ignoresSafeArea(
+                model.searchActive || searchKeyboardSettling || model.path.isEmpty ? .keyboard : [],
+                edges: .bottom
+            )
+            .onChange(of: model.searchActive, initial: true) { _, active in
+                settleTask?.cancel()
+                settleTask = nil
+                if active {
+                    searchKeyboardSettling = true
+                } else if searchKeyboardSettling {
+                    settleTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(Int(450 / LaunchConfig.animationSpeed)))
+                        guard !Task.isCancelled, !model.searchActive else { return }
+                        searchKeyboardSettling = false
+                        settleTask = nil
+                    }
+                }
+            }
+            .onDisappear {
+                settleTask?.cancel()
+                settleTask = nil
+            }
     }
 }
 
