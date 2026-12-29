@@ -572,50 +572,90 @@ private struct LabGlass<S: Shape>: ViewModifier {
         let st = lab.style(id)
         let tint = st.role.color(in: scheme, brand: brand, auto: auto)
         let opacity = st.tintOn ? lab.tintOpacity(id, dark: colorScheme == .dark) : 0
-        // Inside phone NowPlayingMorph during the fast open/close flight (or while hidden-resident),
-        // avoid nested Liquid Glass + 10–12 pt drop shadows that trigger 50–90 offscreen passes/frame;
-        // render a matching frosted-look tonal fill + subtle rim and restore full Liquid Glass on
-        // `controlsGlassReady` (staggered ~36 ms after the card lands so motion never pauses).
+        // Inside phone NowPlayingMorph during open/close/drag flight (or while hidden-resident),
+        // avoid nested Liquid Glass + 10–12 pt drop shadows that trigger 50–90 offscreen passes/frame.
+        // Keep `.yGlassEffect(...)` directly on `content` inside `GlassEffectContainer` so settled
+        // press-glow, neighbor merging, icon vibrancy, and drop shadow remain 100% identical to rest:
+        // `content.background` sits IN FRONT of `.yGlassEffect` and BEHIND button icons/text, so on
+        // settle we enable glass underneath and fade the stand-in cover out (150 ms) while fading
+        // glass tint and drop shadow in; on drag/close start we fade the stand-in cover back in first
+        // and drop `.yGlassEffect` to `.identity` once covered (`controlsGlassMounted`, YOI-187).
         // iPad panel ⇄ full (`fromPanel`) keeps full glass throughout.
-        let morphLight = npMorph != nil && npMorph?.fromPanel != true
-            && (npMorph?.mounted == false || npMorph?.controlsGlassReady == false)
+        let isPhoneMorph = npMorph != nil && npMorph?.fromPanel != true
+        let showGlass = !isPhoneMorph || (npMorph?.mounted == true && npMorph?.controlsGlassReady == true)
+        let glassMounted = !isPhoneMorph || (npMorph?.mounted == true && npMorph?.controlsGlassMounted == true)
+        let fadeSec = Double(NowPlayingPresentation.controlsGlassCrossfadeMs) / 1000.0
+        let morphCrossfade: Animation? = (isPhoneMorph && npMorph?.mounted == true)
+            ? .easeInOut(duration: fadeSec) : nil
         if lab.solidSurfaces {
             // Solid surfaces: Android's opaque tonal fill, no shadow. A
             // surface whose glass was untinted (or barely tinted) takes the
             // neutral container; an accent keeps its colour, fully opaque.
             content.background(shape.fill(lab.solidFill(id, tint: tint, opacity: opacity, scheme: scheme)))
         } else {
-        Group {
-            switch st.variant {
-            case .none:
-                content.background(shape.fill(tint.opacity(opacity)))
-            case .material:
-                content.background {
-                    ZStack {
-                        shape.fill(.regularMaterial)
-                        shape.fill(tint.opacity(opacity))
+            Group {
+                switch st.variant {
+                case .none:
+                    content.background(shape.fill(tint.opacity(opacity)))
+                case .material:
+                    content.background {
+                        ZStack {
+                            shape.fill(.regularMaterial)
+                            shape.fill(tint.opacity(opacity))
+                        }
+                    }
+                case .regular, .clear:
+                    let base: Glass = st.variant == .clear ? .clear : .regular
+                    // Keep the glass tint at full target opacity whenever `glassMounted` is true so
+                    // fading the stand-in cover in `content.background` crossfades directly between
+                    // the stand-in and the final tinted glass (ramping tint from 0 exposed untinted
+                    // dark/pale glass mid-fade on PAUSE).
+                    let tinted = st.tintOn ? base.tint(tint.opacity(opacity)) : base
+                    if isPhoneMorph {
+                        let dark = colorScheme == .dark
+                        let isNeutral = lab.neutralTint(id)
+                        // Pre-composite both accent and neutral stand-ins over `scheme.background`
+                        // so mounting/unmounting `.yGlassEffect` behind `content.background` is
+                        // masked until the 150 ms crossfade runs, calibrated to real iOS Liquid Glass
+                        // luminance in Dark and Light (YOI-187).
+                        let flightFill: Color = isNeutral
+                            ? scheme.background.mix(with: tint, by: dark ? 0.30 : 0.38).opacity(0.90)
+                            : scheme.background.mix(with: tint, by: min(1, max(opacity, dark ? 0.92 : 0.72)))
+                        let sheenOpacity: Double = isNeutral
+                            ? (dark ? 0.085 : 0.16)
+                            : (dark ? 0.08 : 0.02)
+                        let rimTop: Double = dark ? 0.28 : 0.70
+                        let rimBottom: Double = dark ? 0.10 : 0.20
+                        content
+                            .background {
+                                ZStack {
+                                    shape.fill(flightFill)
+                                    if sheenOpacity > 0 {
+                                        shape.fill(Color.white.opacity(sheenOpacity))
+                                    }
+                                    shape.stroke(
+                                        LinearGradient(
+                                            colors: [Color.white.opacity(rimTop), Color.white.opacity(rimBottom)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 0.75
+                                    )
+                                }
+                                .opacity(showGlass ? 0 : 1)
+                                .animation(morphCrossfade, value: showGlass)
+                            }
+                            .yGlassEffect(st.interactive ? tinted.interactive() : tinted,
+                                          in: shape, enabled: glassMounted)
+                    } else {
+                        content.yGlassEffect(st.interactive ? tinted.interactive() : tinted, in: shape)
                     }
                 }
-            case .regular, .clear:
-                let base: Glass = st.variant == .clear ? .clear : .regular
-                let tinted = st.tintOn ? base.tint(tint.opacity(opacity)) : base
-                let flightFill = lab.neutralTint(id)
-                    ? (colorScheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.45))
-                    : tint.opacity(max(opacity, 0.55))
-                content
-                    .background {
-                        ZStack {
-                            shape.fill(flightFill)
-                            shape.stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.75)
-                        }
-                        .opacity(morphLight ? 1 : 0)
-                    }
-                    .yGlassEffect(st.interactive ? tinted.interactive() : tinted, in: shape, enabled: !morphLight)
             }
-        }
-        .shadow(color: morphLight ? .clear : lab.shadowColor(tint).opacity(st.shadowOpacity),
-                radius: morphLight ? 0 : st.shadowRadius,
-                y: morphLight ? 0 : st.shadowY)
+            .shadow(color: glassMounted ? lab.shadowColor(tint).opacity(showGlass ? st.shadowOpacity : 0) : .clear,
+                    radius: glassMounted ? st.shadowRadius : 0,
+                    y: glassMounted ? st.shadowY : 0)
+            .animation(morphCrossfade, value: showGlass)
         }
     }
 }

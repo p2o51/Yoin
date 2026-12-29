@@ -112,11 +112,66 @@ final class MotionMicroPolishTests: XCTestCase {
         XCTAssertTrue(padNP.chromeReady)
         XCTAssertTrue(padNP.glassReady)
         XCTAssertTrue(padNP.controlsGlassReady)
+        XCTAssertTrue(padNP.controlsGlassMounted)
         padNP.snapOpen()
         padNP.show(false)
         XCTAssertTrue(padNP.chromeReady)
         XCTAssertTrue(padNP.glassReady)
         XCTAssertTrue(padNP.controlsGlassReady)
+        XCTAssertTrue(padNP.controlsGlassMounted)
+    }
+
+    func test_nowPlayingPresentation_controlsGlassMountedStaysLiveDuringFadeOutThenUnmounts() async {
+        let np = NowPlayingPresentation()
+        np.pillFrame = CGRect(x: 90, y: 780, width: 220, height: 60)
+
+        np.prewarm()
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassMounted)
+
+        np.snapOpen()
+        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+
+        // Starting a drag fades the stand-in cover back over the button glass while keeping
+        // `controlsGlassMounted` true across the 150 ms fade before switching to `.identity`.
+        np.dragChanged(40)
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+
+        try? await Task.sleep(for: .milliseconds(NowPlayingPresentation.controlsGlassCrossfadeMs + 80))
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertFalse(np.controlsGlassMounted)
+
+        // Re-opening cancels any pending fade-out unmount.
+        np.snapOpen()
+        XCTAssertTrue(np.controlsGlassMounted)
+        np.show(false)
+        XCTAssertFalse(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+        np.snapOpen()
+        try? await Task.sleep(for: .milliseconds(NowPlayingPresentation.controlsGlassCrossfadeMs + 80))
+        XCTAssertTrue(np.controlsGlassReady)
+        XCTAssertTrue(np.controlsGlassMounted)
+
+        // Two-step open settle: mounts `.yGlassEffect` behind the stand-in cover first,
+        // then flips `controlsGlassReady` after the warmup window so the stand-in fades out
+        // over already-materialized Liquid Glass.
+        let openNP = NowPlayingPresentation()
+        openNP.pillFrame = CGRect(x: 90, y: 780, width: 220, height: 60)
+        openNP.show(true)
+        openNP.stepSpringProgress(NowPlayingPresentation.focusReadyProgress, open: true)
+        openNP.finishOpenForFocus()
+        XCTAssertFalse(openNP.controlsGlassMounted)
+        XCTAssertFalse(openNP.controlsGlassReady)
+
+        try? await Task.sleep(for: .milliseconds(NowPlayingPresentation.controlsGlassStaggerMs + 25))
+        XCTAssertTrue(openNP.controlsGlassMounted)
+        XCTAssertFalse(openNP.controlsGlassReady)
+
+        try? await Task.sleep(for: .milliseconds(NowPlayingPresentation.controlsGlassMountWarmupMs + 40))
+        XCTAssertTrue(openNP.controlsGlassMounted)
+        XCTAssertTrue(openNP.controlsGlassReady)
     }
 
     func test_nowPlayingView_shouldWaitForFocusInkOnlyWhenColdEligibleAndNotDriving() {
