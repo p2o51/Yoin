@@ -48,7 +48,8 @@ private struct OutsideShell<Content: View>: View {
 
     /// A sheet opened from one of these sheets finds it too.
     private var values: EnvironmentValues {
-        guard let outside = here.outsideShell else { return here }
+        // iOS 26 keeps the look it had (SoftTopEdge).
+        guard SoftTopEdge.systemBlurs, let outside = here.outsideShell else { return here }
         var values = outside
         values.outsideShell = outside
         return values
