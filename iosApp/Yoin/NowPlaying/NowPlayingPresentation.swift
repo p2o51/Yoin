@@ -31,8 +31,9 @@ final class NowPlayingPresentation {
     /// drag-in-hand, and collapse until unmount) so the morph surface never swaps between a flat tint
     /// fill and Liquid Glass mid-gesture or at either endpoint (YOI-187).
     private(set) var glassReady = false
-    /// Nested button Liquid Glass + shadows are visibly faded in: staggered ~36 ms after landing while
-    /// the card is stationary so the handover never pauses motion.
+    /// Nested button Liquid Glass + shadows are visibly faded in: starts after `controlsGlassStaggerMs`
+    /// (36 ms) + `controlsGlassMountWarmupMs` (85 ms) once `.yGlassEffect` has materialized behind the
+    /// stand-in cover while the card is stationary so the handover never pauses motion or dips mid-fade.
     private(set) var controlsGlassReady = false
     /// Whether nested button Liquid Glass is structurally enabled (`.regular` vs `.identity`).
     /// Stays `true` while the flight stand-in fades back in front of the glass on drag/close start,
