@@ -139,7 +139,8 @@ internal class InboxImageViewModel(
     private val player: ImagePlayer,
     /** Puts an account in use, as playing from it does; false: it didn't come up. */
     private val useAccount: suspend (profileId: String) -> Boolean = { false },
-    private val archiveEntry: suspend () -> Boolean,
+    /** Archives the entry; what brings it back, null when it wasn't listed. */
+    private val archiveEntry: suspend () -> (suspend () -> Unit)?,
     private val notices: AppNotices,
     /** The account in use needs signing in again (Home's Reconnect). */
     needsReconnect: StateFlow<Boolean> = MutableStateFlow(false),
@@ -168,7 +169,7 @@ internal class InboxImageViewModel(
         addSong = container.inboxCoordinator::addSong,
         player = AppImagePlayer(container, entryId),
         useAccount = { InboxPlayback.use(container, it) != null },
-        archiveEntry = { container.inboxCoordinator.archive(entryId) != null },
+        archiveEntry = { container.inboxCoordinator.archive(entryId)?.let { gone -> { container.inboxCoordinator.undoArchive(gone) } } },
         notices = container.appNotices,
         needsReconnect = container.profileManager.activeNeedsReconnect,
         retryAccount = container.profileManager::retryActiveSource,
@@ -825,10 +826,15 @@ internal class InboxImageViewModel(
             return
         }
         viewModelScope.launch {
-            if (archiveEntry()) {
-                say(UiText.Res(R.string.inbox_archived))
-                _leave.tryEmit(Unit)
+            val bringBack = archiveEntry() ?: return@launch
+            val undo = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
+                scope.launch {
+                    // The notice may have waited for a window longer than the picture is kept.
+                    if (repository.image(entryId) != null) bringBack() else say(UiText.Res(R.string.inbox_image_gone))
+                }
             }
+            notices.post(AppNotice(UiText.Res(R.string.inbox_archived), undo))
+            _leave.tryEmit(Unit)
         }
     }
 

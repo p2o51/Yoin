@@ -85,6 +85,8 @@ class InboxRepository(
 
     /** The archive undone: the entry back where it was in the list (the cap applied again). */
     suspend fun undoArchive(result: InboxArchiveResult) = database.withTransaction {
+        // Listed again meanwhile (shared in once more, taken out of 已归档): as it is now.
+        if (dao.byId(result.entryId)?.state == InboxEntryRow.STATE_INBOX) return@withTransaction
         dao.upsert(result.previous)
         evictOverflow(clock())
     }

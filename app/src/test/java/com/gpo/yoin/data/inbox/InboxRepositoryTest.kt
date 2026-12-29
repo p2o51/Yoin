@@ -287,6 +287,17 @@ class InboxRepositoryTest {
     }
 
     @Test
+    fun should_leaveItAsItIs_when_theArchiveIsUndoneAfterItCameBackByItself() = runTest {
+        unlimited = true
+        addAt(song(1), 10)
+        val result = repository.archive("id-1")!!
+        now = 20
+        repository.unarchive("id-1")
+        repository.undoArchive(result)
+        assertEquals(20L, database.inboxDao().byId("id-1")?.listedAt)
+    }
+
+    @Test
     fun should_undoAnArchive_onTheUnlimitedInbox_too() = runTest {
         unlimited = true
         addAt(song(1), 10)

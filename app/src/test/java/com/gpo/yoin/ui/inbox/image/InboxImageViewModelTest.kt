@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -241,7 +242,7 @@ class InboxImageViewModelTest {
             },
             archiveEntry = {
                 archivedHere++
-                true
+                repository.archive(entryId)?.let { gone -> { repository.undoArchive(gone) } }
             },
             notices = posted,
             needsReconnect = reconnect,
@@ -812,8 +813,25 @@ class InboxImageViewModelTest {
         backgroundScope.launch(mainDispatcherRule.dispatcher, CoroutineStart.UNDISPATCHED) { vm.leave.collect { left++ } }
 
         vm.archive()
-        until { left > 0 }
-
+        until { left > 0 && notices.isNotEmpty() }
         assertEquals(1, archivedHere)
+        assertFalse(entryId in repository.images.first())
+
+        // The page is gone, the way back is not.
+        notices.last().action!!.onClick()
+        repository.images.first { entryId in it }
+    }
+
+    @Test
+    fun should_notBringBackAnEntryWithoutItsPicture_when_theUndoComesLate() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page()
+        vm.archive()
+        until { notices.isNotEmpty() }
+        repository.deleteImage(entryId)
+
+        notices.last().action!!.onClick()
+        until { notices.size == 2 }
+        assertEquals(UiText.Res(R.string.inbox_image_gone), notices.last().message)
+        assertFalse(entryId in repository.images.first())
     }
 }
