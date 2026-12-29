@@ -122,16 +122,18 @@ object RuleSongExtractor : SongCandidateExtractor {
     override fun extract(text: OcrText): List<SongCandidate> {
         // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first, and a chart's places are no names.
         val read = text.dashesNormalized().lines
-        val lines = OcrRanks.dropped(read)
+        val chart = OcrRanks.chart(read)
+        val lines = chart.lines
         val found = ArrayList<SongCandidate>()
         found += labeled(lines)
+        found += ranked(chart)
         // "Also try “Winter” by Iris Kade.": the quotes say which words are the title and "by" says who sang it, so
         // it goes before the looser rules (which would take "try" for the artist).
         val byLines = lines.mapIndexedNotNull { i, line -> by(line.text, i) }
         found += byLines.filter { it.second }.map { it.first }
         lines.forEachIndexed { i, line -> found += possessive(line.text, i) }
         // The chart's first row isn't who sings its heading.
-        found += layout(lines, rows = lines.indices.filterTo(HashSet()) { lines[it] !== read[it] })
+        found += layout(lines, rows = chart.rows.keys)
         lines.forEachIndexed { i, line -> found += bracketed(line.text, i) }
         lines.forEachIndexed { i, line -> dash(line.text, i)?.let(found::add) }
         found += byLines.filterNot { it.second }.map { it.first }
@@ -192,7 +194,12 @@ object RuleSongExtractor : SongCandidateExtractor {
         val latin = Regex("""[A-Za-z0-9][A-Za-z0-9 .&'$!_-]*$""").find(trimmed)?.value?.trim()
         if (latin != null && latin.any(Char::isLetter) && latin.length >= 2) return latin
         val katakana = Regex("""[゠-ヿ]+$""").find(trimmed)?.value
-        if (katakana != null && katakana.length >= 2) return katakana
+        if (katakana != null && katakana.length >= 2) {
+            // "水野ハル", "宇多田ヒカル": the Chinese characters before it are the name's too, from the last lead-in word on.
+            val han = Regex("""[\u4E00-\u9FFF々]+$""").find(trimmed.dropLast(katakana.length))?.value.orEmpty()
+            val said = LEAD_INS.filter { it in han }.maxOfOrNull { han.lastIndexOf(it) + it.length }
+            return if (withParticle && said != null && han.length - said in 1..MAX_HAN_NAME) han.substring(said) + katakana else katakana
+        }
         if (!withParticle) return null
         // Korean spaces its words: the last one, Hangul, before 의 ("출근길에 아이유의 ‘…’" → "아이유").
         val hangul = Regex("""[가-힣]+$""").find(trimmed)?.value
@@ -208,7 +215,18 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     private const val MAX_HAN_ARTIST = 8
 
+    /** A name's Chinese characters before its katakana ("宇多田ヒカル"). */
+    private const val MAX_HAN_NAME = 4
+
     // ── The layout: a big title, a smaller artist just below ───────────────────────────────────────
+
+    /** A chart's rows with the artist under the title; one that has both on a line is read as any such line is. */
+    private fun ranked(chart: OcrRanks.Chart): List<SongCandidate> = chart.rows.mapNotNull { (at, below) ->
+        val title = chart.lines[at].text.trim()
+        if (title.isEmpty() || ImageNoise.isNoise(title) || dash(title, at) != null || by(title, at) != null) return@mapNotNull null
+        val artist = below?.let { chart.lines[it].text.trim(' ', '|', '｜') }?.takeIf { it.isNotEmpty() }
+        SongCandidate(title, artist, CandidateRule.Layout, listOfNotNull(at, below))
+    }
 
     private fun layout(lines: List<OcrLine>, rows: Set<Int>): List<SongCandidate> {
         val usable = lines.withIndex().filter { (_, l) -> !ImageNoise.isNoise(l.text) && l.text.length <= MAX_TITLE }
@@ -216,7 +234,8 @@ object RuleSongExtractor : SongCandidateExtractor {
         val heights = lines.map { it.height }.sorted()
         val median = heights[heights.size / 2]
         return usable
-            .filter { (_, l) -> l.height >= median * BIG_LINE }
+            // One with a title's brackets in it is a sentence that names one.
+            .filter { (_, l) -> l.height >= median * BIG_LINE && l.text.none { it in TITLE_MARKS } }
             .sortedByDescending { it.value.height }
             .take(2)
             .map { (i, big) ->
@@ -229,6 +248,8 @@ object RuleSongExtractor : SongCandidateExtractor {
                 SongCandidate(big.text, below?.value?.text, CandidateRule.Layout, listOfNotNull(i, below?.index))
             }
     }
+
+    private const val TITLE_MARKS = "《》「」『』〈〉"
 
     private val OcrLine.centerX: Float get() = (left + right) / 2f
 
@@ -254,8 +275,11 @@ object RuleSongExtractor : SongCandidateExtractor {
     private fun bracketedAcross(lines: List<OcrLine>): List<SongCandidate> = (0 until lines.size - 1).mapNotNull { i ->
         val a = lines[i].text
         val b = lines[i + 1].text
-        val open = a.indexOfLast { it in OPEN }
-        if (open < 0 || a.indexOfFirst { it in CLOSE } > open) return@mapNotNull null
+        // A text reader takes 《 for a parenthesis at times: one that only the next line's 》 closes.
+        val open = a.indexOfLast { it in OPEN }.takeIf { it >= 0 }
+            ?: a.indexOfLast { it in "(（" }.takeIf { at -> at >= 0 && a.indexOfAny(charArrayOf(')', '）'), at) < 0 && b.firstOrNull { it in "《「『(（》」』)）" } in setOf('》', '」', '』') }
+            ?: return@mapNotNull null
+        if (a.indexOfFirst { it in CLOSE } > open) return@mapNotNull null
         val close = b.indexOfFirst { it in CLOSE }
         if (close < 0) return@mapNotNull null
         val before = a.substring(open + 1).trimEnd()
