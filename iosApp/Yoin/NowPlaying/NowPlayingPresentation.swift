@@ -35,8 +35,8 @@ final class NowPlayingPresentation {
     /// the card is stationary so the handover never pauses motion.
     private(set) var controlsGlassReady = false
     /// Whether nested button Liquid Glass is structurally enabled (`.regular` vs `.identity`).
-    /// Stays `true` across the ~150 ms fade-out when `controlsGlassReady` drops on drag/close start
-    /// so the glass layer's opacity dissolves cleanly to 0 before disabling `.glassEffect` (YOI-187).
+    /// Stays `true` while the flight stand-in fades back in front of the glass on drag/close start,
+    /// then drops to `.identity` once covered so flight has zero nested offscreen passes (YOI-187).
     private(set) var controlsGlassMounted = false
     /// Discrete gate for Focus entry (F7): flips `true` once the opening morph has visually landed
     /// (`progress >= focusReadyProgress`, 0.98) so tapping the cover right at landing enters Focus
@@ -47,6 +47,7 @@ final class NowPlayingPresentation {
     nonisolated static let chromeOpenThreshold: CGFloat = 0.72
     nonisolated static let focusReadyProgress: CGFloat = 0.98
     nonisolated static let controlsGlassStaggerMs = 36
+    nonisolated static let controlsGlassMountWarmupMs = 85
     nonisolated static let controlsGlassCrossfadeMs = 150
     @ObservationIgnored private var controlsGlassTask: Task<Void, Never>?
     @ObservationIgnored private var controlsGlassUnmountTask: Task<Void, Never>?
@@ -362,7 +363,15 @@ final class NowPlayingPresentation {
         controlsGlassTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(Self.controlsGlassStaggerMs))
             guard let self, !Task.isCancelled, mounted, !inFlight, target == 1 else { return }
-            enableControlsGlass()
+            controlsGlassUnmountTask?.cancel()
+            controlsGlassUnmountTask = nil
+            // Mount `.yGlassEffect` behind the stand-in cover first so `GlassEffectContainer`
+            // finishes materializing its backdrop (~4 frames) before the stand-in fades out;
+            // fading out on the same frame as mount exposed an unmaterialized hollow dip on PAUSE.
+            controlsGlassMounted = true
+            try? await Task.sleep(for: .milliseconds(Self.controlsGlassMountWarmupMs))
+            guard !Task.isCancelled, mounted, !inFlight, target == 1, controlsGlassMounted else { return }
+            controlsGlassReady = true
         }
     }
 
@@ -439,9 +448,8 @@ final class NowPlayingPresentation {
             dragging = true
             inFlight = true
             dragFrom = min(progress, 1)
-            // Fade out nested button Liquid Glass on drag start (same as `show(false)`) and disable
-            // `.glassEffect` once its opacity reaches 0 so resizing the outer Liquid Glass sheet never
-            // stacks 100+ nested offscreen passes while avoiding a 1-frame snap.
+            // Fade the flight stand-in back over nested button Liquid Glass on drag start
+            // (same as `show(false)`), then drop `.glassEffect` to `.identity` once covered.
             if !fromPanel { fadeOutControlsGlass() }
         }
         // The page's top edge follows the finger 1:1 (it moves with
@@ -670,8 +678,10 @@ private struct NowPlayingMorphStage<Page: View>: View {
         let liveGlass = np.mounted
 
         let miniStyle = lab.style("miniPlayer")
+        // Scale down to match `ShellBar`'s translucent `.labGlass("miniPlayer")` shadow rather than
+        // casting a full-opacity solid shadow from the clipped morph ZStack.
         let miniShadow = (fromPanel || lab.solidSurfaces) ? 0.0
-            : miniStyle.shadowOpacity * Double(1 - smooth(0, 0.25, q))
+            : miniStyle.shadowOpacity * 0.30 * Double(1 - smooth(0, 0.25, q))
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 surface(shape: shape, rect: rect, screen: screen, q: q,
