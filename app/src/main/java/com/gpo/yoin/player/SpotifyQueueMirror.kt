@@ -1,5 +1,6 @@
 package com.gpo.yoin.player
 
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 
 /**
@@ -83,6 +84,18 @@ internal class SpotifyQueueMirror {
     fun add(track: Track, playing: Track?) {
         if (tracks.isEmpty() && playing != null) reset(listOf(playing), 0)
         insertQueued(track)
+    }
+
+    /**
+     * [track] in the place of every [old] of the list Yoin handed over (not one the user queued, and never Spotify's
+     * own queue read back). Returns whether there was one.
+     */
+    fun replace(old: MediaId, track: Track): Boolean {
+        if (adopted) return false
+        val places = tracks.indices.filter { it !in userQueued && tracks[it].id == old }
+        if (places.isEmpty()) return false
+        tracks = tracks.mapIndexed { index, entry -> if (index in places) track else entry }
+        return true
     }
 
     private fun insertQueued(track: Track) {

@@ -45,6 +45,7 @@ internal class SpotifyPlaybackBridge(
     private val onSyncLocalState: () -> Unit,
     private val onRecordPlayIfDue: (PlaybackState) -> Unit,
     private val onEmitEvent: (PlaybackEvent) -> Unit,
+    appRemote: AppRemoteConnector = AppRemoteConnector.Sdk,
 ) {
     private val spotifyContextSync = SpotifyContextSync(clock = spotifyContextClock)
     private var spotifyReportGraceJob: Job? = null
@@ -56,6 +57,19 @@ internal class SpotifyPlaybackBridge(
     private var spotifySource: SpotifyMusicSource? = null
     private var spotifyQueueShuffled: Boolean = false
 
+    /**
+     * Songs replaced in Yoin's copy of the queue while Spotify still plays the list it was handed: what it has there,
+     * and the song that belongs there. It takes a changed list only with a start, so it gets this one as the next song
+     * begins ([handReplacementsOver]), never in the middle of one.
+     */
+    private val replaced = LinkedHashMap<MediaId, Track>()
+
+    /** The song that played when [replaced] was last changed, or was too far along to start over. */
+    private var replacedDuring: MediaId? = null
+
+    /** The song paused on and what replaces it: started once the listener goes on. */
+    private var heldReplacement: Pair<MediaId, Track>? = null
+
     val isContextSettled: Boolean
         get() = spotifyContextSync.settled
 
@@ -65,6 +79,7 @@ internal class SpotifyPlaybackBridge(
         onSnapshot = ::publishRemoteState,
         onActionRequired = ::emitSpotifyActionRequired,
         onContext = ::onSpotifyPlayerContext,
+        appRemote = appRemote,
         queueReader = {
             (spotifySource ?: repository.awaitActiveSource(SPOTIFY_SOURCE_WAIT_MS) as? SpotifyMusicSource)
                 ?.playerQueue()
@@ -131,11 +146,13 @@ internal class SpotifyPlaybackBridge(
     }
 
     fun disconnectRemote() {
+        forgetReplacements()
         clearHandoffFlags()
         spotifyRemotePlayer.disconnect(resetState = false)
     }
 
     fun onFullDisconnect() {
+        forgetReplacements()
         spotifyRemotePlayer.disconnect(resetState = false)
         savedStateRefresher.reset()
         clearHandoffFlags()
@@ -157,6 +174,7 @@ internal class SpotifyPlaybackBridge(
         if (!preserveLocalUiDuringSpotifyHandoff) {
             setActiveBackend(PlaybackBackend.SPOTIFY_REMOTE)
         }
+        forgetReplacements()
         spotifySource = source as? SpotifyMusicSource
         spotifyQueueShuffled = shuffled
         spotifyRemotePlayer.playQueue(
@@ -179,9 +197,15 @@ internal class SpotifyPlaybackBridge(
 
     fun pause() = spotifyRemotePlayer.pause()
 
-    fun resume() = spotifyRemotePlayer.resume()
+    fun resume() {
+        if (heldReplacement == null || !restartReplaced(currentPlaybackState().currentIndex)) spotifyRemotePlayer.resume()
+    }
 
-    fun skipNext() = spotifyRemotePlayer.skipNext()
+    fun skipNext() {
+        val next = currentPlaybackState().upcoming.firstOrNull()
+        val changed = replaced.isNotEmpty() || heldReplacement != null
+        if (!changed || next == null || !restartReplaced(next)) spotifyRemotePlayer.skipNext()
+    }
 
     fun skipPrevious() = spotifyRemotePlayer.skipPrevious()
 
@@ -195,13 +219,88 @@ internal class SpotifyPlaybackBridge(
         if (mode.shuffle != currentMode.shuffle) spotifyRemotePlayer.setShuffle(mode.shuffle)
     }
 
-    fun clearQueue() = spotifyRemotePlayer.clearQueue()
+    fun clearQueue() {
+        forgetReplacements()
+        spotifyRemotePlayer.clearQueue()
+    }
+
+    /**
+     * [track] in [old]'s place in the list Yoin handed Spotify: the one playing starts over as [track] (paused, once
+     * the listener goes on); one still to come changes in the queue at once and in Spotify as the next song begins.
+     */
+    fun replaceInQueue(old: MediaId, track: Track) {
+        val state = currentPlaybackState()
+        val at = state.currentIndex
+        val now = (state.currentTrack ?: state.pendingTrack)?.takeIf { it.id == old && at !in state.userQueued }
+        when {
+            now == null -> if (spotifyRemotePlayer.replaceInQueue(old, track)) {
+                if (spotifyRemotePlayer.starting) {
+                    restartReplaced(at)
+                } else {
+                    replaced[old] = track
+                    replacedDuring = state.currentTrack?.id
+                }
+            }
+            else -> {
+                heldReplacement = old to track
+                if (state.isPlaying || spotifyRemotePlayer.starting) restartReplaced(at)
+            }
+        }
+    }
+
+    private fun forgetReplacements() {
+        replaced.clear()
+        replacedDuring = null
+        heldReplacement = null
+    }
+
+    /** Hands Spotify the queue as it is now, from [index] on; false when it can't be. */
+    private fun restartReplaced(index: Int): Boolean {
+        val restart = spotifyRemotePlayer.restartAt(index) ?: return false
+        val held = heldReplacement
+        val tracks = if (held == null) restart.tracks else restart.tracks.map { if (it.id == held.first) held.second else it }
+        restart(restart.copy(tracks = tracks), currentPlaybackState().playMode)
+        return true
+    }
+
+    /**
+     * Another song than the one a replacement was made during: the changed list goes over from here, with this song (or
+     * the one that replaced it) from its beginning. True when it did, and [snapshot] is history.
+     */
+    private fun handReplacementsOver(snapshot: SpotifyRemoteSnapshot): Boolean {
+        if (replaced.isEmpty() || spotifyRemotePlayer.starting) return false
+        if (activeBackend() != PlaybackBackend.SPOTIFY_REMOTE || !snapshot.isPlaying) return false
+        val playing = snapshot.currentTrack?.id ?: return false
+        if (playing == replacedDuring || snapshot.currentIndex in snapshot.userQueued) return false
+        val gone = replaced[playing]
+        val target = when {
+            gone != null -> snapshot.queue.indices.filter { it !in snapshot.userQueued && snapshot.queue[it].id == gone.id }
+                .let { places -> places.firstOrNull { it > snapshot.currentIndex } ?: places.firstOrNull() }
+            snapshot.foreignIndex >= 0 -> null
+            // Heard from its beginning (not Yoin back on screen in the middle of it).
+            snapshot.positionMs > REPLACE_WITHIN_MS -> {
+                replacedDuring = playing
+                null
+            }
+            else -> snapshot.currentIndex
+        } ?: return false
+        return restartReplaced(target)
+    }
 
     fun skipToQueueItem(index: Int, currentPlayMode: PlayMode) {
-        val source = spotifySource
         val restart = spotifyRemotePlayer.restartAt(index)
-        if (restart == null || source == null) {
+        if (restart == null) {
             spotifyRemotePlayer.skipToQueueItem(index)
+            return
+        }
+        restart(restart, currentPlayMode)
+    }
+
+    private fun restart(restart: SpotifyRestart, currentPlayMode: PlayMode) {
+        forgetReplacements()
+        val source = spotifySource
+        if (source == null) {
+            spotifyRemotePlayer.playQueue(restart.tracks, restart.startIndex, queued = restart.queued)
             return
         }
         val activityContext = currentActivityContext()
@@ -245,6 +344,7 @@ internal class SpotifyPlaybackBridge(
             setActivityContext(deriveSpotifyActivityContext(lastSpotifyContext) ?: ActivityContext.None)
             spotifyContextSync.followSpotify()
         }
+        if (snapshot.connectionPhase == ConnectionPhase.Ready && snapshot.observedPlayerState && handReplacementsOver(snapshot)) return
         if (snapshot.observedPlayerState) {
             onAnchorSpotifyPosition(snapshot.positionMs)
         }
@@ -528,6 +628,9 @@ internal class SpotifyPlaybackBridge(
         const val TAG = "PlaybackManager"
         const val SPOTIFY_DEVICE_LOOKUP_RETRY_MS = 1_500L
         const val SPOTIFY_SOURCE_WAIT_MS = 2_000L
+
+        /** How far into a song it may still start over for a changed list without being heard as a jump. */
+        const val REPLACE_WITHIN_MS = 3_000L
     }
 }
 

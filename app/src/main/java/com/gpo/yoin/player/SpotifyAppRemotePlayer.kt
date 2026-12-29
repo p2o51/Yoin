@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.media3.common.Player
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.spotify.SpotifyConnectCommand
 import com.gpo.yoin.data.source.spotify.SpotifyContentPage
@@ -314,6 +315,12 @@ internal class SpotifyAppRemotePlayer(
             queueSync.syncWithSpotify()
         }
     }
+
+    /** Only in Yoin's copy: Spotify takes a changed list in with the next start ([SpotifyPlaybackBridge.replaceInQueue]). */
+    fun replaceInQueue(old: MediaId, track: Track): Boolean = queueSync.replace(old, track)
+
+    /** A start is on its way: Spotify hasn't been heard playing it. */
+    val starting: Boolean get() = pendingStart != null
 
     fun followSpotifyQueue(takeOver: Boolean = false) = queueSync.followSpotifyQueue(takeOver)
 

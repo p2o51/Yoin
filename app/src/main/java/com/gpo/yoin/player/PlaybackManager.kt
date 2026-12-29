@@ -61,6 +61,10 @@ class PlaybackManager(
 
     private var playbackGeneration = 0L
     private var loadingStart: Job? = null
+
+    /** What the queue was started from ([play]'s origin), for [replaceInQueue]; null: something that never changes it. */
+    private var queueOrigin: String? = null
+    private var startingQueue: Job? = null
     private var activeBackend: PlaybackBackend = PlaybackBackend.NONE
 
     /** User's preferred play mode (repeat all by default), preserved across provider switches. */
@@ -238,6 +242,7 @@ class PlaybackManager(
     fun onRemotePlaybackServiceDestroyed() = dlnaCoordinator.onRemotePlaybackServiceDestroyed()
 
     fun disconnect() {
+        queueOrigin = null
         playbackGeneration++
         cancelLoadingStart()
         queueReadsScope.coroutineContext.cancelChildren()
@@ -267,6 +272,7 @@ class PlaybackManager(
     ) {
         val coordinator = blendCoordinator ?: return
         if (entries.isEmpty()) return
+        queueOrigin = null
         playbackGeneration++
         cancelLoadingStart()
         AppleMusicValidationService.stop(context)
@@ -320,6 +326,7 @@ class PlaybackManager(
         explicitStart: Boolean = true,
         startPositionMs: Long = 0L,
         startPaused: Boolean = false,
+        origin: String? = null,
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
         cancelLoadingStart()
@@ -332,6 +339,7 @@ class PlaybackManager(
             explicitStart,
             startPositionMs,
             startPaused,
+            origin,
         )
     }
 
@@ -472,6 +480,38 @@ class PlaybackManager(
         media3Controller.removeQueueItem(index, entryId, songId)
     }
 
+    /** Whether what plays was started from [origin] ([play]). */
+    fun playsFrom(origin: String): Boolean = queueOrigin == origin
+
+    /**
+     * [track], of [source], in the place of every [old] in the queue started from [origin] ([play]): a match put right
+     * where the list was made (YOI-226). One still to come changes unheard; the one playing gives way to [track] from
+     * its beginning, and the list goes on after it. What the listener queued by hand stays, and so does a queue started
+     * from anything else: false then, and nothing happens. A Blend is never started from such a list.
+     */
+    fun replaceInQueue(origin: String, old: MediaId, track: Track, source: MusicSource): Boolean {
+        if (queueOrigin != origin || activeBackend == PlaybackBackend.BLEND || old == track.id) return false
+        if (track.isUnplayableAppleImport || track.id.provider != old.provider) return false
+        scrobbleTracker.onQueueReplaced(track)
+        if (old.provider == MediaId.PROVIDER_SPOTIFY) {
+            spotifyBridge.replaceInQueue(old, track)
+            return true
+        }
+        val generation = playbackGeneration
+        val start = startingQueue
+        scope.launch {
+            // The list itself may still be on its way to the player.
+            start?.join()
+            runSuspendCatching { buildMediaItem(track, source) }
+                .onSuccess { item ->
+                    // Another start meanwhile: this list is gone.
+                    if (generation == playbackGeneration) media3Controller.replaceInQueue(old) { item.asNewQueueEntry() }
+                }
+                .onFailure { error -> Log.w(TAG, "replaceInQueue failed for ${track.id}", error) }
+        }
+        return true
+    }
+
     /** Clears all user-added queue entries other than the currently playing item. */
     fun clearUserQueue() {
         if (activeBackend == PlaybackBackend.SPOTIFY_REMOTE || activeBackend == PlaybackBackend.BLEND) return
@@ -569,7 +609,9 @@ class PlaybackManager(
         explicitStart: Boolean,
         startPositionMs: Long = 0L,
         startPaused: Boolean = false,
+        origin: String? = null,
     ) {
+        queueOrigin = origin
         val queue = playableStartQueue(
             tracks = tracks,
             startIndex = startIndex,
@@ -600,7 +642,7 @@ class PlaybackManager(
         scrobbleTracker.onQueueStart(tracks)
         _currentActivityContext.value = activityContext
         spotifyBridge.onYoinStart(activityContext, tracks[startIndex])
-        scope.launch {
+        startingQueue = scope.launch {
             try {
                 dlnaCoordinator.awaitPendingDisconnect()
                 dlnaCoordinator.withOutputLock {

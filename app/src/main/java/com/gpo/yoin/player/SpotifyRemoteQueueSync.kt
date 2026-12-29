@@ -41,6 +41,13 @@ internal class SpotifyRemoteQueueSync(
         publishMirror(base)
     }
 
+    /** [track] in [old]'s place in the list Yoin handed over; false when it isn't in it. */
+    fun replace(old: MediaId, track: Track): Boolean {
+        if (!mirror.replace(old, track)) return false
+        publishMirror(lastSnapshot())
+        return true
+    }
+
     fun clear() {
         mirror.clear()
         queueSyncJob?.cancel()

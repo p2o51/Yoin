@@ -81,6 +81,11 @@ class CastManager(private val context: Context) {
         localPlayerProvider = provider
     }
 
+    /** The queue the Cast device plays while one is connected: an edit of the local one is made there too. */
+    fun editCastQueue(edit: (Player) -> Unit) {
+        if (_castState.value is CastState.Connected) castPlayer?.takeIf { it.mediaItemCount > 0 }?.let(edit)
+    }
+
     /** Initialise Cast SDK. Safe to call on devices without Google Play Services. */
     fun initialize() {
         try {

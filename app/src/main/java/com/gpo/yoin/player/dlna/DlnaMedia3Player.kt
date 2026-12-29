@@ -288,6 +288,20 @@ class DlnaMedia3Player internal constructor(
         }
     }
 
+    /** In place, the shuffled order included. The one playing isn't replaced this way (its stream is the renderer's). */
+    override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, items: List<MediaItem>): ListenableFuture<*> {
+        if (index in fromIndex until toIndex || items.size != toIndex - fromIndex) {
+            return super.handleReplaceMediaItems(fromIndex, toIndex, items)
+        }
+        items.forEach(::requireHttpItem)
+        return command {
+            val added = items.map { Entry(nextUid++, it) }
+            val uids = entries.subList(fromIndex, toIndex).map(Entry::uid).zip(added.map(Entry::uid)).toMap()
+            entries = entries.take(fromIndex) + added + entries.drop(toIndex)
+            shuffledUids = shuffledUids.map { uids[it] ?: it }
+        }
+    }
+
     override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> = command {
         val currentUid = entries.getOrNull(index)?.uid
         val moved = entries.subList(fromIndex, toIndex).toList()

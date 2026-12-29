@@ -170,6 +170,8 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         localPlayer = player
+        // A song replaced in the queue keeps its place in the shuffled order.
+        player.setShuffleOrder(PlaceKeepingShuffleOrder())
         // Default play mode is repeat all (see PlayMode). PlaybackManager also
         // applies the user's current mode whenever Yoin starts a queue.
         player.repeatMode = Player.REPEAT_MODE_ALL
