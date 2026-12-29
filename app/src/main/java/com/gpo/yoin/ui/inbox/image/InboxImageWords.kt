@@ -1,9 +1,14 @@
 package com.gpo.yoin.ui.inbox.image
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTile
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
 
 /*
  * Where the words are on the picture. The recognizer's boxes are kept by the line; a word's place in its line is worked
@@ -13,8 +18,13 @@ import kotlin.math.hypot
 /** Part of [line] ([start] until [end] in it). */
 internal data class LineSpan(val line: Int, val start: Int, val end: Int)
 
-/** A word that can be picked: tile [index], in the picture's own px, [corner] its corners' radius. */
-internal data class WordSpot(val index: Int, val text: String, val box: Rect, val corner: Float)
+/** [rect] turned [tilt] degrees clockwise about its middle: the picture was taken at an angle. */
+internal data class TiltedBox(val rect: Rect, val tilt: Float = 0f) {
+    val center: Offset get() = rect.center
+}
+
+/** A word that can be picked: tile [index], in the picture's own px, [corner] its corners' radius, [tilt] as in [TiltedBox]. */
+internal data class WordSpot(val index: Int, val text: String, val box: Rect, val corner: Float, val tilt: Float = 0f)
 
 /** How wide [c] is against a full-width one. */
 private fun widthOf(c: Char): Float = when {
@@ -31,13 +41,38 @@ private fun widthOf(c: Char): Float = when {
 private fun runsDown(line: OcrLine): Boolean =
     line.text.trim().length > 1 && line.height > line.width * 1.8f && line.text.any { it.isLetter() && widthOf(it) == 1f }
 
-/** [span]'s box in its line, the picture's px. */
+/** How far [line] leans, in degrees; 0 when it hardly does, and when it is not a line across the picture. */
+internal fun tiltOf(line: OcrLine): Float = line.angle.takeIf { abs(it) in 1f..30f && !runsDown(line) } ?: 0f
+
+/** How high the letters of [line] are: its box stands upright around it, and is higher when it leans. */
+private fun lettersOf(line: OcrLine): Float {
+    val tilt = tiltOf(line)
+    if (runsDown(line)) return line.width.toFloat()
+    if (tilt == 0f) return line.height.toFloat()
+    val sin = sin(abs(tilt) * PI.toFloat() / 180)
+    val cos = cos(tilt * PI.toFloat() / 180)
+    return ((line.height * cos - line.width * sin) / (cos * cos - sin * sin)).coerceIn(line.height * .2f, line.height.toFloat())
+}
+
+/** The box from [start] to [end] of [line] (the picture's px), to be turned by [tiltOf] it. */
 internal fun boxOf(line: OcrLine, start: Int, end: Int): Rect {
     val all = line.text.sumOf { widthOf(it).toDouble() }.toFloat()
     if (all <= 0f) return Rect(line.left.toFloat(), line.top.toFloat(), line.right.toFloat(), line.bottom.toFloat())
     fun share(until: Int) = line.text.take(until).sumOf { widthOf(it).toDouble() }.toFloat() / all
     val from = share(start.coerceIn(0, line.text.length))
     val to = share(end.coerceIn(0, line.text.length))
+    val tilt = tiltOf(line)
+    if (tilt != 0f) {
+        val sin = sin(tilt * PI.toFloat() / 180)
+        val cos = cos(tilt * PI.toFloat() / 180)
+        val high = lettersOf(line)
+        val long = (line.width - high * abs(sin)) / cos
+        val along = ((from + to) / 2 - .5f) * long
+        val x = (line.left + line.right) / 2f + along * cos
+        val y = line.centerY + along * sin
+        val half = (to - from) * long / 2
+        return Rect(x - half, y - high / 2, x + half, y + high / 2)
+    }
     return if (runsDown(line)) {
         Rect(line.left.toFloat(), line.top + line.height * from, line.right.toFloat(), line.top + line.height * to)
     } else {
@@ -64,7 +99,7 @@ internal fun wordSpots(lines: List<OcrLine>, tiles: List<WordTile>): List<WordSp
         val box = boxes[i] ?: return@mapIndexedNotNull null
         val line = lines[tile.line]
         val down = runsDown(line)
-        val letter = (if (down) line.width else line.height).toFloat()
+        val letter = lettersOf(line)
         fun gap(other: Int): Float {
             val next = boxes.getOrNull(other)?.takeIf { tiles[other].line == tile.line } ?: return letter * .16f
             val apart = if (down) maxOf(next.top - box.bottom, box.top - next.bottom) else maxOf(next.left - box.right, box.left - next.right)
@@ -79,21 +114,24 @@ internal fun wordSpots(lines: List<OcrLine>, tiles: List<WordTile>): List<WordSp
         } else {
             Rect(box.left - before, box.top - across, box.right + after, box.bottom + across)
         }
-        WordSpot(tile.index, tile.text, spot, letter * .28f)
+        WordSpot(tile.index, tile.text, spot, letter * .28f, tiltOf(line))
     }
 }
 
 /** The word under ([x], [y]) (the picture's px), or the nearest within [reach]. */
 internal fun wordAt(spots: List<WordSpot>, x: Float, y: Float, reach: Float): WordSpot? = spots
-    .map { it to distance(it.box, x, y) }
+    .map { it to distance(TiltedBox(it.box, it.tilt), x, y) }
     .filter { it.second <= reach }
     .minByOrNull { it.second }
     ?.first
 
 /** How far ([x], [y]) is from [box]; 0 inside it. */
-internal fun distance(box: Rect, x: Float, y: Float): Float {
-    val dx = maxOf(box.left - x, 0f, x - box.right)
-    val dy = maxOf(box.top - y, 0f, y - box.bottom)
+internal fun distance(box: TiltedBox, x: Float, y: Float): Float {
+    val turned = -box.tilt * PI.toFloat() / 180
+    val fromX = x - box.center.x
+    val fromY = y - box.center.y
+    val dx = maxOf(abs(fromX * cos(turned) - fromY * sin(turned)) - box.rect.width / 2, 0f)
+    val dy = maxOf(abs(fromX * sin(turned) + fromY * cos(turned)) - box.rect.height / 2, 0f)
     return hypot(dx, dy)
 }
 
@@ -191,7 +229,7 @@ internal fun tilesIn(lines: List<OcrLine>, tiles: List<WordTile>, spans: List<Li
 /** The marker's stroke over [span]: past the letters on every side. */
 internal fun markBox(line: OcrLine, span: LineSpan): Rect {
     val box = boxOf(line, span.start, span.end)
-    val letter = if (runsDown(line)) line.width.toFloat() else line.height.toFloat()
+    val letter = lettersOf(line)
     return if (runsDown(line)) {
         Rect(box.left - letter * .16f, box.top - letter * .24f, box.right + letter * .16f, box.bottom + letter * .24f)
     } else {

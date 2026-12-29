@@ -13,7 +13,8 @@ import kotlinx.serialization.json.Json
 
 /**
  * One line of text in the picture: [left]..[right] × [top]..[bottom] in the kept copy's pixels. [confidence] is the
- * recognizer's own (0..1), used only while merging the recognizers' readings and never stored.
+ * recognizer's own (0..1), used only while merging the recognizers' readings and never stored. [angle]: how far the line
+ * leans, in degrees, clockwise; the box stands upright around it.
  */
 @Serializable
 data class OcrLine(
@@ -23,6 +24,7 @@ data class OcrLine(
     val right: Int,
     val bottom: Int,
     @Transient val confidence: Float = 1f,
+    val angle: Float = 0f,
 ) {
     val height: Int get() = (bottom - top).coerceAtLeast(1)
     val width: Int get() = (right - left).coerceAtLeast(1)

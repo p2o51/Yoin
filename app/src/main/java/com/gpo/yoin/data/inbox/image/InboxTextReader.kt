@@ -114,7 +114,7 @@ class MlKitInboxTextReader(private val context: Context) : InboxTextReader {
     private fun linesOf(text: Text): List<OcrLine> = text.textBlocks.flatMap { block ->
         block.lines.mapNotNull { line ->
             val box = line.boundingBox ?: return@mapNotNull null
-            OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom, confidence = line.confidence)
+            OcrLine(line.text.trim(), box.left, box.top, box.right, box.bottom, confidence = line.confidence, angle = line.angle)
         }
     }
 }

@@ -46,13 +46,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -102,13 +102,13 @@ import kotlinx.coroutines.launch
 
 /** A song's name on the picture: [boxes] of the marker's strokes, the picture's px. */
 @Immutable
-internal class NameMark(val key: String, val boxes: List<Rect>)
+internal class NameMark(val key: String, val boxes: List<TiltedBox>)
 
 @Composable
 internal fun rememberMarks(state: InboxImageScreenState): List<NameMark> = remember(state.lines, state.songs) {
     state.songs.mapNotNull { song ->
         val spans = spansOf(state.lines, song)
-        NameMark(song.key, spans.map { markBox(state.lines[it.line], it) }).takeIf { spans.isNotEmpty() }
+        NameMark(song.key, spans.map { TiltedBox(markBox(state.lines[it.line], it), tiltOf(state.lines[it.line])) }).takeIf { spans.isNotEmpty() }
     }
 }
 
@@ -398,18 +398,21 @@ private fun BoxScope.SongMark(song: ImageSongUi, mark: NameMark, width: Int, sho
             val on = sure.value.coerceIn(0f, 1f)
             val there = step(0f, .1f, v)
             val now = full.value.coerceIn(0f, 1f)
-            for (box in mark.boxes) {
+            for (place in mark.boxes) {
+                val box = place.rect
                 val whole = box.height * scale
                 val line = LineUnder.toPx()
                 val high = line + (whole - line) * on
-                fun stroke(color: Color, alpha: Float, blend: BlendMode) = drawRoundRect(
-                    color = color,
-                    topLeft = Offset(box.left * scale, box.bottom * scale - high),
-                    size = Size(box.width * scale * v, high),
-                    cornerRadius = CornerRadius(minOf(high / 2, whole * .27f)),
-                    alpha = alpha * there,
-                    blendMode = blend,
-                )
+                fun stroke(color: Color, alpha: Float, blend: BlendMode) = rotate(place.tilt, box.center * scale) {
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(box.left * scale, box.bottom * scale - high),
+                        size = Size(box.width * scale * v, high),
+                        cornerRadius = CornerRadius(minOf(high / 2, whole * .27f)),
+                        alpha = alpha * there,
+                        blendMode = blend,
+                    )
+                }
                 stroke(color, Underlined * (1f - on), BlendMode.SrcOver)
                 // Ink on paper: the words stay as dark as they are; on a dark screenshot it is light that is added.
                 stroke(color, lerp(Marked, MarkedPlaying, now) * on, BlendMode.Multiply)
@@ -490,14 +493,16 @@ private fun DrawScope.chip(spot: WordSpot, scale: Float, color: Color, alpha: Fl
     if (alpha <= .004f) return
     // As the marker's: ink on a light picture, light on a dark one.
     for (blend in arrayOf(BlendMode.Multiply, BlendMode.Screen)) {
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(spot.box.left * scale, spot.box.top * scale),
-            size = Size(spot.box.width * scale, spot.box.height * scale),
-            cornerRadius = CornerRadius(spot.corner * scale),
-            alpha = if (blend == BlendMode.Screen) alpha * ChipLit else alpha,
-            blendMode = blend,
-        )
+        rotate(spot.tilt, spot.box.center * scale) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(spot.box.left * scale, spot.box.top * scale),
+                size = Size(spot.box.width * scale, spot.box.height * scale),
+                cornerRadius = CornerRadius(spot.corner * scale),
+                alpha = if (blend == BlendMode.Screen) alpha * ChipLit else alpha,
+                blendMode = blend,
+            )
+        }
     }
 }
 

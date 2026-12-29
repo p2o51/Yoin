@@ -171,7 +171,7 @@ object RuleSongExtractor : SongCandidateExtractor {
 
     /** Words that end what came before the artist in a sentence ("随机到米津玄師的《…》": the artist after 到). */
     private val LEAD_INS = listOf(
-        "听到", "听了", "听", "到", "是", "了", "在", "放", "播", "唱", "推荐", "安利", "还有", "和", "跟", "与", "及",
+        "听到", "听了", "听", "到", "是", "了", "在", "放", "播", "唱", "循环", "循環", "推荐", "安利", "还有", "和", "跟", "与", "及",
         "說", "说", "给", "把", "首", "被", "起", "で", "は", "が", "も", "と", "を", "に",
     )
 

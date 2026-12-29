@@ -62,6 +62,7 @@ class ChartOffTheTabletTest {
         assertEquals("ミナトノオト", RuleSongExtractor.artistBefore("评论区说ミナトノオト", withParticle = true))
         // Where the name begins isn't said: what is surely its own.
         assertEquals("ハル", RuleSongExtractor.artistBefore("今日午后阳光正好水野ハル", withParticle = true))
+        assertEquals("白瀨ナギ", RuleSongExtractor.artistBefore("今天单曲循环白瀨ナギ", withParticle = true))
         assertEquals("アイドル", RuleSongExtractor.artistBefore("最高のアイドル", withParticle = false))
     }
 
@@ -74,6 +75,14 @@ class ChartOffTheTabletTest {
         )
         assertEquals(setOf("また明日の駅で" to "水野ハル", "夜明けの自転車" to "ミナトノオト"), names(post).toSet())
         assertEquals(emptyList(), names(listOf(OcrLine("よかった(笑", 60, 380, 400, 430), OcrLine("《また明日》", 60, 470, 700, 520))).filter { "笑" in it.first })
+    }
+
+    @Test
+    fun should_keepTheLinesAngle_onlyWhereThereIsOne() {
+        val leaning = OcrLine("糸", 0, 0, 40, 40, angle = 7.5f)
+        val straight = OcrLine("糸", 0, 0, 40, 40)
+        assertEquals(listOf(leaning, straight), OcrText.decode(OcrText.encode(listOf(leaning, straight))))
+        assertEquals("""[{"text":"糸","left":0,"top":0,"right":40,"bottom":40}]""", OcrText.encode(listOf(straight)))
     }
 
     @Test
