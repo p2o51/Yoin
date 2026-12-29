@@ -682,7 +682,7 @@ private struct NowPlayingMorphStage<Page: View>: View {
         // Scale down to match `ShellBar`'s translucent `.labGlass("miniPlayer")` shadow rather than
         // casting a full-opacity solid shadow from the clipped morph ZStack.
         let miniShadow = (fromPanel || lab.solidSurfaces) ? 0.0
-            : miniStyle.shadowOpacity * 0.30 * Double(1 - smooth(0, 0.25, q))
+            : miniStyle.shadowOpacity * 0.10 * Double(1 - smooth(0, 0.25, q))
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 surface(shape: shape, rect: rect, screen: screen, q: q,

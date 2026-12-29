@@ -614,18 +614,18 @@ private struct LabGlass<S: Shape>: ViewModifier {
                     if isPhoneMorph {
                         let dark = colorScheme == .dark
                         let isNeutral = lab.neutralTint(id)
-                        // Dense accent controls (PAUSE) use an opaque pre-composited stand-in so
-                        // enabling/disabling `.yGlassEffect` behind it at t=0 / t=170 ms is invisible
-                        // and cannot double-stack tint; translucent neutral controls match settled
-                        // glass luminance and subtle specular rim in both Dark and Light.
+                        // Pre-composite both accent and neutral stand-ins over `scheme.background`
+                        // so mounting/unmounting `.yGlassEffect` behind `content.background` is
+                        // masked until the 150 ms crossfade runs, calibrated to real iOS Liquid Glass
+                        // luminance in Dark and Light (YOI-187).
                         let flightFill: Color = isNeutral
-                            ? tint.opacity(min(1, opacity * (dark ? 0.42 : 0.55)))
-                            : scheme.background.mix(with: tint, by: min(1, max(opacity, dark ? 0.78 : 0.70)))
+                            ? scheme.background.mix(with: tint, by: dark ? 0.30 : 0.38).opacity(0.90)
+                            : scheme.background.mix(with: tint, by: min(1, max(opacity, dark ? 0.92 : 0.72)))
                         let sheenOpacity: Double = isNeutral
-                            ? (dark ? 0.015 : 0.52)
-                            : (dark ? 0.02 : 0.03)
-                        let rimTop: Double = dark ? 0.12 : 0.78
-                        let rimBottom: Double = dark ? 0.03 : 0.24
+                            ? (dark ? 0.085 : 0.16)
+                            : (dark ? 0.08 : 0.02)
+                        let rimTop: Double = dark ? 0.28 : 0.70
+                        let rimBottom: Double = dark ? 0.10 : 0.20
                         content
                             .background {
                                 ZStack {
