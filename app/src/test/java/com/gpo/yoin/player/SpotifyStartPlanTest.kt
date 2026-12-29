@@ -204,6 +204,13 @@ class SpotifyStartPlanTest {
     }
 
     @Test
+    fun should_startInsideTheSong_when_buildingABodyWithAPlaceInIt() {
+        val body = startPlaybackBody(contextUri = null, uris = listOf("spotify:track:a"), offsetPosition = 0, offsetUri = null, positionMs = 120_000L)
+
+        assertEquals("""{"uris":["spotify:track:a"],"offset":{"position":0},"position_ms":120000}""", body)
+    }
+
+    @Test
     fun should_sendAUrisListWithAPosition_when_buildingAPlainListBody() {
         val body = startPlaybackBody(
             contextUri = null,

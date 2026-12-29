@@ -403,6 +403,7 @@ class SpotifyApiClient(
         offsetPosition: Int? = null,
         offsetUri: String? = null,
         deviceId: String? = null,
+        positionMs: Long = 0L,
     ) = withContext(Dispatchers.IO) {
         val url = apiUrl("v1", "me", "player", "play")
             .newBuilder()
@@ -411,7 +412,7 @@ class SpotifyApiClient(
         transport.executeWithJsonBodyIgnoringResponse(
             method = "PUT",
             url = url,
-            jsonBody = startPlaybackBody(contextUri, uris, offsetPosition, offsetUri),
+            jsonBody = startPlaybackBody(contextUri, uris, offsetPosition, offsetUri, positionMs),
         )
     }
 
@@ -484,12 +485,13 @@ class SpotifyApiClient(
     }
 }
 
-/** Builds the JSON body for `PUT /v1/me/player/play`; prefers [offsetUri] over [offsetPosition]. */
+/** Builds the JSON body for `PUT /v1/me/player/play`; prefers [offsetUri] over [offsetPosition]. [positionMs]: into its song. */
 internal fun startPlaybackBody(
     contextUri: String?,
     uris: List<String>?,
     offsetPosition: Int?,
     offsetUri: String?,
+    positionMs: Long = 0L,
 ): String {
     require((contextUri == null) != (uris == null)) { "Pass exactly one of contextUri / uris" }
     return buildString {
@@ -508,6 +510,7 @@ internal fun startPlaybackBody(
             offsetUri != null -> append(",\"offset\":{\"uri\":\"").append(offsetUri).append("\"}")
             offsetPosition != null -> append(",\"offset\":{\"position\":").append(offsetPosition).append('}')
         }
+        if (positionMs > 0L) append(",\"position_ms\":").append(positionMs)
         append('}')
     }
 }

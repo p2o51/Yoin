@@ -104,19 +104,7 @@ internal class SpotifyRemoteQueueSync(
     }
 
     /** Computes how to restart playback at [index] in the currently displayed queue. */
-    fun restartAt(index: Int): SpotifyRestart? {
-        val shown = lastSnapshot()
-        if (index !in shown.queue.indices) return null
-        if (index in shown.userQueued || index == shown.foreignIndex) {
-            return SpotifyRestart(shown.queue, index, emptyList(), byUri = true)
-        }
-        val context = shown.queue.indices.filter { it !in shown.userQueued && it != shown.foreignIndex }
-        return SpotifyRestart(
-            tracks = context.map(shown.queue::get),
-            startIndex = context.indexOf(index),
-            queued = shown.upcoming.filter { it in shown.userQueued }.map(shown.queue::get),
-        )
-    }
+    fun restartAt(index: Int): SpotifyRestart? = lastSnapshot().view.restartAt(index)
 
     private fun publishMirror(base: SpotifyRemoteSnapshot) {
         onPublish(base.withView(mirror.view(base.currentTrack, base.shuffleEnabled)))

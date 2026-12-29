@@ -325,12 +325,12 @@ class ContinueOn internal constructor(
             source = source,
             activityContext = queue.activityContext,
             explicitStart = true,
-            startPositionMs = position,
-            startPaused = !cursor.playing,
+            startPositionMs = if (spotify) 0L else position,
+            startPaused = !spotify && !cursor.playing,
         )
         playback.setPlayMode(PlayMode.of(cursor.repeatMode, cursor.shuffle))
         requestNowPlaying()
-        // Spotify starts from the top and always plays: it moves to the spot, and a song paused on the
+        // Spotify is started from the top, playing, so that it plays here from now on: it moves to the spot, and a song paused on the
         // other device pauses, once it plays the song.
         if (spotify && (position > 0L || !cursor.playing)) {
             afterSpotifyStart(track.id, position, pause = !cursor.playing)

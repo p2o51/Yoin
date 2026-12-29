@@ -213,6 +213,7 @@ internal class SpotifyAppRemotePlayer(
         playMode: PlayMode? = null,
         queued: List<Track> = emptyList(),
         remoteContextStart: (suspend () -> SpotifyRemoteContextStart?)? = null,
+        positionMs: Long = 0L,
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
         Log.d(
@@ -223,7 +224,7 @@ internal class SpotifyAppRemotePlayer(
         queueSync.reset(tracks, startIndex, queued)
         val modeWrite = playMode?.let(::PlayModeWrite)
         playModeWrite = modeWrite
-        val start = SpotifyPendingStart(tracks[startIndex], startContextPlayback)
+        val start = SpotifyPendingStart(tracks[startIndex], startContextPlayback, positionMs)
         pendingStart = start
         val repeatMode = playMode?.repeatMode ?: lastSnapshot.repeatMode
         val shuffleEnabled = playMode?.shuffle ?: lastSnapshot.shuffleEnabled
@@ -233,7 +234,7 @@ internal class SpotifyAppRemotePlayer(
                 currentTrack = null,
                 pendingTrack = tracks[startIndex],
                 isPlaying = false,
-                positionMs = 0L,
+                positionMs = positionMs,
                 durationMs = 0L,
                 queue = view.queue,
                 currentIndex = view.currentIndex,
@@ -321,6 +322,9 @@ internal class SpotifyAppRemotePlayer(
 
     /** A start is on its way: Spotify hasn't been heard playing it. */
     val starting: Boolean get() = pendingStart != null
+
+    /** What Spotify plays, or is asked to. */
+    val sounding: Track? get() = pendingStart?.track ?: lastSnapshot.currentTrack?.takeIf { lastSnapshot.isPlaying }
 
     fun followSpotifyQueue(takeOver: Boolean = false) = queueSync.followSpotifyQueue(takeOver)
 

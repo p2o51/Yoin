@@ -21,6 +21,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -177,7 +179,190 @@ class SpotifyQueueReplacementTest {
         return bridge
     }
 
-    private fun TestScope.start(bridge: SpotifyPlaybackBridge, tracks: List<Track>, at: Int) {
+    // ---- Put right twice ----
+
+    @Test
+    fun should_playTheLastOne_when_aSongToComeIsPutRightTwice() = runTest {
+        val bridge = playing(at = 0)
+        val last = track("last")
+
+        bridge.replaceInQueue(list[1].id, right)
+        bridge.replaceInQueue(right.id, last)
+        assertEquals(listOf(list[0], last, list[2], list[3]).map { it.id }, state.queue.map { it.id })
+        report(list[1])
+        settle()
+
+        assertEquals("spotify:track:last", appRemote.played.last())
+        assertFalse("spotify:track:right" in appRemote.played)
+    }
+
+    @Test
+    fun should_goOnWithTheLastOne_when_thePausedSongIsPutRightTwice() = runTest {
+        val bridge = playing(at = 1)
+        report(list[1], paused = true)
+        val last = track("last")
+
+        bridge.replaceInQueue(list[1].id, right)
+        bridge.replaceInQueue(right.id, last)
+        bridge.resume()
+        settle()
+
+        assertEquals("spotify:track:last", appRemote.played.last())
+        assertEquals(last.id, state.queue[1].id)
+    }
+
+    @Test
+    fun should_goOnWhereItWas_when_theOldSongIsTakenBack() = runTest {
+        val bridge = playing(at = 1)
+        report(list[1], paused = true, positionMs = 90_000L)
+        val starts = appRemote.played.size
+
+        bridge.replaceInQueue(list[1].id, right)
+        bridge.replaceInQueue(right.id, list[1])
+        bridge.resume()
+        settle()
+
+        assertEquals("nothing started anew", starts, appRemote.played.size)
+        assertEquals(1, appRemote.resumes)
+    }
+
+    // ---- The paused song left before its replacement was heard ----
+
+    @Test
+    fun should_playTheReplacementLater_when_theListenerLeftThePausedSong() = runTest {
+        val bridge = playing(at = 1)
+        report(list[1], paused = true)
+        bridge.replaceInQueue(list[1].id, right)
+
+        report(list[0])
+        settle()
+        assertEquals("in the list like any other", right.id, state.queue[1].id)
+        report(list[0], positionMs = 90_000L)
+        report(list[0], paused = true, positionMs = 90_000L)
+        val starts = appRemote.played.size
+        bridge.resume()
+        settle()
+        assertEquals("another song just goes on", starts, appRemote.played.size)
+        assertEquals(1, appRemote.resumes)
+    }
+
+    @Test
+    fun should_playTheReplacement_when_spotifyComesToTheOldSongAgain() = runTest {
+        val bridge = playing(at = 1)
+        report(list[1], paused = true)
+        bridge.replaceInQueue(list[1].id, right)
+
+        report(list[2], positionMs = 90_000L)
+        report(list[1])
+        settle()
+
+        assertEquals("spotify:track:right", appRemote.played.last())
+    }
+
+    @Test
+    fun should_startTheReplacement_when_theListenerGoesOnInSpotify() = runTest {
+        val bridge = playing(at = 1)
+        report(list[1], paused = true, positionMs = 90_000L)
+        bridge.replaceInQueue(list[1].id, right)
+
+        report(list[1], positionMs = 90_000L)
+        settle()
+
+        assertEquals("spotify:track:right", appRemote.played.last())
+    }
+
+    // ---- A list put on paused ----
+
+    @Test
+    fun should_stayPausedWhereItWas_when_theListComesBackAfterAnotherSong() = runTest {
+        val bridge = playing(at = 0)
+        start(bridge, listOf(right), 0)
+        report(right)
+        val starts = appRemote.played.size
+
+        start(bridge, list, 1, positionMs = 120_000L, paused = true)
+        settle()
+
+        assertEquals("what was heard stops", 1, appRemote.pauses)
+        assertEquals("nothing sounds", starts, appRemote.played.size)
+        assertEquals(list[1].id, state.currentTrack?.id)
+        assertEquals(120_000L to false, state.position to state.isPlaying)
+        assertEquals(list.map { it.id }, state.queue.map { it.id })
+        report(right, paused = true, positionMs = 4_000L)
+        assertEquals("nor does its last word change that", list[1].id, state.currentTrack?.id)
+
+        bridge.resume()
+        settle()
+        assertEquals("spotify:track:t2", appRemote.played.last())
+        report(list[1])
+        settle()
+        assertEquals(listOf(120_000L), appRemote.seeks)
+        assertEquals(1, state.currentIndex)
+        assertTrue(state.isPlaying)
+    }
+
+    @Test
+    fun should_pauseTheSongStillStarting_when_theListComesBackPaused() = runTest {
+        val bridge = playing(at = 0)
+        start(bridge, listOf(right), 0)
+
+        start(bridge, list, 1, positionMs = 1_000L, paused = true)
+        report(right)
+        settle()
+
+        assertEquals(1, appRemote.pauses)
+        assertEquals(list[1].id, state.currentTrack?.id)
+        assertFalse(state.isPlaying)
+    }
+
+    @Test
+    fun should_changeTheHeldList_when_itIsEditedBeforeItGoesOn() = runTest {
+        val bridge = playing(at = 0)
+        report(list[0], paused = true)
+        start(bridge, list, 1, positionMs = 60_000L, paused = true)
+
+        bridge.seekTo(30_000L)
+        assertEquals(30_000L, state.position)
+        bridge.replaceInQueue(list[2].id, right)
+        assertEquals(30_000L, state.position)
+        assertEquals(right.id, state.queue[2].id)
+        bridge.skipNext()
+        settle()
+        assertEquals("spotify:track:right", appRemote.played.last())
+        report(right)
+        settle()
+        assertEquals("from its beginning", emptyList<Long>(), appRemote.seeks)
+    }
+
+    @Test
+    fun should_followSpotify_when_theListenerPlaysSomethingThereInstead() = runTest {
+        val bridge = playing(at = 0)
+        report(list[0], paused = true)
+        start(bridge, list, 1, positionMs = 60_000L, paused = true)
+
+        report(track("theirs"))
+        settle()
+
+        assertEquals("theirs", state.currentTrack?.id?.rawId)
+        assertTrue(state.isPlaying)
+        bridge.pause()
+        settle()
+        assertEquals(1, appRemote.pauses)
+    }
+
+    @Test
+    fun should_goOnFromWhereItIs_when_theSongHeardIsTaken() = runTest {
+        val bridge = playing(at = 0)
+
+        start(bridge, list, 2, positionMs = 45_000L)
+        report(list[2])
+        settle()
+
+        assertEquals("spotify:track:t3", appRemote.played.last())
+        assertEquals(listOf(45_000L), appRemote.seeks)
+    }
+
+    private fun TestScope.start(bridge: SpotifyPlaybackBridge, tracks: List<Track>, at: Int, positionMs: Long = 0L, paused: Boolean = false) {
         bridge.startQueue(
             tracks = tracks,
             startIndex = at,
@@ -185,6 +370,8 @@ class SpotifyQueueReplacementTest {
             activityContext = ActivityContext.None,
             shuffled = false,
             preferredPlayMode = PlayMode.RepeatAll,
+            startPositionMs = positionMs,
+            startPaused = paused,
         )
         runCurrent()
     }

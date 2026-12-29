@@ -36,11 +36,13 @@ class PlaybackManagerReplaceInQueueTest {
         every { it.currentProviderId() } returns MediaId.PROVIDER_SUBSONIC
     }
 
+    private var fails = false
+
     private val source = mockk<MusicSource>(relaxed = true).also {
         every { it.id } returns MediaId.PROVIDER_SUBSONIC
         every { it.playback() } returns object : MusicPlayback {
             override suspend fun handleFor(track: Track): PlaybackHandle =
-                PlaybackHandle.DirectStream("https://music.example/stream/${track.id.rawId}")
+                if (fails) error("no answer") else PlaybackHandle.DirectStream("https://music.example/stream/${track.id.rawId}")
         }
     }
 
@@ -83,6 +85,19 @@ class PlaybackManagerReplaceInQueueTest {
         assertFalse(manager.playsFrom(PICTURE))
         assertFalse(manager.replaceInQueue(PICTURE, MediaId.subsonic("b"), track("x"), source))
         verify(exactly = 0) { player.replaceMediaItem(any(), any()) }
+    }
+
+    @Test
+    fun should_stillKnowTheListThatPlays_when_anotherStartFails() {
+        manager.play(listOf(track("a"), track("b")), source = source, origin = PICTURE)
+        fails = true
+        manager.play(listOf(track("c")), source = source, origin = "picture:2")
+
+        assertFalse(manager.playsFrom("picture:2"))
+        assertTrue("its queue is still the player's", manager.playsFrom(PICTURE))
+        fails = false
+        manager.play(listOf(track("c")), source = source, origin = "picture:2")
+        assertTrue(manager.playsFrom("picture:2"))
     }
 
     @Test

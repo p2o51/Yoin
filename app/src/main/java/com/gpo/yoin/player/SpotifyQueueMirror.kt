@@ -17,7 +17,19 @@ internal data class SpotifyQueueView(
     val userQueued: Set<Int> = emptySet(),
     val upcoming: List<Int> = emptyList(),
     val foreignIndex: Int = -1,
-)
+) {
+    /** How to start the queue shown from [index] on; null when it has no such entry. */
+    fun restartAt(index: Int): SpotifyRestart? {
+        if (index !in queue.indices) return null
+        if (index in userQueued || index == foreignIndex) return SpotifyRestart(queue, index, emptyList(), byUri = true)
+        val context = queue.indices.filter { it !in userQueued && it != foreignIndex }
+        return SpotifyRestart(
+            tracks = context.map(queue::get),
+            startIndex = context.indexOf(index),
+            queued = upcoming.filter { it in userQueued }.map(queue::get),
+        )
+    }
+}
 
 /**
  * Local mirror of the queue handed to Spotify. App Remote reports only the

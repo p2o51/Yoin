@@ -64,6 +64,9 @@ class PlaybackManager(
 
     /** What the queue was started from ([play]'s origin), for [replaceInQueue]; null: something that never changes it. */
     private var queueOrigin: String? = null
+
+    /** [queueOrigin] of the queue the player really has: a start that fails leaves it that one. */
+    private var settledOrigin: String? = null
     private var startingQueue: Job? = null
     private var activeBackend: PlaybackBackend = PlaybackBackend.NONE
 
@@ -135,6 +138,7 @@ class PlaybackManager(
         onSyncLocalState = media3Controller::syncState,
         onRecordPlayIfDue = scrobbleTracker::recordPlayIfDue,
         onEmitEvent = { event -> scope.launch { _events.emit(event) } },
+        onHandoffSettled = { tookOver -> if (tookOver) settledOrigin = queueOrigin else queueOrigin = settledOrigin },
     )
 
     private val dlnaCoordinator: DlnaHandoffCoordinator = DlnaHandoffCoordinator(
@@ -242,7 +246,7 @@ class PlaybackManager(
     fun onRemotePlaybackServiceDestroyed() = dlnaCoordinator.onRemotePlaybackServiceDestroyed()
 
     fun disconnect() {
-        queueOrigin = null
+        forgetOrigin()
         playbackGeneration++
         cancelLoadingStart()
         queueReadsScope.coroutineContext.cancelChildren()
@@ -272,7 +276,7 @@ class PlaybackManager(
     ) {
         val coordinator = blendCoordinator ?: return
         if (entries.isEmpty()) return
-        queueOrigin = null
+        forgetOrigin()
         playbackGeneration++
         cancelLoadingStart()
         AppleMusicValidationService.stop(context)
@@ -595,6 +599,11 @@ class PlaybackManager(
             .onFailure { error -> Log.w(TAG, "queue read failed; nothing started or queued", error) }
             .getOrDefault(emptyList())
 
+    private fun forgetOrigin() {
+        queueOrigin = null
+        settledOrigin = null
+    }
+
     private fun cancelLoadingStart() {
         loadingStart?.cancel()
         loadingStart = null
@@ -632,12 +641,17 @@ class PlaybackManager(
         startPaused: Boolean = false,
     ) {
         val generation = ++playbackGeneration
+        val origin = queueOrigin
         val profileId = repository.currentProfileId()
         fun isStale() = generation != playbackGeneration || profileId != repository.currentProfileId()
         AppleMusicValidationService.stop(context)
         if (activeBackend == PlaybackBackend.BLEND) {
             blendCoordinator?.stop(resetIdle = false)
             activeBackend = PlaybackBackend.NONE
+        }
+        // The queue before is let go: nothing to come back to.
+        fun over() {
+            if (generation == playbackGeneration) settledOrigin = origin
         }
         scrobbleTracker.onQueueStart(tracks)
         _currentActivityContext.value = activityContext
@@ -658,10 +672,11 @@ class PlaybackManager(
                         handle.type == PlaybackHandle.ControllerType.APPLE_MUSIC_KIT
                     if (handle is PlaybackHandle.DirectStream || isMusicKit) {
                         if (isStale()) return@withOutputLock
-                        activeBackend = PlaybackBackend.LOCAL
-                        spotifyBridge.disconnectRemote()
                         val items = tracks.map { buildMediaItem(it, source) }
                         if (isStale()) return@withOutputLock
+                        activeBackend = PlaybackBackend.LOCAL
+                        spotifyBridge.disconnectRemote()
+                        over()
                         if (isMusicKit) {
                             media3Controller.playMusicKitItems(
                                 items, startIndex, startPositionMs, startPaused, preferredPlayMode,
@@ -680,14 +695,20 @@ class PlaybackManager(
                             activityContext = activityContext,
                             shuffled = shuffled,
                             preferredPlayMode = preferredPlayMode,
+                            startPositionMs = startPositionMs,
+                            startPaused = startPaused,
                         )
+                        // Else the local player goes on until Spotify is heard.
+                        if (!spotifyBridge.pendingSpotifyHandoff || !spotifyBridge.preserveLocalUiDuringSpotifyHandoff) over()
                     }
                 }
             } catch (timeout: TimeoutCancellationException) {
+                if (generation == playbackGeneration) queueOrigin = settledOrigin
                 reportStartFailure(tracks[startIndex], timeout, timedOut = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                if (generation == playbackGeneration) queueOrigin = settledOrigin
                 reportStartFailure(tracks[startIndex], error, timedOut = false)
             }
         }

@@ -198,6 +198,7 @@ class SpotifyMusicSource(
         offsetPosition: Int? = null,
         offsetUri: String? = null,
         deviceId: String? = null,
+        positionMs: Long = 0L,
     ) {
         apiClient.startPlayback(
             contextUri = contextUri,
@@ -205,6 +206,7 @@ class SpotifyMusicSource(
             offsetPosition = offsetPosition,
             offsetUri = offsetUri,
             deviceId = deviceId,
+            positionMs = positionMs,
         )
     }
 
