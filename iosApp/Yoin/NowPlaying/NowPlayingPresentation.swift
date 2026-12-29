@@ -712,7 +712,8 @@ private struct NowPlayingMorphStage<Page: View>: View {
                     // over as the page fades into the pill (never both covers at once).
                     flights(np: np, origin: origin, q: q, rect: rect, scale: scale,
                             coverOpacity: (np.focusClosing || np.focusPull) ? 1 - smooth(0.04, 0.2, h) : 1)
-                        .opacity(np.inFlight ? 1 : 0)
+                        // Warming too: the bar's pill is hidden from the touch on, and its cover and title with it.
+                        .opacity(np.inFlight || np.warming ? 1 : 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
