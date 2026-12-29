@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.navigation.back
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +15,10 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.nowplaying.footStaysDown
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -37,6 +41,8 @@ class NowPlayingRiseTest {
     private var barTop = 0f
     private var playerTop = 0f
     private var playerFoot = 2 * SCREEN
+    private var playerTaps = 0
+    private var barTaps = 0
 
     @Test
     fun the_bar_goes_down_over_several_frames_and_comes_back_the_same_way() {
@@ -63,6 +69,30 @@ class NowPlayingRiseTest {
         assertEquals("at rest it is not stretched", SCREEN, feet.last(), 0.1f)
     }
 
+    @Test
+    fun a_tap_while_it_closes_is_for_the_bar_coming_back_not_for_the_player() {
+        show()
+        move(true) { 0f }
+        tapFoot()
+        assertEquals("open, its own button takes the tap", 1, playerTaps)
+        rule.runOnIdle { open = false }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        assertTrue("the bar is not there yet: $barTop", barTop > SCREEN - 20f)
+        tapFoot()
+        assertEquals("the closing player's button is not pressed", 1, playerTaps)
+        assertEquals(0, barTaps)
+        while (barTop > SCREEN - BAR * 0.8f) rule.mainClock.advanceTimeByFrame()
+        assertTrue("still closing: $playerTop", playerTop < SCREEN)
+        tapFoot()
+        assertEquals("the bar opens it again", 1, barTaps)
+        assertEquals(1, playerTaps)
+    }
+
+    private fun tapFoot() {
+        rule.onRoot().performTouchInput { click(Offset(SCREEN / 4, SCREEN - 10f)) }
+        rule.waitForIdle()
+    }
+
     private fun move(to: Boolean, read: () -> Float): List<Float> {
         rule.runOnIdle { open = to }
         return List(80) {
@@ -83,7 +113,7 @@ class NowPlayingRiseTest {
                             Modifier.fillMaxSize().footStaysDown { host }.onGloballyPositioned {
                                 playerTop = it.positionInRoot().y
                                 playerFoot = it.localToRoot(Offset(0f, it.size.height.toFloat())).y
-                            },
+                            }.clickable { playerTaps++ },
                         )
                     }
                     // The shell's bar is held by a box as tall as the screen.
@@ -93,7 +123,7 @@ class NowPlayingRiseTest {
                         exit = barExit(BarTravel { BAR.toInt() }),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                            Box(Modifier.fillMaxWidth().height(BAR.dp).onGloballyPositioned { barTop = it.positionInRoot().y })
+                            Box(Modifier.fillMaxWidth().height(BAR.dp).onGloballyPositioned { barTop = it.positionInRoot().y }.clickable { barTaps++ })
                         }
                     }
                 }
