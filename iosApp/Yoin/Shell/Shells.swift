@@ -327,7 +327,7 @@ struct MemoriesBarRetreat: ViewModifier {
 /// Home's top under the status bar where the system's soft edge can't do it
 /// (SoftTopEdge: iOS 26, Reduce Transparency, solid surfaces); elsewhere nothing,
 /// and the feed's own soft edge blurs it (51, 2026-12-29). The band is the
-/// album page's top there (TopEdgeBlur, 51 2026-11-14): its strong
+/// other pages' top there (PageTopEdge, 51 2026-11-14): its strong
 /// progressive blur in Home's top colour, solid over the status bar and easing
 /// out over [tail] below it. It comes in once the feed has scrolled up under the status
 /// bar (at rest it would frost the greeting) and steps aside for Library and

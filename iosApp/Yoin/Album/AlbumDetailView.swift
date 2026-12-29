@@ -185,6 +185,9 @@ struct AlbumDetailView: View {
     /// Playlists have no dots row: 4 + 52 + 6 (PlaylistTopHeader).
     private var headerContent: CGFloat { playlist == nil ? 4 + 52 + 25 + 6 : 4 + 52 + 6 }
 
+    /// The title row's two lines in it.
+    static let headerLines: ClosedRange<CGFloat> = 6...54
+
     /// The pulled-up list's room under the header, and its blur's: the album's for playlists too (their
     /// header has no dots row), so a song scrolling up is under the full blur before it reaches the title,
     /// and the blur falls off over empty room, not over the first song (51, 2026-11-14: every page's top
@@ -370,11 +373,10 @@ struct AlbumDetailView: View {
                         .mask { Rectangle().padding(.vertical, -2000) }
                         // Its top edge: the system's soft edge (its safeAreaBar), and the page's colour
                         // behind the header.
-                        AlbumHeaderEdge(page: edgeColor(height: geo.size.height + geo.safeAreaInsets.top
-                                                        + geo.safeAreaInsets.bottom),
-                                        top: geo.safeAreaInsets.top, header: headerContent, strong: false)
-                            .frame(width: w)
-                            .offset(y: -geo.safeAreaInsets.top)
+                        PageTopEdge(page: edgeColor(height: geo.size.height + geo.safeAreaInsets.top
+                                                    + geo.safeAreaInsets.bottom),
+                                    lines: Self.headerLines, band: .plain, top: geo.safeAreaInsets.top)
+                            .frame(width: w, height: headerContent)
                     }
                     .modifier(AlbumScrapbookOffsetModifier(motion: motion, width: w))
                     .zIndex(1)
@@ -2073,9 +2075,8 @@ private struct AlbumTopBarEffectOverlay: View {
                 .offset(y: -top)
                 .opacity(AlbumDetailView.smooth(p, 0.3, 0.85))
         case 4:
-            AlbumHeaderEdge(page: page, top: top, header: listTop, strong: true, demo: demo)
-                .frame(width: w)
-                .offset(y: -top)
+            PageTopEdge(page: page, lines: AlbumDetailView.headerLines, top: top, demo: demo)
+                .frame(width: w, height: listTop)
                 .opacity(AlbumDetailView.smooth(p, 0.3, 0.85))
             spectrum(p: p)
         default:

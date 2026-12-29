@@ -633,58 +633,61 @@ private struct RestoreSearchSheet: View {
 
     var body: some View {
         let search = model.search
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Search \(target.label)")
-                .yoinRole(Tokens.type.titleLarge)
-                .foregroundStyle(s.onSurface)
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 12) {
-                YoinIcon("search", size: 24).foregroundStyle(s.onSurfaceVariant)
-                TextField("Search", text: $query)
-                    .font(.gsf(16))
-                    .focused($focused)
-                    .submitLabel(.search)
-                    .onSubmit { model.runSearch(query, debounce: false) }
-                if search?.loading == true { ProgressView().transition(.opacity) }
-                ClearSearchButton(text: $query, color: s.onSurfaceVariant)
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, query.isEmpty ? 16 : 10)
-            .frame(height: 56)
-            .background(s.surfaceContainerHigh, in: .capsule)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    let results = search?.results ?? []
-                    if results.isEmpty, search?.loading == false, !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text(search?.failed == true ? String(localized: "Couldn't reach \(target.label)") : String(localized: "No results"))
-                            .yoinRole(Tokens.type.bodyLarge)
-                            .foregroundStyle(s.onSurfaceVariant)
-                            .padding(.vertical, 24)
-                            .transition(.opacity)
-                    }
-                    ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
-                        Button { model.pick(r) } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.title ?? "").yoinRole(Tokens.type.bodyLarge).foregroundStyle(s.onSurface).lineLimit(1)
-                                Text([r.artist, r.album, r.durationSec.map { formatTime(Int($0.intValue)) }]
-                                    .compactMap { $0 }.joined(separator: "   "))
-                                    .yoinRole(Tokens.type.bodyMedium)
-                                    .foregroundStyle(s.onSurfaceVariant)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                            .background(s.surfaceContainerHigh, in: CloudSyncView.segment(i, results.count))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(PressScale())
-                    }
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                let results = search?.results ?? []
+                if results.isEmpty, search?.loading == false, !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text(search?.failed == true ? String(localized: "Couldn't reach \(target.label)") : String(localized: "No results"))
+                        .yoinRole(Tokens.type.bodyLarge)
+                        .foregroundStyle(s.onSurfaceVariant)
+                        .padding(.vertical, 24)
+                        .transition(.opacity)
                 }
-                .animation(Yoin.spatial, value: search?.results.map(\.id) ?? [])
+                ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
+                    Button { model.pick(r) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.title ?? "").yoinRole(Tokens.type.bodyLarge).foregroundStyle(s.onSurface).lineLimit(1)
+                            Text([r.artist, r.album, r.durationSec.map { formatTime(Int($0.intValue)) }]
+                                .compactMap { $0 }.joined(separator: "   "))
+                                .yoinRole(Tokens.type.bodyMedium)
+                                .foregroundStyle(s.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                        .background(s.surfaceContainerHigh, in: CloudSyncView.segment(i, results.count))
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(PressScale())
+                }
             }
+            .animation(Yoin.spatial, value: search?.results.map(\.id) ?? [])
+        }
+        .sheetHead {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Search \(target.label)")
+                    .yoinRole(Tokens.type.titleLarge)
+                    .foregroundStyle(s.onSurface)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 12) {
+                    YoinIcon("search", size: 24).foregroundStyle(s.onSurfaceVariant)
+                    TextField("Search", text: $query)
+                        .font(.gsf(16))
+                        .focused($focused)
+                        .submitLabel(.search)
+                        .onSubmit { model.runSearch(query, debounce: false) }
+                    if search?.loading == true { ProgressView().transition(.opacity) }
+                    ClearSearchButton(text: $query, color: s.onSurfaceVariant)
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, query.isEmpty ? 16 : 10)
+                .frame(height: 56)
+                .background(s.surfaceContainerHigh, in: .capsule)
+            }
+            .padding(.top, 28)
+            .padding(.bottom, 16)
         }
         .padding(.horizontal, 24)
-        .padding(.top, 28)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .onAppear { query = search?.query ?? "" }

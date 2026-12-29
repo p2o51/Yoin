@@ -120,7 +120,7 @@ struct InboxPlaylistPage: View {
         .animation(Yoin.effects, value: page == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .safeAreaBar(edge: .top) { bar(page, account: account) }
+        .pageTopBar(scheme.surface, lines: 14...42, band: .dense) { bar(page, account: account) }
         .background(scheme.surface.ignoresSafeArea())
         // The shell's toast sits under this page: it has its own.
         .overlay(alignment: .bottom) {
@@ -190,11 +190,6 @@ struct InboxPlaylistPage: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(alignment: .top) {
-            ProgressiveEdgeBlur(tint: scheme.surface, dense: true)
-                .padding(.bottom, -10)
-                .ignoresSafeArea(edges: .top)
-        }
     }
 
     private static func barIcon(_ name: String, _ scheme: CoverScheme) -> some View {

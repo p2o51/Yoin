@@ -412,7 +412,7 @@ struct AlbumScrapbookView: View {
         .scrollIndicators(.hidden)
         // The header's room as a bar: pieces fade under the status bar with
         // the system's soft edge; the host lays the page's
-        // colour behind the header's lines (AlbumHeaderEdge). Its foot is as soft under the shell's bar.
+        // colour behind the header's lines (PageTopEdge). Its foot is as soft under the shell's bar.
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .safeAreaBar(edge: .top) { Self.edgeBar(height: topInset) }
         .defaultScrollAnchor(LaunchConfig.screen == "album-scrapbook-bottom" ? .bottom : .top)

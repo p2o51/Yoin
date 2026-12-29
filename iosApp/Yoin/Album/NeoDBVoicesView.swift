@@ -50,7 +50,7 @@ struct NeoDBVoicesView: View {
         }
         .animation(Yoin.effects, value: model.state.kind)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaBar(edge: .top) { topBar.topEdgeBlur(scheme.surface) }
+        .pageTopBar(scheme.surface, lines: 10...46) { topBar }
         .safeAreaBar(edge: .bottom) {
             NeoDBVoicesWaysOut(scheme: scheme, neoDBUrl: model.content?.album.itemUrl,
                                targets: elsewhereTargets, lead: model.lead,

@@ -798,7 +798,7 @@ private struct LedgerTopBar: View {
         .padding(.leading, 8)
         .padding(.vertical, 4)
         .background(alignment: .top) {
-            // The album page's top (TopEdgeBlur) while what's under the bar is the page; it gives way as the
+            // Every page's top (PageTopEdge) while what's under the bar is the page; it gives way as the
             // grid's squares rise to make the bar.
             if let page {
                 LedgerTopBarEdgeBlur(lift: lift, lifts: lifts, page: page)
@@ -829,7 +829,7 @@ private struct LedgerTopBarEdgeBlur: View {
     let page: Color
 
     var body: some View {
-        TopEdgeBlur(tint: page)
+        PageTopEdge(page: PageEdgeColor(top: page))
             .opacity(lifts ? 1 - min(max(lift.progress / MemoryGridLiftMath.formed, 0), 1) : 1)
     }
 }
@@ -859,7 +859,9 @@ private struct TopBar<Bar: View>: ViewModifier {
                 .scrollEdgeEffectHidden(true, for: .all)
                 .safeAreaInset(edge: .top, spacing: 0) { bar() }
         } else {
-            content.safeAreaBar(edge: .top) { bar() }
+            content
+                .scrollEdgeEffectStyle(.soft, for: .top)
+                .safeAreaBar(edge: .top) { bar() }
         }
     }
 }

@@ -73,7 +73,7 @@ struct PlaylistBackupsView: View {
             .padding(.bottom, 40 + ShellBarMetrics.clearance)
             .animation(Yoin.spatial, value: backups.map(\.id))
         }
-        .safeAreaBar(edge: .top) { BackupChrome.topBar(app) { dismiss() } }
+        .pageTopBar(app.surfaceContainer) { BackupChrome.topBar(app) { dismiss() } }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $opened) { PlaylistBackupView(backupId: $0) }
@@ -182,7 +182,7 @@ struct PlaylistBackupView: View {
                 .animation(Yoin.effects, value: backup.lastBackedUpAt)
             }
         }
-        .safeAreaBar(edge: .top) {
+        .pageTopBar(app.surfaceContainer) {
             BackupChrome.topBar(app, menu: AnyView(menu)) { dismiss() }
         }
         .background(app.surfaceContainer.ignoresSafeArea())
@@ -569,7 +569,6 @@ enum BackupChrome {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .topEdgeBlur(app.surfaceContainer)
     }
 
     @MainActor

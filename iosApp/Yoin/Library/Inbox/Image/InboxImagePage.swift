@@ -69,7 +69,7 @@ struct InboxImagePage: View {
                 }
             }
         }
-        .safeAreaBar(edge: .top) { topRow(image, listed: listed) }
+        .pageTopBar(scheme.surface, lines: 14...42, band: .dense) { topRow(image, listed: listed) }
         .safeAreaInset(edge: .bottom) {
             // While picking words, the picker's own field and Yoin 搜索 stand in for the dock.
             if image != nil, listed, page.words == nil { dock }
@@ -126,11 +126,6 @@ struct InboxImagePage: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(alignment: .top) {
-            ProgressiveEdgeBlur(tint: scheme.surface, dense: true)
-                .padding(.bottom, -10)
-                .ignoresSafeArea(edges: .top)
-        }
     }
 
     private func menu(_ image: InboxImage) -> some View {
@@ -607,19 +602,22 @@ struct InboxImageFixSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(InboxImageCopy.fixTitle).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
-                Spacer()
+        ScrollView {
+            if let search = page.fix?.search {
+                InboxImageResults(search: search, page: page, scheme: scheme) { page.pickFix($0) }
             }
-            .padding(.top, 20)
-            InboxLightField(text: Binding(get: { page.fix?.search.query ?? "" }, set: { page.fix?.search.query = $0 }),
-                            placeholder: InboxImageCopy.searchHint, scheme: scheme, focused: $focused) { page.runFix() }
-            ScrollView {
-                if let search = page.fix?.search {
-                    InboxImageResults(search: search, page: page, scheme: scheme) { page.pickFix($0) }
+        }
+        .sheetHead {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(InboxImageCopy.fixTitle).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
+                    Spacer()
                 }
+                .padding(.top, 20)
+                InboxLightField(text: Binding(get: { page.fix?.search.query ?? "" }, set: { page.fix?.search.query = $0 }),
+                                placeholder: InboxImageCopy.searchHint, scheme: scheme, focused: $focused) { page.runFix() }
             }
+            .padding(.bottom, 8)
         }
         .padding(.horizontal, 16)
         .presentationDetents([.medium, .large])

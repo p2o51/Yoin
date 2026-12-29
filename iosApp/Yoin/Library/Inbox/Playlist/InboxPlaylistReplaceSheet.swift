@@ -15,7 +15,42 @@ struct InboxPlaylistReplaceSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // One place for the rows and what stands in for them: they fade over each other.
+        ZStack(alignment: .top) {
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    ForEach(search.results, id: \.track.id) { hit in
+                        result(hit).transition(.opacity)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: search.results.map(\.track.id))
+            }
+            .scrollDismissesKeyboard(.interactively)
+            if search.failed {
+                SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) {
+                    Task { await search.run(query, now: true, in: request.profileId) }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 40)
+                .transition(.opacity)
+            } else if search.loading && search.results.isEmpty {
+                AboutMorphIndicator(color: scheme.primary, size: 40)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 48)
+                    .transition(.opacity)
+            } else if search.foundNothing {
+                Text(InboxPlaylistCopy.searchEmpty)
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 48)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Yoin.effects, value: search.shows)
+        .sheetHead {
             VStack(alignment: .leading, spacing: 0) {
                 Text(InboxPlaylistCopy.searchTitle)
                     .yoinRole(Tokens.type.titleMedium)
@@ -33,41 +68,6 @@ struct InboxPlaylistReplaceSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 28)
-            // One place for the rows and what stands in for them: they fade over each other.
-            ZStack(alignment: .top) {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(search.results, id: \.track.id) { hit in
-                            result(hit).transition(.opacity)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: search.results.map(\.track.id))
-                }
-                .scrollDismissesKeyboard(.interactively)
-                if search.failed {
-                    SearchFailureLine(message: InboxRecognizeCopy.failedNetwork, scheme: scheme) {
-                        Task { await search.run(query, now: true, in: request.profileId) }
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 40)
-                    .transition(.opacity)
-                } else if search.loading && search.results.isEmpty {
-                    AboutMorphIndicator(color: scheme.primary, size: 40)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 48)
-                        .transition(.opacity)
-                } else if search.foundNothing {
-                    Text(InboxPlaylistCopy.searchEmpty)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(scheme.onSurfaceVariant)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 48)
-                        .transition(.opacity)
-                }
-            }
-            .animation(Yoin.effects, value: search.shows)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(scheme.surfaceContainerLow.ignoresSafeArea())

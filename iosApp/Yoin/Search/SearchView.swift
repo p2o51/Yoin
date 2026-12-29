@@ -189,16 +189,9 @@ struct SearchView: View {
         .animation(Self.fadeThrough, value: staged)
         .overlay { if showsNoResults { noResults.transition(.opacity.animation(Yoin.effects)) } }
         .scrollDismissesKeyboard(.interactively)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        // The header is a safe-area bar so the system soft edge runs under it, and the album page's top
-        // (TopEdgeBlur) with it, in Search's own colour as its surface comes up.
-        .safeAreaBar(edge: .top) {
-            header.background(alignment: .top) {
-                TopEdgeBlur(tint: scheme.surfaceContainerHigh)
-                    .opacity(staged ? 1 : 0)
-                    .animation(Yoin.effects, value: staged)
-            }
-        }
+        // The header is a safe-area bar so the system soft edge runs under it, in Search's own colour as its
+        // surface comes up.
+        .pageTopBar(scheme.surfaceContainerHigh, on: staged) { header }
         // Android ExpandedFullScreenSearchBar: SearchBarDefaults.colors()
         // container = surfaceContainerHigh of the playing scheme.
         .background(scheme.surfaceContainerHigh.opacity(staged ? 1 : 0).ignoresSafeArea())

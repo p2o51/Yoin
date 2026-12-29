@@ -92,7 +92,7 @@ struct SyncFlowPage<Content: View, Footer: View>: View {
                 .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .safeAreaBar(edge: .top) { topBar.topEdgeBlur(app.surfaceContainer) }
+        .pageTopBar(app.surfaceContainer) { topBar }
         .safeAreaBar(edge: .bottom) {
             // A step with no action (progress) shows no pill.
             if hasFooter {
