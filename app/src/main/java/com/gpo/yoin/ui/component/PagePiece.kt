@@ -19,8 +19,11 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -28,14 +31,17 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.util.runSuspendCatching
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -118,8 +124,17 @@ class PagePiece internal constructor(
     /** Down to here on the way out the picture is on its way to the page's own, and then it lets go over that. */
     internal val landed: Float get() = if (rim > 0f) PrintLanded else Landed
 
-    /** How much of each side is off, a share of it, once the picture is seen at [alpha]: the paper goes before the print. */
-    internal fun cut(alpha: Float): Float = rim * ((1f - alpha) / PaperGone).coerceIn(0f, 1f)
+    /**
+     * How much of the paper round a print is off [left] of the way back: it goes while the print is still whole, over
+     * most of the way. Gone all at once, its white frame flashed as the page opened (YOI-186).
+     */
+    internal fun paperOff(left: Float): Float = if (rim > 0f) ((Square - left) / (Square - PrintLanded)).coerceIn(0f, 1f) else 0f
+
+    /**
+     * [off] of the paper in the picture's own px, on each side. With the last of it goes the pixel the paper and the
+     * print share, or it lies over the page's picture as a thin bright line.
+     */
+    internal fun cutPx(off: Float): Int = ceil((rim * picture.width + 1f) * off).toInt()
 
     /** The page has it now: its place under the page is empty. */
     var lifted by mutableStateOf(false)
@@ -127,9 +142,10 @@ class PagePiece internal constructor(
 
     private var last: Rect? = null
 
-    /** The page, and where it shows the same picture itself ([pagePieceFace]). */
+    /** The page, and where it shows the same picture itself, on what corner ([pagePieceFace]). */
     internal var page: LayoutCoordinates? = null
     internal var face: LayoutCoordinates? = null
+    internal var faceCorner = 0.dp
 
     /**
      * Where the whole piece lies when its picture is on the largest square of [face] from the top, in the page's px;
@@ -170,11 +186,11 @@ class PagePiece internal constructor(
         )
     }
 
-    /** A print's page goes back with the print lying on the page's own picture all the way ([printFrame]). */
+    /** A print lies on the page's own picture all the way, out and back ([printFrame]). */
     internal val keepsToFace: Boolean get() = rim > 0f
 
-    /** [frame] on the way back of a print whose picture the page shows at [face]. */
-    internal fun homeFrame(size: Size, left: Float, face: Rect): Frame? {
+    /** [frame] of a print whose picture the page shows at [face]. */
+    internal fun faceFrame(size: Size, left: Float, face: Rect): Frame? {
         val place = (spot.place() ?: last ?: return null).also { last = it }
         return printFrame(size, left, face, place, corner, lean)
     }
@@ -185,11 +201,11 @@ class PagePiece internal constructor(
 
 /**
  * How a page of [size] is seen [left] of the way back into its print at [place]: its picture ([face], the paper round
- * it counted in) goes there in one straight, even move, and what is left of the page round it closes in on it.
+ * it counted in) goes there in one straight, even move, and what is left of the page round it closes in on it. The way
+ * out is the same one.
  *
- * The way out goes by the frame instead ([PagePiece.frame]) and has the print slide from the picture to the frame
- * between [Square] and [PrintLanded]. Run backwards that brakes: at [PrintLanded] the picture suddenly went down at
- * half its speed, over a second one that went on without it (YOI-186).
+ * Going by the frame instead ([PagePiece.frame]) has the print slide between the picture and the frame, beside the
+ * page's own: for a few frames there were two of them, the same words twice, and the picture braked half way (YOI-186).
  */
 internal fun printFrame(size: Size, left: Float, face: Rect, place: Rect, corner: Float, lean: Float): PagePiece.Frame {
     val picture = lerp(face, place, left)
@@ -236,26 +252,29 @@ object PagePieces {
     }
 }
 
-/** Where a page shows the picture of the piece it grew out of: that lands here, and leaves from here. */
+/** Where a page shows the picture of the piece it grew out of, on this [corner]: that lands here, and leaves from here. */
 @Composable
-fun Modifier.pagePieceFace(): Modifier {
+fun Modifier.pagePieceFace(corner: Dp = 0.dp): Modifier {
     if (LocalDetailHostMode.current != DetailHostMode.Window) return this
     val piece = rememberWindowPiece() ?: return this
-    return onPlaced { piece.face = it }
+    return onPlaced {
+        piece.face = it
+        piece.faceCorner = corner
+    }
 }
 
 /**
  * A page growing out of [piece] and back into it; [left] is how much of that way lies ahead of the open page (1: the
  * piece). It fills the frame it grows in, from the page's top; the piece's picture lies over it, from the whole
- * piece to where the page shows it itself. A page that doesn't show it now has it fade over its top. [home]: an open
- * page on its way back.
+ * piece to where the page shows it itself. A print lies there from the start. A page that doesn't show it now has it
+ * fade over its top.
  */
 @Composable
-internal fun Modifier.growsFrom(piece: PagePiece, home: () -> Boolean = { false }, left: () -> Float): Modifier {
+internal fun Modifier.growsFrom(piece: PagePiece, left: () -> Float): Modifier {
     val look = remember(piece) { PieceLook() }
 
     fun frame(size: Size, t: Float, face: Rect?): PagePiece.Frame? =
-        if (face != null && piece.keepsToFace && home()) piece.homeFrame(size, t, face) else piece.frame(size, t, face)
+        if (face != null && piece.keepsToFace) piece.faceFrame(size, t, face) else piece.frame(size, t, face)
     return this
         .graphicsLayer {
             val t = left()
@@ -286,24 +305,36 @@ internal fun Modifier.growsFrom(piece: PagePiece, home: () -> Boolean = { false 
             val whole = Rect(part.topLeft, Size(part.width, part.width))
             val at = when {
                 face == null -> whole
-                piece.keepsToFace && home() -> face
+                piece.keepsToFace -> face
                 else -> lerp(face, whole, ((t - piece.landed) / (Square - piece.landed)).coerceIn(0f, 1f))
             }
-            val cut = if (face != null) piece.cut(alpha) else 0f
-            val from = (cut * piece.picture.width).roundToInt()
-            val seen = at.deflate(cut * at.width)
+            val off = if (face != null) piece.paperOff(t) else 0f
+            val from = piece.cutPx(off)
+            // By whole pixels of its own, so that what is printed stays on the page's picture.
+            val seen = at.deflate(at.width * from / piece.picture.width)
             // What is left of a pixel is moved, not rounded off: on the page's own picture it would lie beside it.
             val corner = IntOffset(seen.left.roundToInt(), seen.top.roundToInt())
-            translate(seen.left - corner.x, seen.top - corner.y) {
-                drawImage(
-                    image = piece.picture,
-                    srcOffset = IntOffset(from, from),
-                    srcSize = IntSize(piece.picture.width - 2 * from, piece.picture.height - 2 * from),
-                    dstOffset = corner,
-                    dstSize = IntSize(seen.width.roundToInt(), seen.height.roundToInt()),
-                    alpha = alpha.coerceAtMost(1f),
-                    filterQuality = FilterQuality.Medium,
-                )
+            val picture: DrawScope.() -> Unit = {
+                translate(seen.left - corner.x, seen.top - corner.y) {
+                    drawImage(
+                        image = piece.picture,
+                        srcOffset = IntOffset(from, from),
+                        srcSize = IntSize(piece.picture.width - 2 * from, piece.picture.height - 2 * from),
+                        dstOffset = corner,
+                        dstSize = IntSize(seen.width.roundToInt(), seen.height.roundToInt()),
+                        alpha = alpha.coerceAtMost(1f),
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
+            }
+            val round = piece.faceCorner.toPx() * off
+            if (round > 0f) {
+                // Without its paper it is on the page's corner, which its own would stick out of.
+                look.outline.rewind()
+                look.outline.addRoundRect(RoundRect(seen, CornerRadius(round, round)))
+                clipPath(look.outline, block = picture)
+            } else {
+                picture()
             }
         }
 }
@@ -313,6 +344,9 @@ private class PieceLook {
     var face: Rect? = null
         private set
     private var faced: Boolean? = null
+
+    /** The print's, once it has a corner of the page's. */
+    val outline = Path()
 
     /** Told once for each way: a cover that comes on the way in doesn't make the picture jump. */
     fun take(now: Rect?, left: Float) {
@@ -345,9 +379,6 @@ private const val Leaving = 0.98f
 /** The picture lies on the page's own from here to the open page, and lets it through; a print, not all of it, sooner. */
 private const val Landed = 0.2f
 private const val PrintLanded = 0.45f
-
-/** A print's paper is off by the time it has let this much of the page through. */
-private const val PaperGone = 0.3f
 
 /** Without one it is whole down to here on the way out, and gone from there on. */
 private const val PictureWhole = 0.75f

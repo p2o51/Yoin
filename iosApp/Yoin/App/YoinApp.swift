@@ -30,6 +30,11 @@ struct RootView: View {
     // RootView is re-created, and each throwaway AppModel signed in and built
     // its own player (hundreds per launch).
     @State private var model = AppModel.shared
+    /// Static window safe-area insets (keyboard ignored) passed to `LabRecedeModifier` via
+    /// environment so `LabRecedeModifier.body` never touches `UIWindow.safeAreaInsets` directly —
+    /// on iOS 26.5, reading `UIWindow.safeAreaInsets` inside a modifier wrapping `NavigationStack`
+    /// creates a UIKit-Observation `AttributeGraph` cycle that stalls every push (YOI-224).
+    @State private var windowSafeInsets = EdgeInsets()
     @Environment(\.horizontalSizeClass) private var hsc
 
     var body: some View {
@@ -57,6 +62,10 @@ struct RootView: View {
         .modifier(OpenInHost(model: model))
         .environment(model)
         .environment(\.glassFlavor, model.glassFlavor)
+        .environment(\.windowSafeAreaInsets, windowSafeInsets)
+        .background(WindowSafeInsetsObserver { insets in
+            if insets != windowSafeInsets { windowSafeInsets = insets }
+        })
         .tint(model.accent)
         // What a playlist with no artwork is drawn in (Theme/LetterCover.swift).
         .onChange(of: model.accent, initial: true) { _, accent in
@@ -256,6 +265,56 @@ private struct LyricsPrefetchHost: View {
                 #endif
                 await NowPlayingData.shared.prefetchUpcoming(model: model)
             }
+    }
+}
+
+/// Captures `UIWindow.safeAreaInsets` from UIKit lifecycle callbacks (`didMoveToWindow` /
+/// `safeAreaInsetsDidChange`) — never inside a SwiftUI `View.body` and never affected by
+/// software keyboard height — so `LabRecedeModifier` receives static hardware safe-area insets
+/// via environment without creating an iOS 26.5 UIKit-Observation AttributeGraph cycle (YOI-224).
+private struct WindowSafeInsetsObserver: UIViewRepresentable {
+    var onChange: (EdgeInsets) -> Void
+
+    func makeUIView(context: Context) -> ObserverView {
+        let v = ObserverView()
+        v.isUserInteractionEnabled = false
+        v.onChange = onChange
+        return v
+    }
+
+    func updateUIView(_ uiView: ObserverView, context: Context) {
+        uiView.onChange = onChange
+    }
+
+    final class ObserverView: UIView {
+        var onChange: ((EdgeInsets) -> Void)?
+        private var last = EdgeInsets()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            guard let w = window else { return }
+            let raw = w.safeAreaInsets
+            let next = EdgeInsets(top: raw.top, leading: raw.left, bottom: raw.bottom, trailing: raw.right)
+            guard next != last else { return }
+            last = next
+            DispatchQueue.main.async { [weak self] in
+                self?.onChange?(next)
+            }
+        }
     }
 }
 

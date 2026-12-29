@@ -48,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -434,10 +433,6 @@ private fun DemoNowPlaying(
     val bars = WindowInsets.systemBars.asPaddingValues()
     val direction = LocalLayoutDirection.current
     val horizontalPadding = 24.dp
-    val heroSpec = YoinMotion.slowSpatialSpec<Rect>(
-        role = YoinMotionRole.Expressive,
-        expressiveScheme = MaterialTheme.motionScheme,
-    )
     val playSource = remember { MutableInteractionSource() }
     val nextSource = remember { MutableInteractionSource() }
     // The whole screen, status bar and all, as the real background draws.
@@ -577,7 +572,6 @@ private fun DemoNowPlaying(
             }
             CompactBottomHero(
                 state = state,
-                heroBoundsSpec = heroSpec,
                 titleStretchScale = { if (playing) 1.03f else 0.97f },
                 artistStretchScale = { if (playing) 1.02f else 0.98f },
                 titleRouteInteraction = null,

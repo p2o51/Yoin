@@ -1,8 +1,11 @@
 package com.gpo.yoin.ui.navigation
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import com.gpo.yoin.data.memory.mediaId
 import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.takesTurns
+import com.gpo.yoin.ui.experience.EdgeSplitContentStart
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.library.seekWhenCurrent
 import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
@@ -187,7 +190,10 @@ import com.gpo.yoin.ui.memories.rememberMemoriesHostPose
 import com.gpo.yoin.ui.memories.rememberMemoryAlbumOpen
 import com.gpo.yoin.ui.memories.rememberMemorySwitchGate
 import com.gpo.yoin.ui.memories.toPlaybackActivityContext
+import com.gpo.yoin.ui.navigation.back.BarTravel
 import com.gpo.yoin.ui.navigation.back.OverlayChromeVisibility
+import com.gpo.yoin.ui.navigation.back.barEnter
+import com.gpo.yoin.ui.navigation.back.barExit
 import com.gpo.yoin.ui.navigation.back.ShellBackOwner
 import com.gpo.yoin.ui.navigation.back.rememberDetailBackEnteringModifier
 import com.gpo.yoin.ui.navigation.back.rememberShellBarChromeMorph
@@ -2173,14 +2179,11 @@ private fun YoinShell(
         }
 
         // ── Navigation chrome: the Button Group in the window's form ──────
-        // Bar forms slide the group fully off-screen BELOW the nav bar when
-        // Now Playing rises: the group carries the nav-bar inset as internal
-        // bottom padding, so a plain slide of `it` (its own height) would
-        // leave it starting part-way up the screen. The edge capsules slide
-        // off to the left instead. A form change (rotate, fold) crossfades.
-        val navBarBottomPx = with(LocalDensity.current) {
-            WindowInsets.navigationBars.getBottom(this)
-        }
+        // Bar forms slide the group off-screen when Now Playing rises, by its
+        // own height (its nav-bar inset is part of it); the edge capsules slide
+        // off over their edge instead. A form change (rotate, fold) crossfades.
+        var barHeightPx by remember { mutableIntStateOf(0) }
+        val capsuleTravelPx = with(LocalDensity.current) { EdgeSplitContentStart.roundToPx() }
         // NOTE: a dock hand-off (shell → detail morph) deliberately does NOT
         // touch the bar. The detail window fades in with a group at the exact
         // same bounds/color, so the true crossfade happens between the two
@@ -2218,20 +2221,12 @@ private fun YoinShell(
             val formIsEdge = form == ShellChromeForm.EdgeSplit
             // Edge capsules slide over their own edge — the cutout's.
             val edgeOut = if (edgeSplitSide == EdgeSplitSide.Right) 1 else -1
+            val barTravel = if (formIsEdge) BarTravel(edgeOut) { capsuleTravelPx } else BarTravel { barHeightPx }
             OverlayChromeVisibility(
                 expanded = showNowPlaying,
-
                 enabled = barEntered,
-                enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) + if (formIsEdge) {
-                    YoinMotion.slideInHorizontally(role = YoinMotionRole.Standard) { edgeOut * it }
-                } else {
-                    YoinMotion.slideInVertically(role = YoinMotionRole.Standard) { it + navBarBottomPx }
-                },
-                exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) + if (formIsEdge) {
-                    YoinMotion.slideOutHorizontally(role = YoinMotionRole.Standard) { edgeOut * it }
-                } else {
-                    YoinMotion.slideOutVertically(role = YoinMotionRole.Standard) { it + navBarBottomPx }
-                },
+                enter = barEnter(barTravel),
+                exit = barExit(barTravel),
             ) {
                 val bgAvScope = this
                 // The mini player's progress is the ONLY shell consumer of the
@@ -2300,6 +2295,7 @@ private fun YoinShell(
                 ) {
                     YoinChromeGroup(
                         form = form,
+                        modifier = Modifier.onSizeChanged { barHeightPx = it.height },
                         wide = windowInfo.layoutMode == LayoutMode.Wide,
                         // The centred bar's playback keys: the player's own actions.
                         transport = rememberBarTransport(nowPlayingViewModel, playbackManager),
