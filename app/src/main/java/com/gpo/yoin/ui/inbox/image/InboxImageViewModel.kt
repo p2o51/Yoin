@@ -443,11 +443,7 @@ internal class InboxImageViewModel(
         val song = target?.let { key -> state.value.songs.firstOrNull { it.key == key } }
         if (target != null && song == null) return
         val picked = song?.let { tilesIn(lines, tiles, ownSpans(lines, it)) }.orEmpty()
-        val query = when {
-            song == null -> ""
-            picked.isNotEmpty() -> WordTiles.join(row?.text.orEmpty(), tiles, picked)
-            else -> song.words
-        }
+        val query = song?.words.orEmpty()
         playlists?.commit()
         listing?.cancel()
         heard = null
@@ -478,12 +474,7 @@ internal class InboxImageViewModel(
         val elsewhere = words.given && words.tiles.none { it.index in words.picked && it.line in lines }
         val picked = if (on) (if (elsewhere) emptySet() else words.picked) + indices else words.picked - indices
         if (picked == words.picked) return
-        val query = if (words.target == null) {
-            linesOf(words.tiles, picked).joinToString(" ") { it.said }
-        } else {
-            WordTiles.join(row?.text.orEmpty(), words.tiles, picked)
-        }
-        asked(words.copy(given = false, picked = picked, query = query))
+        asked(words.copy(given = false, picked = picked, query = linesOf(words.tiles, picked).joinToString(" ") { it.said }))
     }
 
     /** Typed, pasted or cleared: the words on the picture are no longer what is meant. */

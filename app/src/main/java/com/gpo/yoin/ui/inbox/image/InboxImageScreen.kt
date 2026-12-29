@@ -70,6 +70,7 @@ import com.gpo.yoin.ui.experience.topBars
 import com.gpo.yoin.ui.inbox.rememberArrival
 import com.gpo.yoin.ui.inbox.rememberInboxSprings
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -269,23 +270,33 @@ private fun BoxScope.TroubleRow(trouble: ImageLookupTrouble, shown: () -> Float,
     }
 }
 
+private const val SAID_MS = 3_000L
+
 /** What a song looked for came to, said once as it is known: whoever can't see the row change hears it. */
 @Composable
 private fun Announced(state: InboxImageScreenState) {
     val missing = stringResource(R.string.inbox_image_not_found)
+    val unsure = stringResource(R.string.inbox_image_unsure_state)
     var said by remember { mutableStateOf("") }
     val before = remember { HashMap<String, ImageSongState>() }
     LaunchedEffect(state.songs) {
         val now = state.songs.filter { before[it.key] == ImageSongState.Looking && it.state != ImageSongState.Looking }.mapNotNull { song ->
             when (song.state) {
                 ImageSongState.Found -> listOfNotNull(song.title, song.artist).joinToString(", ")
-                ImageSongState.Review, ImageSongState.NotFound -> song.words + ", " + missing
+                ImageSongState.Review -> song.words + ", " + unsure
+                ImageSongState.NotFound -> song.words + ", " + missing
                 else -> null
             }
         }
         before.clear()
         state.songs.associateTo(before) { it.key to it.state }
         if (now.isNotEmpty()) said = now.joinToString(", ")
+    }
+    // Said, not left standing: nobody should come upon it once the song has gone.
+    LaunchedEffect(said) {
+        if (said.isEmpty()) return@LaunchedEffect
+        delay(SAID_MS)
+        said = ""
     }
     Spacer(
         Modifier.size(1.dp).semantics {
