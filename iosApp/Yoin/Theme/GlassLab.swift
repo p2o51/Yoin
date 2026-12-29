@@ -1017,23 +1017,16 @@ struct GlassLabGestureInstaller: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// The key window's safe-area insets (status bar, home indicator), holding a weak reference
-/// to the active key window so 120 Hz recede frames don't traverse connectedScenes on every tick
-/// while still reading live safeAreaInsets across portrait, landscape, and Stage Manager resizes.
-private enum WindowInsets {
-    @MainActor private static weak var cachedWindow: UIWindow?
+private struct WindowSafeAreaInsetsKey: EnvironmentKey {
+    static let defaultValue = EdgeInsets()
+}
 
-    @MainActor static var current: UIEdgeInsets {
-        if let w = cachedWindow, w.isKeyWindow, w.windowScene != nil {
-            return w.safeAreaInsets
-        }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        guard let window = activeScene?.keyWindow ?? scenes.lazy.compactMap(\.keyWindow).first else {
-            return cachedWindow?.safeAreaInsets ?? .zero
-        }
-        cachedWindow = window
-        return window.safeAreaInsets
+extension EnvironmentValues {
+    /// Static window safe-area insets (keyboard ignored) captured once at `RootView` so
+    /// `LabRecedeModifier` never reads `UIWindow.safeAreaInsets` inside `body` (YOI-224).
+    var windowSafeAreaInsets: EdgeInsets {
+        get { self[WindowSafeAreaInsetsKey.self] }
+        set { self[WindowSafeAreaInsetsKey.self] = newValue }
     }
 }
 
@@ -1073,6 +1066,7 @@ private struct LabRecedeModifier: ViewModifier {
     var depth: CGFloat
     var sheet: Bool
     var animated: Bool
+    @Environment(\.windowSafeAreaInsets) private var safeInsets
 
     private var recedeAnim: Animation? {
         animated ? .spring(response: 0.36, dampingFraction: 0.96) : nil
@@ -1085,14 +1079,13 @@ private struct LabRecedeModifier: ViewModifier {
         let k = sheet ? "sheetRecede" : "recede"
         let scale: CGFloat = active ? 1 - lab.extra(k + "Scale") * d : 1
         let dimOpacity: Double = active ? Double(lab.extra(k + "Dim") * d) : 0
-        let insets = WindowInsets.current
 
         content
             .overlay {
                 if active {
                     FullBleedRecedeFrameCutout(
-                        topOutset: insets.top * (1 - d),
-                        bottomOutset: insets.bottom * (1 - d),
+                        topOutset: safeInsets.top * (1 - d),
+                        bottomOutset: safeInsets.bottom * (1 - d),
                         cornerRadius: 44
                     )
                     .fill(Yoin.surface, style: FillStyle(eoFill: true))
