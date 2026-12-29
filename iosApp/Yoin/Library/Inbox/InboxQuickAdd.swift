@@ -124,10 +124,10 @@ final class InboxQuickAdd {
 
     // MARK: Drafts (Android inboxSongDraft / inboxAlbumDraft / artistDraft)
 
-    /// A public cover URL to keep, or a Subsonic cover id (its URL carries credentials).
+    /// A public cover URL to keep, or a server's cover id (its URL carries credentials, or names this device's account).
     static func cover(_ palette: CoverPalette?, provider: String) -> (url: String?, key: String?) {
         guard let url = palette?.cover?.url else { return (nil, nil) }
-        if provider == MediaRef.companion.PROVIDER_SUBSONIC { return (nil, LibraryStore.coverKey(url, provider: provider)) }
+        if OwnServer.has(provider) { return (nil, LibraryStore.coverKey(url, provider: provider)) }
         return (url.absoluteString, nil)
     }
 

@@ -144,4 +144,14 @@ class AccountFingerprintsTest {
         assertEquals("alice @ [::1]:4533", AccountFingerprints.subsonicHint("http://[::1]:4533", "alice"))
         assertNull(AccountFingerprints.subsonicHint("not a url at all", "alice"))
     }
+
+    /** Byte for byte Android's: the same account on a phone and an iPad is one account. */
+    @Test
+    fun should_nameAPlexAccountByServerAndUser_when_fingerprinted() {
+        assertEquals("plex:v1:server\u001Fuser", AccountFingerprints.plex("server", "user"))
+        assertNotEquals(AccountFingerprints.plex("server", "user"), AccountFingerprints.plex("server", "other"))
+        assertNotEquals(AccountFingerprints.plex("server", "user"), AccountFingerprints.plex("other", "user"))
+        assertNull(AccountFingerprints.plex("", "user"))
+        assertNull(AccountFingerprints.plex("server", " "))
+    }
 }

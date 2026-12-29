@@ -49,6 +49,8 @@ final class LibraryStore {
     @ObservationIgnored let appleMusic: AppleMusicSource
     /// The Spotify account in use, its source built by the app as accounts switch (nil: none).
     var spotifyAccount: (source: SpotifySource, scope: String)?
+    /// The Plex account in use, built the same way (nil: none).
+    var plexAccount: (source: PlexSource, scope: String)?
     @ObservationIgnored let history: HistoryStore
     @ObservationIgnored let notes: NotesStore
     @ObservationIgnored let ratings: LocalRatings
@@ -132,7 +134,8 @@ final class LibraryStore {
 
     init(session: ServerSession, sources: SourceSelection, appleMusic: AppleMusicSource,
          history: HistoryStore = .shared, notes: NotesStore = .shared, ratings: LocalRatings = .shared,
-         disk: DetailDiskCache = .shared, spotifyAccount: (source: SpotifySource, scope: String)? = nil) {
+         disk: DetailDiskCache = .shared, spotifyAccount: (source: SpotifySource, scope: String)? = nil,
+         plexAccount: (source: PlexSource, scope: String)? = nil) {
         self.session = session
         self.sources = sources
         self.appleMusic = appleMusic
@@ -141,6 +144,7 @@ final class LibraryStore {
         self.ratings = ratings
         self.disk = disk
         self.spotifyAccount = spotifyAccount
+        self.plexAccount = plexAccount
         observeSession()
         hearts.onWrite = { [weak self] provider, songId in
             // Wherever the heart was set: the stored pages that show it are written with it.
@@ -172,6 +176,7 @@ final class LibraryStore {
             _ = sources.active
             _ = appleMusic.authorization
             _ = spotifyAccount?.scope
+            _ = plexAccount.map { ObjectIdentifier($0.source) }
             // Another name region: what was read carries the old names (Android forgetDetails).
             _ = AppleMusicNameRegionStore.shared.regions
         } onChange: { [weak self] in
@@ -189,27 +194,34 @@ final class LibraryStore {
     var apple: AppleMusicSource? { sources.active == .appleMusic && appleMusic.isAuthorized ? appleMusic : nil }
     /// Spotify, when it is the active source and an account is signed in.
     var spotify: SpotifySource? { sources.active == .spotify ? spotifyAccount?.source : nil }
-    var isReal: Bool { client != nil || apple != nil || spotify != nil }
+    /// Plex, when it is the active source and an account is signed in.
+    var plex: PlexSource? { sources.active == .plex ? plexAccount?.source : nil }
+    var isReal: Bool { client != nil || apple != nil || spotify != nil || plex != nil }
+    /// The active source has hearts to set: not Plex, which rates instead.
+    var hasHearts: Bool { plex == nil }
     /// The active source's provider token (new ids are minted in it).
     var provider: String {
         if spotify != nil { return SpotifyMapping.provider }
+        if plex != nil { return PlexSource.provider }
         return apple != nil ? AppleMusicMapping.provider : MediaRef.companion.PROVIDER_SUBSONIC
     }
 
     /// The active source's words for a failure.
     private func message(for error: Error) -> String {
         if spotify != nil { return SpotifySource.message(for: error) }
+        if plex != nil { return ProfileManager.short(error) }
         return apple != nil ? AppleMusicSource.message(for: error) : ServerSession.message(for: error)
     }
 
-    /// A palette for a page whose data is still loading: Subsonic's cover for
+    /// A palette for a page whose data is still loading: the server's cover for
     /// [coverId] when given, else a quiet placeholder.
     func placeholderPalette(coverId: String?) -> CoverPalette {
         if let mapping { return mapping.palette(coverId: coverId) }
         return AppleMusicMapping.palette(nil, key: coverId ?? "")
     }
 
-    private var mapping: SubsonicMapping? { client.map(SubsonicMapping.init(client:)) }
+    /// The active server's models and covers as Yoin's own (Subsonic or Plex); nil for the others.
+    var mapping: SubsonicMapping? { plex?.mapping ?? client.map(SubsonicMapping.init(client:)) }
 
     /// Drops everything loaded (sign-in / sign-out).
     func reset() {
@@ -280,6 +292,7 @@ final class LibraryStore {
         guard gen == generation else { return }
         if let apple { return await loadAppleHome(apple, epoch: epoch) }
         if let spotify { return await loadSpotifyHome(spotify, epoch: epoch) }
+        if let plex { return await loadPlexHome(plex, epoch: epoch) }
         guard let client, let mapping else { return }
         do {
             // One after another: the Kotlin client isn't Sendable, so no `async let`.
@@ -365,6 +378,40 @@ final class LibraryStore {
         } catch {
             guard gen == generation else { return }
             log.error("home failed: \(SpotifySource.message(for: error), privacy: .public)")
+            homePhase = homeLists != nil ? .loaded : .failed
+            setFailureReport("home", error: homeLists == nil ? error : nil)
+        }
+    }
+
+    /// Plex has the same shelves as a Subsonic server, asked side by side: one address, any number of calls at once.
+    private func loadPlexHome(_ plex: PlexSource, epoch: Int) async {
+        let gen = generation
+        do {
+            async let recent = plex.albums(.recent, start: 0, size: 12).albums
+            async let frequent = plex.albums(.frequent, start: 0, size: 12).albums
+            async let newest = plex.albums(.newest, start: 0, size: 10).albums
+            async let highest = plex.albums(.highest, start: 0, size: 8).albums
+            async let random = plex.albums(.random, start: 0, size: 16).albums
+            async let pool = try? plex.randomSongs(16)
+            let (r, f, n, h, x) = try await (recent, frequent, newest, highest, random)
+            var tracks: [PlaylistEntry] = []
+            for summary in n.prefix(2) {
+                guard let album = try? await plex.album(summary.id.rawId) else { continue }
+                guard gen == generation else { return }
+                keepAlbum(album, epoch: epoch)
+                tracks += album.tracks.prefix(2).map { PlaylistEntry(album: album, track: $0) }
+            }
+            let songs = await pool ?? []
+            guard gen == generation else { return }
+            let lists = HomeLists(recent: r, frequent: f, newest: n, highest: h, random: x, recentTracks: tracks,
+                                  trackPool: songs)
+            homeLists = lists
+            homePhase = .loaded
+            setFailureReport("home", error: nil)
+            persist(codec?.dto(lists), kind: .home, id: "", epoch: epoch)
+        } catch {
+            guard gen == generation else { return }
+            log.error("home failed: \(self.message(for: error), privacy: .public)")
             homePhase = homeLists != nil ? .loaded : .failed
             setFailureReport("home", error: homeLists == nil ? error : nil)
         }
@@ -1121,7 +1168,7 @@ final class LibraryStore {
         }
     }
 
-    /// Where the next page of Subsonic albums starts after a read that failed part-way (nil: from 0).
+    /// Where the next page of a server's albums starts after a read that failed part-way (nil: from 0).
     @ObservationIgnored private var albumsNextOffset: Int32?
     static let albumPage: Int32 = 500
 
@@ -1164,7 +1211,8 @@ final class LibraryStore {
                 albums = Self.applyingSavedAlbumEdits(all, liveSavedAlbumEdits(), now: Date())
                 return codec?.dtoAlbums(albums)
             }
-            guard let client, let mapping else { return nil }
+            let client = client, mapping = mapping, plex = plex
+            guard client != nil || plex != nil else { return nil }
             // Nothing on screen yet: each page shows as it comes. Over a stored copy: the whole list at the end.
             let progressive = albums.isEmpty
             var offset: Int32 = 0
@@ -1174,9 +1222,16 @@ final class LibraryStore {
                 all = albums
             }
             while true {
-                let page: [AlbumInfo]
+                let page: [Album]
                 do {
-                    page = try await client.getAlbumList2(type: .alphabeticalByName, size: Self.albumPage, offset: offset)
+                    if let plex {
+                        page = try await plex.albums(.alphabeticalByName, start: Int(offset), size: Int(Self.albumPage)).albums
+                    } else if let client, let mapping {
+                        page = try await client.getAlbumList2(type: .alphabeticalByName, size: Self.albumPage, offset: offset)
+                            .map(mapping.album)
+                    } else {
+                        page = []
+                    }
                 } catch {
                     try ensureLive()
                     if offset > 0 {
@@ -1186,7 +1241,7 @@ final class LibraryStore {
                     throw error
                 }
                 try ensureLive()
-                all += page.map(mapping.album)
+                all += page
                 offset += Int32(page.count)
                 if progressive { albums = all }
                 if page.count < Int(Self.albumPage) { break }
@@ -1220,6 +1275,10 @@ final class LibraryStore {
                 await loadSongs()
                 try ensureLive()
                 artists = SpotifySource.libraryArtists(followed: read, albums: albums, songs: songs)
+            } else if let plex {
+                let read = try await plex.artists()
+                try ensureLive()
+                artists = read
             } else {
                 guard let client, let mapping else { return nil }
                 let read = try await client.getArtists().flatMap { $0.artists.map(mapping.artistItem) }
@@ -1241,6 +1300,10 @@ final class LibraryStore {
                 let read = try await spotify.libraryPlaylists()
                 try ensureLive()
                 playlists = read
+            } else if let plex {
+                let read = try await plex.playlists()
+                try ensureLive()
+                playlists = read
             } else {
                 guard let client, let mapping else { return nil }
                 let read = try await client.getPlaylists().map(mapping.playlistItem)
@@ -1255,9 +1318,9 @@ final class LibraryStore {
     /// list is whole), more to read, a page being read, or a failed read.
     enum SongsMore: Equatable { case none, available, loading, failed }
 
-    /// Songs' foot. Only Subsonic reads Songs a page at a time.
+    /// Songs' foot. Only a server (Subsonic, Plex) reads Songs an album at a time.
     private(set) var songsMore: SongsMore = .none
-    /// Subsonic's Songs: its albums' songs, newest album first (Android
+    /// A server's Songs: its albums' songs, newest album first (Android
     /// `songsFromNewestAlbums`). Apple Music lists library songs of its own.
     @ObservationIgnored private var songsPager: NewestAlbumSongsPager?
 
@@ -1293,16 +1356,26 @@ final class LibraryStore {
                 }
                 setFailureReport("songsMore", error: nil)
             } else {
-                guard let client, let mapping else { return nil }
+                let client = client, mapping = mapping, plex = plex
+                guard client != nil || plex != nil else { return nil }
                 // A refresh starts again from the newest album.
                 let pager = NewestAlbumSongsPager(
                     loadAlbums: { offset, size in
-                        try await client.getAlbumList2(type: .newest, size: Int32(size), offset: Int32(offset))
+                        if let plex { return try await plex.albums(.newest, start: offset, size: size).albums }
+                        guard let client, let mapping else { return [] }
+                        return try await client.getAlbumList2(type: .newest, size: Int32(size), offset: Int32(offset))
                             .map(mapping.album)
                     },
                     loadAlbum: { [weak self, gen = generation] album in
                         if let have = self?.albumDetails[album.id.rawId], !have.tracks.isEmpty { return have }
-                        let read = try await client.getAlbum(id: album.id.rawId).map(mapping.album)
+                        let read: Album?
+                        if let plex {
+                            read = try await plex.album(album.id.rawId)
+                        } else if let client, let mapping {
+                            read = try await client.getAlbum(id: album.id.rawId).map(mapping.album)
+                        } else {
+                            read = nil
+                        }
                         // Another source or account since (C01): nothing it read lands.
                         guard let self, gen == self.generation else { throw CancellationError() }
                         try self.ensureLive()
@@ -1338,7 +1411,7 @@ final class LibraryStore {
             persist(codec.map { c in songs.map(c.dto) }, kind: .list, id: "songs", epoch: diskEpoch)
         } catch {
             guard gen == generation, songsPager === pager else { return }
-            log.error("songs page failed: \(ServerSession.message(for: error), privacy: .public)")
+            log.error("songs page failed: \(self.message(for: error), privacy: .public)")
             // The rows stay; the foot's retry reads the same page again.
             songsMore = .failed
             setFailureReport("songsMore", error: error)
@@ -1438,8 +1511,8 @@ final class LibraryStore {
         await cachedLoad("favorites", kind: .list, id: "favorites", force: force, inMemory: { !self.favorites.isEmpty },
                          restore: { (d: [DetailCacheDTO.Entry], c) in self.favorites = d.map(c.entry) }) { [self] in
             // Apple Music has no favorites read (loved songs aren't listable,
-            // library membership isn't a heart: Android rule): none.
-            if apple != nil { return nil }
+            // library membership isn't a heart: Android rule): none. Plex has no hearts at all.
+            if apple != nil || plex != nil { return nil }
             if let spotify {
                 // The heart is Liked Songs: Favorites lists them (up to 2000).
                 let read = try await spotify.librarySongs(cap: SpotifySource.maxSavedTracks)
@@ -1515,8 +1588,9 @@ final class LibraryStore {
         return codec.album(hit.value)
     }
 
-    /// An album's cover from its stored key (a Subsonic cover id, else the artwork URL) when no page of it is kept.
+    /// An album's cover from its stored key (a server's cover id, else the artwork URL) when no page of it is kept.
     func palette(albumId: String, coverKey: String?) -> CoverPalette {
+        if let plex { return plex.mapping.palette(coverId: coverKey) }
         if let mapping, provider == MediaRef.companion.PROVIDER_SUBSONIC {
             return mapping.palette(coverId: coverKey ?? albumId)
         }
@@ -1533,6 +1607,8 @@ final class LibraryStore {
                 album = try await apple.album(id)
             } else if let spotify {
                 album = try await spotify.album(id)
+            } else if let plex {
+                album = try await plex.album(id)
             } else if let client, let mapping {
                 album = try await client.getAlbum(id: id).map(mapping.album)
             }
@@ -1575,10 +1651,11 @@ final class LibraryStore {
                 artistPages[id] = page
                 return codec?.dto(page)
             }
-            guard let client, let mapping else { return nil }
+            guard let mapping, client != nil || plex != nil else { return nil }
+            let client = client, plex = plex
             // The load's own generation (captured before any await), not whatever is current now.
             let gen = Self.loadGeneration ?? generation, epoch = diskEpoch
-            let read = try await client.getArtist(id: id)
+            let read = if let plex { try await plex.artist(id) } else { try await client?.getArtist(id: id) }
             try ensureLive()
             guard let info = read else { return nil }
             artistPages[id] = mapping.artistPage(info, loadedAlbums: info.albums.compactMap { albumDetails[$0.id] })
@@ -1586,8 +1663,9 @@ final class LibraryStore {
             var loaded: [Album] = []
             for summary in info.albums.prefix(12) {
                 if let have = albumDetails[summary.id] { loaded.append(have); continue }
-                if let full = try? await client.getAlbum(id: summary.id) {
-                    let album = mapping.album(full)
+                let album: Album? = if let plex { try? await plex.album(summary.id) }
+                    else { (try? await client?.getAlbum(id: summary.id)).map(mapping.album) }
+                if let album {
                     guard gen == generation else { return nil }
                     keepAlbum(album, epoch: epoch)
                     loaded.append(album)
@@ -1662,6 +1740,8 @@ final class LibraryStore {
                     }
                     detail = d
                 }
+            } else if let plex {
+                detail = try await plex.playlist(id)
             } else if let client, let mapping {
                 detail = try await client.getPlaylist(id: id).map(mapping.playlist)
             }
@@ -1935,6 +2015,11 @@ final class LibraryStore {
                 hits = SearchHits(query: q, scope: request.scope, artists: r.artists, albums: r.albums,
                                   songs: r.songs, playlists: r.playlists, more: r.more,
                                   offsets: r.counts)
+            } else if let plex {
+                let r = try await plex.search(q)
+                hits = SearchHits(query: q, scope: .library, artists: r.artists, albums: r.albums, songs: r.songs,
+                                  playlists: [], more: r.more,
+                                  offsets: Dictionary(uniqueKeysWithValues: r.more.map { ($0, PlexSource.searchPage) }))
             } else if let client, let mapping {
                 let counts = Self.serverSearchCounts
                 let r = try await client.search3(query: q, artistCount: Int32(counts[.artists]!),
@@ -1997,6 +2082,11 @@ final class LibraryStore {
         if let spotify {
             let r = try await spotify.search(q, kinds: [.songs, .albums, .artists])
             return SearchHits(query: q, scope: .catalog, artists: r.artists, albums: r.albums, songs: r.songs, playlists: [])
+        }
+        if let plex {
+            let r = try await plex.search(q, limit: 10)
+            return SearchHits(query: q, scope: .library, artists: Array(r.artists.prefix(5)),
+                              albums: Array(r.albums.prefix(5)), songs: r.songs, playlists: [])
         }
         if let client, let mapping {
             let r = try await client.search3(query: q, artistCount: 5, albumCount: 5, songCount: 10)
@@ -2072,7 +2162,7 @@ final class LibraryStore {
     /// Optimistic heart; reverts when the server refuses (Android rule).
     func toggleStar(_ track: Track) {
         // Apple Music has no heart to write (library membership is Now Playing's add button).
-        guard track.id.provider != AppleMusicMapping.provider else { return }
+        guard track.id.provider != AppleMusicMapping.provider, track.id.provider != PlexSource.provider else { return }
         if rememberedSongEntries[track.id.rawId] == nil, entry(forSong: track.id.rawId) == nil {
             let bareAlbum = Album(id: MediaId(provider: track.id.provider, rawId: "song:\(track.id.rawId)"),
                                   title: "", artist: track.artist ?? "", year: 0,
@@ -2086,7 +2176,7 @@ final class LibraryStore {
     }
 
     func toggleStar(artist page: ArtistPage) {
-        guard page.id.provider != AppleMusicMapping.provider else { return }
+        guard page.id.provider != AppleMusicMapping.provider, page.id.provider != PlexSource.provider else { return }
         let id = page.id.rawId
         let now = !isStarred(artist: page)
         if let spotify, page.id.provider == SpotifyMapping.provider {
@@ -2223,10 +2313,11 @@ final class LibraryStore {
         }
     }
 
-    /// Sends a track's rating to the server (Yoin's 0–10 as 0–5 stars), after the caller stored it in
+    /// Sends a track's rating to the server (Yoin's 0–10 as 0–5 stars; as it is to Plex), after the caller stored it in
     /// `LocalRatings`: the newest stored value goes, and the song stays owed to the account
     /// (`RatingOutbox`) until the server has it, so a rating given offline goes out again later.
     func setRating(_ track: Track, rating: Double?) async -> Bool {
+        if track.id.provider == PlexSource.provider { return await setPlexRating(track, rating: rating) }
         guard track.id.provider == MediaRef.companion.PROVIDER_SUBSONIC, let scope = session.scope else { return false }
         let entry = RatingOutbox.Entry(scope: scope, songId: track.id.rawId)
         ratingOutbox.mark(entry)
@@ -2245,28 +2336,47 @@ final class LibraryStore {
         return true
     }
 
+    private func setPlexRating(_ track: Track, rating: Double?) async -> Bool {
+        guard let (source, scope) = plexAccount, plex != nil else { return false }
+        let entry = RatingOutbox.Entry(scope: scope, songId: track.id.rawId)
+        ratingOutbox.mark(entry)
+        guard await ratingOutbox.pushPlex(entry, ratings: ratings, activeScope: { [weak self] in self?.plexAccount?.scope },
+                                          source: source) != .kept else {
+            log.error("rating kept for later")
+            return false
+        }
+        dropAlbums(containing: track.id.rawId) { $0.rating = rating }
+        return true
+    }
+
     /// Sends the account's ratings its server hasn't taken (Android `syncPendingRatings`), oldest first,
     /// one at a time, each with its newest value: when an account becomes active, when the network comes
     /// back and when the app comes to the front. A rating the server refuses stays and doesn't hold the
     /// others back; three failures in a row (still offline) end the run.
     func flushRatings() {
-        guard !flushingRatings, let client, let scope = session.scope, !ratingOutbox.waiting(for: scope).isEmpty
-        else { return }
+        let client = client, plex = plex
+        guard !flushingRatings, client != nil || plex != nil, let scope = serverScope,
+              !ratingOutbox.waiting(for: scope).isEmpty else { return }
         flushingRatings = true
         let ratings = ratings
         Task {
             defer { flushingRatings = false }
             var failuresInARow = 0
             for entry in ratingOutbox.waiting(for: scope) {
-                guard session.scope == scope, ratingOutbox.isPending(entry) else { continue }
-                let outcome = await ratingOutbox.push(entry, next: {
-                    RatingOutbox.next(entry, ratings: ratings, activeScope: session.scope)
-                }, send: { stars in
-                    try await client.setRating(id: entry.songId, rating: stars)
-                })
+                guard serverScope == scope, ratingOutbox.isPending(entry) else { continue }
+                let outcome: RatingOutbox.Outcome
+                if let plex {
+                    outcome = await ratingOutbox.pushPlex(entry, ratings: ratings, activeScope: { self.serverScope }, source: plex)
+                } else {
+                    outcome = await ratingOutbox.push(entry, next: {
+                        RatingOutbox.next(entry, ratings: ratings, activeScope: session.scope)
+                    }, send: { stars in
+                        try await client?.setRating(id: entry.songId, rating: stars)
+                    })
+                }
                 if outcome == .kept {
                     failuresInARow += 1
-                    guard failuresInARow < Self.ratingRetryMaxFailures, session.scope == scope else {
+                    guard failuresInARow < Self.ratingRetryMaxFailures, serverScope == scope else {
                         log.info("ratings kept for later")
                         return
                     }
@@ -2276,6 +2386,9 @@ final class LibraryStore {
             }
         }
     }
+
+    /// The server account in use whose plays and ratings Yoin sends (Subsonic, Plex); nil for the others.
+    private var serverScope: String? { plex != nil ? plexAccount?.scope : session.scope }
 
     /// Android RATING_RETRY_MAX_FAILURES.
     nonisolated static let ratingRetryMaxFailures = 3
@@ -2306,6 +2419,7 @@ final class LibraryStore {
             t.contentRating = e.track.contentRating
             return t
         }
+        if let plex, e.track.id.provider == PlexSource.provider { return playable(e, plex) }
         guard let client, e.track.id.provider == MediaRef.companion.PROVIDER_SUBSONIC else { return nil }
         var t = PlayableTrack(id: e.track.id.rawId, provider: e.track.id.provider, title: e.track.title,
                               artist: e.track.artist ?? e.album.artist, album: e.album.title,
@@ -2323,6 +2437,23 @@ final class LibraryStore {
         return t
     }
 
+    private func playable(_ e: PlaylistEntry, _ plex: PlexSource) -> PlayableTrack? {
+        guard let id = PlexItemId.companion.parse(rawId: e.track.id.rawId),
+              let url = PlexUrls.song(profileId: plex.profileId, serverId: id.serverId, ratingKey: id.ratingKey,
+                                      sourceKbps: e.track.bitRateKbps, sizeBytes: e.track.sizeBytes,
+                                      durationMs: e.track.durationSec > 0 ? Int64(e.track.durationSec) * 1000 : nil,
+                                      codec: e.track.suffix) else { return nil }
+        var t = PlayableTrack(id: e.track.id.rawId, provider: PlexSource.provider, title: e.track.title,
+                              artist: e.track.artist ?? e.album.artist, album: e.album.title,
+                              albumId: e.album.id.rawId.hasPrefix("song:") ? nil : e.album.id.rawId,
+                              durationSec: Double(e.track.durationSec), streamURL: url, coverURL: e.album.coverURL)
+        t.userRating = e.track.rating.map { SubsonicMapping.serverRating($0) }
+        t.sourceKbps = e.track.bitRateKbps
+        t.formatTags = e.track.formatTags
+        t.contentRating = e.track.contentRating
+        return t
+    }
+
     /// The album with its tracks (loads them when only the summary is known).
     func fullAlbum(_ album: Album) async -> Album {
         if !album.tracks.isEmpty || !isReal { return album }
@@ -2330,9 +2461,9 @@ final class LibraryStore {
         return albumDetails[album.id.rawId] ?? album
     }
 
-    /// A Subsonic song is scrobbled to its server; a temporary track (an Inbox entry's own audio) never is.
+    /// A Subsonic or Plex song is scrobbled to its server; a temporary track (an Inbox entry's own audio) never is.
     nonisolated static func scrobbles(_ track: PlayableTrack) -> Bool {
-        track.provider == MediaRef.companion.PROVIDER_SUBSONIC && !track.isTemporary
+        (track.provider == MediaRef.companion.PROVIDER_SUBSONIC || track.provider == PlexSource.provider) && !track.isTemporary
     }
 
     /// The account in use's songs are play rows; a temporary track (an Inbox entry's own audio) never is.
@@ -2342,10 +2473,12 @@ final class LibraryStore {
 
     func scrobble(_ track: PlayableTrack, submission: Bool) {
         // Apple Music counts its own plays (ApplicationMusicPlayer reports them).
-        guard let client, Self.scrobbles(track) else { return }
+        guard client != nil || plex != nil, Self.scrobbles(track), track.provider == provider else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         guard submission else {
             scrobbleStarts[track.id] = nowMs
+            // Plex's "now playing" is its timeline, which can count the play a second time: it is told nothing.
+            guard let client else { return }
             // Now playing is live or nothing: a failure (offline) is dropped, never queued (Android).
             Task {
                 do { try await client.scrobble(id: track.id, submission: false, timeMs: nil) } catch {
@@ -2354,7 +2487,7 @@ final class LibraryStore {
             }
             return
         }
-        guard let scope = session.scope else { return }
+        guard let scope = serverScope else { return }
         // A play is kept until the server has it (Android PendingScrobbles), timed when it started.
         scrobbles.add(PendingScrobble(scope: scope, songId: track.id,
                                       timeMs: scrobbleStarts.removeValue(forKey: track.id) ?? nowMs))
@@ -2365,16 +2498,23 @@ final class LibraryStore {
     /// server took it, or refused it for good (a missing song); the network or the server being away
     /// stops the run, and the next play, the next launch or the network coming back tries again.
     func flushScrobbles() {
-        guard !flushingScrobbles, let client, let scope = session.scope, scrobbles.next(for: scope) != nil else { return }
+        let client = client, plex = plex
+        guard !flushingScrobbles, client != nil || plex != nil, let scope = serverScope, scrobbles.next(for: scope) != nil
+        else { return }
         flushingScrobbles = true
         Task {
             defer { flushingScrobbles = false }
             while let play = scrobbles.next(for: scope) {
                 do {
-                    try await client.scrobble(id: play.songId, submission: true, timeMs: KotlinLong(value: play.timeMs))
+                    if let plex {
+                        // Plex dates a play when it is told of it: one heard offline counts as heard now.
+                        try await plex.scrobble(play.songId)
+                    } else {
+                        try await client?.scrobble(id: play.songId, submission: true, timeMs: KotlinLong(value: play.timeMs))
+                    }
                     scrobbles.remove(play)
                 } catch {
-                    let message = ServerSession.message(for: error)
+                    let message = plex != nil ? ProfileManager.short(error) : ServerSession.message(for: error)
                     guard Self.scrobbleRefused(error) else {
                         log.info("plays kept for later: \(message, privacy: .public)")
                         return
@@ -2389,6 +2529,7 @@ final class LibraryStore {
     /// The server answered and said no to this play (an API error that isn't about the sign-in):
     /// sending it again won't change that. Unreachable, HTTP or a bad sign-in keep it.
     nonisolated static func scrobbleRefused(_ error: Error) -> Bool {
+        if let plex = PlexError(error) { return plex.isAboutTheItem }
         guard let k = (error as NSError).kotlinException as? SubsonicException else { return false }
         return k.code >= 0 && !k.isAuthFailure
     }
@@ -2400,6 +2541,7 @@ final class LibraryStore {
     var historyScope: String {
         if apple != nil { return AppleMusicMapping.provider }
         if spotify != nil, let scope = spotifyAccount?.scope { return scope }
+        if plex != nil, let scope = plexAccount?.scope { return scope }
         // The account's scope (`Profile.subsonicScope`), steady across an edit of how its address is written.
         return session.scope ?? ""
     }
@@ -2530,11 +2672,13 @@ final class LibraryStore {
         Self.snapshotAlbum(id, snap, mapping: mapping)
     }
 
-    /// [mapping]: the Subsonic account the play belongs to (its covers are read through its server).
+    /// [mapping]: the server account the play belongs to (its covers are read through its server).
     static func snapshotAlbum(_ id: String, _ snap: PlayEvent?, mapping: SubsonicMapping?) -> Album? {
         guard let snap, !snap.album.isEmpty || !snap.title.isEmpty else { return nil }
         let palette: CoverPalette
-        if let mapping, snap.provider == MediaRef.companion.PROVIDER_SUBSONIC {
+        if let mapping, snap.provider == PlexSource.provider {
+            palette = mapping.palette(coverId: snap.coverKey)
+        } else if let mapping, snap.provider == MediaRef.companion.PROVIDER_SUBSONIC {
             palette = mapping.palette(coverId: snap.coverKey ?? id)
         } else {
             palette = AppleMusicMapping.palette(snap.coverKey.flatMap(URL.init(string:)), key: id)
@@ -2555,13 +2699,11 @@ final class LibraryStore {
               artist: note.artist, year: 0, palette: placeholderPalette(coverId: nil), tracks: [])
     }
 
-    /// What a history row keeps of a cover: Subsonic's cover id (its URL
-    /// carries the credentials), else the artwork URL.
+    /// What a history row keeps of a cover: a server's cover id (a Subsonic URL
+    /// carries the credentials, a Plex one this device's account), else the artwork URL.
     static func coverKey(_ url: URL?, provider: String) -> String? {
         guard let url else { return nil }
-        if provider == MediaRef.companion.PROVIDER_SUBSONIC {
-            return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
-        }
+        if provider == MediaRef.companion.PROVIDER_SUBSONIC || provider == PlexSource.provider { return ServerCover.id(in: url) }
         return url.absoluteString
     }
 
@@ -2618,6 +2760,9 @@ final class LibraryStore {
             } else {
                 resolved = SongLinks()
             }
+        } else if track.id.provider == PlexSource.provider, let plex {
+            let s = (try? await plex.track(track.id.rawId)) ?? nil
+            resolved = SongLinks(albumId: s?.albumId, artistId: s?.artistId, artistName: s?.artist)
         } else if track.id.provider == MediaRef.companion.PROVIDER_SUBSONIC, let client {
             if let s = try? await client.getSong(id: track.id.rawId) {
                 resolved = SongLinks(albumId: s.albumId, artistId: s.artistId, artistName: s.artist)

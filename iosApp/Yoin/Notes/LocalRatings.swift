@@ -57,6 +57,7 @@ final class LocalRatings {
     private struct ScopeSnapshot: Equatable {
         var subsonic: String?
         var spotify: String?
+        var plex: String?
     }
 
     /// Every row, by storage key (scope + provider + song).
@@ -161,7 +162,8 @@ final class LocalRatings {
     private var currentScopeSnapshot: ScopeSnapshot {
         ScopeSnapshot(
             subsonic: scopes.scope(for: AccountScope.subsonicProvider),
-            spotify: scopes.scope(for: AccountScope.spotifyProvider)
+            spotify: scopes.scope(for: AccountScope.spotifyProvider),
+            plex: scopes.scope(for: PlexSource.provider)
         )
     }
 

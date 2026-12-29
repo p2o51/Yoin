@@ -300,7 +300,7 @@ final class EchoesSource {
     }
 
     /// A card's cover: the ledger's for a writing (every account's), else the account in use's loaded copy or list,
-    /// else its cover key read through that account's server (Subsonic) or as the artwork URL.
+    /// else its cover key read through that account's server (Subsonic, Plex) or as the artwork URL.
     private func cover(_ card: EchoCard, ledger: SearchLedgerSnapshot, model: AppModel) -> CoverPalette {
         if let key = card.albumKey, let c = ledger.covers[key] { return c }
         guard let ref = EchoesInputs.ref(card.albumKey) else {
@@ -317,6 +317,7 @@ final class EchoesSource {
                 return SubsonicMapping(client: client).palette(coverId: card.coverKey ?? ref.rawId)
             }
         }
+        if let plex = model.profiles.profile(ref.profileId)?.plexMapping { return plex.palette(coverId: card.coverKey) }
         return AppleMusicMapping.palette(card.coverKey.flatMap(URL.init(string:)), key: card.albumKey ?? card.key)
     }
 

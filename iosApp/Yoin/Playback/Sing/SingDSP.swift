@@ -410,10 +410,13 @@ enum SingDSP {
         return (resampler.resample(srcL), resampler.resample(srcR))
     }
 
+    /// How much may be missing at the end of a file that breaks off there.
+    static let brokenEndSec: Double = 1
+
     /// Reads any AVFoundation-readable stereo/mono audio file (`flac`, `mp3`, `m4a`, `wav`) into a single
     /// decoded float32 stereo PCM buffer at its native sample rate (guaranteeing `X` and `V` share the exact
     /// same decoder priming delay — zero 25 ms MP3 offset!).
-    static func decodeFullbandStereo(url: URL) throws -> (left: [Float], right: [Float], sampleRate: Double) {
+    static func decodeFullbandStereo(url: URL, upTo durationSec: Double? = nil) throws -> (left: [Float], right: [Float], sampleRate: Double) {
         let file = try AVAudioFile(forReading: url)
         let sr = file.processingFormat.sampleRate
         let chCount = Int(file.processingFormat.channelCount)
@@ -432,7 +435,13 @@ enum SingDSP {
         }
         _ = stereoFmt
         while file.framePosition < file.length {
-            try file.read(into: buf, frameCount: blockFrames)
+            do {
+                try file.read(into: buf, frameCount: blockFrames)
+            } catch {
+                // A file whose last frame is cut off plays to its end all the same: only that moment is missing.
+                guard file.length - file.framePosition <= Int64(brokenEndSec * sr) else { throw error }
+                break
+            }
             let n = Int(buf.frameLength)
             if n == 0 { break }
             guard let ch = buf.floatChannelData else { break }
@@ -442,6 +451,10 @@ enum SingDSP {
             } else {
                 right.append(contentsOf: UnsafeBufferPointer(start: ch[0], count: n))
             }
+        }
+        if let durationSec, left.count > Int(durationSec * sr) {
+            left.removeLast(left.count - Int(durationSec * sr))
+            right.removeLast(right.count - left.count)
         }
         return (left, right, sr)
     }

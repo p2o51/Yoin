@@ -265,4 +265,25 @@ struct SingCapsuleDismissGesture: Equatable, Sendable {
 /// both `LyraSingRemoteClient` and `SingCoreMLSeparator` conform to this protocol.
 protocol SingStreamProvider: Sendable {
     func prepare(songId: String, localAudioURL: URL?, tier: String?) -> AsyncStream<SingState>
+    /// A song only the app can read (Plex): on this device.
+    func prepare(songId: String, reading: @escaping SingReading) -> AsyncStream<SingState>
 }
+
+extension SingStreamProvider {
+    func prepare(songId: String, reading: @escaping SingReading) -> AsyncStream<SingState> {
+        AsyncStream { c in
+            c.yield(.unavailable)
+            c.finish()
+        }
+    }
+}
+
+/// A whole song in a file of its own, deleted once it is separated.
+struct SingSound: Equatable, Sendable {
+    var url: URL
+    /// Where the song ends, when that isn't the file's to say.
+    var durationSec: Double?
+}
+
+/// Brings the song when the separation needs it.
+typealias SingReading = @Sendable () async throws -> SingSound

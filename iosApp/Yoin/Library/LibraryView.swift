@@ -45,7 +45,7 @@ struct LibraryView: View {
     private var memory: LibraryMemory { .shared }
     private var filter: LibraryKind? { LibraryFilterRow.offered(memory.filter, kinds: filterKinds) }
     /// Android LibraryViewModel: Favorites only where the source has favorites of its own (Subsonic's
-    /// starred). Apple Music has none, and Spotify's are its Liked Songs, already the Songs view.
+    /// starred). Apple Music and Plex have none, and Spotify's are its Liked Songs, already the Songs view.
     private var filterKinds: [LibraryKind] {
         LibraryFilterRow.kinds(favorites: !model.store.isReal || model.store.client != nil)
     }
@@ -117,7 +117,7 @@ struct LibraryView: View {
     }
 
     private var sorter: LibrarySorter {
-        LibrarySorter(recents: model.store.libraryRecents(), ignoresArticles: model.store.client != nil)
+        LibrarySorter(recents: model.store.libraryRecents(), ignoresArticles: model.store.mapping != nil)
     }
 
     /// Sorted items for the current view and sort, with the fast scroller's
@@ -2711,7 +2711,7 @@ private struct SecondaryEntityMenuContent: View {
     private func artistEntries(name: String, id: String?) async -> [PlaylistEntry] {
         if let id, !id.isEmpty { await model.store.loadArtist(id) }
         let page = model.artistPage(ArtistRef(name, id: id))
-        let limit = model.store.provider == MediaRef.companion.PROVIDER_SUBSONIC ? Int.max : 100
+        let limit = OwnServer.has(model.store.provider) ? Int.max : 100
         var out: [PlaylistEntry] = []
         // One edition of an explicit / clean pair, as the artist page lists it.
         for release in model.discography(page) where out.count < limit {

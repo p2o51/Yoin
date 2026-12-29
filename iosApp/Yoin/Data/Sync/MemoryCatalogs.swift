@@ -24,6 +24,9 @@ enum MemoryCatalogs {
         case .spotify:
             guard let spotify = model.spotifySource(forProfile: target.id) else { return nil }
             return SpotifyMemoryCatalog(spotify: spotify, describe: describe)
+        case .plex:
+            guard !manager.needsSignIn(target), let session = manager.plexSessions.of(target.id) else { return nil }
+            return PlexMemoryCatalog(plex: PlexSource(session: session), describe: describe)
         }
     }
 
@@ -51,7 +54,7 @@ enum MemoryCatalogs {
                 guard provider == AppleMusicMapping.provider, let isrc = await apple.isrc(trackId: trackId) else { return nil }
                 return MatchTrack(id: "\(provider):\(trackId)", title: nil, artist: nil, album: nil, durationSec: nil, isrc: isrc)
             }
-        case .subsonic:
+        case .subsonic, .plex:
             return nil
         }
     }
@@ -167,6 +170,43 @@ final class SpotifyMemoryCatalog: MemoryCatalog {
 
     func searchAlbums(_ query: String) async -> [CatalogAlbum] {
         ((try? await spotify.search(query, kinds: [.albums]))?.albums ?? [])
+            .map { CatalogAlbum(provider: $0.id.provider, id: $0.id.rawId, name: $0.title, artist: $0.artist.isEmpty ? nil : $0.artist) }
+    }
+
+    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { await describe?(provider, trackId) }
+}
+
+/// A Plex server's music library: its songs and albums by name (no ISRC lookup).
+@MainActor
+final class PlexMemoryCatalog: MemoryCatalog {
+    private let plex: PlexSource
+    private let describe: MemoryCatalogs.Describe?
+
+    init(plex: PlexSource, describe: MemoryCatalogs.Describe?) {
+        self.plex = plex
+        self.describe = describe
+    }
+
+    private static func track(_ e: PlaylistEntry) -> CatalogTrack {
+        let seconds = e.track.durationSec
+        let artist = e.track.artist ?? e.album.artist
+        return CatalogTrack(track: MatchTrack(id: "\(e.track.id.provider):\(e.track.id.rawId)", title: e.track.title,
+                                              artist: artist.isEmpty ? nil : artist, album: e.album.title,
+                                              durationSec: seconds > 0 ? KotlinInt(int: Int32(seconds)) : nil, isrc: nil),
+                            albumProvider: e.album.id.provider, albumId: e.album.id.rawId,
+                            coverId: e.album.palette.cover.flatMap { PlexUrls.picture(of: $0.url)?.path })
+    }
+
+    func searchTracks(_ query: String) async -> [CatalogTrack] {
+        (try? await searchTracksOrThrow(query)) ?? []
+    }
+
+    func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] {
+        try await plex.search(query).songs.map(Self.track)
+    }
+
+    func searchAlbums(_ query: String) async -> [CatalogAlbum] {
+        ((try? await plex.search(query))?.albums ?? [])
             .map { CatalogAlbum(provider: $0.id.provider, id: $0.id.rawId, name: $0.title, artist: $0.artist.isEmpty ? nil : $0.artist) }
     }
 

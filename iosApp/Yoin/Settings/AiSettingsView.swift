@@ -1304,6 +1304,7 @@ private struct AiTryPage: View {
         if row.provider == AccountScope.subsonicProvider, let client = model.store.client {
             return SubsonicMapping(client: client).palette(coverId: row.coverKey ?? row.albumId)
         }
+        if row.provider == PlexSource.provider, let plex = model.store.plex { return plex.mapping.palette(coverId: row.coverKey) }
         return AppleMusicMapping.palette(row.coverKey.flatMap(URL.init(string:)), key: row.songId)
     }
 }

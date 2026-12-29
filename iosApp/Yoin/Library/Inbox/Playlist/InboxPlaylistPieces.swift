@@ -18,7 +18,8 @@ struct InboxPlaylistHead: View {
     var saved: Bool
     var handoff: InboxTitleHandoff?
     var onPlay: () -> Void
-    var onSave: () -> Void
+    /// Nil where the account takes no playlists.
+    var onSave: (() -> Void)?
     var onContinue: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -128,30 +129,32 @@ struct InboxPlaylistHead: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: InboxCardPlaces.key)
             }
-            .buttonStyle(InboxKeyPress(fill: ground.ink, first: true, last: false))
+            .buttonStyle(InboxKeyPress(fill: ground.ink, first: true, last: onSave == nil))
             .disabled(!some)
             .opacity(some ? 1 : 0.4)
             .accessibilityLabel(InboxPlaylistCopy.playAll)
             .accessibilityIdentifier("inboxPlaylistPlay")
-            Button {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                onSave()
-            } label: {
-                ZStack {
-                    if saving {
-                        AboutMorphIndicator(color: ground.ink, size: 28).transition(.opacity)
-                    } else {
-                        InboxTurningIcon(name: saved ? "library_added" : "library_add", tint: ground.ink).transition(.opacity)
+            if let onSave {
+                Button {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    onSave()
+                } label: {
+                    ZStack {
+                        if saving {
+                            AboutMorphIndicator(color: ground.ink, size: 28).transition(.opacity)
+                        } else {
+                            InboxTurningIcon(name: saved ? "library_added" : "library_add", tint: ground.ink).transition(.opacity)
+                        }
                     }
+                    .animation(Yoin.effects, value: saving)
+                    .frame(width: 80, height: InboxCardPlaces.key)
                 }
-                .animation(Yoin.effects, value: saving)
-                .frame(width: 80, height: InboxCardPlaces.key)
+                .buttonStyle(InboxKeyPress(fill: ground.color.mix(with: ground.ink, by: 0.16, in: .device), first: false, last: true))
+                .disabled(!some || saving || saved)
+                .opacity(some ? 1 : 0.4)
+                .accessibilityLabel(saved ? InboxCopy.addedToLibrary : InboxPlaylistCopy.save)
+                .accessibilityIdentifier("inboxPlaylistSave")
             }
-            .buttonStyle(InboxKeyPress(fill: ground.color.mix(with: ground.ink, by: 0.16, in: .device), first: false, last: true))
-            .disabled(!some || saving || saved)
-            .opacity(some ? 1 : 0.4)
-            .accessibilityLabel(saved ? InboxCopy.addedToLibrary : InboxPlaylistCopy.save)
-            .accessibilityIdentifier("inboxPlaylistSave")
         }
         .animation(Yoin.effects, value: some)
         .padding(InboxCardPlaces.inset)
@@ -419,15 +422,16 @@ struct InboxPlaylistSong: View {
     var added: Bool
     var swipe: SwipePull
     var onPlay: () -> Void
-    var onAdd: () -> Void
+    /// Nil where the account's library takes no songs.
+    var onAdd: (() -> Void)?
 
     static let round: CGFloat = 24
     static let square: CGFloat = 6
     static let cover: CGFloat = 64
 
     var body: some View {
-        SwipePillFrame(swipe: swipe, toStart: SwipePillAction(look: .addToLibrary(scheme), enabled: slab.match != nil && !added,
-                                                              ends: .returns, commit: onAdd)) {
+        SwipePillFrame(swipe: swipe, toStart: SwipePillAction(look: .addToLibrary(scheme), enabled: onAdd != nil && slab.match != nil && !added,
+                                                              ends: .returns, commit: { onAdd?() })) {
             Button {
                 UISelectionFeedbackGenerator().selectionChanged()
                 onPlay()

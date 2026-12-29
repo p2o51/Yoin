@@ -91,7 +91,7 @@ struct HandoffPlaying: Equatable, Sendable {
 @MainActor
 enum HandoffAccounts {
     /// The account's id as every device works it out (Android AccountKeys' Subsonic rule, `s-` + the first
-    /// 24 hex of sha256 of its fingerprint): the server and user for Subsonic, the user for Spotify. A hash,
+    /// 24 hex of sha256 of its fingerprint): the server and user for Subsonic and Plex, the user for Spotify. A hash,
     /// so the payload names neither. Nil for Apple Music (one per device) or what can't be read.
     static func key(of p: Profile, spotifyUserId: String? = nil) -> String? {
         let f = AccountFingerprints.shared
@@ -103,6 +103,8 @@ enum HandoffAccounts {
         case .spotify:
             guard let user = p.spotifyUserId ?? spotifyUserId, !user.isEmpty else { return nil }
             return f.deterministicId(fingerprint: f.spotify(userId: user))
+        case .plex:
+            return p.plexFingerprint.map(f.deterministicId(fingerprint:))
         case .appleMusic:
             return nil
         }
@@ -315,6 +317,8 @@ extension AppModel {
             if let client = store.client {
                 // The Mac's payload always names the album; a server song without one asks the server.
                 albumId = (try? await client.getSong(id: h.songId))?.albumId
+            } else if let plex = store.plex {
+                albumId = (try? await plex.track(h.songId))?.albumId
             } else if h.provider == SpotifyMapping.provider, let spotify = store.spotify {
                 // A song Yoin took over from the Spotify app's own playing went out without its album (an
                 // older build, #213 review): Spotify says which it is on, and the song can play by itself.

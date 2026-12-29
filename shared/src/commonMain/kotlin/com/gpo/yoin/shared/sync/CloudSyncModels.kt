@@ -11,6 +11,7 @@ object SyncProviders {
     const val SUBSONIC = "subsonic"
     const val SPOTIFY = "spotify"
     const val APPLE_MUSIC = "applemusic"
+    const val PLEX = "plex"
 }
 
 data class CloudSyncState(

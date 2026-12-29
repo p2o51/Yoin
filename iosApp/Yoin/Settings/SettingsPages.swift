@@ -176,6 +176,12 @@ struct AboutYoinView: View {
                 OpenSourceLicensesView()
             }
             .background(row, in: CloudSyncView.segment(4, 5))
+            Text("Plex and Plex Media Server are trademarks of Plex, Inc.")
+                .yoinRole(Tokens.type.bodySmall)
+                .foregroundStyle(app.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.top, 14)
         }
     }
 }

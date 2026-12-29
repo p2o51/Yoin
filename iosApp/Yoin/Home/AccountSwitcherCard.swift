@@ -346,7 +346,7 @@ extension AccountSwitcherLayer {
             if let id = s.flight, let p = model.profiles.profile(id), let row = s.rowAvatars[id] {
                 AccountAvatarFlight(p: s.progress, header: from, card: row, profile: p, shape: shapes[id] ?? 0,
                                     size: AccountCardLogic.rowAvatar, headerRing: ring,
-                                    cardRing: p.service.tone(dark: dark).container)
+                                    cardRing: p.service.tone(dark: dark).container, onService: true)
             } else if s.flight == nil, let active = AccountCardLogic.split(model.profiles.profiles,
                                                                            active: s.cardActive(model.profiles.activeId)).active,
                       !s.bigAvatar.isEmpty {
@@ -373,6 +373,8 @@ private struct AccountAvatarFlight: View, @preconcurrency Animatable {
     var size: CGFloat
     var headerRing: Color
     var cardRing: Color
+    /// The card end sits on the service's own container (a picked row).
+    var onService = false
 
     var animatableData: CGFloat {
         get { p }
@@ -386,7 +388,7 @@ private struct AccountAvatarFlight: View, @preconcurrency Animatable {
         let headerSize = header.width
         ZStack(alignment: .topLeading) {
             if t < AccountCardLogic.landed {
-                AccountAvatar(profile: profile, shape: shape, ring: cardRing, size: size)
+                AccountAvatar(profile: profile, shape: shape, ring: cardRing, size: size, onService: onService)
                     .scaleEffect(r.width / size, anchor: .topLeading)
                     .offset(x: r.minX, y: r.minY)
                     .opacity(cardFace)
@@ -643,7 +645,7 @@ private struct AccountCardContent: View {
         return Button { model.accountCardPick(p) } label: {
             HStack(spacing: 12) {
                 AccountAvatar(profile: p, shape: shape, ring: picked ? tone.container : app.surfaceContainerHigh,
-                              size: AccountCardLogic.rowAvatar)
+                              size: AccountCardLogic.rowAvatar, onService: picked)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { switcher.rowAvatarLaidOut(p.id, $0) }
                     // Up in the air on a switch's close: the row it left is empty under it.
                     .opacity(switcher.flight == p.id ? 0 : 1)

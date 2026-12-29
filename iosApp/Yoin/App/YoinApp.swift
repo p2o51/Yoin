@@ -222,7 +222,7 @@ private struct LyricsPrefetchHost: View {
         var trackKey: String?
         var hasApple: Bool
         var hasSpotify: Bool
-        var hasSubsonic: Bool
+        var hasServer: Bool
     }
 
     private var currentKey: CurrentKey {
@@ -230,7 +230,7 @@ private struct LyricsPrefetchHost: View {
             trackKey: model.player.currentTrack.map(NowPlayingData.key),
             hasApple: model.store.apple != nil,
             hasSpotify: model.store.spotify != nil,
-            hasSubsonic: model.session.client != nil
+            hasServer: model.session.client != nil || model.store.plex != nil
         )
     }
 

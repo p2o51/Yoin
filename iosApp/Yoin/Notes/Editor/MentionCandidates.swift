@@ -103,7 +103,7 @@ final class PinyinRomanizer: NSObject, YoinMentionRomanizer, @unchecked Sendable
 
 /// The device's accounts: the one in use through the library's own sources, the others through clients of the
 /// picker's own (Subsonic: the account's sign-in; Spotify: its tokens; Apple Music: this device's), opened at
-/// their first search and closed with the picker. Subsonic searches its library (search3, as Library search);
+/// their first search and closed with the picker. Subsonic and Plex search their library (as Library search does);
 /// Apple Music and Spotify their catalogue, which holds whatever a note may name.
 @MainActor
 final class AccountMentionRows: MentionRowSource {
@@ -172,6 +172,10 @@ final class AccountMentionRows: MentionRowSource {
             let r = try await client.search3(query: q, artistCount: 20, albumCount: 30, songCount: 40)
             return Self.results(artists: r.artists.map(mapping.artistItem), albums: r.albums.map(mapping.album),
                                 songs: r.songs.enumerated().map { mapping.entry($1, index: $0) })
+        case .plex:
+            guard let source = account.inUse ? store.plex : model.profiles.plexSource(profile.id) else { return SearchResultSet() }
+            let r = try await source.search(q)
+            return Self.results(artists: r.artists, albums: r.albums, songs: r.songs)
         case .appleMusic:
             let apple = account.inUse ? (store.apple ?? store.appleMusic) : store.appleMusic
             let r = try await apple.search(q)
@@ -206,12 +210,13 @@ final class AccountMentionRows: MentionRowSource {
         return made
     }
 
-    /// A play's cover in [account] (Subsonic: its cover id on that server; other services: the artwork URL kept).
+    /// A play's cover in [account] (Subsonic, Plex: its cover id on that server; other services: the artwork URL kept).
     private func palette(coverKey: String?, id: String, account: MentionPickerAccount) -> CoverPalette {
         if account.provider == AccountScope.subsonicProvider,
            let client = account.inUse ? AppModel.shared.store.client : subsonicClient(account.profileId) {
             return SubsonicMapping(client: client).palette(coverId: coverKey ?? id)
         }
+        if let plex = AppModel.shared.profiles.profile(account.profileId)?.plexMapping { return plex.palette(coverId: coverKey) }
         return AppleMusicMapping.palette(coverKey.flatMap(URL.init(string:)), key: id)
     }
 

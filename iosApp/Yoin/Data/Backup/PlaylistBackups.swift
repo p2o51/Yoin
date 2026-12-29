@@ -83,6 +83,7 @@ final class PlaylistBackups {
         case .subsonic: guard library.client != nil else { return nil }
         case .appleMusic: guard library.apple != nil else { return nil }
         case .spotify: guard library.spotify != nil else { return nil }
+        case .plex: guard library.plex != nil else { return nil }
         }
         return accounts.source(id)
     }
@@ -346,6 +347,7 @@ final class PlaylistBackups {
         case .subsonic: AccountScope.subsonicProvider
         case .appleMusic: AppleMusicMapping.provider
         case .spotify: "spotify"
+        case .plex: PlexSource.provider
         }
     }
 
@@ -368,13 +370,19 @@ final class PlaylistBackups {
                       formerIds: formerIds(of: profile), close: { client.close() })
     }
 
+    static func plexSource(_ plex: PlexSource, profile: Profile) -> Source {
+        Source(provider: PlexSource.provider, profileId: profile.id, label: profile.title,
+               listPlaylists: { try await plex.playlists().map { "\($0.id.provider):\($0.id.rawId)" } },
+               readPlaylist: { rawId in try await plex.playlistDetail(rawId).map(snapshot) })
+    }
+
     static func appleSource(_ apple: AppleMusicSource, profileId: String = ProfileStore.appleMusicId) -> Source {
         Source(provider: AppleMusicMapping.provider, profileId: profileId, label: "Apple Music",
                listPlaylists: { try await apple.libraryPlaylists().map { "\($0.id.provider):\($0.id.rawId)" } },
                readPlaylist: { rawId in try await apple.playlistForBackup(rawId).map(snapshot) })
     }
 
-    /// A Subsonic playlist as a backup reads it: each song's title, artist, album, length and id.
+    /// A server's playlist as a backup reads it: each song's title, artist, album, length and id.
     nonisolated static func snapshot(_ d: PlaylistDetail) -> SnapshotPlaylist {
         let p = d.summary
         let tracks = d.entries.map { s in
@@ -443,6 +451,7 @@ final class LiveBackupAccounts: BackupAccounts {
         case .subsonic: return manager.signIn(p.id) != nil
         case .appleMusic: return apple.isAuthorized
         case .spotify: return !manager.needsSignIn(p) && manager.store.spotify(p.id) != nil
+        case .plex: return !manager.needsSignIn(p)
         }
     }
 
@@ -452,6 +461,7 @@ final class LiveBackupAccounts: BackupAccounts {
         case .subsonic: return manager.signIn(p.id).map { PlaylistBackups.subsonicSource(p, account: $0) }
         case .appleMusic: return PlaylistBackups.appleSource(apple, profileId: p.id)
         case .spotify: return AppModel.shared.spotifySource(forProfile: p.id).map { PlaylistBackups.spotifySource($0, profile: p) }
+        case .plex: return manager.plexSource(p.id).map { PlaylistBackups.plexSource($0, profile: p) }
         }
     }
 
@@ -461,6 +471,8 @@ final class LiveBackupAccounts: BackupAccounts {
         case .subsonic: return manager.signIn(p.id).map { SubsonicRestoreDestination(account: $0) }
         case .appleMusic: return AppleMusicRestoreDestination(apple: apple)
         case .spotify: return AppModel.shared.spotifySource(forProfile: p.id).map(SpotifyRestoreDestination.init(spotify:))
+        // Its playlists are only read.
+        case .plex: return nil
         }
     }
 }

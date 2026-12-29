@@ -101,6 +101,19 @@ extension LibraryStore {
             return SearchPage(artists: r.artists, albums: r.albums, songs: r.songs, playlists: r.playlists,
                               next: r.more.contains(kind) ? offset + (r.counts[kind] ?? 0) : nil)
         }
+        if let plex {
+            // Asked again for the ones already shown too, as a Subsonic server is below.
+            let asked = offset + PlexSource.searchPage
+            let r = try await plex.search(request.query, limit: asked)
+            var page = SearchPage(next: r.more.contains(kind) ? asked : nil)
+            switch kind {
+            case .artists: page.artists = r.artists
+            case .albums: page.albums = r.albums
+            case .songs: page.songs = r.songs
+            case .playlists: break
+            }
+            return page
+        }
         if let client {
             // search3 is asked again for twice the rows: those already shown drop out by id. The kinds not
             // wanted are asked for one row, since 0 isn't "none" on every server.
