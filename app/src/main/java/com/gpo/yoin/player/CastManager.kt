@@ -82,6 +82,7 @@ class CastManager(private val context: Context) {
     }
 
     /** The queue the Cast device plays while one is connected: an edit of the local one is made there too. */
+    @OptIn(UnstableApi::class)
     fun editCastQueue(edit: (Player) -> Unit) {
         if (_castState.value is CastState.Connected) castPlayer?.takeIf { it.mediaItemCount > 0 }?.let(edit)
     }
