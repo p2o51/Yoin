@@ -26,7 +26,7 @@ internal object OnDeviceAiGolden {
     const val FILE = "shared/src/commonTest/resources/golden/ondevice-ai.json"
 
     val sections: List<String> = listOf(
-        "greetingInstructions", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse",
+        "greetingInstructions", "greetingDay", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse", "dayValidate", "greetingText",
         "visualWidth", "conflictsWithNoon", "slotAtHour", "dayOf", "cachedText", "needsGeneration",
         "shouldGenerate", "merged", "missingLine", "nextDay", "nextDayPrompt", "nextDayValidate", "cueAlbumName", "history", "pickCues",
         "followUpPrepare", "followUpParse", "followUpValidate", "followUpMerge",
@@ -38,7 +38,7 @@ internal object OnDeviceAiGolden {
         "cues) and Now Playing About's suggested follow-up questions (the About text read, the prompt, the parser " +
         "and validator, the merge ahead of the static quick prompts). Generated from :shared Kotlin through " +
         "YoinOnDeviceAi by OnDeviceAiGoldenTest (androidHostTest); do not edit by hand. Every vector is its inputs " +
-        "followed by the answer. dayOfWeek is ISO (Monday = 1), month 1-12 (0 = none), times epoch ms, slots " +
+        "followed by the answer. A day is counted from 1970-01-01, times epoch ms, zones IANA, slots " +
         "MORNING / AFTERNOON / EVENING; greetings objects are DailyHomeGreetings (null = none survived)."
 
     // ── inputs ──────────────────────────────────────────────────────────────────────────────────────────
@@ -93,22 +93,45 @@ internal object OnDeviceAiGolden {
     private val zhReview = "《Nude》在现场演了十多年才在 2007 年的《In Rainbows》里正式录音，假声旋律缓缓浮在低音线上，" +
         "乐队几次推翻编曲才定下这个版本。"
 
+    private const val ZONE = "Asia/Shanghai"
+
+    private fun date(year: Int, month: Int, day: Int): Long = HomeGreetingCalendar.epochDay(year, month, day)
+
+    /** Every occasion of 2026–2027 worth a prompt, each weekday, and the first days of a season. */
+    private val DATES: List<Triple<Int, Int, Int>> = listOf(
+        Triple(2026, 12, 31), Triple(2027, 1, 1), Triple(2027, 2, 5), Triple(2027, 2, 6), Triple(2027, 2, 7),
+        Triple(2027, 2, 14), Triple(2027, 2, 20), Triple(2027, 3, 28), Triple(2027, 6, 9), Triple(2027, 8, 8),
+        Triple(2027, 9, 15), Triple(2027, 10, 31), Triple(2027, 11, 25), Triple(2027, 12, 22), Triple(2026, 12, 24),
+        Triple(2026, 12, 25), Triple(2027, 1, 11), Triple(2027, 1, 12), Triple(2027, 1, 13), Triple(2027, 1, 14),
+        Triple(2027, 1, 15), Triple(2027, 1, 16), Triple(2027, 1, 17), Triple(2027, 3, 2), Triple(2027, 3, 9),
+    )
+
     val inputs: Map<String, List<JsonObject>> = mapOf(
         "greetingInstructions" to listOf(true, false).flatMap { cue ->
             listOf("en", "en-US", "zh", "zh-Hans-CN", "zh-TW", "ja-JP").map { tag ->
                 obj("hasAnyCue" to JsonPrimitive(cue), "localeTag" to JsonPrimitive(tag))
             }
         },
+        "greetingDay" to listOf("en", "zh-Hans").flatMap { lang -> DATES.map { (y, m, d) -> dayInput(date(y, m, d), lang) } } +
+            listOf("Australia/Sydney", "Asia/Singapore", "UTC", "").flatMap { zone ->
+                listOf(date(2027, 3, 2), date(2026, 12, 1)).map { dayInput(it, "en", zone) }
+            },
         "greetingUserPrompt" to buildList {
             for (lang in listOf("en", "zh-Hans")) {
-                for (day in 1..7) {
-                    add(userPromptInput(cues(), day, day, lang, emptyList()))
+                for ((y, m, d) in DATES) add(userPromptInput(fullCues, date(y, m, d), lang))
+                add(userPromptInput(cues(), date(2027, 1, 1), lang))
+                add(userPromptInput(cues(), date(2027, 1, 13), lang))
+                add(userPromptInput(oneCue, date(2027, 1, 12), lang, listOf("Still spinning In Rainbows")))
+                add(userPromptInput(zhCues, date(2027, 1, 17), lang, listOf("  ", "接着听", "接着听", "a", "b", "c")))
+                add(userPromptInput(blankCue, date(2027, 1, 12), lang))
+                add(userPromptInput(cues(JsonNull, JsonNull, play("Bill Evans", "")), date(2026, 12, 31), lang))
+                // First opened in the afternoon of New Year's Day: nothing says it yet, then a line does.
+                val newYear = date(2027, 1, 1)
+                val plain = greetings(newYear, HomeGreetingPrompt.normalizeLocale(lang), "A b c", "D e f", null)
+                val said = greetings(newYear, HomeGreetingPrompt.normalizeLocale(lang), "A b c", "Happy New Year", null)
+                for (existing in listOf(plain, said)) {
+                    add(userPromptInput(fullCues, newYear, lang, slot = HomeGreetingSlot.AFTERNOON, existing = existing))
                 }
-                for (month in 8..12) add(userPromptInput(oneCue, 5, month, lang, emptyList()))
-                add(userPromptInput(fullCues, 5, 11, lang, listOf("Still spinning In Rainbows")))
-                add(userPromptInput(zhCues, 7, 10, lang, listOf("  ", "周日早，继续听", "周日早，继续听", "a", "b", "c")))
-                add(userPromptInput(blankCue, 2, 0, lang, emptyList()))
-                add(userPromptInput(cues(JsonNull, JsonNull, play("Bill Evans", "")), 3, 4, lang, emptyList()))
             }
         },
         "greetingSanitize" to listOf(
@@ -155,6 +178,38 @@ internal object OnDeviceAiGolden {
                 avoid = listOf("周五夜，把音量开大")),
             parseInput("zh-Hans", "{\"MORNING\":\"昨晚的《LEVEL3》还没听完\",\"Afternoon\":\"这周一直在听坂本龙一\",\"evening\":\"好久没放 Bill Evans 了\"}", fullCues),
         ),
+        "dayValidate" to buildList {
+            val eve = date(2026, 12, 31)
+            val newYear = date(2027, 1, 1)
+            val tuesday = date(2027, 1, 12)
+            add(dayValidateInput("zh-Hans", eve, "《In Rainbows》放第二遍了", "最近常听宇多田ヒカル", "跨年夜，放一张 Bill Evans"))
+            add(dayValidateInput("zh-Hans", eve, "元旦快乐", "跨年夜，挑张唱片", "今年最后一晚，慢慢听"))
+            add(dayValidateInput("zh-Hans", newYear, "新年快乐！先听《In Rainbows》", "最近常听宇多田ヒカル", "好久没放 Bill Evans 了"))
+            add(dayValidateInput("zh-Hans", newYear, "元旦快到了", "最近常听宇多田ヒカル", "好久没放 Bill Evans 了"))
+            add(dayValidateInput("zh-Hans", newYear, "恭喜发财，新年好", "春节听宇多田ヒカル", "好久没放 Bill Evans 了"))
+            add(dayValidateInput("en", eve, "In Rainbows, one more time", "Utada a lot lately", "New Year's Eve with Bill Evans"))
+            add(dayValidateInput("en", eve, "Happy Friday", "New Year's Eve record", "Wishing you a happy New Year"))
+            add(dayValidateInput("en", newYear, "Happy New Year! In Rainbows first", "Utada a lot lately", "Bill Evans tonight"))
+            add(dayValidateInput("en", newYear, "Almost New Year's Day", "Utada a lot lately", "Bill Evans tonight"))
+            add(dayValidateInput("en", tuesday, "Tuesday with In Rainbows", "Merry Christmas", "Bill Evans tonight"))
+            add(
+                dayValidateInput(
+                    "en", tuesday, "Merry Christmas, Mr. Lawrence again", "Utada a lot lately", "Bill Evans tonight",
+                    cues(play("Ryuichi Sakamoto", "Merry Christmas Mr. Lawrence")),
+                ),
+            )
+        },
+        "greetingText" to buildList {
+            val eve = greetings(date(2026, 12, 31), "zh", "早上接着听", "下午接着听", "跨年夜，慢慢听")
+            val newYear = greetings(date(2027, 1, 1), "zh", "新年第一天，放张唱片", "午间挑张专辑", "睡前留一首歌")
+            for (hour in listOf(0, 4, 5, 11, 13, 18, 23)) {
+                add(textInput(eve, date(2026, 12, 31), "zh", hour))
+                add(textInput(newYear, date(2027, 1, 1), "zh", hour))
+            }
+            add(textInput(eve, date(2027, 1, 1), "zh", 0))
+            add(textInput(greetings(date(2027, 1, 1), "en", "A new year this morning", null, "Bill Evans tonight"), date(2027, 1, 1), "en", 1))
+            add(textInput(JsonNull, date(2027, 1, 1), "en", 1))
+        },
         "visualWidth" to listOf("", "abc", "周五", "这周常听 Radiohead 的《In Rainbows》", "Ｈｉ", "ᄀ", "ჿ", "🎧")
             .map { obj("text" to JsonPrimitive(it)) },
         "conflictsWithNoon" to listOf("下午好", "Good Afternoon tunes", "中午好", "午间挑张专辑", "after noon")
@@ -255,9 +310,11 @@ internal object OnDeviceAiGolden {
         },
         "nextDayPrompt" to listOf("en", "zh-Hans").flatMap { lang ->
             val raw = "${TODAY - 6}\tSix days ago\n${TODAY - 1}\tYesterday's\n$TODAY\tToday one\n$TODAY\tToday two\n$TODAY\tToday three"
+            // Thursday to Friday, New Year's Eve to New Year's Day, and a day with nothing of its own.
             listOf(
-                nextDayPromptInput(fullCues, 6, 11, lang, raw), nextDayPromptInput(oneCue, 1, 12, lang, ""),
-                nextDayPromptInput(cues(), 7, 1, lang, raw),
+                nextDayPromptInput(fullCues, TODAY + 1, lang, raw),
+                nextDayPromptInput(oneCue, date(2027, 1, 1), lang, ""),
+                nextDayPromptInput(cues(), date(2027, 1, 12), lang, raw),
             )
         },
         "nextDayValidate" to listOf(
@@ -266,7 +323,7 @@ internal object OnDeviceAiGolden {
             validateInput("en", "Yesterday again", "Utada a lot lately", "One last track tonight", cues(play("The Beatles", "Yesterday"))),
             validateInput("zh-Hans", "昨晚的《In Rainbows》还没听完", "最近一直在听宇多田ヒカル", "好久没放 Bill Evans 了", fullCues),
             validateInput("zh-Hans", "刚听过《In Rainbows》", "最近一直在听宇多田ヒカル", "昨天那张再放一遍", fullCues),
-            validateInput("zh-Hans", "周六早，慢慢听", "午间挑张专辑听", "天黑了，放张喜欢的唱片", cues(), avoid = listOf("午间挑张专辑听")),
+            validateInput("zh-Hans", "早上慢慢听", "午间挑张专辑听", "天黑了，放张喜欢的唱片", cues(), avoid = listOf("午间挑张专辑听")),
         ),
         "cueAlbumName" to listOf(
             "girl, get up. - Single" to "applemusic", "SUPER REAL ME - EP" to "applemusic", "Blue" to "applemusic",
@@ -362,9 +419,33 @@ internal object OnDeviceAiGolden {
     private const val DAY = 86_400_000L
     private const val NOW = 1_764_244_800_000L
 
-    private fun userPromptInput(cues: JsonObject, day: Int, month: Int, lang: String, avoid: List<String>) = obj(
-        "cues" to cues, "dayOfWeek" to JsonPrimitive(day), "month" to JsonPrimitive(month),
-        "localeTag" to JsonPrimitive(lang), "avoidRecent" to strings(avoid),
+    private fun dayInput(day: Long, lang: String, zone: String = ZONE) = obj(
+        "day" to JsonPrimitive(day), "localeTag" to JsonPrimitive(lang), "zoneId" to JsonPrimitive(zone),
+    )
+
+    private fun userPromptInput(
+        cues: JsonObject,
+        day: Long,
+        lang: String,
+        avoid: List<String> = emptyList(),
+        slot: HomeGreetingSlot = HomeGreetingSlot.MORNING,
+        existing: JsonElement = JsonNull,
+    ) = JsonObject(
+        dayInput(day, lang) + obj(
+            "cues" to cues, "currentSlot" to JsonPrimitive(slot.name), "existing" to existing,
+            "avoidRecent" to strings(avoid),
+        ),
+    )
+
+    private fun dayValidateInput(lang: String, day: Long, m: String, a: String, e: String, cues: JsonObject = fullCues) =
+        JsonObject(
+            dayInput(day, lang) + obj(
+                "morning" to JsonPrimitive(m), "afternoon" to JsonPrimitive(a), "evening" to JsonPrimitive(e), "cues" to cues,
+            ),
+        )
+
+    private fun textInput(cached: JsonElement, today: Long, lang: String, hour: Int) = obj(
+        "cached" to cached, "today" to JsonPrimitive(today), "lang" to JsonPrimitive(lang), "hour" to JsonPrimitive(hour),
     )
 
     private fun validateInput(
@@ -432,8 +513,8 @@ internal object OnDeviceAiGolden {
         "lang" to JsonPrimitive(lang), "misses" to str(misses), "nextTries" to str(nextTries),
     )
 
-    private fun nextDayPromptInput(cues: JsonObject, day: Int, month: Int, lang: String, history: String) = obj(
-        "cues" to cues, "dayOfWeek" to JsonPrimitive(day), "month" to JsonPrimitive(month),
+    private fun nextDayPromptInput(cues: JsonObject, nextDay: Long, lang: String, history: String) = obj(
+        "cues" to cues, "nextDay" to JsonPrimitive(nextDay),
         "localeTag" to JsonPrimitive(lang), "today" to JsonPrimitive(TODAY), "history" to JsonPrimitive(history),
     )
 
@@ -483,11 +564,23 @@ internal object OnDeviceAiGolden {
         "greetingInstructions" -> obj(
             "instructions" to JsonPrimitive(ai.greetingInstructions(v.bool("hasAnyCue"), v.string("localeTag")!!)),
         )
-        "greetingUserPrompt" -> {
-            val cues = slotCues(v.getValue("cues").jsonObject)
+        "greetingDay" -> {
+            val lang = v.string("localeTag")!!
+            val day = greetingDay(v)
             obj(
-                "prompt" to JsonPrimitive(ai.greetingUserPrompt(cues, v.int("dayOfWeek"), v.int("month"), v.string("localeTag")!!, v.strings("avoidRecent"))),
-                "plainPrompt" to JsonPrimitive(ai.greetingPlainPrompt(cues, v.int("dayOfWeek"), v.int("month"), v.string("localeTag")!!, v.strings("avoidRecent"))),
+                "weekday" to JsonPrimitive(day.weekday), "month" to JsonPrimitive(day.month),
+                "occasion" to str(day.occasion?.id), "season" to str(day.season?.name), "slot" to str(day.slot?.name),
+                "hint" to str(day.hint(ai.normalizeLocale(lang))),
+            )
+        }
+        "greetingUserPrompt" -> {
+            val lang = v.string("localeTag")!!
+            val cues = ai.todayCues(
+                slotCues(v.getValue("cues").jsonObject), greetingDay(v), slot(v, "currentSlot"), greetings(v["existing"]),
+            )
+            obj(
+                "prompt" to JsonPrimitive(ai.greetingUserPrompt(cues, lang, v.strings("avoidRecent"))),
+                "plainPrompt" to JsonPrimitive(ai.greetingPlainPrompt(cues, lang, v.strings("avoidRecent"))),
                 "fingerprint" to JsonPrimitive(cues.fingerprint()),
             )
         }
@@ -508,6 +601,18 @@ internal object OnDeviceAiGolden {
                     slotCues(v.getValue("cues").jsonObject), v.strings("avoidRecent"),
                 ),
             ),
+        )
+        "dayValidate" -> {
+            val lang = v.string("localeTag")!!
+            val cues = ai.todayCues(slotCues(v.getValue("cues").jsonObject), greetingDay(v), HomeGreetingSlot.MORNING, null)
+            val (m, a, e) = listOf("morning", "afternoon", "evening").map { v.string(it) }
+            obj(
+                "result" to greetingsJson(ai.validateGreetings(m, a, e, v.long("day"), lang, "p1", cues, emptyList())),
+                "passed" to JsonPrimitive(ai.passedGreetings(m, a, e, lang, cues, emptyList())),
+            )
+        }
+        "greetingText" -> obj(
+            "text" to str(ai.greetingText(greetings(v["cached"]), v.long("today"), v.string("lang")!!, v.int("hour"))),
         )
         "visualWidth" -> obj("width" to JsonPrimitive(HomeGreetingPrompt.visualWidth(v.string("text")!!)))
         "conflictsWithNoon" -> obj("conflicts" to JsonPrimitive(ai.conflictsWithNoon(v.string("text")!!)))
@@ -570,14 +675,16 @@ internal object OnDeviceAiGolden {
             )
         }
         "nextDayPrompt" -> {
-            val cues = ai.nextDayCues(slotCues(v.getValue("cues").jsonObject))
             val avoid = ai.nextDayAvoid(v.string("history")!!, v.long("today"))
             val lang = v.string("localeTag")!!
+            val cues = ai.nextDayCues(
+                slotCues(v.getValue("cues").jsonObject), ai.greetingDay(v.long("nextDay"), lang, ZONE),
+            )
             obj(
                 "avoidRecent" to strings(avoid),
                 "instructions" to JsonPrimitive(ai.greetingInstructionsFor(cues, lang)),
-                "prompt" to JsonPrimitive(ai.greetingUserPrompt(cues, v.int("dayOfWeek"), v.int("month"), lang, avoid)),
-                "plainPrompt" to JsonPrimitive(ai.greetingPlainPrompt(cues, v.int("dayOfWeek"), v.int("month"), lang, avoid)),
+                "prompt" to JsonPrimitive(ai.greetingUserPrompt(cues, lang, avoid)),
+                "plainPrompt" to JsonPrimitive(ai.greetingPlainPrompt(cues, lang, avoid)),
             )
         }
         "nextDayValidate" -> obj(
@@ -585,7 +692,10 @@ internal object OnDeviceAiGolden {
                 ai.validateGreetings(
                     v.string("morning"), v.string("afternoon"), v.string("evening"), v.long("day"),
                     v.string("localeTag")!!, v.string("profileId")!!,
-                    ai.nextDayCues(slotCues(v.getValue("cues").jsonObject)), v.strings("avoidRecent"),
+                    ai.nextDayCues(
+                        slotCues(v.getValue("cues").jsonObject), ai.greetingDay(v.long("day"), v.string("localeTag")!!, ZONE),
+                    ),
+                    v.strings("avoidRecent"),
                 ),
             ),
         )
@@ -702,6 +812,9 @@ internal object OnDeviceAiGolden {
 
     fun slotCues(o: JsonObject): HomeGreetingPrompt.SlotCues =
         HomeGreetingPrompt.SlotCues(recentPlayOf(o["morning"]), recentPlayOf(o["afternoon"]), recentPlayOf(o["evening"]))
+
+    private fun greetingDay(v: JsonObject): HomeGreetingDay =
+        ai.greetingDay(v.long("day"), v.string("localeTag")!!, v.string("zoneId")!!)
 
     private fun cuesJson(c: HomeGreetingPrompt.SlotCues): JsonObject {
         fun p(r: HomeGreetingPrompt.RecentPlay?): JsonElement = r?.let { play(it.artist, it.album) } ?: JsonNull

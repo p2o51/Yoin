@@ -14,6 +14,7 @@ import com.gpo.yoin.ui.home.memoryBubbleIdleRange
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,7 +54,7 @@ class HomeGreetingAccountTest {
     private val afternoon = 1_800_000_000_000L + 6 * HOUR
 
     private var now = afternoon
-    private var zone = ZoneOffset.UTC
+    private var zone: ZoneOffset = ZoneOffset.UTC
     private var locale = Locale.SIMPLIFIED_CHINESE
 
     private val profileId = MutableStateFlow<String?>("spotify-1")
@@ -355,8 +356,8 @@ class HomeGreetingAccountTest {
         visit(processor(model))
 
         assertEquals("today's own first, then the next day's", 2, model.prompts.size)
-        assertTrue(model.prompts[0], "输入：一月 · 周五" in model.prompts[0])
-        assertTrue(model.prompts[1], "输入：一月 · 周六" in model.prompts[1])
+        assertTrue(model.prompts[0], "输入：一月\n晚·今天：周五" in model.prompts[0])
+        assertTrue(model.prompts[1], "输入：一月\n早·今天：周六" in model.prompts[1])
         assertTrue("today's lines are not to be repeated", "夜里第1句歌词 / 午后第1句歌词 / 早上第1句歌词" in model.prompts[1])
         assertEquals("夜里第1句歌词", line("spotify-1", HomeGreetingSlot.EVENING))
 
@@ -371,6 +372,67 @@ class HomeGreetingAccountTest {
         // The day after that it is past.
         now += 24 * HOUR
         HomeGreetingSlot.entries.forEach { assertNull(line("spotify-1", it)) }
+    }
+
+    /** YOI-227: New Year's Eve's evening visit, midnight, and the first morning, over an update on the way. */
+    @Test
+    fun should_openTheNewYearWithItsOwnLine_when_newYearsEveWroteIt() = runTest {
+        now = NEW_YEARS_EVE
+        zone = ZoneOffset.ofHours(8)
+        val model = FakeModel()
+        model.reply = { n ->
+            NanoAnswer.Text(
+                if (n == 1) {
+                    """{"morning":"先放一首歌","afternoon":"挑张专辑听","evening":"跨年夜，放张唱片"}"""
+                } else {
+                    """{"morning":"新年第一天，换张唱片","afternoon":"元旦下午，接着听","evening":"睡前留一首歌"}"""
+                },
+            )
+        }
+        visit(processor(model))
+        assertEquals("a holiday costs no ask of its own", 2, model.prompts.size)
+        assertTrue(model.prompts[0], "晚·今天：跨年夜，今年最后一晚" in model.prompts[0])
+        assertTrue(model.prompts[1], "早·今天：元旦，新年第一天" in model.prompts[1])
+        assertEquals("跨年夜，放张唱片", line("spotify-1", HomeGreetingSlot.EVENING))
+        assertTrue(traced.toString(), traced[0].endsWith("3 of 3 lines passed · day=newyearseve"))
+        assertTrue(traced.toString(), traced[1].endsWith("2 of 3 lines passed · day=newyear"))
+
+        now = NEW_YEARS_EVE + 5 * HOUR // 00:30
+        store = openStore()
+        assertEquals("新年第一天，换张唱片", line("spotify-1", HomeGreetingSlot.EVENING))
+        now += 8 * HOUR
+        assertEquals("新年第一天，换张唱片", line("spotify-1", HomeGreetingSlot.MORNING))
+        assertNull("the day is one line's to say", line("spotify-1"))
+    }
+
+    @Test
+    fun should_showWhatTheLastVersionWrote_andAskNothing_when_updatedOnTheDay() = runTest {
+        now = NEW_YEARS_EVE
+        zone = ZoneOffset.ofHours(8)
+        val today = LocalDate.of(2026, 12, 31).toEpochDay()
+        val prefix = "p_${"spotify-1".hashCode().toUInt().toString(16)}_"
+        // The rows exactly as the version before YOI-227 kept them, today's and the next day's.
+        app.getSharedPreferences("on_device_home_greetings", Context.MODE_PRIVATE).edit {
+            putStringSet("cached_profiles", setOf("spotify-1"))
+            for ((kind, day, tag) in listOf(Triple("", today, "周四"), Triple("next_", today + 1, "周五"))) {
+                putLong("$prefix${kind}day", day)
+                putString("$prefix${kind}locale", "zh")
+                putString("$prefix${kind}morning", "${tag}早，先泡杯热的")
+                putString("$prefix${kind}afternoon", "午间挑张专辑听")
+                putString("$prefix${kind}evening", "天黑了，放张唱片")
+                putString("$prefix${kind}cues_fp", "||")
+                putInt("$prefix${kind}refresh_count", 0)
+            }
+            putString("${prefix}attempted", "$today|zh|||")
+        }
+        store = openStore()
+        val model = FakeModel()
+        visit(processor(model))
+        assertEquals("天黑了，放张唱片", line("spotify-1", HomeGreetingSlot.EVENING))
+        now = NEW_YEARS_EVE + 13 * HOUR
+        visit(processor(model))
+        assertEquals("周五早，先泡杯热的", line("spotify-1", HomeGreetingSlot.MORNING))
+        assertEquals(0, model.prompts.size)
     }
 
     @Test
@@ -596,5 +658,8 @@ class HomeGreetingAccountTest {
 
         /** The same Friday, 19:00. */
         const val EVENING = 1_800_000_000_000L + 11 * HOUR
+
+        /** 2026-12-31T19:30 at +08:00. */
+        const val NEW_YEARS_EVE = 1_798_716_600_000L
     }
 }

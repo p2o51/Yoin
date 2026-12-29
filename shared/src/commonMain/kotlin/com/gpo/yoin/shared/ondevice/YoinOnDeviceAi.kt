@@ -7,7 +7,7 @@ package com.gpo.yoin.shared.ondevice
  * shared/src/commonTest/resources/golden/ondevice-ai.json says.
  *
  * Swift calls it as `YoinOnDeviceAi.shared.…`. Plain types only and every argument passed (Swift sees no Kotlin
- * defaults): a day is ISO 1–7 (Monday = 1), a month 1–12 and 0 for none, times epoch ms. The apps keep the model
+ * defaults): a day is counted from 1970-01-01, times are epoch ms. The apps keep the model
  * session, the cache's storage, the history reads and the switches.
  */
 object YoinOnDeviceAi {
@@ -43,26 +43,35 @@ object YoinOnDeviceAi {
     fun greetingInstructionsFor(cues: HomeGreetingPrompt.SlotCues, localeTag: String): String =
         HomeGreetingPrompt.systemInstruction(cues.hasAny(), localeTag, cues.nextDay)
 
-    /** [cues] for lines that show the day after they are written. */
-    fun nextDayCues(cues: HomeGreetingPrompt.SlotCues): HomeGreetingPrompt.SlotCues = cues.forNextDay()
+    /** What the lines for [day] may know about it, for an app in [localeTag] on a device in [zoneId] (IANA). */
+    fun greetingDay(day: Long, localeTag: String, zoneId: String): HomeGreetingDay =
+        HomeGreetingCalendar.on(day, localeTag, zoneId)
+
+    /** [cues] for lines of [today] written at [currentSlot], the account holding [existing] for it. */
+    fun todayCues(
+        cues: HomeGreetingPrompt.SlotCues,
+        today: HomeGreetingDay,
+        currentSlot: HomeGreetingSlot,
+        existing: DailyHomeGreetings?,
+    ): HomeGreetingPrompt.SlotCues = cues.on(today.at(currentSlot, existing))
+
+    /** [cues] for lines that show on [nextDay], the day after they are written. */
+    fun nextDayCues(cues: HomeGreetingPrompt.SlotCues, nextDay: HomeGreetingDay): HomeGreetingPrompt.SlotCues =
+        cues.forNextDay().on(nextDay)
 
     /** The input paired with [greetingInstructions]. */
     fun greetingUserPrompt(
         cues: HomeGreetingPrompt.SlotCues,
-        dayOfWeek: Int,
-        month: Int,
         localeTag: String,
         avoidRecent: List<String>,
-    ): String = HomeGreetingPrompt.userPrompt(cues, dayOfWeek, month.takeIf { it in 1..12 }, localeTag, avoidRecent)
+    ): String = HomeGreetingPrompt.userPrompt(cues, localeTag, avoidRecent)
 
     /** The one-string prompt for a plain-text call (when the structured one can't be decoded). */
     fun greetingPlainPrompt(
         cues: HomeGreetingPrompt.SlotCues,
-        dayOfWeek: Int,
-        month: Int,
         localeTag: String,
         avoidRecent: List<String>,
-    ): String = HomeGreetingPrompt.buildPrompt(cues, dayOfWeek, month.takeIf { it in 1..12 }, localeTag, avoidRecent)
+    ): String = HomeGreetingPrompt.buildPrompt(cues, localeTag, avoidRecent)
 
     /** The structured answer's three fields checked; null when fewer than two survive. */
     fun validateGreetings(
@@ -112,8 +121,13 @@ object YoinOnDeviceAi {
         currentSlot: HomeGreetingSlot,
     ): String = HomeGreetingSchedule.idleReason(cached, today, lang, currentSlot)
 
-    fun greetingTraceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String =
-        HomeGreetingSchedule.traceLine(outcome, slot, provider, passed)
+    fun greetingTraceLine(
+        outcome: String,
+        slot: HomeGreetingSlot,
+        provider: String?,
+        passed: Int?,
+        occasion: String?,
+    ): String = HomeGreetingSchedule.traceLine(outcome, slot, provider, passed, occasion)
 
     fun greetings(
         day: Long,
@@ -147,6 +161,10 @@ object YoinOnDeviceAi {
         lang: String,
         isNoon: Boolean,
     ): String? = HomeGreetingSchedule.cachedText(cached, slot, today, lang, isNoon)
+
+    /** The line Home shows at [hour] of [today], null for the static greeting. */
+    fun greetingText(cached: DailyHomeGreetings?, today: Long, lang: String, hour: Int): String? =
+        HomeGreetingSchedule.textAt(cached, today, lang, hour)
 
     fun needsGeneration(
         cached: DailyHomeGreetings?,

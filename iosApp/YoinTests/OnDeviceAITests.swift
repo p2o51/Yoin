@@ -118,19 +118,45 @@ final class OnDeviceAITests: XCTestCase {
         }
     }
 
+    private func greetingDay(_ v: [String: Any], _ key: String = "day") -> HomeGreetingDay {
+        ai.greetingDay(day: i64(v[key]), localeTag: v["localeTag"] as! String, zoneId: v["zoneId"] as? String ?? "Asia/Shanghai")
+    }
+
+    /// YOI-227: which day it is, what the check lets through, and the line on screen through the day.
+    func testGoldenDaysThroughTheSwiftFacade() {
+        for v in vectors("greetingDay") {
+            let d = greetingDay(v)
+            XCTAssertEqual(Int(d.weekday), (v["weekday"] as! NSNumber).intValue, "\(v)")
+            XCTAssertEqual(Int(d.month), (v["month"] as! NSNumber).intValue, "\(v)")
+            XCTAssertEqual(d.occasion?.id, str(v["occasion"]), "\(v)")
+            XCTAssertEqual(d.season?.name, str(v["season"]), "\(v)")
+            XCTAssertEqual(d.slot?.name, str(v["slot"]), "\(v)")
+            XCTAssertEqual(d.hint(lang: ai.normalizeLocale(languageTag: v["localeTag"] as? String)), str(v["hint"]), "\(v)")
+        }
+        for v in vectors("dayValidate") {
+            let c = ai.todayCues(cues: cues(v["cues"]), today: greetingDay(v), currentSlot: .morning, existing: nil)
+            let lang = ai.normalizeLocale(languageTag: v["localeTag"] as? String)
+            same(ai.validateGreetings(morning: str(v["morning"]), afternoon: str(v["afternoon"]), evening: str(v["evening"]),
+                                      day: i64(v["day"]), localeTag: lang, profileId: "p1", cues: c, avoidRecent: []),
+                 v["result"], "\(v)")
+        }
+        for v in vectors("greetingText") {
+            XCTAssertEqual(ai.greetingText(cached: greetings(v["cached"]), today: i64(v["today"]), lang: v["lang"] as! String,
+                                           hour: Int32((v["hour"] as! NSNumber).intValue)), str(v["text"]), "\(v)")
+        }
+    }
+
     func testGoldenGreetingPromptsThroughTheSwiftFacade() {
         for v in vectors("greetingInstructions") {
             XCTAssertEqual(ai.greetingInstructions(hasAnyCue: v["hasAnyCue"] as! Bool, localeTag: v["localeTag"] as! String),
                            v["instructions"] as? String)
         }
         for v in vectors("greetingUserPrompt") {
-            let c = cues(v["cues"])
-            let day = Int32((v["dayOfWeek"] as! NSNumber).intValue), month = Int32((v["month"] as! NSNumber).intValue)
             let lang = v["localeTag"] as! String, avoid = strings(v["avoidRecent"])
-            XCTAssertEqual(ai.greetingUserPrompt(cues: c, dayOfWeek: day, month: month, localeTag: lang, avoidRecent: avoid),
-                           v["prompt"] as? String)
-            XCTAssertEqual(ai.greetingPlainPrompt(cues: c, dayOfWeek: day, month: month, localeTag: lang, avoidRecent: avoid),
-                           v["plainPrompt"] as? String)
+            let c = ai.todayCues(cues: cues(v["cues"]), today: greetingDay(v), currentSlot: slot(v["currentSlot"]),
+                                 existing: greetings(v["existing"]))
+            XCTAssertEqual(ai.greetingUserPrompt(cues: c, localeTag: lang, avoidRecent: avoid), v["prompt"] as? String)
+            XCTAssertEqual(ai.greetingPlainPrompt(cues: c, localeTag: lang, avoidRecent: avoid), v["plainPrompt"] as? String)
             XCTAssertEqual(c.fingerprint(), v["fingerprint"] as? String)
         }
     }
@@ -206,20 +232,19 @@ final class OnDeviceAITests: XCTestCase {
             XCTAssertEqual(ai.nextTriesAfter(nextTries: tries, nextDay: today + 1, lang: lang), str(v["nextTriesAfter"]))
         }
         for v in vectors("nextDayPrompt") {
-            let c = ai.nextDayCues(cues: cues(v["cues"])), lang = v["localeTag"] as! String
-            let day = Int32((v["dayOfWeek"] as! NSNumber).intValue), month = Int32((v["month"] as! NSNumber).intValue)
+            let lang = v["localeTag"] as! String
+            let c = ai.nextDayCues(cues: cues(v["cues"]), nextDay: greetingDay(v, "nextDay"))
             let avoid = ai.nextDayAvoid(raw: v["history"] as! String, today: i64(v["today"]))
             XCTAssertEqual(avoid, strings(v["avoidRecent"]))
             XCTAssertEqual(ai.greetingInstructionsFor(cues: c, localeTag: lang), str(v["instructions"]))
-            XCTAssertEqual(ai.greetingUserPrompt(cues: c, dayOfWeek: day, month: month, localeTag: lang, avoidRecent: avoid),
-                           str(v["prompt"]))
-            XCTAssertEqual(ai.greetingPlainPrompt(cues: c, dayOfWeek: day, month: month, localeTag: lang, avoidRecent: avoid),
-                           str(v["plainPrompt"]))
+            XCTAssertEqual(ai.greetingUserPrompt(cues: c, localeTag: lang, avoidRecent: avoid), str(v["prompt"]))
+            XCTAssertEqual(ai.greetingPlainPrompt(cues: c, localeTag: lang, avoidRecent: avoid), str(v["plainPrompt"]))
         }
         for v in vectors("nextDayValidate") {
             same(ai.validateGreetings(morning: str(v["morning"]), afternoon: str(v["afternoon"]), evening: str(v["evening"]),
                                       day: i64(v["day"]), localeTag: v["localeTag"] as! String,
-                                      profileId: v["profileId"] as! String, cues: ai.nextDayCues(cues: cues(v["cues"])),
+                                      profileId: v["profileId"] as! String,
+                                      cues: ai.nextDayCues(cues: cues(v["cues"]), nextDay: greetingDay(v)),
                                       avoidRecent: strings(v["avoidRecent"])), v["result"], "\(v)")
         }
         for v in vectors("cueAlbumName") {
@@ -324,6 +349,13 @@ final class OnDeviceAITests: XCTestCase {
                     evening: ai.recentPlay(artist: "Bill Evans", album: "Waltz for Debby"))
     }
 
+    /// [cues] as the store asks about 2026-11-27, Friday: the afternoon may say so.
+    private func friday(_ cues: HomeGreetingPrompt.SlotCues) -> HomeGreetingPrompt.SlotCues {
+        let today = ai.dayOf(epochMs: Int64(date(9).timeIntervalSince1970 * 1000), utcOffsetMs: 8 * 3_600_000)
+        return ai.todayCues(cues: cues, today: ai.greetingDay(day: today, localeTag: "en", zoneId: zone.identifier),
+                            currentSlot: .morning, existing: nil)
+    }
+
     private let goodSlots = OnDeviceGreetingSlots(morning: "Still spinning In Rainbows", afternoon: "Utada all week",
                                                   evening: "Been a while since Bill Evans")
 
@@ -340,9 +372,9 @@ final class OnDeviceAITests: XCTestCase {
         XCTAssertEqual(model.greetingCalls.count, 1)
         let call = model.greetingCalls[0]
         XCTAssertEqual(call.instructions, ai.greetingInstructions(hasAnyCue: true, localeTag: "en"))
-        XCTAssertEqual(call.prompt, ai.greetingUserPrompt(cues: radioheadCues, dayOfWeek: 5, month: 11, localeTag: "en",
-                                                          avoidRecent: []))
-        XCTAssertTrue(call.prompt.hasPrefix("November · Friday"))
+        XCTAssertEqual(call.prompt, ai.greetingUserPrompt(cues: friday(radioheadCues), localeTag: "en", avoidRecent: []))
+        XCTAssertTrue(call.prompt.hasPrefix("November\nMorning (just played): Radiohead"), call.prompt)
+        XCTAssertTrue(call.prompt.contains("BAD Mode (today: Friday"), call.prompt)
         XCTAssertEqual(model.lastTemperature ?? 0, 0.55, accuracy: 1e-6)
         XCTAssertEqual(model.lastMaxTokens, 128)
 
@@ -441,12 +473,13 @@ final class OnDeviceAITests: XCTestCase {
         let s = store(clock)
         let model = FakeOnDeviceTextModel()
         model.greetingReply = .unsupported
-        model.textReply = .text("```json\n{\"morning\":\"Friday at last\",\"afternoon\":\"Almost the weekend\",\"evening\":\"Friday night, turn up\"}\n```")
+        model.textReply = .text("```json\n{\"morning\":\"Coffee and a record\",\"afternoon\":\"Friday, almost there\",\"evening\":\"Lights low, turn up\"}\n```")
         check(await s.generateIfNeeded(profileId: "p1", cues: ai.slotCues(morning: nil, afternoon: nil, evening: nil),
                                                 model: model), .generated)
-        XCTAssertEqual(model.textCalls, [ai.greetingPlainPrompt(cues: ai.slotCues(morning: nil, afternoon: nil, evening: nil),
-                                                                 dayOfWeek: 5, month: 11, localeTag: "en", avoidRecent: [])])
-        XCTAssertEqual(s.text(at: date(20), profileId: "p1"), "Friday night, turn up")
+        XCTAssertEqual(model.textCalls, [ai.greetingPlainPrompt(cues: friday(ai.slotCues(morning: nil, afternoon: nil, evening: nil)),
+                                                                 localeTag: "en", avoidRecent: [])])
+        XCTAssertEqual(s.text(at: date(15), profileId: "p1"), "Friday, almost there")
+        XCTAssertEqual(s.text(at: date(20), profileId: "p1"), "Lights low, turn up")
 
         let other = store(Clock(date(9)))
         model.textReply = .busy
@@ -524,8 +557,9 @@ final class OnDeviceAITests: XCTestCase {
         model.greetingReply = .value(nextSlots)
         check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .generated)
         let call = model.greetingCalls[1]
-        XCTAssertEqual(call.instructions, ai.greetingInstructionsFor(cues: ai.nextDayCues(cues: radioheadCues), localeTag: "en"))
-        XCTAssertTrue(call.prompt.hasPrefix("November · Saturday\nMorning (played lately): Radiohead"), call.prompt)
+        XCTAssertEqual(call.instructions, ai.greetingInstructionsFor(cues: radioheadCues.forNextDay(), localeTag: "en"))
+        XCTAssertTrue(call.prompt.hasPrefix("November\nMorning (played lately): Radiohead - In Rainbows (today: Saturday"),
+                      call.prompt)
         XCTAssertTrue(call.prompt.contains("Used recently (vary phrasing): Been a while since Bill Evans / Utada all week"))
         check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .alreadyReady)
         XCTAssertEqual(model.greetingCalls.count, 2, "once an evening")
@@ -544,6 +578,30 @@ final class OnDeviceAITests: XCTestCase {
         // 08:00 on Saturday in Shanghai is 19:00 on Friday in New York.
         XCTAssertEqual(store(clock, defaults: d, zone: TimeZone(identifier: "America/New_York")!)
             .text(at: clock.now, profileId: "p1"), "Been a while since Bill Evans")
+    }
+
+    /// YOI-227: on New Year's Eve the evening's line may say so, and that evening's second ask is for New Year's Day.
+    func testNewYearsEveWritesItsOwnLineAndNewYearsDays() async {
+        let eve = 34 // 2026-12-31, counted from 11-27
+        let clock = Clock(date(19, dayOffset: eve)), s = store(clock, language: "zh-Hans")
+        let model = FakeOnDeviceTextModel()
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "《In Rainbows》放第二遍了", afternoon: "最近常听宇多田",
+                                                           evening: "跨年夜，慢慢听"))
+        check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        XCTAssertEqual(s.lastOccasion, "newyearseve")
+        XCTAssertTrue(model.greetingCalls[0].prompt.contains("跨年夜"), model.greetingCalls[0].prompt)
+        XCTAssertEqual(s.text(at: date(23, 59, dayOffset: eve), profileId: "p1"), "跨年夜，慢慢听")
+        XCTAssertNil(s.text(at: date(0, 1, dayOffset: eve), profileId: "p1"), "its own small hours came before that evening")
+
+        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "新年第一天，放张唱片", afternoon: "最近常听宇多田",
+                                                           evening: "跨年夜，再听一张"))
+        check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .generated)
+        XCTAssertEqual(s.lastOccasion, "newyear")
+        XCTAssertTrue(model.greetingCalls[1].prompt.contains("元旦"), model.greetingCalls[1].prompt)
+        XCTAssertEqual(s.text(at: date(0, 1, dayOffset: eve + 1), profileId: "p1"), "新年第一天，放张唱片")
+        XCTAssertEqual(s.text(at: date(9, dayOffset: eve + 1), profileId: "p1"), "新年第一天，放张唱片")
+        XCTAssertNil(s.text(at: date(20, dayOffset: eve + 1), profileId: "p1"), "New Year's Eve is over: dropped")
+        XCTAssertEqual(model.greetingCalls.count, 2)
     }
 
     func testNothingIsWrittenAheadByDayOrPastMidnight() async {
@@ -939,7 +997,7 @@ final class OnDeviceAITests: XCTestCase {
             let lang = ai.normalizeLocale(languageTag: language)
             let reply = await model.greetings(
                 instructions: ai.greetingInstructions(hasAnyCue: true, localeTag: lang),
-                prompt: ai.greetingUserPrompt(cues: radioheadCues, dayOfWeek: 5, month: 11, localeTag: lang, avoidRecent: []),
+                prompt: ai.greetingUserPrompt(cues: friday(radioheadCues), localeTag: lang, avoidRecent: []),
                 temperature: Double(ai.greetingTemperature), maxTokens: Int(ai.greetingMaxOutputTokens))
             if case .value(let slots) = reply {
                 let checked = ai.validateGreetings(morning: slots.morning, afternoon: slots.afternoon, evening: slots.evening,

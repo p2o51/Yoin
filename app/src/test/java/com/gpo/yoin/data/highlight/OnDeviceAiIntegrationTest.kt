@@ -189,13 +189,13 @@ class OnDeviceAiIntegrationTest {
         assertEquals("今晚重新翻出《First Love》", store.cachedFor(HomeGreetingSlot.EVENING, "profile-1"))
 
         // Separate profile keeps its own bucket without stomping profile-1.
-        model.reply = NanoAnswer.Text("""{"morning":"周六早，换张唱片","afternoon":"午间放点爵士","evening":"夜里留给整砖"}""")
+        model.reply = NanoAnswer.Text("""{"morning":"早上换张唱片","afternoon":"午间放点爵士","evening":"夜里留给整砖"}""")
         assertEquals(
             HomeGreetingStore.GenerationOutcome.GENERATED,
             store.generateIfNeeded("profile-2", "applemusic", playHistoryDao = null, model = model),
         )
         assertEquals("刚听完宇多田光《First Love》", store.cachedFor(HomeGreetingSlot.MORNING, "profile-1"))
-        assertEquals("周六早，换张唱片", store.cachedFor(HomeGreetingSlot.MORNING, "profile-2"))
+        assertEquals("早上换张唱片", store.cachedFor(HomeGreetingSlot.MORNING, "profile-2"))
 
         // Switching language or advancing to tomorrow invalidates cache cleanly.
         locale = Locale.US

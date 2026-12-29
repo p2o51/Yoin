@@ -91,6 +91,28 @@ object HomeGreetingSchedule {
     }
 
     /**
+     * [cachedText] at [hour]. From midnight to five the evening line of the new date is on screen, a day before its
+     * evening: one that talks about that evening ("今晚跨年") waits for it, and a morning's occasion begins at midnight,
+     * so its line is up already unless it speaks of the morning (YOI-227).
+     */
+    fun textAt(cached: DailyHomeGreetings?, today: Long, lang: String, hour: Int): String? {
+        fun at(slot: HomeGreetingSlot) = cachedText(cached, slot, today, lang, isNoonHour(hour))
+        if (hour >= SMALL_HOURS_END) return at(slotAtHour(hour))
+        val occasion = HomeGreetingCalendar.occasionOn(today, lang)
+        if (occasion?.slot == HomeGreetingSlot.MORNING) {
+            at(HomeGreetingSlot.MORNING)
+                ?.takeIf { HomeGreetingDayCheck.names(it, occasion) && !saysMorning(it) }
+                ?.let { return it }
+        }
+        return at(HomeGreetingSlot.EVENING)?.takeUnless { HomeGreetingDayCheck.talksOfTheDay(it) }
+    }
+
+    private const val SMALL_HOURS_END = 5
+
+    private fun saysMorning(text: String): Boolean =
+        '早' in text || '晨' in text || "上午" in text || "morning" in text.lowercase() || "breakfast" in text.lowercase()
+
+    /**
      * Whether a visit should look at the greetings at all (before reading the cues): nothing for today yet and
      * not tried today, or an upcoming slot may still be refreshed. [lastAttempt] is the stored attempt value.
      */
@@ -259,13 +281,21 @@ object HomeGreetingSchedule {
 
     /**
      * A visit's one line in the exported diagnostics log (both apps' PlayTrace; an evening visit adds one for the
-     * next day): what came of the greetings, the time of day, the service and, when the model answered, how many of its 3 lines passed the checks. Never a
-     * name, an account id or a greeting's text.
+     * next day): what came of the greetings, the time of day, the service and, when the model answered, how many of its 3
+     * lines passed the checks and the [occasion] it wrote for ([HomeGreetingOccasion.id]). Never a name, an account id or
+     * a greeting's text.
      */
-    fun traceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String = buildString {
+    fun traceLine(
+        outcome: String,
+        slot: HomeGreetingSlot,
+        provider: String?,
+        passed: Int?,
+        occasion: String? = null,
+    ): String = buildString {
         append("greetings ").append(outcome).append(" · ").append(slot.name.lowercase())
         provider?.let { append(" · ").append(it) }
         passed?.let { append(" · ").append(it).append(" of 3 lines passed") }
+        occasion?.let { append(" · day=").append(it) }
     }
 
     /** (this time of day's, today's) misses in the stored value; zeros for another day or language. */

@@ -108,12 +108,12 @@ final class HomeGreetingStore {
     }
 
     /// Home's line at [date] for [profileId], or nil for the static greeting. At noon (11–13) an afternoon line
-    /// that says "afternoon" / 下午 waits (Android cachedFor's isNoon).
+    /// that says "afternoon" / 下午 waits (Android cachedFor's isNoon); after midnight the evening's line is the new
+    /// day's, so one about that evening waits too (shared HomeGreetingSchedule.textAt).
     func text(at date: Date, profileId: String?) -> String? {
         let h = hour(date), today = today(date), lang = lang
-        guard let cached = setFor(profileId ?? "", day: today, lang: lang) else { return nil }
-        return ai.cachedText(cached: cached, slot: ai.slotAtHour(hour: Int32(h)), today: today, lang: lang,
-                             isNoon: ai.isNoonHour(hour: Int32(h)))
+        return ai.greetingText(cached: setFor(profileId ?? "", day: today, lang: lang), today: today, lang: lang,
+                               hour: Int32(h))
     }
 
     /// Whether a visit should look at [profileId]'s greetings (a line is missing and may be asked for, or an
@@ -126,6 +126,9 @@ final class HomeGreetingStore {
 
     /// For the diagnostics log: how many of the last answer's 3 lines passed the checks, nil without an answer.
     @ObservationIgnored private(set) var lastPassed: Int?
+
+    /// For the diagnostics log: the occasion the last answer was written for (an id, "newyear"), nil on other days.
+    @ObservationIgnored private(set) var lastOccasion: String?
 
     /// The time of day Home shows now.
     func slotNow() -> HomeGreetingSlot { ai.slotAtHour(hour: Int32(hour())) }
@@ -149,6 +152,7 @@ final class HomeGreetingStore {
     func generateIfNeeded(profileId: String, cues: HomeGreetingPrompt.SlotCues,
                           model: any OnDeviceTextModel) async -> Outcome {
         lastPassed = nil
+        lastOccasion = nil
         let date = now()
         let today = today(date)
         let lang = lang
@@ -160,7 +164,8 @@ final class HomeGreetingStore {
                            lastAttempt: attempt(profileId), misses: misses) else { return .alreadyReady }
         let avoid = ai.recentHistory(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today)
         let candidate: DailyHomeGreetings?
-        switch await ask(model, profileId: profileId, day: today, lang: lang, cues: cues, avoid: avoid) {
+        let dated = ai.todayCues(cues: cues, today: dayFor(today, lang: lang), currentSlot: slot, existing: existing)
+        switch await ask(model, profileId: profileId, day: today, lang: lang, cues: dated, avoid: avoid) {
         case .refused(let outcome): return outcome
         case .answered(let lines): candidate = lines
         }
@@ -187,14 +192,15 @@ final class HomeGreetingStore {
     func generateNextDay(profileId: String, cues: HomeGreetingPrompt.SlotCues,
                          model: any OnDeviceTextModel) async -> Outcome {
         lastPassed = nil
+        lastOccasion = nil
         let date = now()
         let today = today(date)
         let lang = lang
         guard let nextDay = ai.nextDayAt(today: today, hour: Int32(hour(date)))?.int64Value,
               nextDaySkip(profileId: profileId) == nil else { return .alreadyReady }
         let avoid = ai.nextDayAvoid(raw: defaults.string(forKey: Self.historyKey(lang)) ?? "", today: today)
-        switch await ask(model, profileId: profileId, day: nextDay, lang: lang, cues: ai.nextDayCues(cues: cues),
-                         avoid: avoid) {
+        let dated = ai.nextDayCues(cues: cues, nextDay: dayFor(nextDay, lang: lang))
+        switch await ask(model, profileId: profileId, day: nextDay, lang: lang, cues: dated, avoid: avoid) {
         case .refused(let outcome): return outcome
         case .answered(nil):
             setValue(ai.missesAfterNextDay(misses: misses(profileId), today: today, lang: lang), Self.missesKey, profileId)
@@ -213,20 +219,19 @@ final class HomeGreetingStore {
     /// What the model said: it didn't answer, or its lines (nil when they weren't usable).
     private enum Answer { case refused(Outcome), answered(DailyHomeGreetings?) }
 
-    /// One ask for the lines of [day] (its weekday and month go with it), checked.
+    /// What the lines of [day] may know about it (New Year's Eve, Friday, the start of spring), where this device is
+    /// (YOI-227; shared HomeGreetingCalendar).
+    private func dayFor(_ day: Int64, lang: String) -> HomeGreetingDay {
+        ai.greetingDay(day: day, localeTag: lang, zoneId: timeZone().identifier)
+    }
+
+    /// One ask for the lines of [day] ([cues] say what is special about it), checked.
     private func ask(_ model: any OnDeviceTextModel, profileId: String, day: Int64, lang: String,
                      cues: HomeGreetingPrompt.SlotCues, avoid: [String]) async -> Answer {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        let date = Date(timeIntervalSince1970: Double(day) * 86_400)
-        // ISO weekday (Monday = 1) from the Gregorian one (Sunday = 1).
-        let weekday = (cal.component(.weekday, from: date) + 5) % 7 + 1
-        let month = cal.component(.month, from: date)
-
+        lastOccasion = cues.day?.occasion?.id
         switch await model.greetings(
             instructions: ai.greetingInstructionsFor(cues: cues, localeTag: lang),
-            prompt: ai.greetingUserPrompt(cues: cues, dayOfWeek: Int32(weekday), month: Int32(month), localeTag: lang,
-                                          avoidRecent: avoid),
+            prompt: ai.greetingUserPrompt(cues: cues, localeTag: lang, avoidRecent: avoid),
             temperature: Double(ai.greetingTemperature), maxTokens: Int(ai.greetingMaxOutputTokens)) {
         case .value(let slots):
             lastPassed = Int(ai.passedGreetings(morning: slots.morning, afternoon: slots.afternoon, evening: slots.evening,
@@ -235,8 +240,7 @@ final class HomeGreetingStore {
                                                   evening: slots.evening, day: day, localeTag: lang,
                                                   profileId: profileId, cues: cues, avoidRecent: avoid))
         case .unsupported:
-            let prompt = ai.greetingPlainPrompt(cues: cues, dayOfWeek: Int32(weekday), month: Int32(month),
-                                                localeTag: lang, avoidRecent: avoid)
+            let prompt = ai.greetingPlainPrompt(cues: cues, localeTag: lang, avoidRecent: avoid)
             switch await model.text(prompt, temperature: Double(ai.greetingTemperature),
                                     maxTokens: Int(ai.greetingMaxOutputTokens)) {
             case .text(let answer):
