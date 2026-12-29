@@ -49,6 +49,15 @@ internal fun ImagePrints(songs: List<ImageSongUi>, nudged: ImageBeat?, extra: Fl
     // On their way out they are still what they were.
     val held = remember { arrayOf(songs) }
     if (songs.isNotEmpty()) held[0] = songs
+    // Read here, not in the row: a change of what an array holds would not reach it.
+    val shown = held[0]
+    // At the front it stays there: a new one comes in sight, not off the edge before the one that was first.
+    val front = remember { arrayOf(shown.firstOrNull()?.key) }
+    val first = shown.firstOrNull()?.key
+    if (front[0] != first) {
+        front[0] = first
+        if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0)
+    }
     LaunchedEffect(nudged) {
         val at = songs.indexOfFirst { it.key == nudged?.key }
         if (at >= 0) list.animateScrollToItem(at)
@@ -64,7 +73,7 @@ internal fun ImagePrints(songs: List<ImageSongUi>, nudged: ImageBeat?, extra: Fl
             translationY = (1f - there.value) * 20.dp.toPx()
         },
     ) {
-        items(held[0], key = { it.key }) { song ->
+        items(shown, key = { it.key }) { song ->
             val unsure = song.state == ImageSongState.Review
             val stir = rememberStir(nudged?.takeIf { it.key == song.key }, springs.reduced)
             MatchPrint(

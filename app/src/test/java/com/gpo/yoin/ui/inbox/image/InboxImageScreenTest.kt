@@ -164,6 +164,34 @@ class InboxImageScreenTest {
     private fun onPicture(x: Int, y: Int) = Offset(16 + x * .38f, 64 + y * .38f)
 
     @Test
+    fun should_hangTheNewestInSight_asSoonAsItIsNotFound() {
+        val hanging = (1..6).map { song("p$it", "Print $it", ImageSongState.NotFound, 2) }
+        state = state.copy(songs = hanging)
+        show()
+        rule.onNodeWithText("Print 1").assertIsDisplayed()
+
+        val fresh = song("new", "Night Ferry", ImageSongState.Looking, 0)
+        state = state.copy(songs = listOf(fresh) + hanging)
+        rule.waitForIdle()
+        state = state.copy(songs = listOf(fresh.copy(state = ImageSongState.NotFound)) + hanging)
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Night Ferry").assertIsDisplayed()
+    }
+
+    @Test
+    fun should_takeThePrintDown_onceItsSongIsPutRight() {
+        show()
+        val not = words(R.string.inbox_image_not_found)
+        rule.onAllNodesWithText(not, useUnmergedTree = true).assertCountEquals(1)
+
+        state = state.copy(songs = state.songs.map { if (it.key == "blue") it.copy(state = ImageSongState.Found) else it })
+        rule.waitForIdle()
+
+        rule.onAllNodesWithText(not, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
     fun should_playAFoundSong_andPutRightOneThatHangsUnderTheList() {
         show()
         rule.onNodeWithText("Citron").performClick()
