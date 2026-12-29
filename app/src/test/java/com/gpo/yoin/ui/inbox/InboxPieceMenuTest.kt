@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -44,6 +45,7 @@ class InboxPieceMenuTest {
 
     private val done = mutableListOf<String>()
     private val opened = mutableListOf<String>()
+    private val ahead = mutableListOf<String>()
     private var rows by mutableStateOf(listOf(song("Ajala", found = true), song("Image", found = false)))
 
     @Before
@@ -84,6 +86,7 @@ class InboxPieceMenuTest {
                             onArchive = { leave(it, "archive") },
                             onDelete = if (deletes) ({ id: String -> leave(id, "delete") }) else null,
                             onOpenPage = { id, _ -> opened += id },
+                            onPageAhead = { id, _ -> ahead += id },
                             onResearch = { _, _ -> },
                             onAddClick = {},
                             onCapacityClick = {},
@@ -164,5 +167,20 @@ class InboxPieceMenuTest {
         show(deletes = false)
         assertTrue(actionsOf("Ajala").none { it.label == "Delete" })
         assertNull(piece("Ajala").fetchSemanticsNode().config.getOrNull(SemanticsActions.OnLongClick))
+    }
+
+    @Test
+    fun should_sayAPageIsComing_onceAndBeforeItOpens_when_aPieceIsTappedTwice() {
+        show()
+        rule.mainClock.autoAdvance = false
+        piece("Ajala").performTouchInput { click() }
+        rule.mainClock.advanceTimeByFrame()
+        piece("Ajala").performTouchInput { click() }
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals(listOf("Ajala"), ahead)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf("Ajala"), ahead)
+        assertEquals(listOf("Ajala"), opened)
     }
 }

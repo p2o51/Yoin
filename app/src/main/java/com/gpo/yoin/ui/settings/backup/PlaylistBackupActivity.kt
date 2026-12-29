@@ -12,11 +12,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.enableYoinEdgeToEdge
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.ui.detail.DetailPageFrame
 import com.gpo.yoin.ui.detail.applyDetailCloseTransition
 import com.gpo.yoin.ui.detail.detailWindowKey
 import com.gpo.yoin.ui.detail.launchDetailFromDetail
 import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
+import com.gpo.yoin.ui.inbox.InboxPlaylistHeading
 
 /**
  * One playlist backup, opened from Settings › Playlist backups
@@ -51,7 +53,7 @@ open class PlaylistBackupActivity : ComponentActivity() {
                 Frame { onBack ->
                     if (inboxEntryId != null) {
                         val inboxViewModel: com.gpo.yoin.ui.inbox.InboxPlaylistViewModel = viewModel(
-                            factory = com.gpo.yoin.ui.inbox.InboxPlaylistViewModel.Factory(container, inboxEntryId),
+                            factory = com.gpo.yoin.ui.inbox.InboxPlaylistViewModel.Factory(container, inboxEntryId, intent.inboxHeading()),
                         )
                         com.gpo.yoin.ui.inbox.InboxPlaylistRoute(
                             viewModel = inboxViewModel,
@@ -77,6 +79,10 @@ open class PlaylistBackupActivity : ComponentActivity() {
         private const val EXTRA_BACKUP_ID = "backup_id"
 
         private const val EXTRA_INBOX_ENTRY_ID = "inbox_entry_id"
+        private const val EXTRA_TITLE = "inbox_title"
+        private const val EXTRA_ARTWORK = "inbox_artwork"
+        private const val EXTRA_SERVICE = "inbox_service"
+        private const val EXTRA_OWNER = "inbox_owner"
 
         fun intent(context: Context, backupId: String): Intent =
             Intent(context, PlaylistBackupActivity::class.java).putExtra(EXTRA_BACKUP_ID, backupId)
@@ -88,9 +94,21 @@ open class PlaylistBackupActivity : ComponentActivity() {
         fun inboxPlaylistIntent(context: Context, entryId: String): Intent =
             Intent(context, PlaylistBackupActivity::class.java).putExtra(EXTRA_INBOX_ENTRY_ID, entryId)
 
-        /** The same grown out of its cover on the Inbox's wall ([launchDetailFromDetail]). */
-        fun fromWall(context: Context, entryId: String): Intent =
-            inboxPlaylistIntent(context, entryId).setClass(context, FromWall::class.java)
+        /** The same grown out of its cover on the Inbox's wall ([launchDetailFromDetail]), under the [heading] it has there. */
+        internal fun fromWall(context: Context, entryId: String, heading: InboxPlaylistHeading?): Intent =
+            inboxPlaylistIntent(context, entryId).setClass(context, FromWall::class.java).apply {
+                heading ?: return@apply
+                putExtra(EXTRA_TITLE, heading.title)
+                putExtra(EXTRA_ARTWORK, heading.artworkUrl)
+                putExtra(EXTRA_SERVICE, heading.service?.name)
+                putExtra(EXTRA_OWNER, heading.owner)
+            }
+
+        internal fun Intent.inboxHeading(): InboxPlaylistHeading? {
+            val title = getStringExtra(EXTRA_TITLE) ?: return null
+            val service = getStringExtra(EXTRA_SERVICE)?.let { name -> YoinMusicLinkService.entries.firstOrNull { it.name == name } }
+            return InboxPlaylistHeading(title, getStringExtra(EXTRA_ARTWORK), service, getStringExtra(EXTRA_OWNER))
+        }
     }
 
     /** Over the page it was opened from, which stays drawn under it: it grows out of its piece there, and goes back. */

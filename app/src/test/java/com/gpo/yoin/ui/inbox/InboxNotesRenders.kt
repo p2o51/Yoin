@@ -25,9 +25,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
-import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
-import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxPlaylistTrack
@@ -228,13 +226,8 @@ class InboxNotesRenders {
 
     private fun playlistPage(): InboxPlaylistPageState.Content {
         val tracks = (Found + Missing).map { (title, artist) -> InboxPlaylistTrack(title, listOf(artist), "Slow Light", 214) }
-        val entry = InboxEntry(
-            id = "list", kind = InboxKind.Playlist, title = "周末慢慢听", artist = "", album = null,
-            artworkUrl = cover("list", 12), coverKey = null, coverProfileId = null, isrc = null, upc = null, durationSec = null,
-            origin = InboxOrigin.Link, originService = null, originProvider = null, originId = null, addedAt = 0, listedAt = 0,
-        )
         return InboxPlaylistPageState.Content(
-            entry = entry,
+            heading = InboxPlaylistHeading("周末慢慢听", cover("list", 12), YoinMusicLinkService.NetEaseMusic, "晚风电台"),
             playlist = InboxPlaylist("list", YoinMusicLinkService.NetEaseMusic, "晚风电台", null, false, tracks.size, tracks, 0),
             accounts = listOf(
                 InboxPlaylistAccountTab("sp", "Spotify", MediaId.PROVIDER_SPOTIFY, isActive = true, canSavePlaylist = true, face = InboxAccountFace(0)),

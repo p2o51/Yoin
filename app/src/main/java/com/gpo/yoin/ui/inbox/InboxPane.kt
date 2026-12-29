@@ -157,6 +157,9 @@ internal fun InboxPane(
     onOpen: (rowId: String) -> Unit = {},
     // A piece with a page of its own ([InboxRowUi.page]): a tap goes there.
     onOpenPage: (rowId: String, page: InboxPage) -> Unit = { _, _ -> },
+    // At the tap itself, a few frames before [onOpenPage] (its piece's picture is taken in between): what the page
+    // shows can start loading.
+    onPageAhead: (rowId: String, page: InboxPage) -> Unit = { _, _ -> },
     actions: InboxOriginalActions = InboxOriginalActions(),
     now: Long = rememberInboxNow(),
     scrollState: ScrollState = rememberScrollState(),
@@ -223,6 +226,7 @@ internal fun InboxPane(
             return
         }
         if (opening?.isActive == true) return
+        onPageAhead(node.id, page)
         opening = scope.launch {
             val radius = if (row.image != null) PrintCorner else InboxCoverCorner
             val corner = with(density) { radius.toPx() } / (node.k.value * inboxPictureShare(row)).coerceAtLeast(1f)
