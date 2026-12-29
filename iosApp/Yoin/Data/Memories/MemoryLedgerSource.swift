@@ -48,6 +48,7 @@ final class MemoryLedgerSource {
         switch p.service {
         case .subsonic: p.subsonicScope.map { LedgerAccount(provider: AccountScope.subsonicProvider, scope: $0) }
         case .spotify: p.spotifyUserId.map { LedgerAccount(provider: AccountScope.spotifyProvider, scope: AccountScope.spotifyScope(userId: $0)) }
+        case .plex: p.plexScope.map { LedgerAccount(provider: PlexSource.provider, scope: $0) }
         case .appleMusic: LedgerAccount(provider: AppleMusicMapping.provider, scope: nil)
         }
     }
@@ -87,7 +88,7 @@ final class MemoryLedgerSource {
         revision &+= 1
     }
 
-    /// Songs nothing on the device names the album of, asked of their own Subsonic server or, for the
+    /// Songs nothing on the device names the album of, asked of their own server (Subsonic, Plex) or, for the
     /// streaming account in use, of that service (Android #202 LedgerTrackResolver): passes go on while they
     /// bring answers (each answered song leaves the pending ones, so this ends), and what a pass named shows
     /// at once. Home runs it when its feed loads (its Memories grid reads the same ledger), the page when it opens.
@@ -102,6 +103,13 @@ final class MemoryLedgerSource {
                         throw CancellationError()
                     }
                     return try await Self.song(want.songId, client: client)
+                }
+                if want.account.provider == PlexSource.provider {
+                    guard let p = model.profiles.profiles.first(where: { Self.account(of: $0) == want.account }),
+                          !model.profiles.needsSignIn(p), let plex = model.profiles.plexSource(p.id) else {
+                        throw CancellationError()
+                    }
+                    return try await plex.track(want.songId).map(Self.ledgerTrack)
                 }
                 // Only the account in use, through its own source: another account's would answer for the wrong one.
                 guard want.account == Self.serviceAccount(model), let spotify = model.store.spotify else {
@@ -131,6 +139,11 @@ final class MemoryLedgerSource {
                            coverKey: e.album.coverURL?.absoluteString)
     }
 
+    /// A server's song as the ledger names it.
+    nonisolated static func ledgerTrack(_ s: SongInfo) -> LedgerTrack {
+        LedgerTrack(title: s.title, albumId: s.albumId, albumName: s.album, artist: s.artist, coverKey: s.coverArtId)
+    }
+
     /// A Subsonic account's own server, kept for the process (any account, not only the one in use), with the
     /// sign-in it was made from: an edited sign-in (a new password) gets a new client and the old one closes.
     @ObservationIgnored private var clients: [String: (signIn: ServerSession.Account, client: SubsonicClient)] = [:]
@@ -151,9 +164,7 @@ final class MemoryLedgerSource {
     /// One song from its server; nil when the server doesn't have it (error 70 is "gone", not a failed lookup).
     private static func song(_ id: String, client: SubsonicClient) async throws -> LedgerTrack? {
         do {
-            guard let s = try await client.getSong(id: id) else { return nil }
-            return LedgerTrack(title: s.title, albumId: s.albumId, albumName: s.album, artist: s.artist,
-                               coverKey: s.coverArtId)
+            return try await client.getSong(id: id).map(ledgerTrack)
         } catch {
             if let k = (error as NSError).userInfo["KotlinException"] as? SubsonicException, k.kind == .notFound {
                 return nil
@@ -212,10 +223,7 @@ final class MemoryLedgerSource {
         let songIndex = songs
         @Sendable func coverKey(_ url: URL?, _ provider: String) -> String? {
             guard let url else { return nil }
-            if provider == MediaRef.companion.PROVIDER_SUBSONIC {
-                return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
-            }
-            return url.absoluteString
+            return OwnServer.has(provider) ? ServerCover.id(in: url) : url.absoluteString
         }
         return LedgerLookup(
             album: { account, id in
@@ -240,7 +248,7 @@ final class MemoryLedgerSource {
     }
 
     /// The cover an album is drawn with: the account in use's own copy when loaded, else its snapshot's cover
-    /// key read through that account's server (Subsonic) or as the artwork URL.
+    /// key read through that account's server (Subsonic, Plex) or as the artwork URL.
     private func cover(_ album: LedgerAlbum, profile: Profile?, mappings: inout [String: SubsonicMapping],
                        model: AppModel) -> CoverPalette {
         if album.account == model.profiles.active.flatMap(Self.account(of:)), let d = model.store.albumDetails[album.albumId] {
@@ -253,6 +261,7 @@ final class MemoryLedgerSource {
             }
             if let m = mappings[profile.id] { return m.palette(coverId: album.coverKey ?? album.albumId) }
         }
+        if let plex = profile?.plexMapping { return plex.palette(coverId: album.coverKey) }
         return AppleMusicMapping.palette(album.coverKey.flatMap(URL.init(string:)), key: album.key)
     }
 }

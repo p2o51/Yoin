@@ -109,7 +109,7 @@ struct InboxPlaylistPageUI: Equatable {
         let key = match.trackId ?? ""
         if let art = match.artworkUrl.flatMap(URL.init(string:)) { return AppleMusicMapping.palette(art, key: key) }
         let id = match.coverKey ?? (match.provider == MediaRef.companion.PROVIDER_SUBSONIC ? match.albumId : nil)
-        if let id, profileId == activeId, store.client != nil { return store.placeholderPalette(coverId: id) }
+        if let id, profileId == activeId, store.mapping != nil { return store.placeholderPalette(coverId: id) }
         return AppleMusicMapping.palette(nil, key: match.albumId ?? key)
     }
 }

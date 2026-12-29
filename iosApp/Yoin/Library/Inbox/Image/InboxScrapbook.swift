@@ -106,13 +106,13 @@ enum InboxImageName {
     }
 }
 
-/// A found song's cover: a public one, else the Subsonic cover the account in use draws, else a quiet placeholder.
+/// A found song's cover: a public one, else the server's cover the account in use draws, else a quiet placeholder.
 @MainActor
 enum ImageSongCovers {
     static func palette(_ song: ImageSong, store: LibraryStore, activeId: String?) -> CoverPalette {
         if let demo = InboxImagesDemo.palette(song) { return demo }
         if let art = song.artworkUrl.flatMap(URL.init(string:)) { return AppleMusicMapping.palette(art, key: song.key) }
-        if let key = song.coverKey, song.profileId == activeId, store.client != nil {
+        if let key = song.coverKey, song.profileId == activeId, store.mapping != nil {
             return store.placeholderPalette(coverId: key)
         }
         return AppleMusicMapping.palette(nil, key: song.key)

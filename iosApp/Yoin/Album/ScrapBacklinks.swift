@@ -150,7 +150,7 @@ struct ScrapBacklinkCard: View {
         }
         if let id = source.albumId, let album = store.album(id), album.palette.cover != nil { return album.palette }
         if case .songNote(_, _, _, _, _, _, let coverKey) = source, let coverKey, !coverKey.isEmpty {
-            let p = store.provider == MediaRef.companion.PROVIDER_SUBSONIC
+            let p = OwnServer.has(store.provider)
                 ? store.placeholderPalette(coverId: coverKey)
                 : AppleMusicMapping.palette(URL(string: coverKey), key: coverKey)
             return p.cover != nil ? p : nil

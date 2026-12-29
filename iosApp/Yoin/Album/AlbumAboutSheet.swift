@@ -73,28 +73,33 @@ struct AlbumAboutSheetBody: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        if scrolls {
+            ScrollView { sheetContent }
+                .scrollDismissesKeyboard(.interactively)
+                .sheetHead(page: scheme.surfaceContainerLow, titleInsets: (28, 8)) { head.frame(maxWidth: .infinity, alignment: .leading) }
+        } else {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    YoinIcon("sparkle", size: 14)
-                    Text("About").yoinRole(Tokens.type.labelLarge, weight: .semibold)
-                }
-                .foregroundStyle(scheme.about.mark)
-                Text(album.title)
-                    .yoinRole(Tokens.type.titleLarge, weight: .semibold)
-                    .foregroundStyle(scheme.onSurface)
-                    .lineLimit(3)
-                    .padding(.top, 4).padding(.bottom, 8)
-            }
-            .padding(.horizontal, Self.gutter)
-            .padding(.top, 28)
-            if scrolls {
-                ScrollView { sheetContent }
-                    .scrollDismissesKeyboard(.interactively)
-            } else {
+                head
                 sheetContent
             }
         }
+    }
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                YoinIcon("sparkle", size: 14)
+                Text("About").yoinRole(Tokens.type.labelLarge, weight: .semibold)
+            }
+            .foregroundStyle(scheme.about.mark)
+            Text(album.title)
+                .yoinRole(Tokens.type.titleLarge, weight: .semibold)
+                .foregroundStyle(scheme.onSurface)
+                .lineLimit(3)
+                .padding(.top, 4).padding(.bottom, 8)
+        }
+        .padding(.horizontal, Self.gutter)
+        .padding(.top, 28)
     }
 
     private var sheetContent: some View {

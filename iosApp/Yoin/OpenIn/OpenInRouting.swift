@@ -168,6 +168,7 @@ extension Profile.Service {
         case .spotify: SpotifyMapping.provider
         case .appleMusic: AppleMusicMapping.provider
         case .subsonic: "subsonic"
+        case .plex: PlexSource.provider
         }
     }
 }

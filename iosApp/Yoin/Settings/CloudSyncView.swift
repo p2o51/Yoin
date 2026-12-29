@@ -216,7 +216,7 @@ struct CloudSyncView: View {
         }
         #endif
         }
-        .safeAreaBar(edge: .top) { topBar.topEdgeBlur(app.surfaceContainer) }
+        .pageTopBar(app.surfaceContainer) { topBar }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $setup) { ServiceSetupView(request: $0) }

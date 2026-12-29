@@ -4,7 +4,7 @@ import YoinShared
 /**
  * Covers of another account's items (YOI-100, Android MentionArtwork): a mention another account on this device
  * owns, or a Mentioned in clipping written in another account. The account in use can't draw them, so they come
- * from that account's own plays (a Subsonic cover id made into a URL on its own server, else the artwork URL kept),
+ * from that account's own plays (a server's cover id made into a URL on its own server, else the artwork URL kept),
  * else from that account's own service, asked once. Before, such a mention drew no cover at all.
  */
 @MainActor
@@ -27,6 +27,9 @@ enum OtherAccountCovers {
         if owner.provider == MediaRef.companion.PROVIDER_SUBSONIC {
             guard let client = subsonicClient(owner.profileId) else { return nil }
             palette = SubsonicMapping(client: client).palette(coverId: coverKey)
+        } else if owner.provider == PlexSource.provider {
+            guard let plex = AppModel.shared.profiles.profile(owner.profileId)?.plexMapping else { return nil }
+            palette = plex.palette(coverId: coverKey)
         } else {
             palette = AppleMusicMapping.palette(URL(string: coverKey), key: coverKey)
         }
@@ -92,6 +95,13 @@ enum OtherAccountCovers {
             }
             guard let coverId else { return nil }
             return SubsonicMapping(client: client).palette(coverId: coverId).cover
+        case PlexSource.provider:
+            guard let source = model.profiles.plexSource(owner.profileId) else { return nil }
+            switch kind {
+            case .album: return (try? await source.album(id))?.palette.cover
+            case .track: return source.mapping.palette(coverId: (try? await source.track(id))?.coverArtId).cover
+            case .artist: return source.mapping.palette(coverId: (try? await source.artist(id))?.coverArtId).cover
+            }
         case SpotifyMapping.provider:
             guard let source = model.spotifySource(forProfile: owner.profileId) else { return nil }
             switch kind {

@@ -81,11 +81,12 @@ extension AppModel {
     }
 
     /// The scope the library's rows carry while [p] is the account in use (LibraryStore.historyScope): its
-    /// Subsonic server and user, its Spotify user, or Apple Music. Nil when it can't be told (a Spotify
+    /// Subsonic or Plex server and user, its Spotify user, or Apple Music. Nil when it can't be told (a Spotify
     /// account without a sign-in).
     func libraryScope(of p: Profile) -> String? {
         switch p.service {
         case .subsonic: p.subsonicScope
+        case .plex: p.plexScope
         case .spotify: profiles.store.spotify(p.id).map { AccountScope.spotifyScope(userId: $0.userId) }
         case .appleMusic: AppleMusicMapping.provider
         }

@@ -60,7 +60,7 @@ extension AppModel {
             }
         }
         if npExpanded { setNowPlaying(expanded: false) }
-        let catalog = service != .subsonic
+        let catalog = !OwnServer.has(service.provider)
         searchStartQuery = query
         searchStartMetadata = metadata
         searchUnresolvedURL = query.isEmpty ? unresolvedURL : nil

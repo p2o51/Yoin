@@ -53,6 +53,7 @@ final class NotesStore {
     private struct ScopeSnapshot: Equatable {
         var subsonic: String?
         var spotify: String?
+        var plex: String?
     }
 
     /// The notes of the signed-in account (another server's notes on a song with the same id stay hidden).
@@ -105,7 +106,8 @@ final class NotesStore {
     private var currentScopeSnapshot: ScopeSnapshot {
         ScopeSnapshot(
             subsonic: scopes.scope(for: AccountScope.subsonicProvider),
-            spotify: scopes.scope(for: AccountScope.spotifyProvider)
+            spotify: scopes.scope(for: AccountScope.spotifyProvider),
+            plex: scopes.scope(for: PlexSource.provider)
         )
     }
 

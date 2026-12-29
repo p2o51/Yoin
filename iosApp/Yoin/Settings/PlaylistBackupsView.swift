@@ -73,7 +73,7 @@ struct PlaylistBackupsView: View {
             .padding(.bottom, 40 + ShellBarMetrics.clearance)
             .animation(Yoin.spatial, value: backups.map(\.id))
         }
-        .safeAreaBar(edge: .top) { BackupChrome.topBar(app) { dismiss() } }
+        .pageTopBar(app.surfaceContainer) { BackupChrome.topBar(app) { dismiss() } }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $opened) { PlaylistBackupView(backupId: $0) }
@@ -182,12 +182,12 @@ struct PlaylistBackupView: View {
                 .animation(Yoin.effects, value: backup.lastBackedUpAt)
             }
         }
-        .safeAreaBar(edge: .top) {
+        .pageTopBar(app.surfaceContainer) {
             BackupChrome.topBar(app, menu: AnyView(menu)) { dismiss() }
         }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: Binding(get: { restore.sheetOpen }, set: { if !$0 { restore.sheetClosed() } })) {
+        .pageSheet(isPresented: Binding(get: { restore.sheetOpen }, set: { if !$0 { restore.sheetClosed() } })) {
             PlaylistRestoreSheet(model: restore, targets: BackupTexts.targets())
                 .ySolidSheet()
         }
@@ -569,7 +569,6 @@ enum BackupChrome {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .topEdgeBlur(app.surfaceContainer)
     }
 
     @MainActor
@@ -600,6 +599,7 @@ enum BackupTexts {
         switch provider {
         case AppleMusicMapping.provider: .appleMusic
         case "spotify": .spotify
+        case PlexSource.provider: .plex
         default: .subsonic
         }
     }
@@ -651,10 +651,10 @@ enum BackupTexts {
     }
 
     /// Where a backup can go on this device (Android `restoreTargets`): every account configured here
-    /// whose service takes a new playlist — each Subsonic server, Apple Music and Spotify — in the accounts' order,
+    /// whose service takes a new playlist — each Subsonic server, Apple Music and Spotify; Plex playlists are only read — in the accounts' order,
     /// whichever is in use. One that can't be used now is listed, not choosable, with why.
     static func targets(_ accounts: BackupAccounts = LiveBackupAccounts.shared) -> [RestoreTarget] {
-        accounts.profiles.map { p in
+        accounts.profiles.compactMap { p in
             let usable = accounts.canRead(p.id)
             switch p.service {
             case .subsonic:
@@ -667,6 +667,8 @@ enum BackupTexts {
                 // A new private playlist through the Web API (Android SpotifyMusicSource.createPlaylist).
                 return RestoreTarget(id: p.id, label: p.title, provider: SpotifyMapping.provider,
                                      available: usable, note: usable ? nil : String(localized: "Sign in again"))
+            case .plex:
+                return nil
             }
         }
     }

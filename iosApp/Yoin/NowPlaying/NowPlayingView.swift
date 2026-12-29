@@ -1154,7 +1154,10 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// The cover's double tap in Focus likes the song (Android rememberFocusLike): only where the song can be liked.
-    private var focusLikeOffered: Bool { !isEpisode && heartKnown && temporary == nil }
+    private var focusLikeOffered: Bool { !isEpisode && heartKnown && temporary == nil && hasHeart }
+
+    /// Plex has only ratings: the heart's place stays empty for the rating's clear button.
+    private var hasHeart: Bool { engineTrack.map { FavoritesStore.has($0.provider) } ?? true }
 
     /// Likes the song through the ♡ button's own action unless it is liked already (never unlikes), and shows the heart
     /// where the tap landed (global).
@@ -1937,7 +1940,7 @@ struct NowPlayingView: View, Equatable {
                                     bar: CGSize(width: Tokens.np.RATING_BAR_WIDTH.cg,
                                                 height: max(0, cover - Tokens.np.RATING_BAR_INSET.cg)),
                                     gap: Tokens.np.RATING_TO_HEART_GAP.cg, heart: Tokens.np.HEART_SIZE.cg,
-                                    heartTint: heartSurfaceTint, clear: ratingClear)
+                                    heartTint: heartSurfaceTint, hasHeart: hasHeart, clear: ratingClear)
                 }
             }
             .frame(width: ratingColumn)
@@ -2090,8 +2093,10 @@ struct NowPlayingView: View, Equatable {
     private var heart: some View {
         if let temporary {
             KeepInLibraryButton(scheme: scheme, size: Tokens.np.HEART_SIZE.cg) { keepRequest = temporary }
-        } else {
+        } else if hasHeart {
             favoriteHeart
+        } else {
+            Color.clear.frame(width: Tokens.np.HEART_SIZE.cg, height: Tokens.np.HEART_SIZE.cg).accessibilityHidden(true)
         }
     }
 
@@ -4769,6 +4774,7 @@ struct RatingHeartLift: View {
     var heart: CGFloat
     /// The heart's surface colour (liked: tertiary), kept inside its glass.
     var heartTint: Color
+    var hasHeart = true
     /// The column's clear button: while it is armed the heart has withdrawn into it, so its glass goes too.
     var clear: RatingClearTarget? = nil
 
@@ -4794,7 +4800,7 @@ struct RatingHeartLift: View {
                     .frame(width: bar.width, height: bar.height)
                     .scaleEffect(s)
                     ZStack {
-                        if lifted && !(clear?.armed ?? false) {
+                        if lifted && hasHeart && !(clear?.armed ?? false) {
                             Circle().fill(.clear)
                                 .yGlassEffect(.regular.tint(heartTint.opacity(0.8)).interactive(), solid: heartTint, in: .circle)
                                 .glassEffectTransition(.materialize)

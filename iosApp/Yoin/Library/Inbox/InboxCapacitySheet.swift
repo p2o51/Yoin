@@ -57,7 +57,7 @@ struct InboxCapacitySheet: View {
             .padding(.vertical, 32)
             .frame(maxWidth: .infinity)
         }
-        .safeAreaBar(edge: .top) {
+        .pageTopBar(scheme.surface) {
             HStack {
                 Button { dismiss() } label: {
                     YoinIcon("back", size: 22)
@@ -73,7 +73,6 @@ struct InboxCapacitySheet: View {
             }
             .padding(.leading, 8)
             .padding(.vertical, 4)
-            .topEdgeBlur(scheme.surface)
         }
         .background(scheme.surface.ignoresSafeArea())
     }

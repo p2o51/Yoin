@@ -120,7 +120,7 @@ struct InboxPlaylistPage: View {
         .animation(Yoin.effects, value: page == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .safeAreaBar(edge: .top) { bar(page, account: account) }
+        .pageTopBar(scheme.surface, lines: 14...42, band: .dense) { bar(page, account: account) }
         .background(scheme.surface.ignoresSafeArea())
         // The shell's toast sits under this page: it has its own.
         .overlay(alignment: .bottom) {
@@ -142,7 +142,7 @@ struct InboxPlaylistPage: View {
             }
             matcher.enqueue(entryId)
         }
-        .sheet(item: $replacing) { replace in
+        .pageSheet(item: $replacing) { replace in
             InboxPlaylistReplaceSheet(request: replace, scheme: scheme, palette: { hit in
                 palette(InboxPlaylistTrackMatch(position: 0, status: .picked, trackId: hit.track.id, title: hit.track.title, albumId: hit.albumId,
                                                 artworkUrl: hit.artwork, coverKey: hit.coverId), in: replace.profileId)
@@ -190,11 +190,6 @@ struct InboxPlaylistPage: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(alignment: .top) {
-            ProgressiveEdgeBlur(tint: scheme.surface, dense: true)
-                .padding(.bottom, -10)
-                .ignoresSafeArea(edges: .top)
-        }
     }
 
     private static func barIcon(_ name: String, _ scheme: CoverScheme) -> some View {
@@ -254,7 +249,8 @@ struct InboxPlaylistPage: View {
             saved: !page.found.isEmpty && matcher.made[key] == page.found.map(\.trackId),
             handoff: tall ? nil : handoff,
             onPlay: { play(account) },
-            onSave: { if let account { matcher.savePlaylist(entryId, profileId: account.id) } },
+            onSave: account?.provider == PlexSource.provider ? nil
+                : { if let account { matcher.savePlaylist(entryId, profileId: account.id) } },
             onContinue: { if let account { matcher.continueMatching(entryId, profileId: account.id) } })
     }
 
@@ -310,7 +306,8 @@ struct InboxPlaylistPage: View {
                         added: slab.match?.trackId.map { added.contains("\(account?.id ?? "")|\($0)") } ?? false,
                         swipe: pulls["\(account?.id ?? "")|\(slab.id)"],
                         onPlay: { play(account, from: slab.id) },
-                        onAdd: { if let account, let match = slab.match { add(match, to: account) } })
+                        onAdd: account?.provider == PlexSource.provider ? nil
+                            : { if let account, let match = slab.match { add(match, to: account) } })
                         .transition(.opacity)
                 }
             }

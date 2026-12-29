@@ -54,7 +54,7 @@ struct YoinCommands: Commands {
                 }
             }
             .keyboardShortcut("d", modifiers: .command)
-            .disabled(p.externalTrack != nil || idle)
+            .disabled(p.externalTrack != nil || idle || p.currentTrack.map { !FavoritesStore.has($0.provider) } == true)
             Button("Now Playing") { model.toggleNowPlayingFromKeyboard() }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(idle)
