@@ -166,8 +166,8 @@ class InboxScrapbookRenders {
                 InboxImageUi(
                     p.path, p.width, p.height, screenshot = true, appName = "微博", reading = InboxImageReading.Done,
                     stickers = listOf(
-                        sticker("a", "さよーならまたいつか！", "米津玄師", cover("al1", 21)),
-                        sticker("b", "アイドル", "YOASOBI", cover("al2", 5)),
+                        sticker("a", "また明日の駅で", "水野ハル", cover("al1", 21)),
+                        sticker("b", "夜明けの自転車", "ミナトノオト", cover("al2", 5)),
                     ),
                 )
             }),
@@ -182,7 +182,7 @@ class InboxScrapbookRenders {
             imageRow("img-xhs", "xhs", 40, { p ->
                 InboxImageUi(
                     p.path, p.width, p.height, screenshot = true, appName = "小红书", reading = InboxImageReading.Done,
-                    stickers = XhsSongs.filter { it.second != "糸" }.mapIndexed { i, (artist, song) ->
+                    stickers = XhsSongs.filter { it.second != "糸車" }.mapIndexed { i, (artist, song) ->
                         sticker(song, song, artist, cover("x$i", 30 + i * 3))
                     },
                     reviewCount = 1,

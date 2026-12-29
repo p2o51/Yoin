@@ -76,5 +76,6 @@ class InboxImageReadingTest {
         assertEquals(ImageLookupTrouble.NoAccount, InboxImageViewModel.lookupTrouble(noAccount = true, needsReconnect = false))
         assertEquals(ImageLookupTrouble.Reconnect, InboxImageViewModel.lookupTrouble(noAccount = false, needsReconnect = true))
         assertEquals(ImageLookupTrouble.Unreachable, InboxImageViewModel.lookupTrouble(noAccount = false, needsReconnect = false))
+        assertEquals("signing in again wouldn't help", ImageLookupTrouble.Offline, InboxImageViewModel.lookupTrouble(noAccount = false, needsReconnect = true, offline = true))
     }
 }

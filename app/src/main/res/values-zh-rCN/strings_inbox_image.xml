@@ -30,17 +30,16 @@
     <string name="inbox_image_save">加入资料库</string>
     <string name="inbox_image_saved">已加入资料库</string>
     <string name="inbox_image_confirm">就是这首</string>
-    <string name="inbox_image_tools_words">选词</string>
+    <string name="inbox_image_tools_words">分词</string>
     <string name="inbox_image_tools_lens">Google Lens</string>
     <string name="inbox_image_lens_chooser">用这张图搜</string>
     <string name="inbox_image_lens_failed">无法将图片发送到其他应用。</string>
     <string name="inbox_image_no_text_body">未识别到文字</string>
     <string name="inbox_image_none_body">未在文字中找到歌曲名。</string>
     <string name="inbox_image_reread">重新识别</string>
-    <string name="inbox_image_clear">清除结果</string>
+    <string name="inbox_image_clear">清除识别结果</string>
     <string name="inbox_image_copy_text">复制文字</string>
     <string name="inbox_image_copied">已复制</string>
-    <string name="inbox_image_search">搜索</string>
     <string name="inbox_image_look_again">重新查找</string>
     <string name="inbox_image_more">更多</string>
     <string name="inbox_image_gone">这张图片已不在收件箱中。</string>
@@ -59,21 +58,34 @@
         <item quantity="other">%d 首不在当前账号里，不会加入</item>
     </plurals>
     <!-- The opened picture (the prototype of 2026-12): play, keep, into a playlist, swap, pick words. -->
-    <string name="inbox_image_play_all">全部播放</string>
+    <string name="inbox_image_play_all">聆听</string>
     <string name="inbox_image_save_all">全部加入资料库</string>
     <string name="inbox_image_swap">换一首</string>
-    <string name="inbox_image_pick_hint">点图上的字</string>
-    <string name="inbox_image_google">Google</string>
     <string name="inbox_image_enlarge">放大</string>
     <string name="inbox_image_shrink">返回歌曲</string>
-    <string name="inbox_image_unsure">%1$s？</string>
     <string name="inbox_image_unsure_state">待确认</string>
     <string name="inbox_image_not_found">未找到</string>
     <string name="inbox_image_unlooked">尚未查找</string>
     <string name="inbox_image_not_read">未识别</string>
     <string name="inbox_image_in_list">已添加</string>
     <string name="inbox_image_add_account">添加账号</string>
-    <plurals name="inbox_image_play_left_out">
-        <item quantity="other">%d 首在其他账号里，不会播放</item>
+    <!-- The opened picture (YOI-226): one list to listen to, words sent to it, the picture itself. -->
+    <string name="inbox_image_done">完成</string>
+    <string name="inbox_image_type_name">输入歌名</string>
+    <string name="inbox_image_words_chosen">选中的文字</string>
+    <string name="inbox_image_add_to_list">加入列表</string>
+    <string name="inbox_image_by_letter">逐字选</string>
+    <string name="inbox_image_source">播放来源</string>
+    <plurals name="inbox_image_songs">
+        <item quantity="other">%d 首</item>
     </plurals>
+    <string name="inbox_image_looking_one">正在查找</string>
+    <string name="inbox_image_current">当前歌曲</string>
+    <string name="inbox_image_offline">没有网络连接</string>
+    <string name="inbox_image_remove">从图片中移除</string>
+    <string name="inbox_image_removed">已移除</string>
+    <string name="inbox_image_save_picture">保存图片</string>
+    <string name="inbox_image_share_picture">分享图片</string>
+    <string name="inbox_image_picture_saved">已保存到相册</string>
+    <string name="inbox_image_picture_save_failed">无法保存图片。</string>
 </resources>

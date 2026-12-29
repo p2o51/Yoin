@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 /**
  * The Inbox says what's there and leaves the explaining out (YOI-97, the Fold's device test): the "+" sheet's ways
  * in are each a name and a few words (YOI-146: the drop area's 选图片 moved there); a picture's page has no "read on this device" line and no "Check these" explainer; the
- * words picker has no how-to line once there are words. Only the text sent to the AI service is said, in the ⋮ menu.
+ * words picker has no how-to line once there are words. Only the text sent to the AI service is said, in the ⋯ menu.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-w412dp-h915dp")
@@ -52,6 +52,8 @@ class InboxQuietCopyTest {
         "inbox_image_section_review_body",
         "inbox_bigbang_hint",
         "share_inbox_image_body",
+        // YOI-226: the field under the picture needs no hint.
+        "inbox_image_pick_hint",
     )
 
     @Test
@@ -87,13 +89,13 @@ class InboxQuietCopyTest {
         reading = InboxImageReading.Done,
         text = "糸 中島みゆき",
         songs = listOf(
-            ImageSongUi("ito", ImageSongState.Review, "糸", "中島みゆき", "糸", "菅田将暉", null, null, saved = false, lines = listOf(0)),
+            ImageSongUi("ito", ImageSongState.Review, "糸", "中島みゆき", "糸", "菅田将暉", null, saved = false, lines = listOf(0)),
         ),
         namesBy = namesBy,
     )
 
     private fun show(state: InboxImageScreenState) = rule.setContent {
-        YoinTheme { InboxImageScreen(state, object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {}) }
+        YoinTheme { InboxImageScreen(state, object : InboxImageActions {}, onBack = {}, onLens = {}, does = ImageMenuDoes({}, {}, {}, {})) }
     }
 
     private fun openMenu() = rule.onNodeWithContentDescription(context.getString(R.string.inbox_image_more)).performClick()
@@ -101,14 +103,14 @@ class InboxQuietCopyTest {
     @Test
     fun should_showTheSongsToCheck_withoutExplainingThem_orSayingTheWordsStayedHere() {
         show(page(NamesBy.Device))
-        rule.onNodeWithText("菅田将暉", substring = true).assertExists()
+        rule.onNodeWithContentDescription("菅田将暉", substring = true).assertExists()
         rule.onNodeWithText("another song by that name", substring = true).assertDoesNotExist()
         openMenu()
         rule.onNodeWithText("never uploaded", substring = true).assertDoesNotExist()
         rule.onNodeWithText(context.getString(R.string.inbox_image_privacy_cloud)).assertDoesNotExist()
     }
 
-    /** Said in the ⋮ menu, off the page itself. */
+    /** Said in the ⋯ menu, off the page itself. */
     @Test
     fun should_sayTheTextWentToTheAiService_when_itDid() {
         show(page(NamesBy.Cloud))

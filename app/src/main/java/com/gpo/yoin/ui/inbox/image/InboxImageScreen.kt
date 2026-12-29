@@ -7,19 +7,15 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -43,96 +39,74 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.addpanel.AddPanelSymbols
 import com.gpo.yoin.ui.addpanel.addRowHeight
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.experience.topBars
-import com.gpo.yoin.ui.inbox.LiveCorner
 import com.gpo.yoin.ui.inbox.rememberArrival
 import com.gpo.yoin.ui.inbox.rememberInboxSprings
-import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * An Inbox picture, opened (the owner's prototype of 2026-12): the picture itself on top, the songs found on it under it,
- * and under the thumb what is done most. There is one place for each thing; choosing words or a playlist only changes
- * what is in the rows and in the bar.
+ * An Inbox picture, opened (YOI-226): the picture, right under it what can be done with its words, one list of the songs on
+ * it, and under the thumb listening to them. Choosing words, putting one right and the playlists only change what is in
+ * the same places; nothing leaves the page.
  *
- * [onPaste]: the clipboard's words, read as it is called.
+ * [onSongMenu]: a found song was held.
  */
 @Composable
-fun InboxImageScreen(
+internal fun InboxImageScreen(
     state: InboxImageScreenState,
     actions: InboxImageActions,
     onBack: () -> Unit,
     onLens: () -> Unit,
-    onCopy: (String) -> Unit,
+    does: ImageMenuDoes,
     modifier: Modifier = Modifier,
-    onGoogle: (String) -> Unit = {},
-    onPaste: () -> String? = { null },
+    onSongMenu: (String) -> Unit = {},
 ) {
-    var menu by remember { mutableStateOf(false) }
-    ImageModeBack(enabled = menu || state.mode != ImageMode.Songs) { if (menu) menu = false else actions.showSongs() }
+    var panel by remember { mutableStateOf<ImagePanel?>(null) }
+    LaunchedEffect(state.mode, state.busy) { panel = null }
+    ImageModeBack(enabled = panel != null || state.mode != ImageMode.Songs) { if (panel != null) panel = null else actions.showSongs() }
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         val space = rememberImageSpace(maxWidth.value, maxHeight.value)
+        val leave = { if (state.mode != ImageMode.Songs) actions.showSongs() else onBack() }
         if (state.loaded && !state.gone) {
-            ImagePage(state, actions, space, onLens, onCopy, onGoogle, onPaste)
-        } else if (state.gone) {
+            ImagePage(state, actions, space, panel, { panel = it }, leave, onLens, does, onSongMenu)
+        } else {
+            PageKeys(state, space, leave) {}
+        }
+        if (state.gone) {
             Text(
                 stringResource(R.string.inbox_image_gone),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.Center).padding(32.dp),
-            )
-        }
-        val y = space.top + if (space.wide) 8f else 6f
-        val start = space.start(48f)
-        ImageRoundButton(
-            YoinSymbols.Back,
-            stringResource(R.string.inbox_full_back),
-            Modifier.align(AbsoluteAlignment.TopLeft).at({ start }, { y }, { 48f }, { 48f }),
-        ) { if (state.mode != ImageMode.Songs) actions.showSongs() else onBack() }
-        if (state.loaded && !state.gone) {
-            ImageMenu(
-                open = menu,
-                shown = !state.busy && state.mode != ImageMode.Words,
-                right = space.end(),
-                top = y,
-                state = state,
-                onOpen = { menu = it },
-                onCopy = onCopy,
-                onLens = onLens,
-                onReread = actions::reread,
-                onClear = actions::clearReading,
             )
         }
     }
@@ -143,10 +117,12 @@ private fun BoxScope.ImagePage(
     state: InboxImageScreenState,
     actions: InboxImageActions,
     space: ImageSpace,
+    panel: ImagePanel?,
+    onPanel: (ImagePanel?) -> Unit,
+    onBack: () -> Unit,
     onLens: () -> Unit,
-    onCopy: (String) -> Unit,
-    onGoogle: (String) -> Unit,
-    onPaste: () -> String?,
+    does: ImageMenuDoes,
+    onSongMenu: (String) -> Unit,
 ) {
     var big by rememberSaveable { mutableStateOf(false) }
     // Where the picture was tapped to be enlarged, a share of its height: that stays in sight.
@@ -154,26 +130,42 @@ private fun BoxScope.ImagePage(
     LaunchedEffect(state.mode) { if (state.mode != ImageMode.Songs) big = false }
     val rows = rowsOf(state)
     val rowHeight = addRowHeight()
+    val tools = rememberToolsLook(narrow = !space.wide)
+    val pins = state.mode == ImageMode.Songs || state.mode == ImageMode.Words
+    val prints = if (pins) state.hanging else emptyList()
+    val printsHeight = imagePrintsHeight()
+    val extra = if (prints.isEmpty()) 0f else printsHeight
     val ratio = if (state.width > 0) state.height.toFloat() / state.width else 1f
     val plan = placeImage(
         space = space,
         ratio = ratio,
-        rows = rows.size,
-        rowHeight = rowHeight,
-        big = big && state.mode == ImageMode.Songs,
-        resting = state.mode == ImageMode.Songs,
+        wants = ImageWants(
+            rows = rows.size,
+            rowHeight = rowHeight,
+            extra = extra,
+            tools = if (state.busy || state.mode == ImageMode.Playlists) 0f else tools.height,
+            bar = state.mode != ImageMode.Fix,
+            big = big && state.mode == ImageMode.Songs,
+        ),
     )
     val marks = rememberMarks(state)
     val spots = remember(state.lines, state.words?.tiles) { state.words?.let { wordSpots(state.lines, it.tiles) }.orEmpty() }
     val scale = if (state.width > 0) plan.pictureWidth / state.width else 1f
     val seen: List<Float>? = when {
         big && looked >= 0f -> listOf(looked * plan.imageHeight)
-        state.words != null -> spots.filter { it.index in state.words.picked }.map { it.box.center.y * scale }.ifEmpty { null }
+        // Chosen by hand: the picture stays where the finger is.
+        state.mode == ImageMode.Words -> null
+        state.words != null -> marks.firstOrNull { it.key == state.words.target }?.boxes?.map { it.center.y * scale }
         else -> marks.filter { (state.nowKey == null || !state.playing || it.key == state.nowKey) }
             .flatMap { mark -> mark.boxes.map { it.center.y * scale } }
             .ifEmpty { marks.flatMap { mark -> mark.boxes.map { it.center.y * scale } }.ifEmpty { null } }
     }
-    val live = rememberLivePlan(plan, space, seen)
+    val live = rememberLivePlan(plan, space, seen, zooms = state.words != null)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Read as something falls, not as it is drawn: how wide the field under the picture is.
+    val field = remember { floatArrayOf(0f) }
+    val list = remember { ImageRowList() }
+    val barKeys = remember { ImageBarKeys() }
     var landedFrom by remember { mutableFloatStateOf(0f) }
     ImagePicture(
         state = state,
@@ -189,35 +181,118 @@ private fun BoxScope.ImagePage(
         },
         onPick = actions::pickWords,
     )
-    ImageRows(rows, live, rowHeight, landed = state.landed?.let(::songKey), landedFrom = { landedFrom }) { row, shown, swipe, scope ->
+    val content: ImageRowContent = { row, shown, swipe, scope ->
         when (row) {
-            is ImageRow.Song -> ImageSongRow(row, shown, swipe, scope, actions)
-            is ImageRow.Hit -> ImageHitRow(row.hit, shown) {
+            is ImageRow.Song -> ImageSongRow(row, shown, swipe, scope, actions, onSongMenu)
+            is ImageRow.Clip -> ImageClipRow(row.words, shown, actions::takeClip)
+            is ImageRow.Trouble -> TroubleRow(row.trouble, shown, actions)
+            ImageRow.Unread -> ImageWayOnRow(stringResource(R.string.inbox_image_not_read), stringResource(R.string.inbox_image_reread), shown, actions::reread)
+            is ImageRow.Hit -> ImageHitRow(row.hit, shown, onHear = { actions.hear(row.hit) }) {
                 landedFrom = rows.indexOf(row).coerceAtLeast(0).toFloat()
                 actions.pickHit(row.hit)
             }
             is ImageRow.List -> ImageListRow(row.list, shown) { actions.addToPlaylist(row.list.key) }
             is ImageRow.Said -> ImageSaidRow(row.text, shown)
             ImageRow.Seeking -> ImageSeekingRow(shown)
-            ImageRow.Tools -> state.words?.query?.let { words ->
-                ImageToolsRow(shown, onGoogle = { onGoogle(words.trim()) }, onCopy = { onCopy(words.trim()) })
-            }
         }
     }
-    ImageBar(state, live, actions, onLens, onPaste)
-    // 选词 on the picture's own corner, once there are names (without any it is the bar's first key).
-    val pickable = !state.busy && state.mode == ImageMode.Songs && state.songs.isNotEmpty()
-    ImageRoundButton(
-        AddPanelSymbols.Words,
-        stringResource(R.string.inbox_image_tools_words),
-        Modifier.align(AbsoluteAlignment.TopLeft).at(
-            { live.left.value + live.width.value - 56f },
-            { live.top.value + live.height.value - 56f },
-            { 48f },
-            { 48f },
-        ),
-        shown = pickable,
-    ) { actions.openWords(null) }
+    ImageRows(
+        list = list,
+        rows = rows,
+        live = live,
+        rowHeight = rowHeight,
+        extra = extra,
+        underHeight = printsHeight,
+        landed = state.landed?.let(::songKey),
+        landedFrom = { landedFrom },
+        dropped = state.dropped,
+        nudged = state.nudged,
+        under = { ImagePrints(prints, state.nudged, printsHeight, actions) },
+        content = content,
+    )
+    ImageFalling(
+        list = list,
+        live = live,
+        rowHeight = rowHeight,
+        fieldLeft = { live.toolsLeft.value + if (rtl) live.toolsWidth.value - field[0] else 0f },
+        fieldWidth = { field[0] },
+        content = content,
+    )
+    ImageTools(
+        state = state,
+        live = live,
+        look = tools,
+        beside = space.sideBySide,
+        more = panel == ImagePanel.More,
+        actions = actions,
+        onLens = onLens,
+        onMore = { onPanel(ImagePanel.More) },
+        fieldWidth = { field[0] = it },
+    )
+    ImageBar(state, live, barKeys, panel == ImagePanel.Sources, actions) {
+        actions.openSources()
+        onPanel(ImagePanel.Sources)
+    }
+    Announced(state)
+    PageKeys(state, space, onBack, actions::archive)
+    ImageMenu(
+        open = panel == ImagePanel.More,
+        from = {
+            val left = live.toolsLeft.value + if (rtl) 0f else live.toolsWidth.value - tools.key
+            Rect(left, live.toolsTop.value, left + tools.key, live.toolsTop.value + tools.key)
+        },
+        space = space,
+        state = state,
+        actions = actions,
+        does = does,
+        onClose = { onPanel(null) },
+    )
+    ImageSources(
+        open = panel == ImagePanel.Sources,
+        from = { barKeys.sourceRect(live, rtl) },
+        space = space,
+        state = state,
+        onChoose = actions::chooseSource,
+        onClose = { onPanel(null) },
+    )
+}
+
+/** Why songs weren't looked for, and what helps. */
+@Composable
+private fun BoxScope.TroubleRow(trouble: ImageLookupTrouble, shown: () -> Float, actions: InboxImageActions) {
+    val text = stringResource(if (trouble == ImageLookupTrouble.Offline) R.string.inbox_image_offline else R.string.inbox_image_unlooked)
+    when (trouble) {
+        ImageLookupTrouble.NoAccount -> ImageWayOnRow(text, stringResource(R.string.inbox_image_add_account), shown, actions::addAccount)
+        ImageLookupTrouble.Reconnect -> ImageWayOnRow(text, stringResource(R.string.home_account_reconnect), shown, actions::reconnect)
+        ImageLookupTrouble.Offline, ImageLookupTrouble.Unreachable ->
+            ImageWayOnRow(text, stringResource(R.string.inbox_image_look_again), shown, actions::lookAgain)
+    }
+}
+
+/** What a song looked for came to, said once as it is known: whoever can't see the row change hears it. */
+@Composable
+private fun Announced(state: InboxImageScreenState) {
+    val missing = stringResource(R.string.inbox_image_not_found)
+    var said by remember { mutableStateOf("") }
+    val before = remember { HashMap<String, ImageSongState>() }
+    LaunchedEffect(state.songs) {
+        val now = state.songs.filter { before[it.key] == ImageSongState.Looking && it.state != ImageSongState.Looking }.mapNotNull { song ->
+            when (song.state) {
+                ImageSongState.Found -> listOfNotNull(song.title, song.artist).joinToString(", ")
+                ImageSongState.Review, ImageSongState.NotFound -> song.words + ", " + missing
+                else -> null
+            }
+        }
+        before.clear()
+        state.songs.associateTo(before) { it.key to it.state }
+        if (now.isNotEmpty()) said = now.joinToString(", ")
+    }
+    Spacer(
+        Modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = said
+        },
+    )
 }
 
 /** The page's parts on their way to where [ImagePlan] has them, dp. */
@@ -233,8 +308,20 @@ internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
     val rowsHeight = Animatable(plan.rowsHeight)
     val barTop = Animatable(plan.barTop)
 
+    val toolsLeft = Animatable(plan.toolsLeft)
+    val toolsTop = Animatable(plan.toolsTop)
+    val toolsWidth = Animatable(plan.toolsWidth)
+    val toolsHeight = Animatable(plan.toolsHeight)
+
     /** How far the picture is moved up in its window, ≤ 0. */
     val pan = Animatable(0f)
+
+    /** How much larger than its window two fingers have made it, and how far it is then moved to the left, ≤ 0. */
+    val zoom = Animatable(1f)
+    val shift = Animatable(0f)
+
+    /** The furthest [pan] can go. */
+    fun leastPan(plan: ImagePlan): Float = minOf(0f, plan.pictureHeight - plan.imageHeight * zoom.value)
 
     suspend fun go(plan: ImagePlan, spec: FiniteAnimationSpec<Float>?) = coroutineScope {
         fun Animatable<Float, *>.go(to: Float) = launch { if (spec == null) snapTo(to) else if (targetValue != to || value != to) animateTo(to, spec) }
@@ -247,11 +334,16 @@ internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
         rowsTop.go(plan.rowsTop)
         rowsHeight.go(plan.rowsHeight)
         barTop.go(plan.barTop)
+        toolsLeft.go(plan.toolsLeft)
+        toolsTop.go(plan.toolsTop)
+        toolsWidth.go(plan.toolsWidth)
+        // Gone they keep their height: they shrink away as they are.
+        if (plan.toolsHeight > 0f) toolsHeight.go(plan.toolsHeight)
     }
 }
 
 @Composable
-private fun rememberLivePlan(plan: ImagePlan, space: ImageSpace, seen: List<Float>?): LivePlan {
+private fun rememberLivePlan(plan: ImagePlan, space: ImageSpace, seen: List<Float>?, zooms: Boolean): LivePlan {
     val springs = rememberInboxSprings()
     val live = remember { LivePlan(plan, space) }
     LaunchedEffect(plan) {
@@ -261,8 +353,13 @@ private fun rememberLivePlan(plan: ImagePlan, space: ImageSpace, seen: List<Floa
         live.go(plan, if (moved) null else springs.place)
     }
     var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(plan.pictureHeight, plan.imageHeight, seen) {
-        val to = panFor(plan, seen, live.pan.targetValue)
+    LaunchedEffect(zooms) {
+        if (zooms || live.zoom.value == 1f) return@LaunchedEffect
+        launch { live.shift.animateTo(0f, springs.place) }
+        live.zoom.animateTo(1f, springs.place)
+    }
+    LaunchedEffect(plan.pictureHeight, plan.imageHeight, seen, zooms) {
+        val to = panFor(plan, seen, live.pan.targetValue, if (zooms) live.zoom.value else 1f)
         if (placed) live.pan.animateTo(to, springs.place) else live.pan.snapTo(to)
         placed = true
     }
@@ -363,132 +460,23 @@ internal fun ImageRoundButton(
     }
 }
 
-private class MenuItem(val icon: ImageVector, val label: String, val stays: Boolean = false, val onClick: () -> Unit)
-
-/** What is seldom needed, grown out of its button; under it, where the text went when it went anywhere. */
+/** The two round keys over the picture: back, and into the archive. */
 @Composable
-private fun BoxScope.ImageMenu(
-    open: Boolean,
-    shown: Boolean,
-    right: Float,
-    top: Float,
-    state: InboxImageScreenState,
-    onOpen: (Boolean) -> Unit,
-    onCopy: (String) -> Unit,
-    onLens: () -> Unit,
-    onReread: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val springs = rememberInboxSprings()
-    val haptics = rememberYoinHaptics()
-    val grown = remember { Animatable(0f) }
-    LaunchedEffect(open) { grown.animateTo(if (open) 1f else 0f, springs.place) }
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (!copied) return@LaunchedEffect
-        delay(CopiedMs)
-        onOpen(false)
-        delay(CopiedMs)
-        copied = false
-    }
-    LaunchedEffect(shown) { if (!shown) onOpen(false) }
+private fun BoxScope.PageKeys(state: InboxImageScreenState, space: ImageSpace, onBack: () -> Unit, onArchive: () -> Unit) {
+    val y = space.top + if (space.wide) 8f else 6f
+    val start = space.start(48f)
+    val end = space.end() - 48f
     ImageRoundButton(
-        YoinSymbols.MoreVertical,
-        stringResource(R.string.inbox_image_more),
-        Modifier.align(AbsoluteAlignment.TopLeft).at({ right - 48f }, { top }, { 48f }, { 48f }),
-        shown = shown,
-    ) { onOpen(true) }
-    if (grown.value < .01f && !open) return
-    if (open) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onOpen(false) } })
-    // What it showed when it was open: 清除 and 重新识别 change the picture at once, and its rows would go while it is
-    // still fading.
-    val held = remember { arrayOf(state) }
-    if (open) held[0] = state
-    val said = held[0]
-    val text = said.text?.takeIf(String::isNotBlank)
-    val items = buildList {
-        if (text != null) {
-            add(
-                MenuItem(if (copied) YoinSymbols.Check else YoinSymbols.Copy, stringResource(R.string.inbox_image_copy_text), stays = true) {
-                    onCopy(text)
-                    copied = true
-                },
-            )
-        }
-        add(MenuItem(AddPanelSymbols.Lens, stringResource(R.string.inbox_image_tools_lens), onClick = onLens))
-        add(MenuItem(YoinSymbols.Refresh, stringResource(R.string.inbox_image_reread), onClick = onReread))
-        if (text != null || said.songs.isNotEmpty()) {
-            add(MenuItem(YoinSymbols.Delete, stringResource(R.string.inbox_image_clear), onClick = onClear))
-        }
-    }
-    val title = stringResource(R.string.inbox_image_more)
-    Box(
-        Modifier
-            .align(AbsoluteAlignment.TopLeft)
-            .layout { measurable, constraints ->
-                val m = grown.value
-                val wide = MenuWidth.dp.roundToPx()
-                val inner = measurable.measure(Constraints(minWidth = wide, maxWidth = wide, maxHeight = constraints.maxHeight))
-                val button = 48.dp.roundToPx()
-                val w = lerp(button.toFloat(), wide.toFloat(), m).roundToInt().coerceAtLeast(0)
-                val h = lerp(button.toFloat(), inner.height.toFloat(), m).roundToInt().coerceAtLeast(0)
-                val x = if (right < MenuWidth) (right - 48f).dp.roundToPx() else right.dp.roundToPx() - w
-                layout(w, h) {
-                    inner.placeWithLayer(x, top.dp.roundToPx()) {
-                        clip = true
-                        shape = MenuShape(w.toFloat(), h.toFloat(), lerp(24f, 28f, m.coerceIn(0f, 1f)).dp.toPx())
-                    }
-                }
-            }
-            .background(scheme.surfaceContainerHighest)
-            .semantics { paneTitle = title },
-    ) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            items.forEachIndexed { i, item ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .graphicsLayer {
-                            alpha = step(.35f + i * .08f, .8f + i * .05f, grown.value)
-                            translationY = (1f - grown.value) * -10.dp.toPx() * i
-                        }
-                        .handPointer()
-                        .clickable(enabled = open, role = Role.Button) {
-                            haptics.performClick()
-                            item.onClick()
-                            if (!item.stays) onOpen(false)
-                        }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(item.icon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(24.dp))
-                    Text(item.label, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface, modifier = Modifier.padding(start = 12.dp))
-                }
-            }
-            if (said.textSent) {
-                Text(
-                    stringResource(R.string.inbox_image_privacy_cloud),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
-                        .graphicsLayer { alpha = step(.6f, 1f, grown.value) },
-                )
-            }
-        }
-    }
+        YoinSymbols.Back,
+        stringResource(R.string.inbox_full_back),
+        Modifier.align(AbsoluteAlignment.TopLeft).at({ start }, { y }, { 48f }, { 48f }),
+        onClick = onBack,
+    )
+    ImageRoundButton(
+        YoinSymbols.Folder,
+        stringResource(R.string.inbox_archive),
+        Modifier.align(AbsoluteAlignment.TopLeft).at({ end }, { y }, { 48f }, { 48f }),
+        shown = state.loaded && !state.gone && state.mode == ImageMode.Songs,
+        onClick = onArchive,
+    )
 }
-
-/** The part of the menu that is out, from its corner by the button. */
-private class MenuShape(private val w: Float, private val h: Float, private val r: Float) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ) = LiveCorner { r }.createOutline(Size(w, h), layoutDirection, density)
-}
-
-private const val MenuWidth = 208f
-private const val CopiedMs = 700L

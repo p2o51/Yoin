@@ -70,16 +70,64 @@ class InboxImageViewModelTest {
     /** Every state the page had, in order: the test clock runs ahead while a test waits. */
     private val seen = CopyOnWriteArrayList<InboxImageScreenState>()
     private var archivedHere = 0
-    private val played = mutableListOf<Triple<String, List<String>, Int>>()
-    private var toggled = 0
+    private val player = FakePlayer()
+    private val played get() = player.lists
     private val added = mutableListOf<Pair<String, String>>()
     private var addWorks = true
-    private val said = mutableListOf<UiText>()
-    private val now = MutableStateFlow<InboxNowPlaying?>(null)
+    private val notices = mutableListOf<AppNotice>()
+    private val said: List<UiText> get() = notices.map { it.message }
+    private var online = true
+
+    /** The app's player: what it was asked for, and what it then says is playing. */
+    private class FakePlayer : ImagePlayer {
+        override val now = MutableStateFlow<InboxNowPlaying?>(null)
+        var fromHere = false
+        var at = 0L
+        var toggled = 0
+        val lists = mutableListOf<Triple<String, List<String>, Int>>()
+        val from = mutableListOf<Pair<Long, Boolean>>()
+        val heard = mutableListOf<String>()
+        val replaced = mutableListOf<Pair<String, String>>()
+
+        private fun plays(track: Track, playing: Boolean = true) {
+            now.value = InboxNowPlaying(null, track.id.provider, track.id.rawId, playing)
+        }
+
+        override fun hasList() = fromHere
+        override fun positionMs() = at
+        override suspend fun playList(profileId: String, tracks: List<Track>, start: Int, positionMs: Long, paused: Boolean): Boolean {
+            lists += Triple(profileId, tracks.map { it.id.rawId }, start)
+            from += positionMs to paused
+            fromHere = true
+            plays(tracks[start], !paused)
+            return true
+        }
+
+        override suspend fun hear(profileId: String, track: Track): Boolean {
+            heard += track.id.rawId
+            fromHere = false
+            plays(track)
+            return true
+        }
+
+        override fun replace(old: MediaId, track: Track): Boolean {
+            replaced += old.rawId to track.id.rawId
+            if (now.value?.rawId == old.rawId) plays(track, now.value!!.isPlaying)
+            return true
+        }
+
+        override fun togglePause() {
+            toggled++
+            now.value = now.value?.let { it.copy(isPlaying = !it.isPlaying) }
+        }
+    }
     private val reconnect = MutableStateFlow(false)
     private var reconnected = false
 
     private val nav = FakeMusicSource(id = MediaId.PROVIDER_SUBSONIC, profileId = "nav")
+    private val spot = FakeMusicSource(id = MediaId.PROVIDER_SPOTIFY, profileId = "spot")
+    private val active = MutableStateFlow<String?>("nav")
+    private var reached = true
     private val backend = FakePlaylistBackend().apply { account = "nav" }
     private val profiles = MutableStateFlow(listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC)))
 
@@ -98,9 +146,9 @@ class InboxImageViewModelTest {
 
     /** The picture's words: two songs and a line of talk. */
     private val lines = listOf(
-        OcrLine("Lemon - 米津玄師", 40, 100, 600, 140),
-        OcrLine("アイドル YOASOBI", 40, 200, 600, 240),
-        OcrLine("tonight Blue Rev again", 40, 300, 600, 340),
+        OcrLine("Citron - 水野ハル", 40, 100, 600, 140),
+        OcrLine("夜明けの自転車 ミナトノオト", 40, 200, 600, 240),
+        OcrLine("Blue Rev, Half Lantern again", 40, 300, 600, 340),
     )
 
     private fun song(id: String, title: String, artist: String, line: Int, state: String = ImageSong.FOUND, profile: String = "nav") = ImageSong(
@@ -116,10 +164,10 @@ class InboxImageViewModelTest {
         artist = artist,
     )
 
-    private val lemon = song("lemon", "Lemon", "米津玄師", 0)
-    private val idol = song("idol", "アイドル", "YOASOBI", 1)
+    private val lemon = song("lemon", "Citron", "水野ハル", 0)
+    private val idol = song("idol", "夜明けの自転車", "ミナトノオト", 1)
 
-    private val unasked = ImageSong("lemon", "Lemon", "米津玄師", ImageSong.UNLOOKED, listOf(0))
+    private val unasked = ImageSong("lemon", "Citron", "水野ハル", ImageSong.UNLOOKED, listOf(0))
 
     private suspend fun keep(songs: List<ImageSong>, songsState: String = InboxImageRow.SONGS_CHECKED) {
         entryId = repository.keepImage(
@@ -159,8 +207,9 @@ class InboxImageViewModelTest {
         keep(songs.toList(), songsState)
         val accounts = object : InboxAccounts {
             override suspend fun profiles(): List<Profile> = profiles.value
-            override fun activeProfileId(): String? = profiles.value.firstOrNull()?.id
-            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = block(nav)
+            override fun activeProfileId(): String? = active.value
+            override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
+                if (reached) block(if (profileId == "spot") spot else nav) else null
         }
         val images = InboxImages(
             dir = folder.newFolder("inbox"),
@@ -170,38 +219,38 @@ class InboxImageViewModelTest {
             },
             finder = ImageSongFinder(accounts),
         )
-        val notices = AppNotices()
+        val posted = AppNotices()
         val main = mainDispatcherRule.dispatcher
         val vm = InboxImageViewModel(
             entryId = entryId,
             repository = repository,
             images = images,
             profiles = profiles,
-            activeProfileId = MutableStateFlow(profiles.value.firstOrNull()?.id),
+            activeProfileId = active,
             activeSource = MutableStateFlow(nav.takeIf { profiles.value.isNotEmpty() }),
             addSong = { profile, id ->
                 added += profile to id.rawId
                 if (addWorks) Result.success(Unit) else Result.failure(IllegalStateException("refused"))
             },
-            playTracks = { profile, tracks, start ->
-                played += Triple(profile, tracks.map { it.id.rawId }, start)
+            player = player,
+            useAccount = {
+                active.value = it
                 true
             },
-            togglePause = { toggled++ },
-            nowPlaying = now,
             archiveEntry = {
                 archivedHere++
                 true
             },
-            notices = notices,
+            notices = posted,
             needsReconnect = reconnect,
             retryAccount = { reconnected },
             pickerBackend = backend,
-            playlistWriteScope = backgroundScope,
+            appScope = backgroundScope,
             archiveOnWall = archiveOnWall,
+            online = { online },
         )
         backgroundScope.launch(main) { vm.state.collect { seen += it } }
-        backgroundScope.launch(main) { notices.notices.collect { n: AppNotice -> said += n.message } }
+        backgroundScope.launch(main) { posted.notices.collect { notices += it } }
         until { vm.state.value.loaded && !vm.state.value.gone }
         return vm
     }
@@ -219,14 +268,14 @@ class InboxImageViewModelTest {
     }
 
     private fun plays(song: ImageSong, playing: Boolean = true) {
-        now.value = InboxNowPlaying(null, MediaId.PROVIDER_SUBSONIC, song.mediaId!!, playing)
+        player.now.value = InboxNowPlaying(null, MediaId.PROVIDER_SUBSONIC, song.mediaId!!, playing)
     }
 
     private fun finds(vararg tracks: Track) {
         nav.fakeLibrary.searchResults = SearchResults(tracks = tracks.toList())
     }
 
-    private val blueRev = testTrack(id = MediaId.subsonic("bluerev"), title = "Blue Rev", artist = "Alvvays")
+    private val blueRev = testTrack(id = MediaId.subsonic("bluerev"), title = "Blue Rev", artist = "Half Lantern")
 
     private fun InboxImageViewModel.tile(text: String) = state.value.words!!.tiles.first { it.text.contains(text) }.index
 
@@ -241,35 +290,77 @@ class InboxImageViewModelTest {
     }
 
     @Test
-    fun should_playAllFromTheStart_thoseForSureFirst() = runTest(UnconfinedTestDispatcher()) {
+    fun should_playWhatTheListShowsAsFound_fromTheTop() = runTest(UnconfinedTestDispatcher()) {
         val vm = page(lemon.copy(state = ImageSong.REVIEW), idol)
         vm.playAll()
         until { played.isNotEmpty() }
-        assertEquals(Triple("nav", listOf("idol", "lemon"), 0), played.single())
+        assertEquals("one that hangs under the list isn't in it", Triple("nav", listOf("idol"), 0), played.single())
     }
 
     @Test
-    fun should_pauseAndGoOn_when_itsSongIsTheOnePlaying() = runTest(UnconfinedTestDispatcher()) {
+    fun should_pauseAndGoOn_when_itsListIsWhatPlays() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon, idol)
+        vm.playAll()
+        until { vm.state.value.playing && vm.state.value.fromHere }
+        vm.playAll()
+        until { !vm.state.value.playing }
+        vm.play("lemon")
+        until { vm.state.value.playing }
+        assertEquals(2, player.toggled)
+        assertEquals(1, played.size)
+        // Another of its songs is not a pause.
+        vm.play("idol")
+        until { played.size == 2 }
+        assertEquals(2, player.toggled)
+    }
+
+    @Test
+    fun should_startItsOwnList_when_theSongPlaysFromElsewhere() = runTest(UnconfinedTestDispatcher()) {
         val vm = page(lemon, idol)
         plays(lemon)
         until { vm.state.value.nowKey == "lemon" }
-        vm.play("lemon")
         vm.playAll()
-        assertEquals(2, toggled)
-        assertTrue(played.isEmpty())
-        // Another of its songs is not a pause.
-        vm.play("idol")
         until { played.isNotEmpty() }
-        assertEquals(2, toggled)
+        assertEquals(0, player.toggled)
+    }
+
+    // ---- Which account ----
+
+    private fun twoAccounts() {
+        profiles.value = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC), testProfile(id = "spot", provider = MediaId.PROVIDER_SPOTIFY))
+    }
+
+    private fun onSpotify(vararg titles: Pair<String, String>) {
+        spot.fakeLibrary.searchResults = SearchResults(tracks = titles.mapIndexed { i, (title, artist) -> testTrack(id = MediaId(MediaId.PROVIDER_SPOTIFY, "s$i"), title = title, artist = artist) })
     }
 
     @Test
-    fun should_sayHowManyAreLeftOut_when_songsAreInAnotherAccount() = runTest(UnconfinedTestDispatcher()) {
-        val vm = page(lemon, idol.copy(profileId = "other"))
+    fun should_showAndPlayTheSongs_asTheAccountChosenHasThem() = runTest(UnconfinedTestDispatcher()) {
+        twoAccounts()
+        onSpotify("Citron" to "水野ハル")
+        val vm = page(lemon, idol)
+        assertEquals("the one in use, as it has them", "nav", vm.state.value.source)
+        vm.openSources()
+        until { vm.state.value.sources.map { it.songs to it.asking } == listOf(2 to false, 1 to false) }
+        vm.chooseSource("spot")
+        until { vm.state.value.source == "spot" }
+        assertEquals(listOf("lemon"), vm.state.value.found.map { it.key })
+        assertEquals("the other hangs under the list", listOf("idol"), vm.state.value.hanging.map { it.key })
         vm.playAll()
-        until { said.isNotEmpty() }
-        assertEquals(listOf("lemon"), played.single().second)
-        assertEquals(UiText.Plural(R.plurals.inbox_image_play_left_out, 1, listOf(1)), said.single())
+        until { played.isNotEmpty() }
+        assertEquals(Triple("spot", listOf("s0"), 0), played.single())
+        vm.chooseSource("nav")
+        until { vm.state.value.found.size == 2 }
+        assertEquals("and back at once, nothing asked again", emptyList<ImageSongUi>(), vm.state.value.hanging)
+    }
+
+    @Test
+    fun should_beginWithTheAccountThatHasTheSongs_when_theOneInUseHasNone() = runTest(UnconfinedTestDispatcher()) {
+        twoAccounts()
+        active.value = "spot"
+        val vm = page(lemon, idol)
+        until { vm.state.value.source == "nav" }
+        assertEquals(2, vm.state.value.found.size)
     }
 
     // ---- Keeping ----
@@ -310,22 +401,119 @@ class InboxImageViewModelTest {
         assertTrue("not kept by that", added.isEmpty())
     }
 
-    // ---- Words ----
+    // ---- 分词: words for more songs ----
 
     @Test
-    fun should_openWithTheNamesOwnWords_andPause_when_swapping() = runTest(UnconfinedTestDispatcher()) {
-        finds(testTrack(id = MediaId.subsonic("lemon"), title = "Lemon", artist = "米津玄師"), blueRev)
+    fun should_putTheChosenWordsOnTheList_andLookForThemAtOnce_andGoOn() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page(lemon)
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.pickWords(setOf(vm.tile("Blue"), vm.tile("Rev")), on = true)
+        until { vm.state.value.words!!.query == "Blue Rev" }
+        assertTrue("nothing is looked for before it is on the list", nav.fakeLibrary.searchQueries.isEmpty())
+        vm.drop()
+        until { vm.state.value.songs.size == 2 && vm.state.value.songs.first().found }
+        val made = vm.state.value.songs.first()
+        assertEquals("marked where it was chosen", listOf(2), made.lines)
+        assertEquals(made.key, vm.state.value.dropped?.key)
+        assertEquals("ready for the next", ImageMode.Words, vm.state.value.mode)
+        assertEquals("", vm.state.value.words!!.query)
+        assertTrue(vm.state.value.words!!.picked.isEmpty())
+    }
+
+    @Test
+    fun should_showItsWords_whileItIsLookedFor() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(ImageSong.added("Blue Rev"), lemon, songsState = InboxImageRow.SONGS_PENDING)
+        val waiting = vm.state.value.list.first()
+        assertEquals(ImageSongState.Looking to "Blue Rev", waiting.state to waiting.title)
+        assertNull(waiting.artist)
+    }
+
+    @Test
+    fun should_takeTheWordsStillChosen_when_done() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page()
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.pickWords(setOf(vm.tile("Blue"), vm.tile("Rev")), on = true)
+        vm.done()
+        until { vm.state.value.mode == ImageMode.Songs && vm.state.value.found.size == 1 }
+        vm.openWords()
+        until { vm.state.value.mode == ImageMode.Words }
+        vm.done()
+        until { vm.state.value.mode == ImageMode.Songs }
+        assertEquals("nothing chosen, nothing added", 1, vm.state.value.songs.size)
+    }
+
+    @Test
+    fun should_stirTheSongThatIsThere_when_itsWordsComeAgain() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page()
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.setQuery("Blue Rev")
+        vm.drop()
+        until { vm.state.value.found.size == 1 }
+        vm.setQuery("blue rev")
+        vm.drop()
+        until { vm.state.value.nudged?.key == vm.state.value.songs.single().key }
+    }
+
+    @Test
+    fun should_hangIt_when_theAccountHasNoSuchSong_andSayWhy_when_itCouldNotBeAsked() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.setQuery("片道切符")
+        vm.drop()
+        until { vm.state.value.hanging.singleOrNull()?.state == ImageSongState.NotFound }
+        reached = false
+        online = false
+        vm.setQuery("満ちる潮 柊そら")
+        vm.drop()
+        until { vm.state.value.lookupTrouble == ImageLookupTrouble.Offline }
+        assertEquals("満ちる潮 柊そら", vm.state.value.list.first { it.state == ImageSongState.Unlooked }.title)
+        reached = true
+        online = true
+        finds(testTrack(id = MediaId.subsonic("tide"), title = "満ちる潮", artist = "柊そら"))
+        vm.lookAgain()
+        until { vm.state.value.list.any { it.found && it.artist == "柊そら" } }
+        assertNull(vm.state.value.lookupTrouble)
+    }
+
+    @Test
+    fun should_offerTheCopiedWords_when_backFromLens() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page()
+        vm.onClipboard("   ")
+        assertNull(vm.state.value.clip)
+        vm.onClipboard("  Blue\n Rev ")
+        until { vm.state.value.clip == "Blue Rev" }
+        assertTrue("not a song before it is taken", vm.state.value.songs.isEmpty())
+        vm.takeClip()
+        until { vm.state.value.found.size == 1 }
+        assertNull(vm.state.value.clip)
+    }
+
+    // ---- 换一首: one song put right ----
+
+    @Test
+    fun should_openWithItsOwnWords_whatItIsNow_andWhatElseItMayBe() = runTest(UnconfinedTestDispatcher()) {
+        finds(testTrack(id = MediaId.subsonic("lemon"), title = "Citron", artist = "水野ハル"), blueRev)
         val vm = page(lemon, idol)
-        plays(lemon)
+        vm.playAll()
         until { vm.state.value.playing }
         vm.openWords("lemon")
-        until { vm.state.value.words?.hits.orEmpty().isNotEmpty() }
+        until { vm.state.value.words?.hits.orEmpty().size == 2 }
         val words = vm.state.value.words!!
         assertEquals("lemon", words.target)
         assertTrue(words.given)
-        assertTrue("its words: ${words.query}", words.query.contains("Lemon") && words.query.contains("米津玄師"))
-        assertEquals("the wrong song isn't offered again", listOf("Blue Rev"), words.hits.map { it.title })
-        assertEquals(1, toggled)
+        assertTrue("its words: ${words.query}", words.query.contains("Citron") && words.query.contains("水野ハル"))
+        assertEquals("what it is now leads, once", listOf("Citron" to true, "Blue Rev" to false), words.hits.map { it.title to it.current })
+        assertFalse("the ears are wanted: the list waits", vm.state.value.playing)
+        vm.showSongs()
+        until { vm.state.value.playing }
     }
 
     @Test
@@ -342,72 +530,99 @@ class InboxImageViewModelTest {
     }
 
     @Test
-    fun should_lookOnce_when_wordsArePickedOneAfterAnother() = runTest(UnconfinedTestDispatcher()) {
-        finds(blueRev)
-        val vm = page()
-        vm.openWords()
-        until { vm.state.value.words != null }
-        assertFalse("nothing picked, nothing looked for", vm.state.value.words!!.running)
-        vm.pickWords(setOf(vm.tile("Blue")), on = true)
-        vm.pickWords(setOf(vm.tile("Rev")), on = true)
-        until { vm.state.value.words!!.hits.isNotEmpty() }
-        assertEquals(listOf("Blue Rev"), nav.fakeLibrary.searchQueries)
-        assertFalse(vm.state.value.words!!.running)
-    }
-
-    @Test
-    fun should_putTheRightSongInTheWrongOnesPlace() = runTest(UnconfinedTestDispatcher()) {
+    fun should_putTheRightSongInTheWrongOnesPlace_inTheQueueToo() = runTest(UnconfinedTestDispatcher()) {
         finds(blueRev)
         val vm = page(lemon.copy(saved = true), idol)
+        vm.playAll()
+        until { vm.state.value.playing }
         vm.openWords("lemon")
-        until { vm.state.value.words?.hits.orEmpty().isNotEmpty() }
-        vm.pickHit(vm.state.value.words!!.hits.single())
+        until { vm.state.value.words?.hits.orEmpty().size == 2 }
+        vm.pickHit(vm.state.value.words!!.hits.last())
         until { vm.state.value.mode == ImageMode.Songs && vm.state.value.songs.any { it.title == "Blue Rev" } }
         val songs = vm.state.value.songs
-        assertEquals(listOf("Blue Rev", "アイドル"), songs.map { it.title })
-        assertEquals("the words on the picture stay", "Lemon", songs.first().readTitle)
+        assertEquals(listOf("Blue Rev", "夜明けの自転車"), songs.map { it.title })
+        assertEquals("the words on the picture stay", "Citron", songs.first().readTitle)
         assertFalse("another song: not the one kept", songs.first().saved)
         assertEquals("lemon", vm.state.value.landed)
+        assertEquals(listOf("lemon" to "bluerev"), player.replaced)
+        until { vm.state.value.playing && vm.state.value.nowKey == "lemon" }
+        assertEquals("the queue was not started over", 1, played.size)
     }
 
     @Test
-    fun should_addOneMoreSong_when_itsWordsAreNoNamesOwn() = runTest(UnconfinedTestDispatcher()) {
+    fun should_beFound_when_oneThatWasNotIsPutRight() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon, ImageSong("idol", "夜明けの自転車", "ミナトノオト", ImageSong.NOT_FOUND, listOf(1)))
         finds(blueRev)
-        val vm = page(lemon)
-        vm.openWords()
-        until { vm.state.value.words != null }
-        vm.pickWords(setOf(vm.tile("Blue"), vm.tile("Rev")), on = true)
-        until { vm.state.value.words!!.hits.isNotEmpty() }
-        vm.pickHit(vm.state.value.words!!.hits.single())
-        until { vm.state.value.songs.size == 2 }
-        val made = vm.state.value.songs.first()
-        assertEquals("Blue Rev", made.title)
-        assertEquals("marked where it was picked", listOf(2), made.lines)
-        assertEquals(ImageSongState.Found, made.state)
-    }
-
-    @Test
-    fun should_replaceTheName_when_theWordsPickedAreItsOwn() = runTest(UnconfinedTestDispatcher()) {
-        finds(blueRev)
-        val vm = page(lemon, ImageSong("idol", "アイドル", "YOASOBI", ImageSong.NOT_FOUND, listOf(1)))
-        vm.openWords()
-        until { vm.state.value.words != null }
-        vm.pickWords(setOf(vm.tile("YOASOBI")), on = true)
-        until { vm.state.value.words!!.hits.isNotEmpty() }
-        vm.pickHit(vm.state.value.words!!.hits.single())
-        until { vm.state.value.songs.any { it.title == "Blue Rev" } }
+        vm.openWords("idol")
+        until { vm.state.value.words?.hits.orEmpty().isNotEmpty() }
+        vm.pickHit(vm.state.value.words!!.hits.last())
+        until { vm.state.value.found.size == 2 }
         assertEquals(listOf("lemon", "idol"), vm.state.value.songs.map { it.key })
     }
 
     @Test
-    fun should_openWithTheCopiedWords_when_backFromLens() = runTest(UnconfinedTestDispatcher()) {
+    fun should_goBackToWhereTheListWas_when_oneWasOnlyListenedTo() = runTest(UnconfinedTestDispatcher()) {
         finds(blueRev)
-        val vm = page()
-        vm.onClipboard("   ")
-        assertNull(vm.state.value.words)
-        vm.onClipboard("  Blue\n Rev ")
-        until { vm.state.value.words?.hits.orEmpty().isNotEmpty() }
-        assertEquals("Blue Rev", vm.state.value.words!!.query)
+        val vm = page(lemon, idol)
+        vm.play("idol")
+        until { vm.state.value.nowKey == "idol" }
+        player.at = 42_000L
+        vm.openWords("idol")
+        until { vm.state.value.words?.hits.orEmpty().size == 2 }
+        vm.hear(vm.state.value.words!!.hits.last())
+        until { vm.state.value.words!!.hits.last().heard }
+        assertEquals(listOf("bluerev"), player.heard)
+        vm.showSongs()
+        until { played.size == 2 }
+        assertEquals(Triple("nav", listOf("lemon", "idol"), 1), played.last())
+        assertEquals("where it was, going on", 42_000L to false, player.from.last())
+    }
+
+    @Test
+    fun should_goOnWithTheSongHeard_when_itIsTaken() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page(lemon, idol)
+        vm.play("idol")
+        until { vm.state.value.nowKey == "idol" }
+        vm.openWords("idol")
+        until { vm.state.value.words?.hits.orEmpty().size == 2 }
+        vm.hear(vm.state.value.words!!.hits.last())
+        until { vm.state.value.words!!.hits.last().heard }
+        player.at = 7_000L
+        vm.pickHit(vm.state.value.words!!.hits.last())
+        until { played.size == 2 }
+        assertEquals(Triple("nav", listOf("lemon", "bluerev"), 1), played.last())
+        assertEquals(7_000L to false, player.from.last())
+    }
+
+    @Test
+    fun should_lookOnce_when_theWordsChangeOneAfterAnother() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page(lemon)
+        vm.openWords("lemon")
+        until { vm.state.value.words?.running == false }
+        nav.fakeLibrary.searchQueries.clear()
+        vm.pickWords(setOf(vm.tile("Blue")), on = true)
+        vm.pickWords(setOf(vm.tile("Rev")), on = true)
+        until { vm.state.value.words!!.let { !it.running && it.query == "Blue Rev" } }
+        assertEquals(listOf("Blue Rev"), nav.fakeLibrary.searchQueries.distinct())
+    }
+
+    @Test
+    fun should_takeItOffThePicture_withAWayBack() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon, idol)
+        vm.remove("lemon")
+        until { vm.state.value.songs.map { it.key } == listOf("idol") && notices.isNotEmpty() }
+        assertEquals(UiText.Res(R.string.inbox_image_removed), said.single())
+        notices.single().action!!.onClick()
+        until { vm.state.value.songs.map { it.key } == listOf("lemon", "idol") }
+    }
+
+    @Test
+    fun should_giveTheSongsMenuTheSong_asTheAccountHasIt() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon, idol.copy(state = ImageSong.REVIEW))
+        assertEquals(MediaId.subsonic("lemon"), vm.trackOf("lemon")?.id)
+        assertNull("not for sure: no menu", vm.trackOf("idol"))
     }
 
     // ---- Into a playlist ----
@@ -422,6 +637,30 @@ class InboxImageViewModelTest {
         until { vm.state.value.mode == ImageMode.Songs && !vm.state.value.listed }
         assertTrue("its row says so", seen.any { s -> s.listed && s.playlists?.lists?.singleOrNull()?.on == true })
         assertEquals(listOf(FakePlaylistBackend.Call("add", "p1", listOf("lemon", "idol"))), backend.calls)
+    }
+
+    @Test
+    fun should_addTheOneSong_when_itsMenuAsks() = runTest(UnconfinedTestDispatcher()) {
+        backend.playlist("p1", "Night Drive")
+        val vm = page(lemon, idol)
+        vm.openPlaylists("idol")
+        until { vm.state.value.playlists?.lists.orEmpty().isNotEmpty() }
+        vm.addToPlaylist(vm.state.value.playlists!!.lists.single().key)
+        until { vm.state.value.mode == ImageMode.Songs }
+        until { backend.calls.isNotEmpty() }
+        assertEquals(listOf(FakePlaylistBackend.Call("add", "p1", listOf("idol"))), backend.calls)
+    }
+
+    @Test
+    fun should_putTheAccountInUse_when_itsPlaylistsAreOpened() = runTest(UnconfinedTestDispatcher()) {
+        twoAccounts()
+        backend.playlist("p1", "Night Drive")
+        onSpotify("Citron" to "水野ハル")
+        val vm = page(lemon)
+        vm.chooseSource("spot")
+        until { vm.state.value.source == "spot" && vm.state.value.found.isNotEmpty() }
+        vm.openPlaylists()
+        until { active.value == "spot" }
     }
 
     @Test
@@ -455,6 +694,7 @@ class InboxImageViewModelTest {
     @Test
     fun should_leadToSettings_when_thereIsNoAccount() = runTest(UnconfinedTestDispatcher()) {
         profiles.value = emptyList()
+        active.value = null
         val vm = page(unasked, songsState = InboxImageRow.SONGS_UNREACHED)
         // Asked again as the page opened, and no answer again.
         until { vm.state.value.busy }

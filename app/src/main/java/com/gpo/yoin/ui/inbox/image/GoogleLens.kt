@@ -1,11 +1,9 @@
 package com.gpo.yoin.ui.inbox.image
 
-import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.Locale
@@ -22,13 +20,6 @@ object GoogleLens {
 
     /** The packages tried, in order. */
     val PREFERRED = listOf(LENS_PACKAGE, GOOGLE_APP_PACKAGE)
-
-    /** The share of [uri] ([mimeType]) as Lens takes it: the read permission travels with it. */
-    fun sendIntent(uri: Uri, mimeType: String): Intent = Intent(Intent.ACTION_SEND)
-        .setType(mimeType)
-        .putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        .apply { clipData = ClipData.newRawUri(null, uri) }
 
     /**
      * The activity to send [intent] to: Lens's own app first, then the Google app (its Lens activity when it has
@@ -49,13 +40,9 @@ object GoogleLens {
      * to [resolve]'s pick, else the share sheet titled [chooserTitle]. Null when the copy couldn't be made.
      */
     fun intentFor(context: Context, file: File, mimeType: String?, chooserTitle: CharSequence): Intent? {
-        val shared = File(context.cacheDir, SHARED_DIR).apply { mkdirs() }
-        val type = mimeType?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
-        val copy = File(shared, "lens.${extensionOf(type)}")
-        val copied = runCatching { file.copyTo(copy, overwrite = true) }.isSuccess
-        if (!copied) return null
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", copy)
-        val send = sendIntent(uri, type)
+        val type = PictureOut.typeOf(mimeType)
+        val uri = PictureOut.handOut(context, file, type, "lens") ?: return null
+        val send = PictureOut.sendIntent(uri, type)
         val target = resolve(context.packageManager, send)
         return if (target != null) {
             send.setComponent(target)
@@ -63,12 +50,4 @@ object GoogleLens {
             Intent.createChooser(send, chooserTitle).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
-
-    private fun extensionOf(type: String): String = when (type) {
-        "image/png" -> "png"
-        "image/webp" -> "webp"
-        else -> "jpg"
-    }
-
-    private const val SHARED_DIR = "shared"
 }

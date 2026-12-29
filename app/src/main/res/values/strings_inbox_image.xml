@@ -39,10 +39,9 @@
     <string name="inbox_image_no_text_body">No words in this picture</string>
     <string name="inbox_image_none_body">No song names found in the words.</string>
     <string name="inbox_image_reread">Read again</string>
-    <string name="inbox_image_clear">Clear results</string>
+    <string name="inbox_image_clear">Clear what was read</string>
     <string name="inbox_image_copy_text">Copy text</string>
     <string name="inbox_image_copied">Copied</string>
-    <string name="inbox_image_search">Search</string>
     <string name="inbox_image_look_again">Look again</string>
     <string name="inbox_image_more">More</string>
     <string name="inbox_image_gone">This picture is no longer in your Inbox.</string>
@@ -63,22 +62,35 @@
         <item quantity="other">%d songs aren\'t in this account and won\'t be added</item>
     </plurals>
     <!-- The opened picture (the prototype of 2026-12): play, keep, into a playlist, swap, pick words. -->
-    <string name="inbox_image_play_all">Play all</string>
+    <string name="inbox_image_play_all">Listen</string>
     <string name="inbox_image_save_all">Add all to library</string>
-    <string name="inbox_image_swap">Swap</string>
-    <string name="inbox_image_pick_hint">Pick words on the picture</string>
-    <string name="inbox_image_google">Google</string>
+    <string name="inbox_image_swap">Swap song</string>
     <string name="inbox_image_enlarge">Enlarge</string>
     <string name="inbox_image_shrink">Back to the songs</string>
-    <string name="inbox_image_unsure">%1$s?</string>
     <string name="inbox_image_unsure_state">To be checked</string>
     <string name="inbox_image_not_found">Not found</string>
     <string name="inbox_image_unlooked">Not looked up yet</string>
     <string name="inbox_image_not_read">Not read</string>
     <string name="inbox_image_in_list">Added</string>
     <string name="inbox_image_add_account">Add an account</string>
-    <plurals name="inbox_image_play_left_out">
-        <item quantity="one">%d song is in another account and won\'t play</item>
-        <item quantity="other">%d songs are in another account and won\'t play</item>
+    <!-- The opened picture (YOI-226): one list to listen to, words sent to it, the picture itself. -->
+    <string name="inbox_image_done">Done</string>
+    <string name="inbox_image_type_name">Type a name</string>
+    <string name="inbox_image_words_chosen">Words for a song</string>
+    <string name="inbox_image_add_to_list">Add to the list</string>
+    <string name="inbox_image_by_letter">Pick single letters</string>
+    <string name="inbox_image_source">Listen in</string>
+    <plurals name="inbox_image_songs">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
     </plurals>
+    <string name="inbox_image_looking_one">Being looked up</string>
+    <string name="inbox_image_current">The one it is now</string>
+    <string name="inbox_image_offline">No network connection</string>
+    <string name="inbox_image_remove">Remove from the picture</string>
+    <string name="inbox_image_removed">Removed</string>
+    <string name="inbox_image_save_picture">Save picture</string>
+    <string name="inbox_image_share_picture">Share picture</string>
+    <string name="inbox_image_picture_saved">Saved to your photos</string>
+    <string name="inbox_image_picture_save_failed">Couldn\'t save the picture.</string>
 </resources>

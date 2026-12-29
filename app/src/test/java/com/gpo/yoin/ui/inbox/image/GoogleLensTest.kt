@@ -33,13 +33,13 @@ class GoogleLensTest {
     }
 
     private fun installTakers(vararg takers: ResolveInfo) {
-        val send = GoogleLens.sendIntent(uri, "image/jpeg")
+        val send = PictureOut.sendIntent(uri, "image/jpeg")
         takers.forEach { shadowOf(context.packageManager).addResolveInfoForIntent(send, it) }
     }
 
     @Test
     fun should_sendTheImageReadably_when_building() {
-        val send = GoogleLens.sendIntent(uri, "image/png")
+        val send = PictureOut.sendIntent(uri, "image/png")
         assertEquals(Intent.ACTION_SEND, send.action)
         assertEquals("image/png", send.type)
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
@@ -53,7 +53,7 @@ class GoogleLensTest {
             taker(GoogleLens.GOOGLE_APP_PACKAGE, "com.google.android.apps.search.lens.LensShareEntryPointActivity"),
             taker(GoogleLens.LENS_PACKAGE, "com.google.ar.lens.ShareActivity"),
         )
-        val picked = GoogleLens.resolve(context.packageManager, GoogleLens.sendIntent(uri, "image/jpeg"))
+        val picked = GoogleLens.resolve(context.packageManager, PictureOut.sendIntent(uri, "image/jpeg"))
         assertEquals(ComponentName(GoogleLens.LENS_PACKAGE, "com.google.ar.lens.ShareActivity"), picked)
     }
 
@@ -63,7 +63,7 @@ class GoogleLensTest {
             taker(GoogleLens.GOOGLE_APP_PACKAGE, "com.google.android.googlequicksearchbox.SearchActivity"),
             taker(GoogleLens.GOOGLE_APP_PACKAGE, "com.google.android.apps.search.lens.LensShareEntryPointActivity"),
         )
-        val picked = GoogleLens.resolve(context.packageManager, GoogleLens.sendIntent(uri, "image/jpeg"))
+        val picked = GoogleLens.resolve(context.packageManager, PictureOut.sendIntent(uri, "image/jpeg"))
         assertEquals(
             ComponentName(GoogleLens.GOOGLE_APP_PACKAGE, "com.google.android.apps.search.lens.LensShareEntryPointActivity"),
             picked,
@@ -73,7 +73,7 @@ class GoogleLensTest {
     @Test
     fun should_fallBackToShareSheet_when_neitherIsInstalled() {
         installTakers(taker("com.example.gallery", "com.example.gallery.Share"))
-        assertNull(GoogleLens.resolve(context.packageManager, GoogleLens.sendIntent(uri, "image/jpeg")))
+        assertNull(GoogleLens.resolve(context.packageManager, PictureOut.sendIntent(uri, "image/jpeg")))
     }
 
     // One test for both of intentFor's ways: FileProvider keeps its roots for the process, and each Robolectric
@@ -92,7 +92,7 @@ class GoogleLensTest {
 
         val shared = inner!!.clipData!!.getItemAt(0).uri
         shadowOf(context.packageManager).addResolveInfoForIntent(
-            GoogleLens.sendIntent(shared, "image/png"),
+            PictureOut.sendIntent(shared, "image/png"),
             taker(GoogleLens.LENS_PACKAGE, "com.google.ar.lens.ShareActivity"),
         )
         val lens = GoogleLens.intentFor(context, picture, "image/png", "Look up this picture")

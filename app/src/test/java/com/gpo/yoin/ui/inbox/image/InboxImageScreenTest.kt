@@ -11,19 +11,25 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -34,6 +40,7 @@ import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.ui.inbox.InboxImageReading
+import com.gpo.yoin.ui.inbox.InboxPlaylistAccountTab
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,30 +68,42 @@ class InboxImageScreenTest {
     private val actions = object : InboxImageActions {
         override fun play(key: String) { done += "play $key" }
         override fun playAll() { done += "play all" }
+        override fun openSources() { done += "sources" }
+        override fun chooseSource(profileId: String) { done += "source $profileId" }
         override fun save(key: String) { done += "save $key" }
         override fun saveAll() { done += "save all" }
         override fun confirm(key: String) { done += "confirm $key" }
+        override fun remove(key: String) { done += "remove $key" }
         override fun openWords(target: String?) { done += "words $target" }
         override fun pickWords(indices: Set<Int>, on: Boolean) { done += "pick $indices $on" }
-        override fun setQuery(query: String) { done += "look $query" }
+        override fun setQuery(query: String) { done += "say $query" }
+        override fun byLetter(on: Boolean) { done += "letters $on" }
+        override fun drop() { done += "drop" }
+        override fun done() { done += "done" }
+        override fun takeClip() { done += "clip" }
         override fun pickHit(hit: ImageHitUi) { done += "hit ${hit.key}" }
-        override fun openPlaylists() { done += "playlists" }
+        override fun hear(hit: ImageHitUi) { done += "hear ${hit.key}" }
+        override fun openPlaylists(key: String?) { done += "playlists" }
         override fun addToPlaylist(key: String) { done += "into $key" }
         override fun newPlaylist(name: String) { done += "new $name" }
         override fun showSongs() { done += "songs" }
+        override fun lookAgain() { done += "again" }
         override fun archive() { done += "archive" }
     }
 
     private val lines = listOf(
-        OcrLine("Lemon", 100, 100, 400, 160),
-        OcrLine("Idol", 100, 300, 300, 360),
+        OcrLine("Citron", 100, 100, 400, 160),
+        OcrLine("Dawn", 100, 300, 300, 360),
         OcrLine("Blue Rev", 100, 500, 500, 560),
     )
 
     private fun song(key: String, title: String, state: ImageSongState, line: Int) =
-        ImageSongUi(key, state, title, null, title, "someone", null, null, false, listOf(line))
+        ImageSongUi(key, state, title, null, title, "someone", null, false, listOf(line))
 
-    /** A picture as tall as it is wide, a song on it for sure, one to check and a name nothing was found for. */
+    private fun account(id: String, name: String, songs: Int) =
+        ImageSourceUi(InboxPlaylistAccountTab(id, name, "spotify", isActive = id == "one", canSavePlaylist = true), songs)
+
+    /** A picture taller than it is wide, a song on it for sure, one to check and a name nothing was found for. */
     private var state by mutableStateOf(
         InboxImageScreenState(
             loaded = true,
@@ -96,80 +115,124 @@ class InboxImageScreenTest {
             text = OcrText(lines).text,
             lines = lines,
             songs = listOf(
-                song("lemon", "Lemon", ImageSongState.Found, 0),
-                song("idol", "Idol", ImageSongState.Review, 1),
+                song("lemon", "Citron", ImageSongState.Found, 0),
+                song("idol", "Dawn", ImageSongState.Review, 1),
                 song("blue", "Blue Rev", ImageSongState.NotFound, 2),
             ),
+            sources = listOf(account("one", "First", 1), account("two", "Second", 3)),
+            source = "one",
         ),
     )
 
     private fun show() {
         rule.setContent {
             back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-            YoinTheme { InboxImageScreen(state, actions, onBack = { done += "back" }, onLens = { done += "lens" }, onCopy = { done += "copy" }) }
+            YoinTheme {
+                InboxImageScreen(
+                    state = state,
+                    actions = actions,
+                    onBack = { done += "back" },
+                    onLens = { done += "lens" },
+                    does = ImageMenuDoes({ done += "copy $it" }, { done += "google $it" }, { done += "save picture" }, { done += "share picture" }),
+                    onSongMenu = { done += "menu $it" },
+                )
+            }
         }
         rule.mainClock.advanceTimeBy(3_000)
         rule.waitForIdle()
     }
 
-    private fun choosing(vararg picked: Int, hits: List<ImageHitUi> = emptyList()) {
-        val text = OcrText(lines).text
-        val tiles = WordTiles.words(text)
-        state = state.copy(words = ImageWordsUi(tiles = tiles, picked = picked.toSet(), query = WordTiles.join(text, tiles, picked.toSet()), hits = hits))
-        rule.mainClock.advanceTimeBy(3_000)
+    private fun later(ms: Long = 3_000) {
+        rule.mainClock.advanceTimeBy(ms)
         rule.waitForIdle()
     }
+
+    private fun choosing(vararg picked: Int, target: String? = null, hits: List<ImageHitUi> = emptyList()) {
+        val text = OcrText(lines).text
+        val tiles = WordTiles.words(text)
+        state = state.copy(words = ImageWordsUi(target = target, tiles = tiles, picked = picked.toSet(), query = WordTiles.join(text, tiles, picked.toSet()), hits = hits))
+        later()
+    }
+
+    private fun press(label: Int, of: String = "") = rule.onNodeWithContentDescription(words(label) + of).performClick()
+
+    private fun actionsOf(title: String) =
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions).and(hasText(title)))
+            .fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
 
     /** ([x], [y]) of the picture's own px, on the screen (412dp wide, mdpi: the picture 380 wide from 16, 64 down). */
     private fun onPicture(x: Int, y: Int) = Offset(16 + x * .38f, 64 + y * .38f)
 
     @Test
-    fun should_playTheSong_when_itsRowIsTapped_andPickItsWordsWhenThereIsNone() {
+    fun should_playAFoundSong_andPutRightOneThatHangsUnderTheList() {
         show()
-        rule.onNodeWithText("Lemon").performClick()
-        rule.onNodeWithText("Blue Rev").performClick()
-        assertEquals(listOf("play lemon", "words blue"), done)
+        rule.onNodeWithText("Citron").performClick()
+        press(R.string.inbox_image_save, " Citron")
+        rule.onNodeWithText("Blue Rev").performScrollTo().performClick()
+        assertEquals(listOf("play lemon", "save lemon", "words blue"), done)
     }
 
     @Test
-    fun should_keepOrConfirm_with_theRowsOneKey() {
+    fun should_openTheSongsMenu_when_itIsHeld() {
         show()
-        rule.onNodeWithContentDescription(words(R.string.inbox_image_save) + " Lemon").performClick()
-        rule.onNodeWithContentDescription(words(R.string.inbox_image_confirm) + " Idol").performClick()
-        assertEquals(listOf("save lemon", "confirm idol"), done)
+        rule.onNodeWithText("Citron").performTouchInput { longClick() }
+        assertEquals(listOf("menu lemon"), done)
     }
 
     @Test
     fun should_keepPulledOneWay_andSwapPulledTheOther() {
         show()
-        rule.onNodeWithText("Lemon").performTouchInput { swipe(Offset(300f, 20f), Offset(20f, 20f), 300) }
-        rule.mainClock.advanceTimeBy(3_000)
-        rule.waitForIdle()
+        rule.onNodeWithText("Citron").performTouchInput { swipe(Offset(300f, 20f), Offset(20f, 20f), 300) }
+        later()
         assertEquals(listOf("save lemon"), done)
-        rule.onNodeWithText("Idol?").performTouchInput { swipe(Offset(0f, 20f), Offset(280f, 20f), 300) }
-        rule.mainClock.advanceTimeBy(3_000)
-        rule.waitForIdle()
-        assertEquals("words idol", done.last())
+        rule.onNodeWithText("Citron").performTouchInput { swipe(Offset(0f, 20f), Offset(280f, 20f), 300) }
+        later()
+        assertEquals("words lemon", done.last())
     }
 
     @Test
-    fun should_offerBothPullsAsActions() {
+    fun should_offerAnotherSong_onTheRowThatPlays_andOnNoOther() {
+        state = state.copy(songs = state.songs + song("moon", "Moonrise", ImageSongState.Found, 0))
         show()
-        val row = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions).and(hasText("Lemon")))
-        val offered = row.fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty()
-        assertEquals(listOf(words(R.string.inbox_image_save), words(R.string.inbox_image_swap)).sorted(), offered.map { it.label }.sorted())
-        rule.runOnUiThread { offered.first { it.label == words(R.string.inbox_image_swap) }.action() }
+        rule.onNodeWithContentDescription(words(R.string.inbox_image_swap) + " Citron").assertDoesNotExist()
+        state = state.copy(nowKey = "lemon", playing = true)
+        later()
+        press(R.string.inbox_image_swap, " Citron")
         assertEquals(listOf("words lemon"), done)
+        rule.onNodeWithContentDescription(words(R.string.inbox_image_swap) + " Moonrise").assertDoesNotExist()
     }
 
     @Test
-    fun should_doTheMostWantedThings_fromTheBar() {
+    fun should_offerThePullsAndTheWayOut_asActions() {
         show()
-        rule.onNodeWithContentDescription(words(R.string.inbox_image_play_all)).performClick()
-        rule.onNodeWithContentDescription(words(R.string.inbox_image_save_all)).performClick()
-        rule.onNodeWithContentDescription(words(R.string.inbox_image_add_all)).performClick()
-        rule.onNodeWithContentDescription(words(R.string.inbox_archive)).performClick()
+        val offered = actionsOf("Citron")
+        assertEquals(listOf(R.string.inbox_image_save, R.string.inbox_image_swap, R.string.inbox_image_remove).map(::words).sorted(), offered.map { it.label }.sorted())
+        rule.runOnUiThread { offered.first { it.label == words(R.string.inbox_image_swap) }.action() }
+        rule.runOnUiThread { offered.first { it.label == words(R.string.inbox_image_remove) }.action() }
+        assertEquals(listOf("words lemon", "remove lemon"), done)
+    }
+
+    @Test
+    fun should_doTheMostWantedThings_fromTheBar_andArchiveFromTheTop() {
+        show()
+        press(R.string.inbox_image_play_all)
+        press(R.string.inbox_image_save_all)
+        press(R.string.inbox_image_add_all)
+        press(R.string.inbox_archive)
         assertEquals(listOf("play all", "save all", "playlists", "archive"), done)
+    }
+
+    @Test
+    fun should_chooseTheAccount_withHowManySongsEachHas() {
+        show()
+        press(R.string.inbox_image_source)
+        later()
+        rule.onNodeWithText("First").assertIsSelected()
+        rule.onNodeWithText("3 songs").assertIsDisplayed()
+        rule.onNodeWithText("Second").performClick()
+        later()
+        assertEquals(listOf("sources", "source two"), done)
+        rule.onNodeWithText("Second").assertDoesNotExist()
     }
 
     @Test
@@ -179,18 +242,107 @@ class InboxImageScreenTest {
         rule.onNodeWithContentDescription(words(R.string.inbox_image_save_all)).assertIsNotEnabled()
     }
 
+    // ---- Under the picture ----
+
+    @Test
+    fun should_haveWordsLensAndMore_rightUnderThePicture_andNoOtherMenu() {
+        show()
+        press(R.string.inbox_image_tools_words)
+        press(R.string.inbox_image_tools_lens)
+        assertEquals(listOf("words null", "lens"), done)
+        rule.onAllNodesWithContentDescription(words(R.string.inbox_image_more)).assertCountEquals(1)
+        press(R.string.inbox_image_more)
+        later()
+        listOf(R.string.inbox_image_save_picture, R.string.inbox_image_share_picture, R.string.inbox_image_copy_text, R.string.inbox_image_reread, R.string.inbox_image_clear)
+            .forEach { rule.onNodeWithText(words(it)).assertIsDisplayed() }
+        rule.onNodeWithText(words(R.string.inbox_image_save_picture)).performClick()
+        later()
+        press(R.string.inbox_image_more)
+        later()
+        rule.onNodeWithText(words(R.string.inbox_image_share_picture)).performClick()
+        assertEquals(listOf("save picture", "share picture"), done.takeLast(2))
+    }
+
+    @Test
+    fun should_dropTheWords_goOn_andBeDone() {
+        show()
+        choosing(1)
+        press(R.string.inbox_image_add_to_list)
+        press(R.string.inbox_image_done)
+        assertEquals(listOf("drop", "done"), done)
+        rule.onNodeWithContentDescription(words(R.string.inbox_image_play_all)).assertDoesNotExist()
+        choosing()
+        rule.onNodeWithContentDescription(words(R.string.inbox_image_add_to_list)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun should_haveItsOwnMenu_while_wordsAreChosen() {
+        show()
+        choosing(1)
+        press(R.string.inbox_image_more)
+        later()
+        rule.onNodeWithText(words(R.string.inbox_image_reread)).assertDoesNotExist()
+        rule.onNodeWithText(words(R.string.inbox_image_google_search)).performClick()
+        later()
+        press(R.string.inbox_image_more)
+        later()
+        rule.onNodeWithText(words(R.string.inbox_image_by_letter)).performClick()
+        assertEquals(listOf("google Dawn", "letters true"), done)
+    }
+
+    @Test
+    fun should_letTheSongFall_andBeTheRowItself_when_itIsDropped() {
+        show()
+        choosing()
+        val new = song("moon", "Moonrise", ImageSongState.Looking, 1)
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { state = state.copy(songs = listOf(new) + state.songs, dropped = ImageBeat("moon", 1)) }
+        repeat(6) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        // In the air it is a drawing: TalkBack has the row, once.
+        rule.onAllNodesWithText("Moonrise").assertCountEquals(1)
+        rule.mainClock.autoAdvance = true
+        later()
+        rule.onNodeWithText("Moonrise").assertIsDisplayed()
+        val first = rule.onNodeWithText("Moonrise").fetchSemanticsNode().boundsInRoot.top
+        val second = rule.onNodeWithText("Citron").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("on top of the list", first < second)
+    }
+
+    @Test
+    fun should_sayWhatWasFound_onceItIs() {
+        state = state.copy(songs = listOf(song("moon", "Moonrise", ImageSongState.Looking, 1)))
+        show()
+        state = state.copy(songs = listOf(song("moon", "Moonrise", ImageSongState.Found, 1)))
+        later()
+        rule.onNode(hasContentDescription("Moonrise, someone").and(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion))).assertExists()
+    }
+
+    @Test
+    fun should_offerTheWayOn_when_songsCouldNotBeLookedFor() {
+        state = state.copy(songs = listOf(song("moon", "Moonrise", ImageSongState.Unlooked, 1)), lookupTrouble = ImageLookupTrouble.Offline)
+        show()
+        rule.onNodeWithText(words(R.string.inbox_image_offline)).assertIsDisplayed()
+        rule.onNodeWithText(words(R.string.inbox_image_look_again)).performClick()
+        assertEquals(listOf("again"), done)
+    }
+
+    // ---- On the picture ----
+
     @Test
     fun should_swap_when_theNameOnThePictureIsTapped_andEnlargeAnywhereElse() {
         show()
         rule.onRoot().performTouchInput { click(onPicture(200, 130)) }
         rule.waitForIdle()
         assertEquals(listOf("words lemon"), done)
-        rule.onNodeWithText("Lemon").assertIsDisplayed()
+        rule.onNodeWithText("Citron").assertIsDisplayed()
         // Off every name: the picture has all the room, the rows have none.
         rule.onRoot().performTouchInput { click(onPicture(800, 700)) }
         rule.mainClock.advanceTimeBy(3_000)
         rule.waitForIdle()
-        rule.onNodeWithText("Lemon").assertDoesNotExistOrIsHidden()
+        rule.onNodeWithText("Citron").assertDoesNotExistOrIsHidden()
         assertEquals(listOf("words lemon"), done)
     }
 
@@ -205,7 +357,7 @@ class InboxImageScreenTest {
         choosing()
         rule.onRoot().performTouchInput { click(onPicture(200, 130)) }
         rule.waitForIdle()
-        val lemon = state.words!!.tiles.first { it.text == "Lemon" }.index
+        val lemon = state.words!!.tiles.first { it.text == "Citron" }.index
         assertEquals("pick [$lemon] true", done.last())
         val rev = state.words!!.tiles.first { it.text == "Rev" }.index
         rule.onNode(isWord("Rev")).performSemanticsAction(SemanticsActions.OnClick)
@@ -218,13 +370,44 @@ class InboxImageScreenTest {
     private fun isWord(word: String) = SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState).and(hasContentDescription(word))
 
     @Test
-    fun should_takeTheSongTapped_andLookForWhatIsTyped() {
+    fun should_makeThePictureLarger_withTwoFingers_whileWordsAreChosen() {
         show()
-        choosing(0, hits = listOf(ImageHitUi("h1", "Lemon (Live)", "someone", null, null)))
-        rule.onNodeWithText("Lemon (Live)").performClick()
-        assertEquals("hit h1", done.last())
+        choosing()
+        val word = { rule.onNode(isWord("Citron")).fetchSemanticsNode().boundsInRoot }
+        val before = word()
+        rule.onRoot().performTouchInput {
+            val at = onPicture(250, 130)
+            down(0, at - Offset(20f, 0f))
+            down(1, at + Offset(20f, 0f))
+            repeat(10) { i ->
+                updatePointerTo(0, at - Offset(20f + i * 6f, 0f))
+                updatePointerTo(1, at + Offset(20f + i * 6f, 0f))
+                move()
+            }
+            up(0)
+            up(1)
+        }
+        later()
+        assertTrue("larger: ${before.width} to ${word().width}", word().width > before.width * 1.5f)
+        assertTrue("two fingers choose nothing: $done", done.none { it.startsWith("pick") })
+        // The word is tapped where it is seen now.
+        val now = word()
+        rule.onRoot().performTouchInput { click(now.center) }
+        assertEquals("pick [0] true", done.last())
+    }
+
+    @Test
+    fun should_takeTheSongTapped_letItBeHeardFirst_andLookForWhatIsTyped() {
+        show()
+        choosing(0, target = "lemon", hits = listOf(ImageHitUi("h1", "Citron (Live)", "someone", null)))
+        press(R.string.inbox_play, " Citron (Live)")
+        rule.onNodeWithText("Citron (Live)").performClick()
+        assertEquals(listOf("hear h1", "hit h1"), done)
         rule.onNode(hasSetTextAction()).performTextInput(" live")
-        assertEquals("look Lemon live", done.last())
+        assertEquals("say Citron live", done.last())
+        rule.onNodeWithContentDescription(words(R.string.inbox_image_done)).assertDoesNotExist()
+        press(R.string.inbox_rename_cancel)
+        assertEquals("songs", done.last())
     }
 
     @Test
@@ -243,7 +426,7 @@ class InboxImageScreenTest {
         show()
         choosing()
         rule.runOnUiThread { back!!.onBackPressed() }
-        rule.onNodeWithContentDescription(words(R.string.inbox_full_back)).performClick()
+        press(R.string.inbox_full_back)
         assertEquals(listOf("songs", "songs"), done)
         state = state.copy(words = null)
         rule.waitForIdle()

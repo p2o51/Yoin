@@ -148,6 +148,14 @@ internal fun nameSpans(lines: List<OcrLine>, at: List<Int>, title: String, artis
     return written.flatten().ifEmpty { own.map { LineSpan(it, 0, lines[it].text.length) } }
 }
 
+/** Where [song]'s words stand: as the listener chose them, or as its name was read. */
+internal fun spansOf(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> {
+    val chosen = song.spans.filter { it.line in lines.indices && it.end <= lines[it.line].text.length }
+    // Words typed, not on the picture anywhere: nothing to mark.
+    if (chosen.isNotEmpty()) return chosen
+    return nameSpans(lines, song.lines, song.readTitle, song.readArtist)
+}
+
 /** The words [spans] are made of. */
 internal fun tilesIn(lines: List<OcrLine>, tiles: List<WordTile>, spans: List<LineSpan>): Set<Int> {
     val starts = starts(lines)

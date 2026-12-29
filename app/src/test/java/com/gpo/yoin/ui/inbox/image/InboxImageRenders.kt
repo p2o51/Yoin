@@ -31,8 +31,10 @@ import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.experience.resolveYoinWindowInfo
+import com.gpo.yoin.ui.inbox.InboxAccountFace
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxInspection
+import com.gpo.yoin.ui.inbox.InboxPlaylistAccountTab
 import com.gpo.yoin.ui.inbox.InboxRenders
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
@@ -61,9 +63,11 @@ class InboxImageRenders {
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
     enum class Screen {
-        Found, Playing, Menu, Big, Swap, Words, Playlists, Listed,
-        PullKeep, PullSwap, Unsure, Many, ManyBig,
-        NoSong, Picked, NoWords,
+        Found, Playing, Waiting, Menu, Sources, Big,
+        Words, WordsNone, WordsMenu, Drop, Dropped, Zoomed, Clip,
+        Fix, FixMissing, PullKeep, PullSwap,
+        Unsure, Other, Many, ManyBig, Playlists, Listed,
+        NoSong, NoWords, Typing,
         Reading, Downloading, NoAccount, Reconnect, Offline, Cleared, Gone,
     }
 
@@ -79,8 +83,11 @@ class InboxImageRenders {
 
     private lateinit var cover: (String, Int) -> String
 
+    /** What a screen turned into while it is looked at, in place of its [state]. */
+    private var turned by mutableStateOf<InboxImageScreenState?>(null)
+
     /** What the frames beside the phone's are looked at for. */
-    private val few = listOf(Screen.Found, Screen.Playing, Screen.Swap, Screen.Playlists, Screen.Unsure, Screen.Many, Screen.NoSong, Screen.Picked, Screen.Offline)
+    private val few = listOf(Screen.Found, Screen.Playing, Screen.Words, Screen.Drop, Screen.Fix, Screen.Playlists, Screen.Unsure, Screen.Many, Screen.NoSong, Screen.Sources, Screen.Menu, Screen.Offline)
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -92,13 +99,20 @@ class InboxImageRenders {
     @Test fun tabletLight() = render("tablet", "light", 800, 1280, few + Screen.ManyBig)
 
     @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-xhdpi")
-    @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, few + Screen.Menu)
+    @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, few)
 
     @Config(qualifiers = "zh-rCN-w1280dp-h800dp-night-xhdpi")
     @Test fun tabletLandscapeDark() = render("tablet-land", "dark", 1280, 800, few)
 
     @Config(qualifiers = "zh-rCN-w915dp-h412dp-notnight-xxhdpi")
     @Test fun phoneOnItsSide() = render("phone-land", "light", 915, 412, few)
+
+    /** The largest type there is, on a phone: rows and prints grow, the keys under the picture stack. */
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi", fontScale = 2f)
+    @Test fun phoneLargeType() = render("phone-200", "light", 412, 915, few + Screen.NoWords)
+
+    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi", fontScale = 1.5f)
+    @Test fun phoneEnglishLarge() = render("phone-150-en", "light", 412, 915, few)
 
     @Config(qualifiers = "zh-rCN-w674dp-h841dp-notnight-xxhdpi")
     @Test fun halfFolded() = render("fold", "light", 674, 841, few, hinge = 420f)
@@ -120,7 +134,7 @@ class InboxImageRenders {
                     when (val shown = phase) {
                         is Phase.Draw -> key(shown.picture) { Shot(shown.picture) { name, at -> lines[name] = at } }
                         is Phase.Show -> key(shown.screen) {
-                            InboxImageScreen(state(shown.screen), object : InboxImageActions {}, onBack = {}, onLens = {}, onCopy = {})
+                            InboxImageScreen(turned ?: state(shown.screen), object : InboxImageActions {}, onBack = {}, onLens = {}, does = ImageMenuDoes({}, {}, {}, {}))
                         }
                         Phase.Blank -> Unit
                     }
@@ -134,23 +148,48 @@ class InboxImageRenders {
             pictures[name] = rule.keepShot(name, files, lines)
         }
         for (screen in screens) {
+            turned = null
             phase = Phase.Show(screen)
             settle()
+            var moving = false
             when (screen) {
-                Screen.Menu -> rule.onNodeWithContentDescription(context.getString(R.string.inbox_image_more)).performClick()
-                Screen.Big, Screen.ManyBig ->
-                    rule.onRoot().performTouchInput { click(Offset(this.width * .5f, this.height * .12f)) }
+                Screen.Menu, Screen.WordsMenu -> rule.onNodeWithContentDescription(context.getString(R.string.inbox_image_more)).performClick()
+                Screen.Sources -> rule.onNodeWithContentDescription(context.getString(R.string.inbox_image_source)).performClick()
+                Screen.Big, Screen.ManyBig -> rule.onRoot().performTouchInput { click(Offset(this.width * (if (width > height) .3f else .85f), this.height * (if (width > height) .4f else .2f))) }
+                Screen.Zoomed -> rule.onRoot().performTouchInput {
+                    val at = Offset(this.width * .5f, this.height * .25f)
+                    down(0, at - Offset(60f, 0f))
+                    down(1, at + Offset(60f, 0f))
+                    repeat(10) { i ->
+                        updatePointerTo(0, at - Offset(60f + i * 12f, 0f))
+                        updatePointerTo(1, at + Offset(60f + i * 12f, 0f))
+                        move()
+                    }
+                    up(0)
+                    up(1)
+                }
+                // Let go of and caught on its way down.
+                Screen.Drop -> {
+                    rule.mainClock.autoAdvance = false
+                    rule.runOnUiThread { turned = dropped() }
+                    repeat(DropFrames) {
+                        rule.mainClock.advanceTimeByFrame()
+                        rule.waitForIdle()
+                    }
+                    moving = true
+                }
                 // Held where it would be let go.
-                Screen.PullKeep, Screen.PullSwap -> rule.onNodeWithText("アイドル").performTouchInput {
+                Screen.PullKeep, Screen.PullSwap -> rule.onNodeWithText(Idol).performTouchInput {
                     val far = 150.dp.toPx() * if (screen == Screen.PullKeep) -1 else 1
                     down(center)
                     repeat(10) { moveBy(Offset(far / 10, 0f)) }
                 }
                 else -> Unit
             }
-            settle()
+            if (!moving) settle()
             val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-            if (screen == Screen.PullKeep || screen == Screen.PullSwap) rule.onNodeWithText("アイドル").performTouchInput { cancel() }
+            rule.mainClock.autoAdvance = true
+            if (screen == Screen.PullKeep || screen == Screen.PullSwap) rule.onNodeWithText(Idol).performTouchInput { cancel() }
             File(dir, "picture-$frame-$theme-${screen.name.lowercase()}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -166,33 +205,65 @@ class InboxImageRenders {
     // ---- What each shows ----
 
     private fun state(screen: Screen): InboxImageScreenState = when (screen) {
-        Screen.Found, Screen.PullKeep, Screen.PullSwap -> post()
-        Screen.Playing -> post().copy(nowKey = "idol", playing = true)
+        Screen.Found, Screen.PullKeep, Screen.PullSwap, Screen.Sources, Screen.Big -> post()
+        Screen.Playing -> post().copy(nowKey = "idol", playing = true, fromHere = true)
+        Screen.Waiting -> note(looking = true)
         Screen.Menu -> post().copy(namesBy = NamesBy.Cloud)
-        Screen.Big -> post()
-        Screen.Swap -> post().let { s ->
-            s.copy(words = picking(s, "アイドル", target = "idol").copy(hits = listOf(hit("アイドル (Live)", "YOASOBI", 6), hit("Idol", "MAMAMOO", 14), hit("アイドルになりたい", "Buono!", 25))))
+        Screen.Words, Screen.WordsMenu, Screen.Drop -> post().let { s -> s.copy(songs = s.songs.take(1), words = picking(s, Idol)) }
+        Screen.WordsNone, Screen.Zoomed -> post().let { s -> s.copy(words = picking(s, null)) }
+        Screen.Dropped -> dropped()
+        Screen.Clip -> post().copy(clip = "Paper Moonrise 白瀬ナギ")
+        Screen.Fix -> post().let { s ->
+            s.copy(
+                words = picking(s, Idol, target = "idol").copy(
+                    hits = listOf(
+                        hit(Idol, "ミナトノオト", 5, current = true),
+                        hit("$Idol (Live)", "ミナトノオト", 6),
+                        hit("Dawn Bicycle", "Half Lantern", 14, heard = true),
+                        hit("自転車になりたい", "こまち座", 25),
+                    ),
+                ),
+            )
         }
-        Screen.Words -> post().let { s -> s.copy(words = picking(s, null)) }
+        Screen.FixMissing -> note().let { s -> s.copy(words = picking(s, "片道切符", target = "片道切符")) }
         Screen.Playlists -> post().copy(playlists = lists())
         Screen.Listed -> post().copy(playlists = lists(on = 1), listed = true)
         Screen.Unsure -> note()
+        Screen.Other -> note().let { s -> s.copy(source = "nav", songs = s.songs.map { if (it.found) it else it.copy(state = ImageSongState.NotFound) }) }
         Screen.Many, Screen.ManyBig -> many()
         Screen.NoSong -> post().copy(songs = emptyList())
-        Screen.Picked -> post().copy(songs = emptyList()).let { s ->
-            s.copy(words = picking(s, "アイドル").copy(hits = listOf(hit("アイドル", "YOASOBI", 5), hit("Idol", "MAMAMOO", 14), hit("アイドルになりたい", "Buono!", 25))))
-        }
-        Screen.NoWords -> shown("photo", emptyList()).copy(reading = InboxImageReading.NoText, screenshot = false, appName = null)
+        Screen.NoWords, Screen.Typing -> shown("photo", emptyList()).copy(
+            reading = InboxImageReading.NoText,
+            screenshot = false,
+            appName = null,
+            words = if (screen == Screen.Typing) ImageWordsUi(query = "Paper Moonrise") else null,
+        )
         Screen.Reading -> shown("weibo", emptyList()).copy(reading = InboxImageReading.Reading)
         Screen.Downloading -> shown("weibo", emptyList()).copy(reading = InboxImageReading.Downloading)
-        Screen.NoAccount -> unasked(ImageLookupTrouble.NoAccount)
+        Screen.NoAccount -> unasked(ImageLookupTrouble.NoAccount).copy(sources = emptyList(), source = null)
         Screen.Reconnect -> unasked(ImageLookupTrouble.Reconnect)
-        Screen.Offline -> unasked(ImageLookupTrouble.Unreachable)
+        Screen.Offline -> unasked(ImageLookupTrouble.Offline)
         Screen.Cleared -> shown("weibo", emptyList()).copy(reading = InboxImageReading.NotRead)
         Screen.Gone -> InboxImageScreenState(loaded = true, gone = true)
     }
 
-    private fun hit(title: String, artist: String, seed: Int) = ImageHitUi(title, title, artist, cover("hit$seed", seed), null)
+    /** The second song's words sent to the list: it is there, being looked for, and the field is empty again. */
+    private fun dropped() = post().let { s ->
+        val idol = s.songs.last().copy(state = ImageSongState.Looking, title = "$Idol ミナトノオト", artist = null, coverUrl = null)
+        s.copy(songs = listOf(idol) + s.songs.take(1), words = picking(s, null), dropped = ImageBeat("idol", 1))
+    }
+
+    private fun account(id: String, name: String, provider: String, face: InboxAccountFace) =
+        InboxPlaylistAccountTab(id, name, provider, isActive = id == "spot", canSavePlaylist = true, face = face)
+
+    private fun accounts(songs: Int) = listOf(
+        ImageSourceUi(account("spot", "Spotify", "spotify", InboxAccountFace(2, "M")), songs),
+        ImageSourceUi(account("apple", "Apple Music", "applemusic", InboxAccountFace(4, "M")), (songs - 1).coerceAtLeast(0)),
+        ImageSourceUi(account("nav", "家里的 Navidrome", "subsonic", InboxAccountFace(6, "N")), 1, asking = true),
+    )
+
+    private fun hit(title: String, artist: String, seed: Int, current: Boolean = false, heard: Boolean = false) =
+        ImageHitUi(title, title, artist, cover("hit$seed", seed), "3:${10 + seed}", current, heard)
 
     private fun shown(picture: String, songs: List<ImageSongUi>): InboxImageScreenState {
         val p = pictures.getValue(picture)
@@ -209,6 +280,8 @@ class InboxImageRenders {
             text = OcrText(lines).text,
             lines = lines,
             songs = songs,
+            sources = accounts(songs.count { it.found }),
+            source = "spot",
             namesBy = NamesBy.Device,
         )
     }
@@ -216,8 +289,8 @@ class InboxImageRenders {
     /** What a fixture's line reads. */
     private fun words(name: String) = when {
         name.startsWith(BodyLine) -> name.removePrefix(BodyLine)
-        name == "card-title" -> "さよーならまたいつか！"
-        name == "card-artist" -> "米津玄師"
+        name == "card-title" -> "また明日の駅で"
+        name == "card-artist" -> "水野ハル"
         name == "heading" -> "冬天循环的 5 首日文歌"
         else -> name.substringAfter('/')
     }
@@ -233,24 +306,25 @@ class InboxImageRenders {
         state: ImageSongState = ImageSongState.Found,
         saved: Boolean = false,
         found: Pair<String, String> = title to artist,
-    ) = ImageSongUi(key, state, title, artist, found.first, found.second, cover("song$seed", seed), null, saved, lines)
+    ) = ImageSongUi(key, state, title, artist, found.first, found.second, cover("song$seed", seed), saved, lines)
 
     private fun post() = shown(
         "weibo",
         listOf(
-            song("sayonara", "さよーならまたいつか！", "米津玄師", 21, listOf(lineOf("weibo", "card").coerceAtLeast(0), lineOf("weibo", "さよーならまたいつか！"))),
-            song("idol", "アイドル", "YOASOBI", 5, listOf(lineOf("weibo", "アイドル"))),
+            song("sayonara", "また明日の駅で", "水野ハル", 21, listOf(lineOf("weibo", "card").coerceAtLeast(0), lineOf("weibo", "また明日の駅で"))),
+            song("idol", Idol, "ミナトノオト", 5, listOf(lineOf("weibo", Idol))),
         ),
     )
 
-    private fun note() = shown(
+    private fun note(looking: Boolean = false) = shown(
         "xhs",
         XhsSongs.mapIndexed { i, (artist, title) ->
             val at = listOf(1 + i * 2, 2 + i * 2)
             when (title) {
-                "糸" -> song(title, title, artist, 41, at, ImageSongState.Review, found = "糸" to "菅田将暉")
-                "カタオモイ" -> ImageSongUi(title, ImageSongState.NotFound, title, artist, title, artist, null, null, false, at)
-                else -> song(title, title, artist, 30 + i * 3, at, saved = title == "踊り子")
+                "糸車" -> song(title, title, artist, 41, at, ImageSongState.Review, found = "糸車" to "春日レン")
+                "片道切符" -> ImageSongUi(title, ImageSongState.NotFound, title, artist, "$title $artist", null, null, false, at)
+                "満ちる潮" -> song(title, title, artist, 30 + i * 3, at).let { if (looking) it.copy(state = ImageSongState.Looking, title = "$title $artist", artist = null, coverUrl = null) else it }
+                else -> song(title, title, artist, 30 + i * 3, at, saved = title == "踊る影法師")
             }
         },
     ).copy(appName = "小红书")
@@ -278,6 +352,13 @@ class InboxImageRenders {
         lists = listOf("冬夜循环", "通勤日语", "Night Drive", "Yoin(2026)", "雨天", "跑步").mapIndexed { i, name -> ImageListUi("pl$i", name, cover("list$i", 60 + i * 7).takeIf { i != 3 }, on = i == on) },
         note = InboxImageViewModel.leftOutNote(1),
     )
+
+    private companion object {
+        const val Idol = "夜明けの自転車"
+
+        /** From ↓ to where the song is well on its way. */
+        const val DropFrames = 9
+    }
 
     private fun settle() {
         repeat(8) {

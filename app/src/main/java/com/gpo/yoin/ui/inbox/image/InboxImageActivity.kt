@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,8 +19,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -31,23 +32,34 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.addpanel.AddPanelSymbols
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.showYoinSnackbar
+import com.gpo.yoin.ui.detail.AlbumDetailActivity
+import com.gpo.yoin.ui.detail.ArtistDetailActivity
+import com.gpo.yoin.ui.detail.DetailActivityLaunchGate
 import com.gpo.yoin.ui.detail.DetailPageFrame
+import com.gpo.yoin.ui.detail.TrackMenuHost
+import com.gpo.yoin.ui.detail.TrackMenuRow
+import com.gpo.yoin.ui.detail.TrackMenuSheet
 import com.gpo.yoin.ui.detail.applyDetailCloseTransition
 import com.gpo.yoin.ui.detail.detailWindowKey
 import com.gpo.yoin.ui.detail.launchDetailFromDetail
+import com.gpo.yoin.ui.detail.prefetchDetail
 import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
 import com.gpo.yoin.ui.inbox.readClipboardText
 import com.gpo.yoin.ui.settings.SettingsActivity
@@ -56,13 +68,14 @@ import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
 import com.gpo.yoin.ui.settings.service.SetupService
 import java.io.File
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
- * An Inbox picture, opened (YOI-97): its songs, the words on it and Google Lens ([InboxImageScreen]). Its own window over
+ * An Inbox picture, opened (YOI-97): its songs, the words on it, Google Lens and the picture itself ([InboxImageScreen]). Its own window over
  * the app, as the Inbox's playlist page is; back finishes it.
  *
  * Back surface: full-screen destination; native cross-Activity predictive back ([FromWall]: the detail pages' own).
- * The menu, 选词 and the playlists take back first.
+ * The menus, 分词, a song being put right and the playlists take back first.
  */
 open class InboxImageActivity : ComponentActivity() {
     /** The wall is under it, its piece there: what leaves here leaves there. */
@@ -118,15 +131,49 @@ open class InboxImageActivity : ComponentActivity() {
                         }
                     }
                     // Back from Google Lens: the clipboard read once, when the window has focus again (Android reads it
-                    // only then), and what was copied there looked for.
+                    // only then), and what was copied there offered to the list. Only what was copied there: the clip has
+                    // to be younger than the leaving.
                     var awaitingLens by rememberSaveable { mutableStateOf(false) }
+                    var leftAt by rememberSaveable { mutableLongStateOf(0L) }
                     val windowInfo = LocalWindowInfo.current
                     LaunchedEffect(awaitingLens) {
                         if (!awaitingLens) return@LaunchedEffect
                         snapshotFlow { windowInfo.isWindowFocused }.first { !it }
                         snapshotFlow { windowInfo.isWindowFocused }.first { it }
                         awaitingLens = false
-                        viewModel.onClipboard(readClipboardText(context))
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
+                        if ((clipboard?.primaryClipDescription?.timestamp ?: 0L) >= leftAt) viewModel.onClipboard(readClipboardText(context))
+                    }
+                    val scope = rememberCoroutineScope()
+                    // The song whose menu is open.
+                    var menuKey by rememberSaveable { mutableStateOf<String?>(null) }
+                    val does = remember(viewModel, container) {
+                        fun say(text: Int) = container.appNotices.post(AppNotice(UiText.Res(text)))
+                        ImageMenuDoes(
+                            copy = { text ->
+                                context.getSystemService(ClipboardManager::class.java)
+                                    ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.inbox_image_copy_text), text))
+                                // Android 13+ says "copied" itself.
+                                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) say(R.string.inbox_image_copied)
+                            },
+                            google = { words ->
+                                // The words chosen, as a web search in the browser.
+                                val uri = GOOGLE_SEARCH.toUri().buildUpon().appendQueryParameter("q", words).build()
+                                if (!open(Intent(Intent.ACTION_VIEW, uri))) say(R.string.inbox_image_google_failed)
+                            },
+                            savePicture = {
+                                val shown = viewModel.state.value
+                                scope.launch {
+                                    val saved = shown.filePath?.let { PictureOut.save(applicationContext, File(it), shown.mimeType) } == true
+                                    say(if (saved) R.string.inbox_image_picture_saved else R.string.inbox_image_picture_save_failed)
+                                }
+                            },
+                            sharePicture = {
+                                val shown = viewModel.state.value
+                                val share = shown.filePath?.let { PictureOut.shareIntent(context, File(it), shown.mimeType) }
+                                if (share == null || !open(share)) say(R.string.inbox_image_lens_failed)
+                            },
+                        )
                     }
                     Box(Modifier.fillMaxSize()) {
                         InboxImageScreen(
@@ -136,33 +183,17 @@ open class InboxImageActivity : ComponentActivity() {
                             onLens = {
                                 val path = state.filePath ?: return@InboxImageScreen
                                 val lens = GoogleLens.intentFor(context, File(path), state.mimeType, getString(R.string.inbox_image_lens_chooser))
-                                val started = lens != null && runCatching { startActivity(lens) }
-                                    .onFailure { if (it !is ActivityNotFoundException && it !is SecurityException) throw it }
-                                    .isSuccess
-                                if (started) {
+                                if (lens != null && open(lens)) {
+                                    leftAt = System.currentTimeMillis()
                                     awaitingLens = true
                                 } else {
                                     container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_lens_failed)))
                                 }
                             },
-                            onGoogle = { words ->
-                                // The words picked, as a web search in the browser.
-                                val uri = Uri.parse(GOOGLE_SEARCH).buildUpon().appendQueryParameter("q", words).build()
-                                val opened = runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                                    .onFailure { if (it !is ActivityNotFoundException && it !is SecurityException) throw it }
-                                    .isSuccess
-                                if (!opened) container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_google_failed)))
-                            },
-                            onPaste = { readClipboardText(context) },
-                            onCopy = { text ->
-                                context.getSystemService(ClipboardManager::class.java)
-                                    ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.inbox_image_copy_text), text))
-                                // Android 13+ says "copied" itself.
-                                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-                                    container.appNotices.post(AppNotice(UiText.Res(R.string.inbox_image_copied)))
-                                }
-                            },
+                            does = does,
+                            onSongMenu = { menuKey = it },
                         )
+                        SongMenu(container, viewModel, state, menuKey) { menuKey = null }
                         YoinSnackbarHost(
                             hostState = snackbar,
                             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
@@ -171,6 +202,54 @@ open class InboxImageActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Started; false: nothing here takes it. */
+    private fun open(intent: Intent): Boolean = runCatching { startActivity(intent) }
+        .onFailure { if (it !is ActivityNotFoundException && it !is SecurityException) throw it }
+        .isSuccess
+
+    private val childGate = DetailActivityLaunchGate()
+
+    /** An album or an artist over this page. */
+    private fun openChild(intent: Intent) {
+        (application as YoinApplication).container.repository.prefetchDetail(intent)
+        if (!childGate.tryAcquire(lifecycle.currentState == Lifecycle.State.RESUMED)) return
+        try {
+            launchDetailFromDetail(this, intent, fromNowPlaying = false)
+        } catch (error: RuntimeException) {
+            childGate.release()
+            throw error
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        childGate.release()
+    }
+
+    /** A found song's menu, the app's own, with what this page adds to it: another song for it, or none. */
+    @Composable
+    private fun SongMenu(container: AppContainer, viewModel: InboxImageViewModel, state: InboxImageScreenState, key: String?, onClose: () -> Unit) {
+        val song = key?.let { k -> state.songs.firstOrNull { it.key == k } } ?: return
+        val track = remember(key) { viewModel.trackOf(key) } ?: return
+        val active by container.profileManager.activeProfileId.collectAsState()
+        val otherAccount = state.source != active
+        TrackMenuSheet(
+            songId = track.id.toString(),
+            onDismissRequest = onClose,
+            host = TrackMenuHost(
+                container = container,
+                trackFor = { id -> track.takeIf { it.id.toString() == id } },
+                onMessage = { container.appNotices.post(AppNotice(UiText.Raw(it))) },
+                onAddToPlaylist = if (state.canAddAll) ({ viewModel.openPlaylists(song.key) }) else null,
+                onGoToAlbum = { openChild(AlbumDetailActivity.intent(this, it)) },
+                onGoToArtist = { openChild(ArtistDetailActivity.intent(this, it)) },
+                otherAccount = otherAccount,
+            ),
+            beforeOpenIn = listOf(TrackMenuRow(stringResource(R.string.inbox_image_swap), AddPanelSymbols.Swap) { viewModel.openWords(song.key) }),
+            lastRows = listOf(TrackMenuRow(stringResource(R.string.inbox_image_remove), YoinSymbols.Delete) { viewModel.remove(song.key) }),
+        )
     }
 
     companion object {

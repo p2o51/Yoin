@@ -72,7 +72,7 @@ private fun StatusBar(time: String) {
     }
 }
 
-internal const val WeiboBody = "下班路上随机到米津玄師的《さよーならまたいつか！》，前奏一出来直接愣在地铁口。评论区说 YOASOBI 的《アイドル》也要补，今晚就循环这两首。"
+internal const val WeiboBody = "下班路上随机到水野ハル的《また明日の駅で》，前奏一出来直接愣在地铁口。评论区说 ミナトノオト 的《夜明けの自転車》也要补，今晚就循环这两首。"
 
 /** What each line of [WeiboBody] is called, before its words. */
 internal const val BodyLine = "body:"
@@ -123,15 +123,15 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
             Box(Modifier.size(52.dp).background(Brush.linearGradient(listOf(Color(0xFF7FB6E8), Color(0xFFF3D9A4))), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(10.dp))
             Column {
-                Text("さよーならまたいつか！", style = TextStyle(fontSize = 14.sp, color = Ink), modifier = Modifier.line("card-title", onLine))
-                Text("米津玄師", style = TextStyle(fontSize = 12.sp, color = Grey), modifier = Modifier.line("card-artist", onLine))
+                Text("また明日の駅で", style = TextStyle(fontSize = 14.sp, color = Ink), modifier = Modifier.line("card-title", onLine))
+                Text("水野ハル", style = TextStyle(fontSize = 12.sp, color = Grey), modifier = Modifier.line("card-artist", onLine))
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("转发 128", "评论 46", "赞 2.1万").forEach { Text(it, style = TextStyle(fontSize = 12.sp, color = Grey)) }
         }
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).background(Color(0xFFF2F2F2)))
-        listOf("小鹿乱撞" to "这首真的是今年听过最多的", "雨天不出门" to "求 YOASOBI 那首的现场版").forEach { (who, what) ->
+        listOf("小鹿乱撞" to "这首真的是今年听过最多的", "雨天不出门" to "求 ミナトノオト 那首的现场版").forEach { (who, what) ->
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFD9D4E8)))
                 Spacer(Modifier.width(8.dp))
@@ -146,11 +146,11 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
 }
 
 internal val XhsSongs = listOf(
-    "宇多田ヒカル" to "First Love",
-    "Vaundy" to "踊り子",
-    "藤井風" to "満ちてゆく",
-    "中島みゆき" to "糸",
-    "Aimer" to "カタオモイ",
+    "白瀬ナギ" to "Paper Moonrise",
+    "Kohaku" to "踊る影法師",
+    "柊そら" to "満ちる潮",
+    "小雨書房" to "糸車",
+    "Lumen 44" to "片道切符",
 )
 
 @Composable
@@ -266,13 +266,13 @@ internal fun ComposeContentTestRule.keepShot(name: String, dir: File, lines: Map
 }
 
 internal val ManySongs = XhsSongs + listOf(
-    "YOASOBI" to "群青",
-    "米津玄師" to "Lemon",
-    "あいみょん" to "マリーゴールド",
-    "RADWIMPS" to "なんでもないや",
-    "King Gnu" to "白日",
-    "Official髭男dism" to "Pretender",
-    "羊文学" to "more than words",
+    "ミナトノオト" to "群青の坂",
+    "水野ハル" to "Citron",
+    "あおいろ" to "向日葵通り",
+    "NORTH LAMP" to "なんでもない朝",
+    "Grey Heron" to "白い昼",
+    "灯台守" to "Postcards",
+    "月の裏庭" to "more than rain",
 )
 
 /** A long note of an app in its dark theme: twelve songs, one screen and a half of them. */

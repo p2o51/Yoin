@@ -5,19 +5,23 @@ package com.gpo.yoin.ui.inbox.image
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -31,7 +35,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +53,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -63,6 +68,7 @@ import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.addpanel.AddLoader
+import com.gpo.yoin.ui.addpanel.AddPanelSymbols
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
@@ -73,22 +79,37 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.swipePillActions
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.inbox.KeyShape
+import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.LibraryAddedSolid
 import com.gpo.yoin.ui.inbox.LiveCorner
+import com.gpo.yoin.ui.inbox.rememberArrival
 import com.gpo.yoin.ui.inbox.rememberInboxSprings
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What lies under the picture: its songs, what the picked words found, or the playlists. */
+/** What lies under the picture's keys: its songs, what a song may be, or the playlists. */
 @Immutable
 internal sealed interface ImageRow {
     val key: String
 
     data class Song(val song: ImageSongUi, val now: Boolean, val playing: Boolean) : ImageRow {
         override val key get() = songKey(song.key)
+    }
+
+    /** Words copied in Google Lens, on offer. */
+    data class Clip(val words: String) : ImageRow {
+        override val key get() = "clip"
+    }
+
+    /** Songs couldn't be looked for: why, and the way on. */
+    data class Trouble(val trouble: ImageLookupTrouble) : ImageRow {
+        override val key get() = "trouble"
+    }
+
+    /** The words read went: the way to read them again. */
+    data object Unread : ImageRow {
+        override val key get() = "unread"
     }
 
     data class Hit(val hit: ImageHitUi) : ImageRow {
@@ -107,22 +128,26 @@ internal sealed interface ImageRow {
     data object Seeking : ImageRow {
         override val key get() = "seeking"
     }
-
-    /** The words' other ways on: Google, and the clipboard. */
-    data object Tools : ImageRow {
-        override val key get() = "tools"
-    }
 }
 
 internal fun songKey(key: String) = "song:$key"
 
 internal fun rowsOf(state: InboxImageScreenState): List<ImageRow> = when (state.mode) {
-    ImageMode.Songs -> if (state.busy) emptyList() else state.rows.map { ImageRow.Song(it, it.key == state.nowKey, it.key == state.nowKey && state.playing) }
-    ImageMode.Words -> state.words.let { words ->
+    ImageMode.Songs, ImageMode.Words -> buildList {
+        state.clip?.let { add(ImageRow.Clip(it)) }
+        state.list.mapTo(this) { ImageRow.Song(it, it.key == state.nowKey, it.key == state.nowKey && state.playing) }
+        if (!state.busy) {
+            if (state.lookupTrouble != null) add(ImageRow.Trouble(state.lookupTrouble))
+            if (state.reading == InboxImageReading.NotRead) add(ImageRow.Unread)
+        }
+    }
+    ImageMode.Fix -> state.words.let { words ->
         when {
-            words == null || words.query.isBlank() -> emptyList()
-            words.running && words.hits.isEmpty() -> listOf(ImageRow.Seeking, ImageRow.Tools)
-            else -> words.hits.map(ImageRow::Hit) + ImageRow.Tools
+            words == null -> emptyList()
+            words.running && words.hits.none { !it.current } -> words.hits.map(ImageRow::Hit) + ImageRow.Seeking
+            words.unreached -> words.hits.map(ImageRow::Hit) + ImageRow.Trouble(state.lookupTrouble ?: ImageLookupTrouble.Unreachable)
+            words.query.isNotBlank() && words.hits.none { !it.current } -> words.hits.map(ImageRow::Hit) + ImageRow.Said(UiText.Res(R.string.inbox_image_not_found))
+            else -> words.hits.map(ImageRow::Hit)
         }
     }
     ImageMode.Playlists -> state.playlists.let { lists ->
@@ -136,7 +161,7 @@ internal fun rowsOf(state: InboxImageScreenState): List<ImageRow> = when (state.
 }
 
 @Stable
-private class RowSlot(val id: Int, row: ImageRow, at: Float, shown: Float) {
+internal class ImageRowSlot(val id: Int, row: ImageRow, at: Float, shown: Float) {
     var row by mutableStateOf(row)
     var leaving by mutableStateOf(false)
 
@@ -144,30 +169,54 @@ private class RowSlot(val id: Int, row: ImageRow, at: Float, shown: Float) {
     val at = Animatable(at)
     val shown = Animatable(shown)
     val swipe = SwipePillState()
+
+    /** On its way down from the keys: 0 there, 1 in its place. Null: it isn't. */
+    var fall by mutableStateOf<Animatable<Float, *>?>(null)
+
+    /** 1 as it is asked for again, on its way back to 0. */
+    val stir = Animatable(0f)
+}
+
+/** The rows on the page, those on their way in and out too; [ImageFalling] draws the ones in the air. */
+@Stable
+internal class ImageRowList {
+    val slots = mutableStateListOf<ImageRowSlot>()
+    var next = 0
+    val scroll = ScrollState(0)
 }
 
 /**
- * [rows], each coming, going and moving on its own, in the window [live] has for them (they scroll in it when there are
- * more). [landed]: this one was picked at row [landedFrom] of the list before, and goes to its place from there.
+ * [rows], each coming, going and moving on its own, in the window [live] has for them, [under] them the prints
+ * ([underHeight]; [extra] of it counts, nothing once they go); they scroll in it when there are more. [landed]: this one was picked at row [landedFrom] of the list before, and
+ * goes to its place from there. [dropped]: this one falls in from the keys. [nudged]: this one is there already, and stirs.
  */
 @Composable
 internal fun BoxScope.ImageRows(
+    list: ImageRowList,
     rows: List<ImageRow>,
     live: LivePlan,
     rowHeight: Float,
+    extra: Float,
+    underHeight: Float,
     landed: String?,
     landedFrom: () -> Float,
-    content: @Composable BoxScope.(row: ImageRow, shown: () -> Float, swipe: SwipePillState, scope: CoroutineScope) -> Unit,
+    dropped: ImageBeat?,
+    nudged: ImageBeat?,
+    under: @Composable () -> Unit,
+    content: ImageRowContent,
 ) {
     val springs = rememberInboxSprings()
     val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
-    val slots = remember { mutableStateListOf<RowSlot>() }
-    var next by remember { mutableIntStateOf(0) }
+    val slots = list.slots
+    val scroll = list.scroll
     val density = LocalDensity.current
     val window = remember(density) { with(density) { LiveCorner { 24.dp.toPx() } } }
-    val kind = rows.firstOrNull()?.let { it::class }
-    LaunchedEffect(kind) { scroll.scrollTo(0) }
+    val kind = rows.firstOrNull { it !is ImageRow.Clip }?.let { it::class }
+    // What fell or stirred before the page was built has done so.
+    val seen = remember { intArrayOf(dropped?.n ?: 0, nudged?.n ?: 0) }
+    val foot = remember { Animatable(rows.size.toFloat()) }
+    LaunchedEffect(kind) { if (rows.firstOrNull() is ImageRow.Hit || rows.firstOrNull() is ImageRow.List) scroll.scrollTo(0) }
+    LaunchedEffect(rows.size) { foot.animateTo(rows.size.toFloat(), springs.place) }
     LaunchedEffect(rows) {
         val here = slots.filterNot { it.leaving }.associateBy { it.row.key }
         val first = here.isEmpty()
@@ -179,15 +228,28 @@ internal fun BoxScope.ImageRows(
                 return@forEachIndexed
             }
             val lands = row.key == landed
-            val slot = RowSlot(next++, row, if (lands) landedFrom() else i.toFloat(), if (lands) 1f else 0f)
+            val falls = !springs.reduced && dropped != null && dropped.n > seen[0] && row.key == songKey(dropped.key)
+            val slot = ImageRowSlot(list.next++, row, if (lands) landedFrom() else i.toFloat(), if (lands) 1f else 0f)
+            if (falls) {
+                seen[0] = dropped.n
+                slot.fall = Animatable(0f)
+                scope.launch { scroll.animateScrollTo(0, springs.place) }
+            }
             slots += slot
             scope.launch {
-                if (lands) {
-                    slot.at.animateTo(i.toFloat(), springs.place)
-                    return@launch
+                val fall = slot.fall
+                when {
+                    lands -> slot.at.animateTo(i.toFloat(), springs.place)
+                    fall != null -> {
+                        fall.animateTo(1f, springs.place)
+                        slot.shown.snapTo(1f)
+                        slot.fall = null
+                    }
+                    else -> {
+                        if (!springs.reduced) delay((if (first) FirstRowMs else NextRowsMs) + minOf(i, 8) * NextRowMs)
+                        slot.shown.animateTo(1f, springs.place)
+                    }
                 }
-                if (!springs.reduced) delay((if (first) FirstRowMs else NextRowsMs) + minOf(i, 8) * NextRowMs)
-                slot.shown.animateTo(1f, springs.place)
             }
         }
         val keys = rows.mapTo(HashSet()) { it.key }
@@ -197,6 +259,19 @@ internal fun BoxScope.ImageRows(
                 slot.shown.animateTo(0f, springs.close)
                 slots.remove(slot)
             }
+        }
+    }
+    LaunchedEffect(nudged) {
+        if (nudged == null || nudged.n <= seen[1]) return@LaunchedEffect
+        seen[1] = nudged.n
+        val at = rows.indexOfFirst { it.key == songKey(nudged.key) }
+        if (at < 0) return@LaunchedEffect
+        val top = with(density) { (at * rowHeight).dp.roundToPx() }
+        val high = with(density) { live.rowsHeight.value.dp.roundToPx() }
+        if (top < scroll.value || top + with(density) { rowHeight.dp.roundToPx() } > scroll.value + high) scroll.animateScrollTo(top, springs.place)
+        slots.firstOrNull { !it.leaving && it.row.key == songKey(nudged.key) }?.stir?.run {
+            animateTo(1f, springs.quick)
+            animateTo(0f, springs.place)
         }
     }
     Layout(
@@ -220,32 +295,74 @@ internal fun BoxScope.ImageRows(
                             val v = slot.shown.value
                             translationY = slot.at.value * rowHeight.dp.toPx() + if (slot.leaving) 0f else (1f - v) * Rise.toPx()
                             alpha = step(.05f, .75f, v)
+                            val s = 1f - .04f * slot.stir.value
+                            scaleX = s
+                            scaleY = s
                         },
                     ) { if (near) content(slot.row, { slot.shown.value }, slot.swipe, scope) }
                 }
             }
+            Box(Modifier.graphicsLayer { translationY = foot.value * rowHeight.dp.toPx() }) { under() }
         },
     ) { measurables, constraints ->
         val high = rowHeight.dp.roundToPx()
-        val places = measurables.map { it.measure(Constraints.fixed(constraints.maxWidth, high)) }
-        layout(constraints.maxWidth, high * rows.size) { places.forEach { it.place(0, 0) } }
+        val rest = underHeight.dp.roundToPx()
+        val places = measurables.mapIndexed { i, m -> m.measure(Constraints.fixed(constraints.maxWidth, if (i < measurables.lastIndex) high else rest)) }
+        layout(constraints.maxWidth, high * rows.size + extra.dp.roundToPx()) { places.forEach { it.place(0, 0) } }
+    }
+}
+
+internal typealias ImageRowContent = @Composable BoxScope.(row: ImageRow, shown: () -> Float, swipe: SwipePillState, scope: CoroutineScope) -> Unit
+
+/**
+ * The songs in the air: each leaves the field its words were in ([fieldWidth]) and grows into its row on the way. Drawn
+ * over the list and under the keys, so it comes out from behind them. Only layout and drawing run while it falls.
+ */
+@Composable
+internal fun BoxScope.ImageFalling(list: ImageRowList, live: LivePlan, rowHeight: Float, fieldLeft: () -> Float, fieldWidth: () -> Float, content: ImageRowContent) {
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    list.slots.forEach { slot ->
+        val fall = slot.fall ?: return@forEach
+        key(slot.id) {
+            Box(
+                Modifier
+                    .align(AbsoluteAlignment.TopLeft)
+                    .at(
+                        { lerp(fieldLeft(), live.columnLeft.value, fall.value) },
+                        { lerp(live.toolsTop.value, live.rowsTop.value + slot.at.value * rowHeight, fall.value) },
+                        { lerp(fieldWidth(), live.columnWidth.value, fall.value) },
+                        { lerp(live.toolsHeight.value, rowHeight, fall.value) },
+                    )
+                    .clip(CircleShape)
+                    .drawBehind { drawRect(scheme.surfaceContainerHighest, alpha = 1f - step(.55f, 1f, fall.value)) }
+                    .clearAndSetSemantics {},
+            ) { content(slot.row, { 1f }, slot.swipe, scope) }
+        }
     }
 }
 
 /**
- * A song found: a tap plays it (the cover turns while it does) and pauses it. Its one key keeps it, or says that it is
- * the one while that isn't sure. Pulled to the start it is kept too, to the end it is swapped. A name nothing was found
- * for has no key: a tap picks its words.
+ * A song of the list. Found: a tap plays it (the cover turns while it does) and pauses it, a long press opens its menu;
+ * its key keeps it, and while it plays one more swaps it. Pulled to the start it is kept too, to the end it is swapped.
+ * Still being looked for, it has its words and the loader the cover will grow out of; not asked about, a cloud.
  */
 @Composable
-internal fun BoxScope.ImageSongRow(row: ImageRow.Song, shown: () -> Float, swipe: SwipePillState, scope: CoroutineScope, actions: InboxImageActions) {
+internal fun BoxScope.ImageSongRow(
+    row: ImageRow.Song,
+    shown: () -> Float,
+    swipe: SwipePillState,
+    scope: CoroutineScope,
+    actions: InboxImageActions,
+    onMenu: (String) -> Unit,
+) {
     val song = row.song
     val scheme = MaterialTheme.colorScheme
     val springs = rememberInboxSprings()
     val haptics = rememberYoinHaptics()
     val quiet = scheme.imageQuiet
-    val unsure = song.state == ImageSongState.Review
-    val swap = stringResource(if (song.playable) R.string.inbox_image_swap else R.string.inbox_image_search)
+    val looking = song.state == ImageSongState.Looking
+    val swap = stringResource(R.string.inbox_image_swap)
     val keep = SwipePillAction(
         icon = YoinSymbols.LibraryAdd,
         armedIcon = YoinSymbols.LibraryAdded,
@@ -260,8 +377,8 @@ internal fun BoxScope.ImageSongRow(row: ImageRow.Song, shown: () -> Float, swipe
         onCommit = { actions.save(song.key) },
     )
     val other = SwipePillAction(
-        icon = YoinSymbols.Search,
-        armedIcon = YoinSymbols.Search,
+        icon = AddPanelSymbols.Swap,
+        armedIcon = AddPanelSymbols.Swap,
         label = swap,
         doneLabel = swap,
         container = quiet,
@@ -271,74 +388,200 @@ internal fun BoxScope.ImageSongRow(row: ImageRow.Song, shown: () -> Float, swipe
         opens = true,
         onCommit = { actions.openWords(song.key) },
     )
-    SwipePillFrame(swipe = swipe, toStart = keep.takeIf { song.playable }, toEnd = other, scope = scope) { _, _ ->
+    val remove = stringResource(R.string.inbox_image_remove)
+    val menu = stringResource(R.string.inbox_song_menu)
+    SwipePillFrame(
+        swipe = swipe,
+        toStart = keep.takeIf { song.found },
+        toEnd = other.takeIf { !looking },
+        scope = scope,
+        // Every song goes the same way; one still looked for has no other.
+        moreActions = listOf(CustomAccessibilityAction(remove) { actions.remove(song.key).let { true } }),
+    ) { _, _ ->
         val source = remember { MutableInteractionSource() }
         val press = rememberPress(source)
         val now = animateFloatAsState(if (row.now) 1f else 0f, springs.close, label = "inboxImageNow")
-        val saidState = when {
-            unsure -> stringResource(R.string.inbox_image_unsure_state)
-            song.state == ImageSongState.NotFound -> stringResource(R.string.inbox_image_not_found)
-            song.state == ImageSongState.Unlooked -> stringResource(R.string.inbox_image_unlooked)
+        val seeking = rememberArrival(looking)
+        val said = when (song.state) {
+            ImageSongState.Looking -> stringResource(R.string.inbox_image_looking_one)
+            ImageSongState.Unlooked -> stringResource(R.string.inbox_image_unlooked)
             else -> null
         }
         Box(
             Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .drawBehind { drawRect(lerp(lerp(scheme.surfaceContainerLow, scheme.onSurface, .06f * press()), scheme.primaryContainer, now.value.coerceIn(0f, 1f))) }
-                .noRippleClickable(source, onClickLabel = if (!song.playable) swap else stringResource(if (row.playing) R.string.inbox_pause else R.string.inbox_play)) {
+                .drawBehind {
+                    val on = now.value.coerceIn(0f, 1f)
+                    // At rest the page shows through (a row in the air has its own ground); pulled, it covers its pill.
+                    if (on == 0f && press() == 0f && swipe.offset.value == 0f) return@drawBehind
+                    drawRect(lerp(lerp(scheme.surfaceContainerLow, scheme.onSurface, .06f * press()), scheme.primaryContainer, on))
+                }
+                .handPointer(enabled = !looking)
+                .combinedClickable(
+                    interactionSource = source,
+                    indication = null,
+                    enabled = !looking,
+                    onClickLabel = stringResource(if (!song.found) R.string.inbox_image_look_again else if (row.playing) R.string.inbox_pause else R.string.inbox_play),
+                    onLongClickLabel = menu.takeIf { song.found },
+                    onLongClick = if (song.found) {
+                        {
+                            haptics.performLongPress()
+                            onMenu(song.key)
+                        }
+                    } else {
+                        null
+                    },
+                ) {
                     haptics.performClick()
-                    if (song.playable) actions.play(song.key) else actions.openWords(song.key)
+                    actions.play(song.key)
                 }
                 .swipePillActions()
-                .semantics { if (saidState != null) stateDescription = saidState },
+                .semantics { if (said != null) stateDescription = said },
         ) {
-            if (song.playable) {
-                RowCover(song.coverUrl, shown, press, held = { now.value }, turning = row.playing)
-            } else {
-                // Nothing by that name; or it couldn't be asked yet.
-                RowMark(if (song.state == ImageSongState.Unlooked) YoinSymbols.CloudOffline else YoinSymbols.Search, quiet, scheme.onSurface, shown)
+            when (song.state) {
+                ImageSongState.Unlooked -> RowMark(YoinSymbols.CloudOffline, Color.Transparent, scheme.onSurfaceVariant, shown)
+                ImageSongState.Looking -> Unit
+                // The cover grows out of the shape that was looking.
+                else -> RowCover(song.coverUrl, { shown() * (1f - seeking.value.coerceIn(0f, 1f)) }, press, held = { now.value }, turning = row.playing)
             }
+            if (looking || seeking.value > .01f) RowLoader { shown().coerceIn(0f, 1f) * seeking.value }
+            val swaps = rememberArrival(row.now)
             RowText(
-                title = if (unsure) stringResource(R.string.inbox_image_unsure, song.title) else song.title,
-                line = listOfNotNull(song.artist, song.accountName).filter(String::isNotBlank).joinToString(" · "),
+                title = song.title,
+                line = song.artist.orEmpty(),
                 shown = shown,
                 color = { lerp(scheme.onSurface, scheme.onPrimaryContainer, now.value.coerceIn(0f, 1f)) },
-                end = if (song.playable) 64 else 24,
+                end = if (!song.found) 24 else if (row.now) 116 else 64,
             )
+            // Whoever hears the wrong song looks here: the row that plays says it can be another.
+            if (song.found && (row.now || swaps.value > .01f)) {
+                RowKey(
+                    icon = AddPanelSymbols.Swap,
+                    label = swap,
+                    of = song.title,
+                    tint = scheme.onPrimaryContainer,
+                    container = Color.Transparent,
+                    ground = scheme.primaryContainer,
+                    enabled = row.now,
+                    shown = { shown() * swaps.value.coerceIn(0f, 1f) },
+                    onClick = { actions.openWords(song.key) },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 52.dp),
+                )
+            }
         }
-        if (song.playable) {
+        if (song.found) {
             RowKey(
-                icon = when {
-                    unsure -> YoinSymbols.Check
-                    song.saved -> YoinSymbols.LibraryAdded
-                    else -> YoinSymbols.LibraryAdd
-                },
-                label = stringResource(if (unsure) R.string.inbox_image_confirm else if (song.saved) R.string.inbox_image_saved else R.string.inbox_image_save),
+                icon = if (song.saved) YoinSymbols.LibraryAdded else YoinSymbols.LibraryAdd,
+                label = stringResource(if (song.saved) R.string.inbox_image_saved else R.string.inbox_image_save),
                 of = song.title,
                 tint = when {
-                    unsure || row.now -> scheme.onPrimaryContainer
+                    row.now -> scheme.onPrimaryContainer
                     song.saved -> scheme.primary
                     else -> scheme.onSurfaceVariant
                 },
-                container = if (unsure) scheme.primaryContainer else Color.Transparent,
+                container = Color.Transparent,
                 ground = if (row.now) scheme.primaryContainer else scheme.surfaceContainerLow,
-                enabled = unsure || !song.saved,
+                enabled = !song.saved,
                 shown = shown,
-                onClick = { if (unsure) actions.confirm(song.key) else actions.save(song.key) },
+                onClick = { actions.save(song.key) },
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
     }
 }
 
-/** A song the words may be: a tap takes it. */
+/** Words waiting for their ↓: copied in Google Lens. */
 @Composable
-internal fun BoxScope.ImageHitRow(hit: ImageHitUi, shown: () -> Float, onClick: () -> Unit) {
-    TapRow(stringResource(R.string.inbox_image_confirm), null, onClick) { press ->
-        RowCover(hit.coverUrl, shown, press)
-        RowText(hit.title, listOfNotNull(hit.artist, hit.accountName).filter(String::isNotBlank).joinToString(" · "), shown, end = 24)
+internal fun BoxScope.ImageClipRow(words: String, shown: () -> Float, onTake: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val label = stringResource(R.string.inbox_image_add_to_list)
+    TapRow(label, null, onTake) { _ ->
+        RowMark(AddPanelSymbols.Paste, scheme.imageQuiet, scheme.onSurface, shown)
+        RowText(words, "", shown)
+        Box(
+            Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(48.dp).graphicsLayer {
+                scaleX = shown().coerceAtLeast(0f)
+                scaleY = scaleX
+            }.clip(CircleShape).background(scheme.primary),
+            contentAlignment = Alignment.Center,
+        ) { Icon(AddPanelSymbols.Down, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(24.dp)) }
     }
+}
+
+/** What is wrong in a few words, and the key that helps. */
+@Composable
+internal fun BoxScope.ImageWayOnRow(text: String, key: String, shown: () -> Float, onKey: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptics = rememberYoinHaptics()
+    val source = remember { MutableInteractionSource() }
+    val press = rememberPress(source)
+    Row(
+        Modifier.align(Alignment.Center).fillMaxWidth().padding(start = 24.dp, end = 8.dp).graphicsLayer { alpha = shown().coerceIn(0f, 1f) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier
+                .heightIn(min = 48.dp)
+                .graphicsLayer {
+                    scaleX = 1f - .04f * press()
+                    scaleY = scaleX
+                }
+                .clip(CircleShape)
+                .background(scheme.imageQuiet)
+                .handPointer()
+                .clickable(source, null, role = Role.Button) {
+                    haptics.performClick()
+                    onKey()
+                }
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(key, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** A song it may be: a tap takes it, its cover lets it be heard first. */
+@Composable
+internal fun BoxScope.ImageHitRow(hit: ImageHitUi, shown: () -> Float, onHear: () -> Unit, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val springs = rememberInboxSprings()
+    val haptics = rememberYoinHaptics()
+    val cover = remember { MutableInteractionSource() }
+    val coverPress = rememberPress(cover)
+    val held = animateFloatAsState(if (hit.heard) 1f else 0f, springs.close, label = "inboxImageHeard")
+    val hear = stringResource(if (hit.heard) R.string.inbox_pause else R.string.inbox_play) + " " + hit.title
+    TapRow(stringResource(R.string.inbox_image_confirm), if (hit.current) stringResource(R.string.inbox_image_current) else null, onClick) { press ->
+        RowCover(hit.coverUrl, shown, { maxOf(press(), 2f * coverPress()) }, held = { held.value }, turning = hit.heard)
+        RowText(hit.title, hit.line, shown)
+        val tail = Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = step(.05f, .75f, shown()) }
+        if (hit.current) {
+            Icon(YoinSymbols.Check, contentDescription = null, tint = scheme.primary, modifier = tail.padding(end = 20.dp).size(24.dp))
+        } else if (hit.length != null) {
+            Text(hit.length, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, modifier = tail.padding(end = 20.dp))
+        }
+    }
+    // Over the row, its own place for a finger and for TalkBack.
+    Box(
+        Modifier
+            .align(Alignment.CenterStart)
+            .fillMaxHeight()
+            .width(64.dp)
+            .handPointer()
+            .clickable(cover, null, role = Role.Button) {
+                haptics.performClick()
+                onHear()
+            }
+            .semantics { contentDescription = hear },
+    )
 }
 
 /** A playlist they can go into; once they are, a check and its colour. */
@@ -403,72 +646,7 @@ internal fun BoxScope.ImageSaidRow(text: UiText, shown: () -> Float) {
 }
 
 @Composable
-internal fun BoxScope.ImageSeekingRow(shown: () -> Float) {
-    Box(
-        Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(48.dp).graphicsLayer {
-            scaleX = shown().coerceAtLeast(0f)
-            scaleY = scaleX
-        },
-        contentAlignment = Alignment.Center,
-    ) { AddLoader(size = 36.dp) }
-}
-
-/** Two halves of a row: the words on Google, and on the clipboard. The one pressed takes a little of the other. */
-@Composable
-internal fun ImageToolsRow(shown: () -> Float, onGoogle: () -> Unit, onCopy: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val quiet = scheme.imageQuiet
-    val haptics = rememberYoinHaptics()
-    val sources = remember { List(2) { MutableInteractionSource() } }
-    val presses = sources.map { rememberPress(it) }
-    var copied by remember { mutableStateOf(false) }
-    val labels = listOf(stringResource(R.string.inbox_image_google_search), stringResource(R.string.inbox_bigbang_copy))
-    Layout(
-        modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
-        content = {
-            repeat(2) { i ->
-                Row(
-                    Modifier
-                        .clip(remember { KeyShape(first = i == 0, last = i == 1) { presses[i]() } })
-                        .background(quiet)
-                        .handPointer()
-                        .clickable(sources[i], null, role = Role.Button, onClickLabel = labels[i]) {
-                            haptics.performClick()
-                            if (i == 0) {
-                                onGoogle()
-                            } else {
-                                copied = true
-                                onCopy()
-                            }
-                        }
-                        .graphicsLayer { alpha = shown().coerceIn(0f, 1f) },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PoppingIcon(if (i == 0) YoinSymbols.Search else if (copied) YoinSymbols.Check else YoinSymbols.Copy, scheme.onSurface)
-                    Text(
-                        if (i == 0) stringResource(R.string.inbox_image_google) else labels[1],
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp),
-                    )
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        val gap = 4.dp.roundToPx()
-        val give = (10.dp.toPx() * (presses[0]().coerceIn(0f, 1f) - presses[1]().coerceIn(0f, 1f))).roundToInt()
-        val one = (constraints.maxWidth - gap) / 2 + give
-        val left = measurables[0].measure(Constraints.fixed(one.coerceAtLeast(0), constraints.maxHeight))
-        val right = measurables[1].measure(Constraints.fixed((constraints.maxWidth - gap - one).coerceAtLeast(0), constraints.maxHeight))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            left.placeRelative(0, 0)
-            right.placeRelative(one + gap, 0)
-        }
-    }
-}
+internal fun BoxScope.ImageSeekingRow(shown: () -> Float) = RowLoader(shown)
 
 /** A cover at the row's start: square at rest, round and turning while it plays. */
 @Composable
@@ -511,6 +689,18 @@ private fun BoxScope.RowCover(
             rotationZ = turn * held().coerceIn(0f, 1f)
         },
     )
+}
+
+/** What is being looked for: one shape turning into the next, until the cover grows out of it. */
+@Composable
+private fun BoxScope.RowLoader(size: () -> Float) {
+    Box(
+        Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(48.dp).graphicsLayer {
+            scaleX = size().coerceAtLeast(0f)
+            scaleY = scaleX
+        },
+        contentAlignment = Alignment.Center,
+    ) { AddLoader(size = 36.dp) }
 }
 
 @Composable
