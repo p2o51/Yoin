@@ -23,6 +23,10 @@ internal class LibraryKeptLists(
     /** Whose lists the loader holds; null between accounts, when nothing is to be kept. */
     var owner: Account? = null
         private set
+
+    /** What was kept when the account was opened, whatever of it has been read again since. */
+    var opened: LibraryLists? = null
+        private set
     private var kept: LibraryLists? = null
     private var saved: LibraryLists? = null
     private var readJob: Job? = null
@@ -37,12 +41,14 @@ internal class LibraryKeptLists(
         owner = current
         val store = store ?: return
         kept = store.held(current.profileId, current.provider)
+        opened = kept
         if (kept != null) onKept()
         if (kept?.isComplete == true) return
         readJob = scope.launch {
             val lists = store.read(current.profileId, current.provider) ?: return@launch
             if (owner != current || account() != current) return@launch
             kept = lists
+            opened = lists
             onKept()
         }
     }
@@ -50,6 +56,7 @@ internal class LibraryKeptLists(
     fun close() {
         readJob?.cancel()
         owner = null
+        opened = null
         kept = null
         saved = null
     }

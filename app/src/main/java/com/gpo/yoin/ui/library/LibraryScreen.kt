@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -625,6 +628,25 @@ fun LibraryScreen(
         }
     }
 
+    // A link typed into search that it can't open or find: the Open in Yoin card's choice. It is made for the account searched,
+    // so the pick there is over.
+    val searchLinkCard = appContainer?.let { container ->
+        librarySearchLinkCard(
+            container = container,
+            query = typedQuery,
+            onAccept = { opens ->
+                searchPick = null
+                viewModel.forgetSearchAccount()
+                if (opens) {
+                    viewModel.clearSearch()
+                    searchCollapseTrigger += 1L
+                }
+            },
+            // As the field's own ✕: the account and scope searched stay.
+            onClose = { viewModel.search("") },
+        )
+    }
+
     // The account in use in the header's corner, as on Home (owner 2026-10-13:
     // 资料库也要显示当前的账号). Same card, minus Home's own Edit Home.
     HomeAccountSwitcherHost(
@@ -742,6 +764,7 @@ fun LibraryScreen(
                     headerAction = accountButton,
                     searchHeaderAction = searchAccountButton,
                     onSearchClosed = { leaveSearchAccount {} },
+                    searchLinkCard = searchLinkCard,
                     modifier = Modifier.fillMaxSize(),
                     libraryLayout = libraryLayout,
                     onLibraryLayoutChange = { picked ->
@@ -828,6 +851,8 @@ fun LibraryContent(
     searchHeaderAction: (@Composable (Modifier) -> Unit)? = null,
     // The search surface was left (closed): a pick on its avatar is switched to now.
     onSearchClosed: () -> Unit = {},
+    // Over the search surface's results: the choice for a link typed into it; null = none.
+    searchLinkCard: (@Composable (Modifier) -> Unit)? = null,
     // The collection's grid (every view's): the tip page's demo scrolls it on cue.
     allGridState: LazyGridState? = null,
     // Grid (the default) or rows, for the whole collection; LibraryScreen keeps the choice
@@ -894,6 +919,7 @@ fun LibraryContent(
                     headerAction = headerAction,
                     searchHeaderAction = searchHeaderAction,
                     onSearchClosed = onSearchClosed,
+                    searchLinkCard = searchLinkCard,
                     allGridState = allGridState,
                     libraryLayout = shownLayout,
                     onLibraryLayoutChange = changeLayout,
@@ -953,6 +979,7 @@ private fun LibraryContentBody(
     headerAction: (@Composable (Modifier) -> Unit)? = null,
     searchHeaderAction: (@Composable (Modifier) -> Unit)? = null,
     onSearchClosed: () -> Unit = {},
+    searchLinkCard: (@Composable (Modifier) -> Unit)? = null,
     allGridState: LazyGridState? = null,
     libraryLayout: LibraryLayout = LibraryLayout.Grid,
     onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
@@ -1486,6 +1513,7 @@ private fun LibraryContentBody(
                 (it == LibrarySearchExtra.Inbox && inbox != null) || (it == LibrarySearchExtra.Blend && blend != null)
             }
             val entityLongClick = LocalLibraryEntityLongClick.current
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
             // The Inbox's and Blend's chips list their own hits in the results' place, cross-faded (YOI-146).
             // 全屏搜索面是独立 surface,不在上面的限宽列里 —— 结果列表
             // 单独走同一套宽度策略(Wide 铺满、其余夹宽,helper 自带
@@ -1498,7 +1526,7 @@ private fun LibraryContentBody(
                 },
                 label = "searchExtra",
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxHeight()
                     .libraryPageWidth(fillCanvas),
             ) { extra ->
                 if (extra != null) {
@@ -1576,6 +1604,9 @@ private fun LibraryContentBody(
                     )
                     }
                 }
+            }
+            // The keyboard goes when the card comes; called back by a tap on the field, it has the card stand on it.
+            searchLinkCard?.invoke(Modifier.navigationBarsPadding().imePadding())
             }
         }
     }

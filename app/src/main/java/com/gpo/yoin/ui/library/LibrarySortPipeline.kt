@@ -48,6 +48,9 @@ import kotlinx.coroutines.withContext
  * [listInputs], and [observeSortedLists] is the sole writer of sorted Artists, Albums, Playlists,
  * and All results. A newer input cancels any in-flight pass (`collectLatest`), while each view
  * reuses its previous [LibrarySortPass] entry whenever its own [LibraryViewSortKey] is unchanged.
+ *
+ * What is listed now is decided here alone: while an account's lists land for the first time, All and Albums keep
+ * the rows they list in place ([LibraryHeldOrder]) until [listInFull] or [onLibraryShown].
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 internal class LibrarySortPipeline(
@@ -92,6 +95,7 @@ internal class LibrarySortPipeline(
         albums: List<Album>?,
         playlists: List<Playlist>?,
         allSettled: Boolean,
+        landing: LibraryLanding = LibraryLanding(),
     ) {
         listInputs.update {
             it.copy(
@@ -100,8 +104,14 @@ internal class LibrarySortPipeline(
                 albums = albums,
                 playlists = playlists,
                 allSettled = allSettled,
+                landing = landing,
             )
         }
+    }
+
+    /** A moment the lists may move: what had landed under the rows on screen takes its place among them. */
+    fun listInFull() {
+        listInputs.update { it.copy(showing = it.showing + 1) }
     }
 
     /** The listener's Blends, in with the playlists; null while Labs' Blend is off. */
@@ -142,8 +152,8 @@ internal class LibrarySortPipeline(
 
     /**
      * Persists and applies [sort] for [view] if it is offered and differs from the active sort.
-     * [onBeforeApply] runs synchronously before the sort pass is enqueued so UI state and any
-     * held album batches update atomically with the new order.
+     * [onBeforeApply] runs synchronously before the sort pass is enqueued so UI state has the choice
+     * before its order lands.
      */
     fun selectSort(
         view: LibraryTab,
@@ -159,9 +169,9 @@ internal class LibrarySortPipeline(
         listInputs.update { it.copy(sorts = sorts) }
     }
 
-    /** Refreshes the calendar-day cut for Recents sections and schedules a debounced Recents read. */
+    /** Lists in full, refreshes the calendar-day cut for Recents sections and schedules a debounced Recents read. */
     fun onLibraryShown() {
-        listInputs.update { it.copy(day = localDay()) }
+        listInputs.update { it.copy(day = localDay(), showing = it.showing + 1) }
         libraryShows.tryEmit(Unit)
     }
 
@@ -272,7 +282,11 @@ internal class LibrarySortPipeline(
                 }
                 .distinctUntilChanged()
                 .collect { (profileId, recents) ->
-                    listInputs.update { it.copy(recents = recents ?: it.recents, recentsOf = profileId) }
+                    listInputs.update {
+                        // Read again for the same account: Library was just shown ([onLibraryShown]).
+                        val showing = if (it.recentsOf == profileId) it.showing + 1 else it.showing
+                        it.copy(recents = recents ?: it.recents, recentsOf = profileId, showing = showing)
+                    }
                 }
         }
     }
@@ -308,6 +322,32 @@ internal class LibrarySortPipeline(
             sort: () -> LibraryIndex.Sorted<T>?,
         ): LibrarySortedView<T> = last?.takeIf { it.key == key } ?: LibrarySortedView(key, sort())
 
+        /** [view] for a view whose rows keep their places while it is [landing]. */
+        fun <T> heldView(
+            key: LibraryViewSortKey,
+            last: LibrarySortedView<T>?,
+            landing: Boolean,
+            itemKey: (T) -> String,
+            sort: () -> List<T>?,
+            index: (List<T>) -> LibraryIndex.Sorted<T>,
+        ): LibrarySortedView<T> {
+            val turn = LibraryHeldOrder.Turn(inputs.landing.load, inputs.showing, key.sort)
+            val before = last?.held
+            val stands = if (before == null) !landing else before.turn == turn && before.landing == landing
+            if (last != null && last.key == key && stands) return last
+            val list = sort() ?: return LibrarySortedView(key, null)
+            val byKey = list.associateByTo(LinkedHashMap(), itemKey)
+            val held = LibraryHeldOrder.next(byKey.keys.toList(), turn, landing, inputs.landing.made, key.pins, before)
+            val sorted = if (held == null || held.inFull) {
+                key.pins.pinnedFirst(list, itemKey) { rest -> indexedOrPlain(rest, index) }
+            } else {
+                // In two parts, no section would say where its rows are: the handle alone.
+                LibraryPins(key.pins.keys - held.latePins)
+                    .pinnedFirst(held.keys.map(byKey::getValue), itemKey) { rest -> LibraryIndex.Sorted(rest, emptyList()) }
+            }
+            return LibrarySortedView(key, sorted, held)
+        }
+
         val artists = view(keyOf(LibraryTab.Artists, artistPins, inputs.artists), previous?.artists) {
             val sort = sortOf(LibraryTab.Artists)
             inputs.artists?.let { list ->
@@ -316,14 +356,15 @@ internal class LibrarySortPipeline(
                 }
             }
         }
-        val albums = view(keyOf(LibraryTab.Albums, albumPins, inputs.albums), previous?.albums) {
-            val sort = sortOf(LibraryTab.Albums)
-            inputs.albums?.let { list ->
-                albumPins.pinnedFirst(sorter.albums(list, sort), { LibraryItem.AlbumItem(it).key }) { rest ->
-                    indexedOrPlain(rest) { indexer.albums(it, sort) }
-                }
-            }
-        }
+        val albumsSort = sortOf(LibraryTab.Albums)
+        val albums = heldView(
+            key = keyOf(LibraryTab.Albums, albumPins, inputs.albums),
+            last = previous?.albums,
+            landing = inputs.landing.albums,
+            itemKey = { LibraryItem.AlbumItem(it).key },
+            sort = { inputs.albums?.let { sorter.albums(it, albumsSort) } },
+            index = { indexer.albums(it, albumsSort) },
+        )
         // The name the listener's playlists carry, for Blends to stand with them by creator.
         val owner = inputs.playlists?.firstOrNull { it.ownedByMe == true }?.owner
         val blendItems = inputs.blends?.map { LibraryItem.BlendItem(it, owner) }
@@ -345,17 +386,18 @@ internal class LibrarySortPipeline(
             }
         }
         val allPlaylists = inputs.playlists.takeIf { inputs.allHoldsPlaylists }
-        val all = view(
-            keyOf(LibraryTab.All, inputs.pins, inputs.artists, inputs.albums, allPlaylists, blendItems, inputs.allSettled),
-            previous?.all,
-        ) {
-            val sort = sortOf(LibraryTab.All)
-            allOf(sorter, inputs, blendItems.orEmpty(), sort)?.let { list ->
-                inputs.pins.pinnedFirst(list, LibraryItem::key) { rest ->
-                    indexedOrPlain(rest) { indexer.all(it, sort, albums = inputs.albums.orEmpty()) }
-                }
-            }
-        }
+        val allSort = sortOf(LibraryTab.All)
+        val allMade = arrayOf(
+            inputs.artists, inputs.albums, allPlaylists, blendItems, inputs.allSettled, inputs.landing.allWaits,
+        )
+        val all = heldView(
+            key = keyOf(LibraryTab.All, inputs.pins, *allMade),
+            last = previous?.all,
+            landing = inputs.landing.lists || inputs.landing.albums,
+            itemKey = LibraryItem::key,
+            sort = { allOf(sorter, inputs, blendItems.orEmpty(), allSort) },
+            index = { indexer.all(it, allSort, albums = inputs.albums.orEmpty()) },
+        )
         val sections = buildMap {
             artists.sorted?.let { put(LibraryTab.Artists, it.sections) }
             albums.sorted?.let { put(LibraryTab.Albums, it.sections) }
@@ -398,8 +440,9 @@ internal class LibrarySortPipeline(
     }
 
     /**
-     * Builds the All view from whichever lists have loaded (never songs). Returns `null` while
-     * nothing has loaded and an empty list only once all participating lists have settled. [blends],
+     * Builds the All view from whichever lists have loaded (never songs). Returns `null` while nothing
+     * has loaded or All still waits for the rest ([LibraryLanding.allWaits]), and an empty list only
+     * once all participating lists have settled. [blends],
      * read from this device in no time, wait for the first of the others instead of standing alone.
      */
     private fun allOf(
@@ -410,7 +453,7 @@ internal class LibrarySortPipeline(
     ): List<LibraryItem>? {
         val playlists = if (inputs.allHoldsPlaylists) inputs.playlists.orEmpty() else emptyList()
         val loaded = listOf(inputs.artists.orEmpty(), inputs.albums.orEmpty(), playlists).any { it.isNotEmpty() }
-        if (!inputs.allSettled && !loaded) return null
+        if (!inputs.allSettled && (!loaded || inputs.landing.allWaits)) return null
         return sorter.all(
             artists = inputs.artists.orEmpty(),
             albums = inputs.albums.orEmpty(),
@@ -442,6 +485,9 @@ internal data class LibraryListInputs(
     val playlists: List<Playlist>? = null,
     val blends: List<BlendSummary>? = null,
     val allSettled: Boolean = false,
+    val landing: LibraryLanding = LibraryLanding(),
+    /** Counts the moments the lists may move ([LibrarySortPipeline.listInFull]). */
+    val showing: Int = 0,
     val allHoldsPlaylists: Boolean = false,
     val sorts: Map<LibraryTab, LibrarySort> = emptyMap(),
     val recents: LibraryRecents = LibraryRecents.None,
@@ -468,8 +514,12 @@ internal data class LibraryViewSortKey(
     val day: Long?,
 )
 
-/** One sorted and indexed view paired with the [LibraryViewSortKey] that produced it. */
-internal class LibrarySortedView<T>(val key: LibraryViewSortKey, val sorted: LibraryIndex.Sorted<T>?)
+/** One sorted and indexed view paired with the [LibraryViewSortKey] that produced it, and the order [held] on screen. */
+internal class LibrarySortedView<T>(
+    val key: LibraryViewSortKey,
+    val sorted: LibraryIndex.Sorted<T>?,
+    val held: LibraryHeldOrder? = null,
+)
 
 /** Result of one sort pass: per-view memoized outputs and the flat [SortedLibraryLists] payload. */
 internal class LibrarySortPass(
