@@ -89,8 +89,6 @@ final class ShareViewController: UIViewController {
         return .refused(.fileUnreadable)
     }
 
-    /// The most pictures one share keeps (Android InboxImages.MAX_PER_SHARE).
-    static let maxImages = 10
     /// The largest picture taken in (Android InboxImages.MAX_INPUT_BYTES).
     static let maxImageBytes = 40 * 1024 * 1024
 
@@ -103,14 +101,15 @@ final class ShareViewController: UIViewController {
             p.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }.map { (p, $0) }
         }
         guard !pictures.isEmpty else { return nil }
+        let share = UUID().uuidString.lowercased()
         var kept = 0
-        for (provider, type) in pictures.prefix(maxImages) where await keepImage(provider, type: type) { kept += 1 }
+        for (provider, type) in pictures.prefix(OpenInInbox.maxImages) where await keepImage(provider, type: type, share: share) { kept += 1 }
         guard kept > 0 else { return .refused(.fileUnreadable) }
         OpenInInbox.postShared()
         return .savedImages(kept)
     }
 
-    private static func keepImage(_ provider: NSItemProvider, type: String) async -> Bool {
+    private static func keepImage(_ provider: NSItemProvider, type: String, share: String) async -> Bool {
         await withCheckedContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
                 guard let url, let dir = OpenInInbox.incomingDirectory else { return continuation.resume(returning: false) }
@@ -127,7 +126,7 @@ final class ShareViewController: UIViewController {
                 let shownName = provider.suggestedName.map { name in
                     (name as NSString).pathExtension.isEmpty ? "\(name).\(ext)" : name
                 } ?? url.lastPathComponent
-                OpenInInbox.enqueueFile(copy: copy, name: shownName)
+                OpenInInbox.enqueueFile(copy: copy, name: shownName, share: share)
                 continuation.resume(returning: true)
             }
         }

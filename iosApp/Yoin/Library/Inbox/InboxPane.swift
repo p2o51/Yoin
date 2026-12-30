@@ -394,10 +394,10 @@ struct InboxPane: View {
 
     /// An archived entry: quieter, with the way back to the top of the list.
     private func archivedRow(_ entry: InboxEntry) -> some View {
-        let image = entry.kind == .image ? store.image(entry.id) : nil
+        let pictures = entry.kind == .image ? store.pictures(entry.id) : nil
         return HStack(spacing: 14) {
             Group {
-                if let image {
+                if let image = pictures?.shown.first {
                     Color.clear
                         .overlay {
                             InboxPicture(url: InboxImages.shared.url(image), maxPixel: 200, scheme: scheme).scaledToFill()
@@ -410,9 +410,9 @@ struct InboxPane: View {
             }
             .opacity(0.72)
             VStack(alignment: .leading, spacing: 0) {
-                Text(image.map(InboxImageName.of) ?? InboxCopy.title(entry))
+                Text(pictures.map(InboxImageName.of) ?? InboxCopy.title(entry))
                     .yoinRole(Tokens.type.titleSmall)
-                Text(image.map(InboxImageName.state) ?? entry.artist)
+                Text(pictures.map(InboxImageName.state) ?? entry.artist)
                     .yoinRole(Tokens.type.bodySmall)
             }
             .foregroundStyle(scheme.onSurfaceVariant)

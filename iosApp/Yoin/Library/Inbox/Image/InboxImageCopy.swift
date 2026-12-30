@@ -1,7 +1,6 @@
 import Foundation
 
-/// The Inbox's screenshots and photos (YOI-97; Android strings_inbox_image.xml, EN and zh-Hans), one place.
-/// Generated with the catalog entries; keep the keys in step with Localizable.xcstrings.
+/// The Inbox's screenshots and photos (YOI-97, YOI-226; Android strings_inbox_image.xml, EN and zh-Hans), one place.
 enum InboxImageCopy {
     static var kind: String { String(localized: "inbox.kind.image", defaultValue: "Picture") }
     static var filter: String { String(localized: "library.part.images", defaultValue: "Pictures") }
@@ -10,75 +9,93 @@ enum InboxImageCopy {
     static var dropKeptFailed: String { String(localized: "inbox.drop.kept_failed", defaultValue: "Couldn't keep that picture.") }
     static var today: String { String(localized: "inbox.day.today", defaultValue: "Today") }
     static var yesterday: String { String(localized: "inbox.day.yesterday", defaultValue: "Yesterday") }
+
+    // How reading it went.
     static var reading: String { String(localized: "inbox.image.reading", defaultValue: "Reading the words") }
     static var looking: String { String(localized: "inbox.image.looking", defaultValue: "Looking for songs") }
-    static var noSong: String { String(localized: "inbox.image.no_song", defaultValue: "No song found") }
-    static var noText: String { String(localized: "inbox.image.no_text", defaultValue: "No words in it") }
-    static var notRead: String { String(localized: "inbox.image.not_read", defaultValue: "Not read yet") }
+    static var noText: String { String(localized: "inbox.image.no_text_body", defaultValue: "No words in this picture") }
+    static var noSong: String { String(localized: "inbox.image.none_body", defaultValue: "No song names found in the words.") }
+    static var notRead: String { String(localized: "inbox.image.not_read", defaultValue: "Not read") }
     static var screenshot: String { String(localized: "inbox.image.screenshot", defaultValue: "Screenshot") }
     static var photo: String { String(localized: "inbox.image.photo", defaultValue: "Photo") }
     static var open: String { String(localized: "inbox.image.open", defaultValue: "Open picture") }
-    static var privacy: String { String(localized: "inbox.image.privacy", defaultValue: "Words are read on this device and never uploaded") }
-    static var privacyCloud: String { String(localized: "inbox.image.privacy_cloud", defaultValue: "The words read here go to the AI service you set up") }
-    static var googleSearch: String { String(localized: "inbox.image.google_search", defaultValue: "Search Google") }
-    static var yoinSearch: String { String(localized: "inbox.image.yoin_search", defaultValue: "Search in Yoin") }
-    static var pickClose: String { String(localized: "inbox.image.pick_close", defaultValue: "Close word picking") }
-    static var googleFailed: String { String(localized: "inbox.image.google_failed", defaultValue: "No app here can open a web search.") }
-    static var sectionFound: String { String(localized: "inbox.image.section_found", defaultValue: "Songs in it") }
-    static var sectionReview: String { String(localized: "inbox.image.section_review", defaultValue: "Check these") }
-    static var sectionReviewBody: String { String(localized: "inbox.image.section_review_body", defaultValue: "The name matches, but it may be another song by that name.") }
-    static var sectionNotFound: String { String(localized: "inbox.image.section_not_found", defaultValue: "Not found") }
-    static var save: String { String(localized: "inbox.image.save", defaultValue: "Save to library") }
-    static var saved: String { String(localized: "inbox.image.saved", defaultValue: "In your library") }
-    static var tearOff: String { String(localized: "inbox.image.tear_off", defaultValue: "Not this one") }
-    static var torn: String { String(localized: "inbox.image.torn", defaultValue: "Taken off") }
-    static var confirm: String { String(localized: "inbox.image.confirm", defaultValue: "That's it") }
-    static var fix: String { String(localized: "inbox.image.fix", defaultValue: "Fix") }
-    static var elsewhere: String { String(localized: "inbox.image.elsewhere", defaultValue: "Open in Library search") }
-    static var fixTitle: String { String(localized: "inbox.image.fix_title", defaultValue: "Pick the right song") }
-    static var fixNone: String { String(localized: "inbox.image.fix_none", defaultValue: "Nothing found for these words.") }
-    static var tagLive: String { String(localized: "inbox.image.tag_live", defaultValue: "Live") }
-    static var tagCover: String { String(localized: "inbox.image.tag_cover", defaultValue: "Cover") }
-    static var tagRemix: String { String(localized: "inbox.image.tag_remix", defaultValue: "Remix") }
+    static var gone: String { String(localized: "inbox.image.gone", defaultValue: "This picture is no longer in your Inbox.") }
+
+    // The keys under it, and its menu.
     static var toolsWords: String { String(localized: "inbox.image.tools_words", defaultValue: "Pick words") }
-    static var toolsLens: String { String(localized: "inbox.image.tools_lens", defaultValue: "Look up this picture") }
+    static var lens: String { String(localized: "inbox.image.tools_lens", defaultValue: "Google Lens") }
     static var lensFailed: String { String(localized: "inbox.image.lens_failed", defaultValue: "Couldn't hand the picture over.") }
-    static var noTextBody: String { String(localized: "inbox.image.no_text_body", defaultValue: "No words in this picture. Another app can look at what's in it.") }
-    static var failedBody: String { String(localized: "inbox.image.failed_body", defaultValue: "Couldn't read it. Try Read again in the ⋯ menu.") }
-    static var clearedBody: String { String(localized: "inbox.image.cleared_body", defaultValue: "What was read is cleared.") }
-    static var noneBody: String { String(localized: "inbox.image.none_body", defaultValue: "No song names found in the words.") }
-    static var unreached: String { String(localized: "inbox.image.unreached", defaultValue: "Couldn't connect. These names haven't been looked up yet.") }
-    static var reread: String { String(localized: "inbox.image.reread", defaultValue: "Read again") }
-    static var clear: String { String(localized: "inbox.image.clear", defaultValue: "Clear what was read") }
+    static var more: String { String(localized: "inbox.image.more", defaultValue: "More") }
+    static var savePicture: String { String(localized: "inbox.image.save_picture", defaultValue: "Save picture") }
+    static var sharePicture: String { String(localized: "inbox.image.share_picture", defaultValue: "Share picture") }
+    static var pictureSaved: String { String(localized: "inbox.image.picture_saved", defaultValue: "Saved to your photos") }
+    static var pictureSaveFailed: String { String(localized: "inbox.image.picture_save_failed", defaultValue: "Couldn't save the picture.") }
+    static var addPictures: String { String(localized: "inbox.image.add_pictures", defaultValue: "Add pictures") }
+    static var takeOut: String { String(localized: "inbox.image.take_out", defaultValue: "Remove this picture") }
+    static var takenOut: String { String(localized: "inbox.image.taken_out", defaultValue: "Picture removed") }
     static var copyText: String { String(localized: "inbox.image.copy_text", defaultValue: "Copy text") }
     static var copied: String { String(localized: "inbox.image.copied", defaultValue: "Copied") }
-    static var searchHint: String { String(localized: "inbox.image.search_hint", defaultValue: "Search for a song") }
-    static var search: String { String(localized: "inbox.image.search", defaultValue: "Search") }
-    static var noAccount: String { String(localized: "inbox.image.no_account", defaultValue: "Add a music account to search.") }
-    static var lookAgain: String { String(localized: "inbox.image.look_again", defaultValue: "Look again") }
-    static var more: String { String(localized: "inbox.image.more", defaultValue: "More") }
-    static var gone: String { String(localized: "inbox.image.gone", defaultValue: "This picture is no longer in your Inbox.") }
+    static var reread: String { String(localized: "inbox.image.reread", defaultValue: "Read again") }
+    static var clear: String { String(localized: "inbox.image.clear", defaultValue: "Clear what was read") }
+    static var privacyCloud: String { String(localized: "inbox.image.privacy_cloud", defaultValue: "The words read here go to the AI service you set up") }
+    static var enlarge: String { String(localized: "inbox.image.enlarge", defaultValue: "Enlarge") }
+    static var shrink: String { String(localized: "inbox.image.shrink", defaultValue: "Back to the songs") }
+    static var next: String { String(localized: "inbox.image.next", defaultValue: "Next picture") }
+    static var previous: String { String(localized: "inbox.image.previous", defaultValue: "Previous picture") }
+
+    // Its songs.
+    static var play: String { String(localized: "inbox.image.play_all", defaultValue: "Listen") }
+    static var source: String { String(localized: "inbox.image.source", defaultValue: "Listen in") }
+    static var save: String { String(localized: "inbox.image.save", defaultValue: "Save to library") }
+    static var saved: String { String(localized: "inbox.image.saved", defaultValue: "In your library") }
+    static var saveAll: String { String(localized: "inbox.image.save_all", defaultValue: "Add all to library") }
     static var saveFailed: String { String(localized: "inbox.image.save_failed", defaultValue: "Couldn't save it to your library.") }
-    static var characters: String { String(localized: "inbox.bigbang.characters", defaultValue: "One by one") }
-    static var pickHint: String { String(localized: "inbox.bigbang.hint", defaultValue: "Tap words, or slide across them to join them.") }
-    static var pickAll: String { String(localized: "inbox.bigbang.all", defaultValue: "Select all") }
-    static var pickNone: String { String(localized: "inbox.bigbang.none", defaultValue: "Clear") }
-    static var pickCopy: String { String(localized: "inbox.bigbang.copy", defaultValue: "Copy") }
-    static var pickField: String { String(localized: "inbox.bigbang.field", defaultValue: "Words to search") }
-    static var pickEmpty: String { String(localized: "inbox.bigbang.empty", defaultValue: "No words read in this picture.") }
+    static var addAll: String { String(localized: "inbox.image.add_all", defaultValue: "Add all to a playlist") }
+    static var addAllNone: String { String(localized: "inbox.image.add_all_none", defaultValue: "These songs aren't in the account in use") }
+    static var inList: String { String(localized: "inbox.image.in_list", defaultValue: "Added") }
+    static var swap: String { String(localized: "inbox.image.swap", defaultValue: "Swap song") }
+    static var remove: String { String(localized: "inbox.image.remove", defaultValue: "Remove from the picture") }
+    static var removed: String { String(localized: "inbox.image.removed", defaultValue: "Removed") }
+    static var confirm: String { String(localized: "inbox.image.confirm", defaultValue: "That's it") }
+    static var current: String { String(localized: "inbox.image.current", defaultValue: "The one it is now") }
+    static var unsure: String { String(localized: "inbox.image.unsure_state", defaultValue: "To be checked") }
+    static var notFound: String { String(localized: "inbox.image.not_found", defaultValue: "Not found") }
+    static var unlooked: String { String(localized: "inbox.image.unlooked", defaultValue: "Not looked up yet") }
+    static var lookingOne: String { String(localized: "inbox.image.looking_one", defaultValue: "Being looked up") }
+    static var lookAgain: String { String(localized: "inbox.image.look_again", defaultValue: "Look again") }
+    static var offline: String { String(localized: "inbox.image.offline", defaultValue: "No network connection") }
+    static var addAccount: String { String(localized: "inbox.image.add_account", defaultValue: "Add an account") }
+
+    // Words for more songs.
+    static var done: String { String(localized: "inbox.image.done", defaultValue: "Done") }
+    static var typeName: String { String(localized: "inbox.image.type_name", defaultValue: "Type a name") }
+    static var wordsChosen: String { String(localized: "inbox.image.words_chosen", defaultValue: "Words for a song") }
+    static var addToList: String { String(localized: "inbox.image.add_to_list", defaultValue: "Add to the list") }
+    static var there: String { String(localized: "inbox.image.there", defaultValue: "On the list already") }
+    static var byLetter: String { String(localized: "inbox.image.by_letter", defaultValue: "Pick single letters") }
+    static var clearWords: String { String(localized: "inbox.bigbang.none", defaultValue: "Clear") }
+    static var copyWords: String { String(localized: "inbox.bigbang.copy", defaultValue: "Copy") }
+    static var googleSearch: String { String(localized: "inbox.image.google_search", defaultValue: "Search Google") }
+    static var yoinSearch: String { String(localized: "inbox.image.yoin_search", defaultValue: "Search in Yoin") }
+    static var googleFailed: String { String(localized: "inbox.image.google_failed", defaultValue: "No app here can open a web search") }
+
     static func screenshotFrom(_ app: String) -> String {
         String(format: NSLocalizedString("inbox.image.screenshot_from %@", value: "%@ screenshot", comment: ""), app)
     }
-    static func inAccount(_ account: String) -> String {
-        String(format: NSLocalizedString("inbox.image.in_account %@", value: "In %@", comment: ""), account)
+    static func place(_ at: Int, of all: Int) -> String {
+        String(format: NSLocalizedString("inbox.image.place %1$lld %2$lld", value: "Picture %1$lld of %2$lld", comment: ""), at, all)
     }
-    static func dayCount(_ n: Int) -> String {
-        String.localizedStringWithFormat(NSLocalizedString("inbox.day.count %lld", value: "%lld things", comment: ""), n)
+    static func dayCount(_ n: Int) -> String { counted("inbox.day.count %lld", "%lld things", n) }
+    static func found(_ n: Int) -> String { counted("inbox.image.found %lld", "%lld songs found", n) }
+    static func reviewCount(_ n: Int) -> String { counted("inbox.image.review_count %lld", "%lld to check", n) }
+    static func pictures(_ n: Int) -> String { counted("inbox.image.pictures %lld", "%lld pictures", n) }
+    static func songs(_ n: Int) -> String { counted("inbox.image.songs %lld", "%lld songs", n) }
+    static func doneWith(_ n: Int) -> String { counted("inbox.image.done_with %lld", "Done · %lld songs", n) }
+    static func leftOut(_ n: Int) -> String {
+        counted("inbox.image.add_all_left_out %lld", "%lld songs aren't in this account and won't be added", n)
     }
-    static func found(_ n: Int) -> String {
-        String.localizedStringWithFormat(NSLocalizedString("inbox.image.found %lld", value: "%lld songs found", comment: ""), n)
-    }
-    static func reviewCount(_ n: Int) -> String {
-        String.localizedStringWithFormat(NSLocalizedString("inbox.image.review_count %lld", value: "%lld to check", comment: ""), n)
+
+    private static func counted(_ key: String, _ value: String, _ n: Int) -> String {
+        String.localizedStringWithFormat(NSLocalizedString(key, value: value, comment: ""), n)
     }
 }

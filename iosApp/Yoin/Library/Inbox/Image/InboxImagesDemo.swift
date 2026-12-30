@@ -1,17 +1,24 @@
 import SwiftUI
 import UIKit
 
-/// Debug: `-inboxDemo pictures` (with `-screen library-inbox`) is the `few` demo with screenshots and a photo kept
-/// beside it, already read and checked (two found songs and one to check on a chat, one on a post, a photo with no
-/// words yesterday), drawn here so screenshots need no files. `-inboxImageOpen YES` opens the chat's page,
-/// `-inboxImageOffline YES` leaves its names not looked for (no account answered), `-inboxImageWords YES` with it opens 选词 with words picked. Release builds never read them.
+/// Debug: `-inboxDemo pictures` (with `-screen library-inbox`) is the `few` demo with pictures kept beside it, made up and
+/// drawn here so that nothing needs a file: three of one thing already read, one very long, a desktop window with two
+/// others, a photo with no words, and what is not read. Songs and accounts are made up too: looked for in `DemoSongs`, and
+/// played by a player that makes no sound. `-inboxImageOpen <id>` (`YES`: the three) opens one, `-inboxImageWords YES` with
+/// it 分词, `-inboxImageOffline YES` leaves the names not looked for (no account answers). Release builds never read them.
 @MainActor
 enum InboxImagesDemo {
     static var on: Bool { InboxDemo.mode == "pictures" }
 
+    static let threeId = "demo-pictures-three"
+    static let longId = "demo-pictures-long"
+    static let wideId = "demo-pictures-wide"
+    static let photoId = "demo-pictures-photo"
+
     static var openId: String? {
         #if DEBUG
-        on && UserDefaults.standard.bool(forKey: "inboxImageOpen") ? chatId : nil
+        guard on, let id = UserDefaults.standard.string(forKey: "inboxImageOpen"), id != "NO" else { return nil }
+        return id == "YES" ? threeId : "demo-pictures-\(id)"
         #else
         nil
         #endif
@@ -28,158 +35,308 @@ enum InboxImagesDemo {
     /// The demo page came up (screenshots retry the open until it has).
     static var pageShown = false
 
-    static let chatId = "demo-image-chat"
-    static let postId = "demo-image-post"
-    static let photoId = "demo-image-photo"
-
     /// A found song's cover in the demo: one of the mock albums' (no account to draw a real one).
-    static func palette(_ song: ImageSong) -> CoverPalette? {
+    static func palette(_ key: String) -> CoverPalette? {
         guard on, !MockLibrary.allAlbums.isEmpty else { return nil }
-        let i = Int(song.key.utf8.reduce(UInt32(7)) { ($0 &* 31) &+ UInt32($1) } % UInt32(MockLibrary.allAlbums.count))
+        let i = Int(key.utf8.reduce(UInt32(7)) { ($0 &* 31) &+ UInt32($1) } % UInt32(MockLibrary.allAlbums.count))
         return MockLibrary.allAlbums[i].palette
     }
 
     #if DEBUG
-    /// 选词 open on the chat: the words of the song to check picked.
-    static func pickDemoWords(_ page: InboxImagePageModel) {
-        guard let tiles = page.words?.tiles else { return }
-        for tile in tiles where ["夜航", "星", "夜航星", "不", "才", "不才"].contains(tile.text) { page.toggle(tile.index) }
-        if page.words?.picked.isEmpty == true, let first = tiles.first { page.toggle(first.index) }
+    private static let silent = DemoImagePlayer()
+    static var player: (any ImagePlayer)? { on ? silent : nil }
+    private static var offline: Bool { UserDefaults.standard.bool(forKey: "inboxImageOffline") }
+
+    /// The made-up accounts answer after a moment.
+    static func install(_ images: InboxImages) {
+        guard on else { return }
+        images.finder.search = { account, query in
+            try await Task.sleep(for: .milliseconds(700))
+            if offline { throw URLError(.notConnectedToInternet) }
+            return DemoSongs.search(query, in: account)
+        }
     }
+    #else
+    static var player: (any ImagePlayer)? { nil }
+    static func install(_ images: InboxImages) {}
     #endif
 
     /// The demo pictures into [book] (their files drawn into the Inbox image folder).
     static func add(to book: inout InboxBook, accounts: [InboxAccount]) {
+        #if DEBUG
         let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let post = DemoShot.post(), note = DemoShot.note(), chart = DemoShot.chart(), many = DemoShot.many(), window = DemoShot.window()
+        let long = DemoShot.stacked([post, many, chart])
+        put(&book, photoId, [DemoShot.photo()], minutesAgo: 1_500, now)
+        put(&book, wideId, [window, post, note], minutesAgo: 40, now)
+        put(&book, longId, [long], minutesAgo: 20, now)
+        put(&book, threeId, [post, note, chart], minutesAgo: 5, now)
+        guard !offline, let nav = accounts.first, let other = accounts.dropFirst().first else { return }
+
+        func song(_ title: String, _ lines: [Int], _ state: ImageSong.State = .found, saved: Bool = false) -> ImageSong {
+            let own = DemoSongs.all.first { $0.title == title }
+            let base = ImageSong(key: ImageNames.fold(title), candidateTitle: title, candidateArtist: own?.artist, state: .unlooked, lines: lines)
+            guard state != .notFound, let own else { return base.withAnswers([nav.id: .none, other.id: .none]) }
+            var match = ImageMatch(own.hit(nav), state: state, saved: saved)
+            if state == .review { match.title = "\(own.title) (Live)" }
+            return base.withAnswer(nav.id, match)
+        }
+        func line(_ shot: DemoShot, _ text: String) -> Int { shot.lines.firstIndex { $0.text.contains(text) } ?? 0 }
+        func set(_ id: String, _ at: Int, _ songs: [ImageSong]) {
+            let key = InboxImagesDemo.key(id, at)
+            book.images[key]?.songs = songs
+        }
+        for (id, at) in [(threeId, 0), (wideId, 1)] {
+            set(id, at, [song("また明日の駅で", [line(post, "また明日の駅で")]), song("夜明けの自転車", [line(post, "夜明けの自転車")])])
+        }
+        set(threeId, 1, [song("Paper Moonrise", [line(note, "Paper Moonrise")]), song("踊る影法師", [line(note, "踊る影法師")], saved: true),
+                         song("糸車", [line(note, "糸車")], .review), song("片道切符", [line(note, "片道切符")], .notFound)])
+        set(threeId, 2, [song("Paper Moonrise", [line(chart, "Paper Moonrise")]), song("踊る影法師", [line(chart, "踊る影法師")], saved: true),
+                         song("満ちる潮", [line(chart, "満ちる潮")]), song("7 Lanterns", [line(chart, "7 Lanterns")])])
+        set(longId, 0, [song("夜明けの自転車", [line(long, "夜明けの自転車")])])
+        #endif
+    }
+
+    #if DEBUG
+    static func key(_ id: String, _ at: Int) -> String { at == 0 ? id : "\(id)+\(String(format: "%03d", at))" }
+
+    private static func put(_ book: inout InboxBook, _ id: String, _ shots: [DemoShot], minutesAgo: Int64, _ now: Int64) {
+        let at = now - minutesAgo * 60_000
         let dir = InboxImages.directory
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let nav = accounts.first?.id
-        let navProvider = accounts.first?.provider
-        let sp = accounts.dropFirst().first?.id
-        let spProvider = accounts.dropFirst().first?.provider
-
-        // A chat: three songs named, two found, one to check.
-        let chat = draw(size: CGSize(width: 1080, height: 2100), dark: false, bubbles: [
-            (false, "周末听什么？"),
-            (true, "最近循环这首：晴天 - 周杰伦"),
-            (false, "还有 Creep - Radiohead 也太好听了"),
-            (true, "推荐《夜航星》不才，路上听很合适"),
-            (false, "好，收藏了"),
-        ])
-        save(chat.image, "demo-chat.png", dir)
-        let chatSongs = [
-            ImageSong(key: "晴天|周杰伦", candidateTitle: "晴天", candidateArtist: "周杰伦", state: .found, lines: [1],
-                      profileId: nav, provider: navProvider, mediaId: "demo-sunny", title: "晴天", artist: "周杰伦",
-                      album: "叶惠美"),
-            ImageSong(key: "creep|radiohead", candidateTitle: "Creep", candidateArtist: "Radiohead", state: .found,
-                      lines: [2], profileId: sp, provider: spProvider, mediaId: "demo-creep", title: "Creep",
-                      artist: "Radiohead", album: "Pablo Honey"),
-            ImageSong(key: "夜航星|不才", candidateTitle: "夜航星", candidateArtist: "不才", state: .review, lines: [3],
-                      profileId: nav, provider: navProvider, mediaId: "demo-night", title: "夜航星 (Live)", artist: "不才"),
-            ImageSong(key: "周末听什么", candidateTitle: "周末听什么", state: .notFound, lines: [0]),
-        ]
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "inboxImageOffline") {
-            put(&book, id: chatId, file: "demo-chat.png", size: chat.size, lines: chat.lines, screenshot: true,
-                appName: nil, origin: .pasted, at: now - 10 * 60_000, songs: chatSongs.dropLast().map {
-                    ImageSong(key: $0.key, candidateTitle: $0.candidateTitle, candidateArtist: $0.candidateArtist,
-                              state: .unlooked, lines: $0.lines)
-                }, namesBy: .device)
-            book.images[chatId]?.songsState = .unreached
-            return
-        }
-        #endif
-        put(&book, id: chatId, file: "demo-chat.png", size: chat.size, lines: chat.lines, screenshot: true,
-            appName: nil, origin: .pasted, at: now - 10 * 60_000, songs: chatSongs, namesBy: .device)
-
-        // A post: one song found.
-        let post = draw(size: CGSize(width: 1080, height: 1500), dark: true, bubbles: [
-            (false, "Now playing"),
-            (true, "Bohemian Rhapsody — Queen"),
-            (false, "A Night at the Opera · 1975"),
-        ])
-        save(post.image, "demo-post.png", dir)
-        let postSongs = [
-            ImageSong(key: "bohemian rhapsody|queen", candidateTitle: "Bohemian Rhapsody", candidateArtist: "Queen",
-                      state: .found, lines: [1], profileId: nav, provider: navProvider, mediaId: "demo-bohemian",
-                      title: "Bohemian Rhapsody", artist: "Queen", album: "A Night at the Opera"),
-        ]
-        put(&book, id: postId, file: "demo-post.png", size: post.size, lines: post.lines, screenshot: true,
-            appName: "Instagram", origin: .shared, at: now - 12 * 60_000, songs: postSongs, namesBy: .rules)
-
-        // A photo with no words, yesterday.
-        let photo = drawPhoto(CGSize(width: 1200, height: 900))
-        save(photo, "demo-photo.jpg", dir)
-        put(&book, id: photoId, file: "demo-photo.jpg", size: CGSize(width: 1200, height: 900), lines: [], screenshot: false,
-            appName: nil, origin: .picked, at: now - 1_500 * 60_000, songs: [], namesBy: nil, textState: .none)
-    }
-
-    private static func put(_ book: inout InboxBook, id: String, file: String, size: CGSize, lines: [InboxImageLine],
-                            screenshot: Bool, appName: String?, origin: InboxOrigin, at: Int64, songs: [ImageSong],
-                            namesBy: InboxNamesBy?, textState: InboxImageTextState = .read) {
         book.entries[id] = InboxEntry(
             id: id, kind: .image, title: "", artist: "", album: nil, artworkUrl: nil, coverKey: nil, coverProfileId: nil,
-            isrc: nil, upc: nil, durationSec: nil, origin: origin, originService: appName, originProvider: nil,
+            isrc: nil, upc: nil, durationSec: nil, origin: .picked, originService: nil, originProvider: nil,
             originId: nil, dedupeKey: "image|\(id)", state: .inbox, addedAt: at, listedAt: at, updatedAt: at)
-        book.images[id] = InboxImage(
-            entryId: id, fileName: file, mimeType: file.hasSuffix(".png") ? "image/png" : "image/jpeg",
-            width: Int(size.width), height: Int(size.height), sizeBytes: 0, contentHash: id, screenshot: screenshot,
-            appName: appName, textState: textState, text: textState == .read ? lines.map(\.text).joined(separator: "\n") : nil,
-            lines: lines, readAt: at, songsState: .checked, songs: songs, checkedAt: at, namesBy: namesBy)
-    }
-
-    private static func save(_ image: UIImage, _ name: String, _ dir: URL) {
-        let data = name.hasSuffix(".png") ? image.pngData() : image.jpegData(compressionQuality: 0.9)
-        try? data?.write(to: dir.appendingPathComponent(name))
-    }
-
-    /// A chat-like screenshot: bubbles down the page, each one line; the lines' boxes as Vision would give them.
-    private static func draw(size: CGSize, dark: Bool, bubbles: [(Bool, String)]) -> (image: UIImage, size: CGSize, lines: [InboxImageLine]) {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        var lines: [InboxImageLine] = []
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            (dark ? UIColor(white: 0.08, alpha: 1) : UIColor(red: 0.93, green: 0.93, blue: 0.95, alpha: 1)).setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-            // A status bar and a title.
-            let ink = dark ? UIColor.white : UIColor.black
-            let bar: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 40, weight: .semibold), .foregroundColor: ink]
-            ("9:41" as NSString).draw(at: CGPoint(x: 80, y: 40), withAttributes: bar)
-            var y: CGFloat = 220
-            let font = UIFont.systemFont(ofSize: 52, weight: .regular)
-            for (mine, text) in bubbles {
-                let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: mine ? UIColor.white : ink]
-                let textSize = (text as NSString).size(withAttributes: attrs)
-                let bubble = CGRect(x: mine ? size.width - textSize.width - 140 : 60, y: y,
-                                    width: textSize.width + 80, height: textSize.height + 56)
-                (mine ? UIColor(red: 0.2, green: 0.55, blue: 0.95, alpha: 1)
-                      : (dark ? UIColor(white: 0.2, alpha: 1) : UIColor.white)).setFill()
-                UIBezierPath(roundedRect: bubble, cornerRadius: 44).fill()
-                let origin = CGPoint(x: bubble.minX + 40, y: bubble.minY + 28)
-                (text as NSString).draw(at: origin, withAttributes: attrs)
-                lines.append(InboxImageLine(text: text, left: Int(origin.x), top: Int(origin.y),
-                                            right: Int(origin.x + textSize.width), bottom: Int(origin.y + textSize.height)))
-                y = bubble.maxY + 48
-            }
+        for (i, shot) in shots.enumerated() {
+            let file = "demo-\(shot.name).png"
+            try? shot.image.pngData()?.write(to: dir.appendingPathComponent(file))
+            var image = InboxImage(
+                id: key(id, i), entryId: id, fileName: file, mimeType: "image/png", width: Int(shot.image.size.width), height: Int(shot.image.size.height),
+                sizeBytes: 0, contentHash: "\(id)-\(i)", screenshot: !shot.lines.isEmpty, appName: nil, textState: shot.lines.isEmpty ? .none : .read,
+                text: shot.lines.isEmpty ? nil : shot.lines.map(\.text).joined(separator: "\n"), lines: shot.lines, readAt: at,
+                songsState: .checked, checkedAt: at, namesBy: shot.lines.isEmpty ? nil : .device)
+            image.position = i
+            book.images[image.id] = image
         }
-        return (image, size, lines)
+    }
+    #endif
+}
+
+#if DEBUG
+/// The made-up songs the demo's accounts have.
+@MainActor
+struct DemoSongs {
+    var title: String
+    var artist: String
+
+    static let all = [
+        ("また明日の駅で", "水野ハル"), ("夜明けの自転車", "ミナトノオト"), ("Paper Moonrise", "白瀬ナギ"), ("踊る影法師", "Kohaku"), ("満ちる潮", "柊そら"),
+        ("糸車", "小雨書房"), ("片道切符", "Lumen 44"), ("7 Lanterns", "NORTH LAMP"), ("群青の坂", "ミナトノオト"), ("Citron", "水野ハル"),
+        ("向日葵通り", "あおいろ"), ("なんでもない朝", "NORTH LAMP"), ("白い昼", "Grey Heron"), ("Postcards", "灯台守"), ("more than rain", "月の裏庭"),
+        ("遠雷", "海と鹿"), ("Slow Ferry", "Tidewater"), ("自転車になりたい", "こまち座"), ("Dawn Bicycle", "Half Lantern"),
+    ].map { DemoSongs(title: $0.0, artist: $0.1) }
+
+    func hit(_ account: InboxAccount, _ suffix: String = "") -> ImageSearchHit {
+        ImageSearchHit(profileId: account.id, provider: account.provider, mediaId: "demo-\(title)\(suffix)", title: title + suffix, artist: artist,
+                       album: "Demo", artworkUrl: nil, coverKey: nil, durationSec: 180 + title.count * 7)
     }
 
-    /// A photo with no words: a sunset over water, roughly.
-    private static func drawPhoto(_ size: CGSize) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            let colors = [UIColor(red: 0.98, green: 0.62, blue: 0.38, alpha: 1).cgColor,
-                          UIColor(red: 0.55, green: 0.36, blue: 0.62, alpha: 1).cgColor,
-                          UIColor(red: 0.12, green: 0.2, blue: 0.38, alpha: 1).cgColor]
-            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
-                                      locations: [0, 0.55, 1])!
-            ctx.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
-            UIColor(red: 1, green: 0.85, blue: 0.55, alpha: 0.9).setFill()
-            ctx.cgContext.fillEllipse(in: CGRect(x: size.width * 0.58, y: size.height * 0.38, width: 180, height: 180))
-            UIColor(red: 0.08, green: 0.12, blue: 0.24, alpha: 0.85).setFill()
-            ctx.fill(CGRect(x: 0, y: size.height * 0.62, width: size.width, height: size.height * 0.38))
-        }
+    /// The second account lacks two of them; each song has a live one beside it.
+    static func search(_ query: String, in account: InboxAccount) -> [ImageSearchHit] {
+        let q = ImageNames.letters(query)
+        guard !q.isEmpty else { return [] }
+        let has = account.id == InboxDemo.accounts[0].id ? all : all.filter { !["Paper Moonrise", "踊る影法師"].contains($0.title) }
+        return has.filter { q.contains(ImageNames.letters($0.title)) || ImageNames.letters($0.title).contains(q) || q == ImageNames.letters($0.artist) }
+            .flatMap { [$0.hit(account), $0.hit(account, " (Live)")] }
     }
 }
+
+/// A player without sound.
+@MainActor
+@Observable
+private final class DemoImagePlayer: ImagePlayer {
+    private(set) var now: InboxNowPlaying?
+    private(set) var hasList = false
+    var positionSec: Double { 12 }
+
+    func playList(_ profileId: String, _ songs: [ImageMatch], start: Int, sec: Double, paused: Bool) async -> Bool {
+        put(songs[start], playing: !paused)
+        hasList = true
+        return true
+    }
+    func hear(_ profileId: String, _ song: ImageMatch) async -> Bool {
+        put(song, playing: true)
+        hasList = false
+        return true
+    }
+    func replace(_ old: String, with song: ImageMatch) { if hasList, now?.rawId == old { put(song, playing: now?.isPlaying == true) } }
+    func togglePause() { now?.isPlaying.toggle() }
+    private func put(_ song: ImageMatch, playing: Bool) { now = InboxNowPlaying(provider: song.provider, rawId: song.mediaId, isPlaying: playing) }
+}
+
+/// A picture drawn as another app's screen would look, and its lines as a text reader has them.
+@MainActor
+struct DemoShot {
+    var name: String
+    var image: UIImage
+    var lines: [InboxImageLine] = []
+
+    /// Drawn on a page 360 wide.
+    private final class Pen {
+        var lines: [InboxImageLine] = []
+        static let scale: CGFloat = 3
+
+        /// [read]: a text reader has it. Its right end is at [right], where given.
+        func text(_ text: String, _ size: CGFloat, _ x: CGFloat, _ y: CGFloat, _ color: UIColor, weight: UIFont.Weight = .regular, read: Bool = true, right: CGFloat? = nil) {
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color]
+            let box = (text as NSString).size(withAttributes: attrs)
+            let x = right.map { $0 - box.width } ?? x
+            (text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attrs)
+            guard read else { return }
+            let s = Self.scale, air = size * 0.12
+            lines.append(InboxImageLine(text: text, left: Int(x * s), top: Int((y + air) * s), right: Int((x + box.width) * s), bottom: Int((y + box.height - air) * s)))
+        }
+
+        func fill(_ rect: CGRect, _ color: UIColor, corner: CGFloat = 0) {
+            color.setFill()
+            UIBezierPath(roundedRect: rect, cornerRadius: corner).fill()
+        }
+    }
+
+    private static let ink = UIColor(white: 0.13, alpha: 1), grey = UIColor(white: 0.58, alpha: 1)
+
+    private static func rgb(_ hex: Int) -> UIColor {
+        UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+
+    private static func draw(_ name: String, height: CGFloat, ground: UIColor, _ paint: (Pen) -> Void) -> DemoShot {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let pen = Pen(), s = Pen.scale
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 360 * s, height: height * s), format: format).image { context in
+            context.cgContext.scaleBy(x: s, y: s)
+            pen.fill(CGRect(x: 0, y: 0, width: 360, height: height), ground)
+            paint(pen)
+        }
+        return DemoShot(name: name, image: image, lines: pen.lines)
+    }
+
+    private static func bar(_ pen: Pen, _ time: String) {
+        pen.text(time, 12, 18, 7, ink, weight: .semibold, read: false)
+        for i in 0..<3 { pen.fill(CGRect(x: 296 + CGFloat(i) * 15, y: 10, width: CGFloat(8 + i * 2), height: 8), ink, corner: 2) }
+    }
+
+    /// Somebody's post about two songs.
+    static func post() -> DemoShot {
+        draw("post", height: 526, ground: .white) { pen in
+            bar(pen, "21:06")
+            pen.text("微博正文", 16, 148, 40, ink, weight: .semibold, read: false)
+            pen.fill(CGRect(x: 0, y: 72, width: 360, height: 1), rgb(0xF0F0F0))
+            pen.fill(CGRect(x: 14, y: 87, width: 40, height: 40), rgb(0xF08C6A), corner: 20)
+            pen.text("晚风吹过的耳机", 15, 64, 88, rgb(0xEB7350), weight: .medium)
+            pen.text("12-14 21:02", 11, 64, 109, grey, read: false)
+            for (i, line) in ["下班路上随机到水野ハル的《また明日の駅", "で》，前奏一出来直接愣在地铁口。评论区说", "ミナトノオト 的《夜明けの自転車》也要补，", "今晚就循环这两首。"].enumerated() {
+                pen.text(line, 16, 14, 138 + CGFloat(i) * 25, ink)
+            }
+            pen.fill(CGRect(x: 14, y: 252, width: 332, height: 68), rgb(0xF4F4F4), corner: 4)
+            pen.fill(CGRect(x: 22, y: 260, width: 52, height: 52), rgb(0x9FC4D8), corner: 2)
+            pen.text("また明日の駅で", 14, 84, 266, ink)
+            pen.text("水野ハル", 12, 84, 287, grey)
+            for (x, text) in [(14.0, "转发 128"), (156, "评论 46"), (300, "赞 2.1万")] { pen.text(text, 12, x, 338, grey, read: false) }
+            pen.fill(CGRect(x: 0, y: 368, width: 360, height: 8), rgb(0xF2F2F2))
+            for (i, said) in [("小鹿乱撞", "这首真的是今年听过最多的"), ("雨天不出门", "求 ミナトノオト 那首的现场版")].enumerated() {
+                let y = 384 + CGFloat(i) * 56
+                pen.fill(CGRect(x: 14, y: y, width: 28, height: 28), rgb(0xD9D4E8), corner: 14)
+                pen.text(said.0, 13, 50, y, rgb(0x507DAF), read: false)
+                pen.text(said.1, 14, 50, y + 19, ink, read: false)
+            }
+        }
+    }
+
+    /// A note with five songs under each other.
+    static func note() -> DemoShot {
+        draw("note", height: 548, ground: .white) { pen in
+            bar(pen, "23:40")
+            pen.fill(CGRect(x: 42, y: 36, width: 30, height: 30), rgb(0xB9D7C5), corner: 15)
+            pen.text("日文歌搬运工", 14, 80, 42, ink, read: false)
+            pen.fill(CGRect(x: 0, y: 74, width: 360, height: 372), rgb(0xF7EEDD))
+            pen.text("冬天循环的 5 首日文歌", 24, 24, 100, rgb(0x3B2F2A), weight: .bold)
+            for (i, one) in ["Paper Moonrise", "踊る影法師", "満ちる潮", "糸車", "片道切符"].enumerated() {
+                let y = 158 + CGFloat(i) * 55
+                pen.text("\(i + 1)", 18, 24, y + 8, rgb(0xE06C4F), weight: .bold, read: false)
+                pen.text(one, 18, 46, y, rgb(0x3B2F2A))
+                pen.text(DemoSongs.all.first { $0.title == one }?.artist ?? "", 13, 46, y + 23, rgb(0x8C7B70))
+            }
+            pen.text("天冷就想听这些，一首比一首暖。#日文歌 #冬日", 15, 14, 460, ink, read: false)
+            pen.text("歌单", 15, 14, 482, ink, read: false)
+            pen.text("12-13", 11, 14, 514, grey, read: false)
+        }
+    }
+
+    /// A chart: the place, the title and the artist in one line.
+    static func chart() -> DemoShot {
+        draw("chart", height: 368, ground: rgb(0xEFF4FA)) { pen in
+            pen.text("本周热歌榜", 26, 20, 28, ink, weight: .bold)
+            for (i, one) in ["Paper Moonrise", "踊る影法師", "満ちる潮", "7 Lanterns", "糸車", "片道切符"].enumerated() {
+                pen.text("\(i + 1) \(one) | \(DemoSongs.all.first { $0.title == one }?.artist ?? "")", 19, 20, 84 + CGFloat(i) * 42, ink)
+            }
+        }
+    }
+
+    /// A long list of an app in its dark theme.
+    static func many() -> DemoShot {
+        let songs = DemoSongs.all.dropFirst(2).prefix(13)
+        return draw("many", height: 72 + CGFloat(songs.count) * 76, ground: rgb(0x14101C)) { pen in
+            for (i, one) in songs.enumerated() {
+                pen.text(one.title, 22, 24, 36 + CGFloat(i) * 76, rgb(0xF1ECF7), weight: .bold)
+                pen.text(one.artist, 14, 24, 64 + CGFloat(i) * 76, grey)
+            }
+        }
+    }
+
+    /// A window of a desktop player: wider than it is tall.
+    static func window() -> DemoShot {
+        draw("window", height: 190, ground: rgb(0x1D2430)) { pen in
+            pen.fill(CGRect(x: 0, y: 0, width: 76, height: 190), rgb(0x161B25))
+            for i in 0..<6 { pen.fill(CGRect(x: 8, y: 8 + CGFloat(i) * 15, width: CGFloat(34 + i % 3 * 9), height: 6), rgb(0x39445A), corner: 3) }
+            pen.text("最近播放", 13, 90, 12, .white, weight: .bold)
+            for (i, one) in DemoSongs.all.suffix(4).enumerated() {
+                let y = 40 + CGFloat(i) * 31
+                pen.fill(CGRect(x: 90, y: y, width: 20, height: 20), UIColor(hue: CGFloat(i) * 0.22, saturation: 0.4, brightness: 0.8, alpha: 1), corner: 3)
+                pen.text(one.title, 11, 120, y + 3, .white)
+                pen.text(one.artist, 10, 0, y + 4, grey, right: 346)
+            }
+        }
+    }
+
+    /// A record on a table: no words.
+    static func photo() -> DemoShot {
+        draw("photo", height: 420, ground: rgb(0x6E472E)) { pen in
+            for i in 0..<6 { pen.fill(CGRect(x: 170 - CGFloat(i) * 2, y: 110 + CGFloat(i) * 17, width: 200 - CGFloat(i) * 30, height: 200 - CGFloat(i) * 34), UIColor(white: i % 2 == 0 ? 0.08 : 0.16, alpha: 1), corner: 100) }
+            pen.fill(CGRect(x: 44, y: 100, width: 220, height: 220), rgb(0xF6E7C8))
+            pen.fill(CGRect(x: 44, y: 236, width: 220, height: 84), rgb(0x3D5A80))
+            pen.fill(CGRect(x: 146, y: 176, width: 72, height: 72), rgb(0xF2724B), corner: 36)
+        }
+    }
+
+    /// One under the other: a scrolling screenshot.
+    static func stacked(_ shots: [DemoShot]) -> DemoShot {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: shots.map(\.image.size.width).max() ?? 1, height: shots.map(\.image.size.height).reduce(0, +))
+        var lines: [InboxImageLine] = []
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            var y: CGFloat = 0
+            for shot in shots {
+                shot.image.draw(at: CGPoint(x: 0, y: y))
+                lines += shot.lines.map {
+                    InboxImageLine(text: $0.text, left: $0.left, top: $0.top + Int(y), right: $0.right, bottom: $0.bottom + Int(y))
+                }
+                y += shot.image.size.height
+            }
+        }
+        return DemoShot(name: "long", image: image, lines: lines)
+    }
+}
+#endif

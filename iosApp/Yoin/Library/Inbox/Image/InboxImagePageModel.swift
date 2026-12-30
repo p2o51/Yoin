@@ -2,359 +2,844 @@ import SwiftUI
 import UIKit
 import YoinShared
 
-/// A song 改's search turned up (Android ImageHitUi): the hit, its account's name and the version words its title
-/// spells ("live", "remix").
-struct ImageHitUI: Identifiable, Hashable {
-    var hit: ImageSearchHit
-    var accountName: String?
-    var tags: [String]
-    var id: String { hit.key }
-}
-
-/// 改's search (Android ImageSearchUi).
-struct ImageSearchUI: Equatable {
-    var query = ""
-    var running = false
-    var searched = false
-    var noAccount = false
-    /// No account could be asked.
-    var failed = false
-    var hits: [ImageHitUI] = []
-}
-
-/// One word tile (`:shared`'s WordTile, as the page draws it).
-struct ImageTileUI: Identifiable, Hashable {
-    var index: Int
-    var text: String
-    var id: Int { index }
-}
-
-/// 选词 open (Android BigBangUi): the tiles, 逐字 or not, those picked and the words to search (editable).
-struct ImageWordsUI: Equatable {
-    var characters = false
-    var tiles: [ImageTileUI] = []
-    var picked: Set<Int> = []
-    var query = ""
-}
-
-/// 改 open for one song: its own search.
-struct ImageFixUI: Identifiable, Equatable {
-    var key: String
-    var search: ImageSearchUI
-    var id: String { key }
-}
-
-/// The opened picture's page (Android InboxImageViewModel): what it shows beyond the store's own record, and what it
-/// does: play and save a song, confirm, tear off (with Undo), 改, 选词, archive. Searching for a song is Yoin's one
-/// Search: the dock and 选词's Yoin 搜索 hand their words to it and the page goes (YOI-97, 51 2026-12-18).
+/// An Inbox picture opened (YOI-97; YOI-226; Android InboxImageViewModel): the songs on it, as one account has them, to
+/// listen to as one list, to keep and to put into a playlist; words chosen right on the picture for more songs, each
+/// looked for as soon as it is on the list; and any of them put right here. The reading itself is `InboxImages`'.
 @MainActor
 @Observable
 final class InboxImagePageModel {
     let entryId: String
-    var highlight: String?
-    /// The dock's words, handed to Search when sent.
-    var dockQuery = ""
-    var words: ImageWordsUI?
-    var fix: ImageFixUI?
-    /// The page should go (archived, handed to Search).
+
+    /// The words picked, by picture, in the order the pictures were begun on.
+    struct Picks: Hashable {
+        private(set) var on: [(id: String, picked: Set<Int>)] = []
+        subscript(id: String) -> Set<Int> {
+            get { on.first { $0.id == id }?.picked ?? [] }
+            set {
+                if let i = on.firstIndex(where: { $0.id == id }) { on[i].picked = newValue } else { on.append((id, newValue)) }
+                on.removeAll { $0.picked.isEmpty }
+            }
+        }
+        var isEmpty: Bool { on.isEmpty }
+        static func == (a: Picks, b: Picks) -> Bool { a.on.map(\.id) == b.on.map(\.id) && a.on.map(\.picked) == b.on.map(\.picked) }
+        func hash(into hasher: inout Hasher) { on.forEach { hasher.combine($0.id); hasher.combine($0.picked) } }
+    }
+
+    // What was done here.
+    /// The account chosen here; nil: [pinned].
+    private var chosen: String?
+    private var words: ImageWordsUI?
+    private var picks = Picks()
+    private var added: Set<String> = []
+    /// The picture in view; nil: the first.
+    private var at: String?
+    private(set) var clip: String?
+    private(set) var landed: String?
+    private(set) var dropped: ImageBeat?
+    private(set) var nudged: ImageBeat?
+    private var listed = false
+    /// The page should go (archived, or another page opened).
     var leave = false
 
-    /// `:shared`'s tiles for the open picker, to join the picked ones as they were written.
-    @ObservationIgnored private var kotlinTiles: [WordTile] = []
-    @ObservationIgnored private var highlightTask: Task<Void, Never>?
-    @ObservationIgnored private var fixTask: Task<Void, Never>?
-    /// How long the sheet takes to go down before Search opens over the shell.
-    @ObservationIgnored var sheetDownDelay: Duration = .milliseconds(350)
-
-    @ObservationIgnored var images: InboxImages = .shared
-    @ObservationIgnored var playback: InboxPlayback = .shared
-    @ObservationIgnored var coordinator: InboxCoordinator = .shared
+    @ObservationIgnored let images: InboxImages
+    @ObservationIgnored let coordinator: InboxCoordinator
+    @ObservationIgnored let player: any ImagePlayer
+    @ObservationIgnored let app: AppModel
+    @ObservationIgnored var useAccount: @MainActor (String) async -> Bool
     @ObservationIgnored var notify: @MainActor (String, PlaylistActions.ToastAction?) -> Void = { text, action in
         PlaylistActions.shared.show(text, action: action)
     }
-
+    /// The account takes songs into its playlists.
+    @ObservationIgnored var canAdd: @MainActor (InboxAccount) -> Bool
+    @ObservationIgnored var needsReconnect: @MainActor () -> Bool
+    @ObservationIgnored var offline: @MainActor () -> Bool = { NetworkPresence.shared.offline }
+    @ObservationIgnored var searchPause: Duration = .milliseconds(250)
     @ObservationIgnored let onArchive: () -> Void
 
-    init(entryId: String, onArchive: @escaping () -> Void = {}) {
+    init(entryId: String, images: InboxImages = .shared, coordinator: InboxCoordinator = .shared, player: (any ImagePlayer)? = nil,
+         app: AppModel = .shared, onArchive: @escaping () -> Void = {}) {
         self.entryId = entryId
+        self.images = images
+        self.coordinator = coordinator
+        self.player = player ?? InboxImagesDemo.player ?? AppImagePlayer(entryId: entryId, model: app)
+        self.app = app
         self.onArchive = onArchive
+        InboxImagesDemo.install(images)
+        useAccount = { await InboxPlayback.use($0, model: app) }
+        canAdd = { account in
+            account.id == coordinator.activeId() ? PlaylistActions.shared.canAddToPlaylist(app.store)
+                : account.provider == MediaRef.companion.PROVIDER_SUBSONIC || account.provider == SpotifyMapping.provider
+        }
+        needsReconnect = { app.activeNeedsReconnect }
     }
 
-    var image: InboxImage? { images.store.image(entryId) }
+    var pictures: InboxPictures { images.store.pictures(entryId) }
     var entry: InboxEntry? { images.store.entry(entryId) }
 
-    private func song(_ key: String) -> ImageSong? { image?.songs.first { $0.key == key } }
+    // MARK: What it shows
 
-    /// The account a song or hit is in, by name ("在 Spotify 里"), when there is more than one account.
-    func accountName(_ profileId: String?) -> String? {
+    /// The account the songs were first looked at in: it stays, whatever else is found since.
+    @ObservationIgnored private var pinned: String?
+
+    private typealias LookUp = InboxLookUps.LookUp
+
+    private func ask(_ key: String, _ profileId: String) -> LookUp { LookUp(entryId: entryId, key: key, profileId: profileId) }
+
+    var state: InboxImageScreenState {
+        let own = pictures
+        guard !own.shown.isEmpty else { return InboxImageScreenState() }
         let accounts = coordinator.accounts()
-        guard accounts.count > 1, let profileId else { return nil }
-        return accounts.first { $0.id == profileId }?.name
-    }
+        let active = coordinator.activeId()
+        let asked = images.lookUps
+        let kept = own.songs.map(\.song)
+        let each = own.shown.map(\.reading)
+        let unreached = Set(zip(own.shown, each).filter { $0.1 == .unreached }.map(\.0.id))
+        let at = place(own, self.at)
+        let source = source(accounts, active, kept)
+        let here = kept.map { song in source.map(song.inAccount) ?? song }
 
-    // MARK: Songs
-
-    /// A tap on a song's words: its lines lit on the picture for a moment.
-    func light(_ key: String) {
-        highlightTask?.cancel()
-        withAnimation(Yoin.effects) { highlight = key }
-        highlightTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.4))
-            guard !Task.isCancelled else { return }
-            withAnimation(Yoin.effects) { self?.highlight = nil }
-        }
-    }
-
-    func play(_ key: String) {
-        guard let song = song(key), let profileId = song.profileId, let provider = song.provider,
-              let id = song.mediaId else { return }
-        Task {
-            if !(await playback.playMatch(profileId, .song, provider, id, song.title ?? song.candidateTitle)) {
-                notify(InboxOriginalCopy.playFailed, nil)
-            }
-        }
-    }
-
-    /// 收进资料库: the song into its account's library; the picture stays in the Inbox (it may hold more). Saving a
-    /// likely one says it's the one.
-    func save(_ key: String) {
-        guard let song = song(key), let profileId = song.profileId, let provider = song.provider,
-              let id = song.mediaId else { return }
-        Task {
-            do {
-                try await coordinator.write(profileId, .song, provider, id)
-                images.updateSong(entryId, key: key) { s in
-                    guard var s else { return nil }
-                    s.saved = true
-                    s.state = .found
-                    return s
+        var state = InboxImageScreenState()
+        state.pictures = own.shown.map(ImagePictureUI.init)
+        state.at = at
+        state.reading = InboxImageScreenState.reading(each, songs: !kept.isEmpty)
+        state.songs = zip(own.songs, here).map { row, song in
+            let unasked = source == nil || !song.byHand && row.copies.contains { unreached.contains($0.picture) }
+                || source.map { asked.unanswered.contains(ask(song.key, $0)) } == true
+            let looked: ImageSongState = if let source, asked.looking.contains(ask(song.key, source)) { .looking } else {
+                switch song.state {
+                case .unlooked: unasked ? .unlooked : .looking
+                case .found: .found
+                case .review: .review
+                case .notFound: .notFound
                 }
-            } catch {
-                notify(InboxImageCopy.saveFailed, nil)
+            }
+            return songUI(row, song, looked, active)
+        }
+        state.sources = accounts.map { account in
+            ImageSourceUI(account: account, songs: kept.count { $0.answers[account.id]?.found == true },
+                          asking: asked.looking.contains { $0.entryId == entryId && $0.profileId == account.id })
+        }
+        state.source = source
+        // What plays is the account in use's: another one of the same service may have a song of its own under that id.
+        let now = player.now
+        if let now, now.entryId == nil, source == active,
+           let song = here.first(where: { $0.found && $0.provider == now.provider && $0.mediaId == now.rawId }) {
+            state.nowKey = song.key
+            state.playing = now.isPlaying
+        }
+        state.fromHere = player.hasList
+        if var words {
+            words.on = Dictionary(uniqueKeysWithValues: own.shown.enumerated().filter { abs($0.offset - at) <= 1 }.map {
+                ($0.element.id, ImagePicks(tiles: tiles($0.element, letters: words.letters).tiles, picked: picks[$0.element.id]))
+            })
+            words.hits = words.hits.map { hit in
+                var hit = hit
+                hit.heard = now.map { $0.isPlaying && isHeard(hit, $0) } ?? false
+                return hit
+            }
+            state.words = words
+        }
+        state.playlists = lists
+        state.listed = listed
+        state.clip = clip
+        state.landed = landed
+        state.dropped = dropped
+        state.nudged = nudged
+        state.added = added.filter { key in kept.contains { $0.key == key } }
+        if !unreached.isEmpty || state.songs.contains(where: { $0.state == .unlooked }) {
+            state.trouble = Self.trouble(noAccount: accounts.isEmpty, needsReconnect: needsReconnect() && (source == nil || source == active),
+                                         offline: offline())
+        }
+        state.canAddAll = accounts.first { $0.id == source }.map(canAdd) ?? false
+        return state
+    }
+
+    private func songUI(_ row: ItemSong, _ song: ImageSong, _ state: ImageSongState, _ active: String?) -> ImageSongUI {
+        ImageSongUI(key: song.key, state: state, words: song.query, title: song.title ?? song.query,
+                    artist: song.mediaId == nil ? nil : song.artist,
+                    palette: song.mediaId == nil ? nil : ImageSongCovers.palette(song, store: app.store, activeId: active),
+                    saved: song.saved,
+                    places: Dictionary(uniqueKeysWithValues: Set(row.copies.filter(\.shown).map(\.picture)).map { ($0, row.places(on: $0)) }))
+    }
+
+    /// Why songs couldn't be looked for: no account here, no network, the one in use needs signing in again, or else.
+    static func trouble(noAccount: Bool, needsReconnect: Bool, offline: Bool) -> ImageLookupTrouble {
+        noAccount ? .noAccount : offline ? .offline : needsReconnect ? .reconnect : .unreachable
+    }
+
+    /// The account chosen; else the one in use, unless it has none of the songs and another has. Not asked yet isn't none.
+    private func source(_ accounts: [InboxAccount], _ active: String?, _ kept: [ImageSong]) -> String? {
+        let ids = accounts.map(\.id)
+        if let id = chosen ?? pinned, ids.contains(id) { return id }
+        func has(_ id: String) -> Int { kept.count { $0.answers[id]?.found == true } }
+        let active = active.flatMap { ids.contains($0) ? $0 : nil }
+        if let active, has(active) == 0, kept.contains(where: { $0.answers[active] == nil && !images.lookUps.unanswered.contains(ask($0.key, active)) }) {
+            return active
+        }
+        let best: String? = if let active, has(active) > 0 { active } else {
+            ids.map { ($0, has($0)) }.filter { $0.1 > 0 }.reduce(nil as (String, Int)?) { top, one in top.map { $0.1 >= one.1 ? $0 : one } ?? one }?.0
+        }
+        if let best { pinned = best }
+        return best ?? active ?? ids.first
+    }
+
+    /// The account the page looks at now.
+    private var sourceId: String? { source(coordinator.accounts(), coordinator.activeId(), pictures.songs.map(\.song)) }
+
+    /// The songs as [profileId]'s account has them, as they are kept now.
+    private func songs(in profileId: String) -> [ImageSong] { pictures.songs.map { $0.song.inAccount(profileId) } }
+
+    /// What the account looked at has to be asked for: chosen just now, or the names just read (of one more picture).
+    struct Wanted: Hashable {
+        var profileId: String
+        var read: [String]
+    }
+
+    var wanted: Wanted? {
+        let own = pictures
+        guard let source = sourceId, !own.shown.isEmpty,
+              InboxImageScreenState.reading(own.shown.map(\.reading), songs: !own.songs.isEmpty) != .working else { return nil }
+        return Wanted(profileId: source, read: own.shown.filter { $0.reading != .working }.map(\.id))
+    }
+
+    func lookFor(_ wanted: Wanted?) {
+        guard let wanted else { return }
+        Task { await images.lookIn(entryId, profileId: wanted.profileId) }
+    }
+
+    /// A read that failed is tried again as the page opens.
+    func opened() { images.opened(entryId) }
+
+    /// A song put on the list was there already: that one stirs.
+    func same(_ same: InboxLookUps.Same?) {
+        guard let same, same.entryId == entryId else { return }
+        nudge(same.key)
+    }
+
+    // MARK: The pictures, side by side
+
+    /// Where the picture in view was last: another comes into its place when it goes.
+    @ObservationIgnored private var lastPlace = 0
+
+    private func place(_ own: InboxPictures, _ id: String?) -> Int {
+        let at = id == nil ? 0 : own.shown.firstIndex { $0.id == id } ?? min(lastPlace, own.shown.count - 1)
+        lastPlace = max(at, 0)
+        return lastPlace
+    }
+
+    /// The picture in view.
+    private var here: InboxImage? {
+        let own = pictures
+        return own.shown.isEmpty ? nil : own.shown[place(own, at)]
+    }
+
+    func turnTo(_ index: Int) {
+        let shown = pictures.shown
+        if shown.indices.contains(index) { at = shown[index].id }
+    }
+
+    /// The picture in view, or the first one that names the song [key] when that one doesn't.
+    private func turnTo(song key: String) {
+        let own = pictures
+        guard let row = own.song(key) else { return }
+        let on = Set(row.copies.filter(\.shown).map(\.picture))
+        if let first = own.shown.first(where: { on.contains($0.id) }), here.map({ on.contains($0.id) }) != true { at = first.id }
+    }
+
+    /// 添加图片: [picked] after the ones that are there; the first new one comes in view.
+    func addPictures(_ picked: [InboxImages.Source]) {
+        guard !picked.isEmpty else { return }
+        let there = Set(pictures.shown.map(\.id))
+        Task {
+            let kept = await images.importTogether(Array(picked.prefix(InboxImages.maxPerShare)), origin: .picked, into: entryId)
+            if let shows = kept.pictures.first(where: { !there.contains($0) }) ?? kept.pictures.first {
+                at = shows
+            } else {
+                notify(InboxImageCopy.dropKeptFailed, nil)
             }
         }
+    }
+
+    /// 移除这张图片: the one in view, its songs with it, with Undo. The only one: the entry is archived.
+    func takeOut() {
+        guard let id = here?.id else { return }
+        guard pictures.shown.count > 1 else { return archive() }
+        guard images.takePictureOut(id) else { return }
+        notify(InboxImageCopy.takenOut, .init(label: InboxCopy.undo) { [weak self, images, notify] in
+            if images.putPictureBack(id) { self?.at = id } else { notify(InboxImageCopy.gone, nil) }
+        })
+    }
+
+    // MARK: Listening
+
+    /// The song's row: play the picture's songs from it, or pause and go on when it is what plays.
+    func play(_ key: String) {
+        turnTo(song: key)
+        let now = state
+        switch now.songs.first(where: { $0.key == key })?.state {
+        case .found: if now.nowKey == key { player.togglePause() } else { startList(key) }
+        case .unlooked: if let source = now.source { Task { await images.lookUp(entryId, key: key, profileId: source) } }
+        default: break
+        }
+    }
+
+    /// 聆听: all the songs found, from the first; or pause and go on.
+    func playAll() {
+        let now = state
+        if now.fromHere, now.nowKey != nil { player.togglePause() } else { startList(nil) }
+    }
+
+    private func startList(_ key: String?) {
+        Task { if !(await list(key)) { notify(InboxOriginalCopy.playFailed, nil) } }
+    }
+
+    /// What the page shows as found, as one list, from [key] on (nil: from the first).
+    @discardableResult
+    private func list(_ key: String?, sec: Double = 0, paused: Bool = false) async -> Bool {
+        guard let profileId = sourceId else { return false }
+        let songs = songs(in: profileId).filter(\.found)
+        guard let from = key == nil ? 0 : songs.firstIndex(where: { $0.key == key }), songs.indices.contains(from) else { return false }
+        return await player.playList(profileId, songs.compactMap(\.answer), start: from, sec: sec, paused: paused)
+    }
+
+    /// The accounts are shown: each is asked for the songs it wasn't yet.
+    func openSources() {
+        for account in coordinator.accounts() { Task { await images.lookIn(entryId, profileId: account.id) } }
+    }
+
+    /// The songs as [profileId]'s account has them.
+    func chooseSource(_ profileId: String) { chosen = profileId }
+
+    // MARK: Keeping
+
+    /// 加入资料库: the song into its account's library; the picture stays in the Inbox (it may hold more).
+    func save(_ key: String) {
+        guard let source = sourceId else { return }
+        Task { if !(await keep(key, source)) { notify(InboxImageCopy.saveFailed, nil) } }
+    }
+
+    @ObservationIgnored private var savingAll = false
+
+    /// The song [key] as the account looked at has it.
+    func answer(_ key: String) -> ImageMatch? { sourceId.flatMap { songs(in: $0).first { $0.key == key && $0.found }?.answer } }
+
+    /// 全部加入资料库: every song found for sure. Those to check wait until they are.
+    func saveAll() {
+        guard !savingAll, let source = sourceId else { return }
+        savingAll = true
+        Task {
+            defer { savingAll = false }
+            var failed = false
+            for song in songs(in: source) where song.found && !song.saved {
+                if !(await keep(song.key, source)) { failed = true }
+            }
+            if failed { notify(InboxImageCopy.saveFailed, nil) }
+        }
+    }
+
+    private func keep(_ key: String, _ profileId: String) async -> Bool {
+        guard let song = songs(in: profileId).first(where: { $0.key == key }), let provider = song.provider, let id = song.mediaId else { return true }
+        do { try await coordinator.write(profileId, .song, provider, id) } catch { return false }
+        // Only if it is still that song: it may have been put right meanwhile.
+        images.updateSong(entryId, key: key) { song in
+            song.changed(profileId) {
+                guard $0.mediaId == id else { return }
+                $0.saved = true
+                $0.state = .found
+                $0.fixed = true
+            }
+        }
+        return true
     }
 
     /// 就是这首.
     func confirm(_ key: String) {
-        images.updateSong(entryId, key: key) { s in
-            guard var s else { return nil }
-            s.state = .found
-            s.fixed = true
-            return s
+        guard let source = sourceId else { return }
+        images.updateSong(entryId, key: key) { song in
+            song.changed(source) {
+                $0.state = .found
+                $0.fixed = true
+            }
         }
     }
 
-    /// ✕: the sticker torn off (kept, so it isn't looked for again), with Undo.
-    func tearOff(_ key: String) {
-        set(key, dismissed: true)
-        notify(InboxImageCopy.torn, .init(label: InboxCopy.undo) { [weak self] in self?.set(key, dismissed: false) })
+    /// 从图片中移除, with Undo.
+    func remove(_ key: String) {
+        guard let torn = images.remove(entryId, key: key) else { return }
+        notify(InboxImageCopy.removed, .init(label: InboxCopy.undo) { [images, entryId] in images.putBack(entryId, torn) })
     }
 
-    private func set(_ key: String, dismissed: Bool) {
-        images.updateSong(entryId, key: key) { s in
-            guard var s else { return nil }
-            s.dismissed = dismissed
-            return s
+    // MARK: 分词: words chosen on the picture, each time one more song
+
+    /// Words for more songs; or [target]'s own, taken already (its song's, when the picture doesn't spell it out), with
+    /// what they turn up. The list pauses then: the ears are wanted.
+    func openWords(_ target: String? = nil) {
+        let now = state
+        let song = target.flatMap { key in now.songs.first { $0.key == key } }
+        if target != nil, song == nil { return }
+        if let target { turnTo(song: target) }
+        let own = song.map(ownWords) ?? Picks()
+        let query = song?.words ?? ""
+        endLists()
+        heard = nil
+        listPlace = nil
+        paused = song != nil && now.playing && now.fromHere
+        if paused { player.togglePause() }
+        hits = [:]
+        added = []
+        picks = own
+        words = ImageWordsUI(target: song?.key, given: !own.isEmpty, query: query)
+        if song != nil { look(query, after: .zero) }
+    }
+
+    /// The words of [song] on the picture in view; one put together from several pictures has them on each.
+    private func ownWords(_ song: ImageSongUI) -> Picks {
+        let own = pictures
+        guard let row = own.song(song.key) else { return Picks() }
+        let parts = row.copies.filter { $0.shown && $0.song.added && !$0.song.spans.isEmpty }.map(\.picture)
+        let on = parts.count > 1 ? own.shown.filter { parts.contains($0.id) } : here.map { [$0] } ?? []
+        var picks = Picks()
+        for image in on {
+            picks[image.id] = ImageWords.tiles(image.lines, tiles(image, letters: false).tiles,
+                                               in: ImageWords.ownSpans(image.lines, song.places[image.id] ?? []))
         }
+        return picks
     }
 
-    // MARK: Search (Yoin's one)
+    private struct Tiled {
+        var text: String
+        var letters: Bool
+        var kotlin: [WordTile]
+        var tiles: [ImageTile]
+    }
 
-    /// The words to hand to Search: trimmed, nil when there are none.
-    static func searchWords(_ query: String) -> String? {
-        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A picture's words, cut out once.
+    @ObservationIgnored private var tiled: [String: Tiled] = [:]
+
+    private func tiles(_ image: InboxImage, letters: Bool) -> Tiled {
+        let text = image.text ?? ""
+        if let done = tiled[image.id], done.text == text, done.letters == letters { return done }
+        let kotlin = YoinInboxPictures.shared.words(text: text, characters: letters).filter { image.lines.indices.contains(Int($0.line)) }
+        let made = Tiled(text: text, letters: letters, kotlin: kotlin, tiles: kotlin.map(ImageTile.init))
+        tiled[image.id] = made
+        return made
+    }
+
+    /// 逐字选: a tile for each character, or the words again.
+    func byLetter(_ on: Bool) {
+        guard var words, words.letters != on else { return }
+        var now = Picks()
+        for (id, picked) in picks.on {
+            guard let image = images.store.picture(id) else { continue }
+            let before = tiles(image, letters: words.letters).tiles.filter { picked.contains($0.index) }
+            now[id] = Set(tiles(image, letters: on).tiles.filter { t in before.contains { $0.start < t.end && $0.end > t.start } }.map(\.index))
+        }
+        words.letters = on
+        self.words = words
+        picks = now
+    }
+
+    /// The words [indices] of the picture in view taken, or let go.
+    func pickWords(_ indices: Set<Int>, on: Bool) {
+        guard var words, let image = here else { return }
+        let tiles = tiles(image, letters: words.letters).tiles
+        let before = picks[image.id]
+        let lines = Set(tiles.filter { indices.contains($0.index) }.map(\.line))
+        let elsewhere = words.given && !tiles.contains { before.contains($0.index) && lines.contains($0.line) }
+        let picked = on ? (elsewhere ? [] : before).union(indices) : before.subtracting(indices)
+        guard picked != before else { return }
+        words.given = false
+        // One picture's words after the other's, in the order they were begun on.
+        var now = on && elsewhere ? Picks() : picks
+        now[image.id] = picked
+        words.query = now.on.flatMap { parts($0.id, words.letters, $0.picked) }.map(\.said).joined(separator: " ")
+        meant(words, now)
+    }
+
+    /// Typed, pasted or cleared: the words on the picture are no longer what is meant.
+    func setQuery(_ query: String) {
+        guard var words, words.query != query else { return }
+        words.given = false
+        words.query = query
+        meant(words, Picks())
+    }
+
+    private func meant(_ words: ImageWordsUI, _ picks: Picks) {
+        self.words = words
+        self.picks = picks
+        if words.target != nil { look(words.query, after: searchPause) }
+    }
+
+    /// What was chosen in one line of the picture: a name may go on in the next line, or the next line be the artist.
+    private struct ChosenLine {
+        var said: String
+        var spans: [ImageSpan]
+    }
+
+    /// The lines chosen of the picture [id], with one name where running text only breaks it ("…「また明日の駅" / "で」…" is
+    /// one word).
+    private func parts(_ id: String, _ letters: Bool, _ picked: Set<Int>) -> [ChosenLine] {
+        guard let image = images.store.picture(id) else { return [] }
+        let cut = tiles(image, letters: letters)
+        let starts = ImageWords.starts(image.lines)
+        let lines = Dictionary(grouping: cut.tiles.filter { picked.contains($0.index) }, by: \.line).sorted { $0.key < $1.key }
+        let ocr = InboxImageText.kotlin(image.lines)
+        func ints(_ tiles: [ImageTile]) -> [KotlinInt] { tiles.map { KotlinInt(int: Int32($0.index)) } }
+        var parts: [ChosenLine] = []
+        for (i, (line, own)) in lines.enumerated() {
+            let said = YoinInboxPictures.shared.join(text: cut.text, tiles: cut.kotlin, picked: ints(own))
+            let part = ChosenLine(said: said, spans: Self.runs(line, own, starts[line]))
+            if i > 0, WordTiles.shared.goesOn(lines: ocr, text: cut.text, tiles: cut.kotlin, above: Set(ints(lines[i - 1].value)), below: Set(ints(own))) {
+                parts[parts.count - 1].said += part.said
+                parts[parts.count - 1].spans += part.spans
+            } else {
+                parts.append(part)
+            }
+        }
+        return parts
+    }
+
+    /// Words side by side are one place on the picture.
+    private static func runs(_ line: Int, _ own: [ImageTile], _ at: Int) -> [ImageSpan] {
+        var runs: [ImageSpan] = []
+        var last = -2
+        for tile in own.sorted(by: { $0.start < $1.start }) {
+            if tile.index == last + 1 {
+                runs[runs.count - 1].end = tile.end - at
+            } else {
+                runs.append(ImageSpan(line: line, start: tile.start - at, end: tile.end - at))
+            }
+            last = tile.index
+        }
+        return runs
+    }
+
+    /// ↓: the words chosen are a song of the list; the next ones can be chosen.
+    func drop() {
+        guard var words, words.target == nil, let query = Self.said(words.query) else { return }
+        let parts = picks.on.map { ($0.id, self.parts($0.id, words.letters, $0.picked)) }
+        words.query = ""
+        self.words = words
+        picks = Picks()
+        // It is named on every picture its words are from; typed, it goes with the one in view.
+        let on = parts.isEmpty ? nil : Dictionary(uniqueKeysWithValues: parts.map { ($0.0, $0.1.flatMap(\.spans)) })
+        put(.added(query, wordsPerLine: parts.flatMap(\.1).map { $0.said.split(separator: " ").count }), on: on)
+    }
+
+    private static func said(_ text: String) -> String? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return words.isEmpty ? nil : words
     }
 
-    /// The dock sent: its words in Yoin's Search.
-    @discardableResult
-    func submitDock(model: AppModel) -> Task<Void, Never>? { searchElsewhere(dockQuery, model: model) }
+    @ObservationIgnored private var beats = 0
 
-    /// 选词's Yoin 搜索 (or the picker field's search key): the words picked in Yoin's Search.
-    @discardableResult
-    func searchPicked(model: AppModel) -> Task<Void, Never>? { searchElsewhere(words?.query ?? "", model: model) }
+    private func beat(_ key: String, _ words: String = "") -> ImageBeat {
+        beats += 1
+        return ImageBeat(key: key, n: beats, words: words)
+    }
 
-    /// The words in Yoin's own Search, searched at once (the field holds them, as Open in Yoin's text does); the page
-    /// goes. Blank words do nothing. The dock, 选词's Yoin 搜索, a name not found and 改's nothing-found all come here.
-    @discardableResult
-    func searchElsewhere(_ query: String, model: AppModel) -> Task<Void, Never>? {
-        guard let words = Self.searchWords(query) else { return nil }
-        leave = true
-        let delay = sheetDownDelay
-        return Task {
-            // The sheet is down first: Search opens over the shell, not under a sheet.
-            try? await Task.sleep(for: delay)
-            model.searchStartQuery = words
-            model.searchStartMetadata = nil
-            model.searchUnresolvedURL = nil
-            if model.searchActive {
-                NotificationCenter.default.post(name: .yoinSearchStartQuery, object: nil)
-            } else {
-                model.openSearch(from: .bar)
-            }
+    private func nudge(_ key: String) { nudged = beat(key) }
+
+    /// On top of the list, and looked for at once; what is there already stirs instead.
+    private func put(_ song: ImageSong, on: [String: [ImageSpan]]? = nil) {
+        dropped = beat(song.key, song.query)
+        landed = nil
+        let there = images.add(entryId, song, on: on ?? here.map { [$0.id: []] } ?? [:])
+        if there.isNew {
+            added.insert(there.key)
+            if let source = sourceId { Task { await images.lookUp(entryId, key: there.key, profileId: source, justAdded: true) } }
+        } else {
+            nudge(there.key)
         }
     }
 
-    // MARK: 改
-
-    func openFix(_ key: String) {
-        guard let song = song(key) else { return }
-        fix = ImageFixUI(key: key, search: ImageSearchUI(query: song.query))
-        runFix()
+    /// 完成: the words still chosen are the last song.
+    func done() {
+        drop()
+        showSongs()
     }
 
-    func runFix() {
-        fixTask?.cancel()
-        guard let current = fix else { return }
-        let query = current.search.query
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            fix?.search.running = false
+    /// The most that is taken from the clipboard: a name, not a page.
+    static let clipMost = 60
+
+    /// Back from Google Lens with something copied there: it is offered to the list. What it is, is only known once the
+    /// system's own Paste is pressed ([pasted]); reading it before that makes iOS ask.
+    func offerPaste() { clip = "" }
+
+    /// What was copied in Google Lens is a song of the list, or the words that are being chosen.
+    func pasted(_ text: String) {
+        clip = nil
+        let said = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !said.isEmpty else { return }
+        let name = String(said.prefix(Self.clipMost))
+        if words != nil { setQuery(name) } else { put(.added(name)) }
+    }
+
+    // MARK: 换一首: one song put right
+
+    @ObservationIgnored private var hits: [String: ImageMatch] = [:]
+    @ObservationIgnored private var looking: Task<Void, Never>?
+
+    /// What [query] is, as soon as it stands still for a moment.
+    private func look(_ query: String, after pause: Duration) {
+        looking?.cancel()
+        let asked = Self.said(query)
+        words?.running = asked != nil
+        words?.unreached = false
+        guard let asked else {
+            let own = currentHit()
+            words?.hits = own.map { [$0] } ?? []
             return
         }
-        fix?.search.running = true
-        fixTask = Task {
-            var result = await run(query)
-            guard !Task.isCancelled, fix?.key == current.key else { return }
-            // The words may have been edited meanwhile: they stay as typed, with what the search found under them.
-            result.query = fix?.search.query ?? query
-            fix?.search = result
+        looking = Task {
+            if pause > .zero { try? await Task.sleep(for: pause) }
+            guard !Task.isCancelled else { return }
+            let found = await search(asked)
+            guard !Task.isCancelled, words?.query == query else { return }
+            words?.running = false
+            words?.unreached = found == nil
+            let own = currentHit()
+            words?.hits = (own.map { [$0] } ?? []) + (found ?? [])
         }
     }
 
-    /// The right song picked by hand: it becomes the found one.
-    func pickFix(_ hit: ImageHitUI) {
-        fixTask?.cancel()
-        guard let key = fix?.key else { return }
-        fix = nil
-        images.updateSong(entryId, key: key) { song in
-            song.map { Self.into($0, hit.hit) }
+    /// What the song is now, or may be: it leads what else it could be.
+    private func currentHit() -> ImageHitUI? {
+        guard let source = sourceId, let key = words?.target, let song = pictures.song(key)?.song.inAccount(source).answer else { return nil }
+        return hit(song, source, current: true)
+    }
+
+    /// Nil: the account couldn't be asked.
+    private func search(_ query: String) async -> [ImageHitUI]? {
+        guard let source = sourceId, let found = await images.choices(source, query) else { return nil }
+        var seen = Set([currentHit()?.key].compactMap { $0 })
+        return found.map { hit(ImageMatch($0, state: .found), source, current: false) }.filter { seen.insert($0.key).inserted }
+    }
+
+    private func hit(_ song: ImageMatch, _ profileId: String, current: Bool) -> ImageHitUI {
+        let key = "\(song.provider ?? ""):\(song.mediaId ?? "")"
+        hits[key] = song
+        return ImageHitUI(key: key, title: song.title ?? "",
+                          line: [song.artist, song.album].compactMap { $0 }.filter { !$0.isEmpty }.uniqued().joined(separator: " · "),
+                          palette: ImageSongCovers.palette(key: key, artworkUrl: song.artworkUrl, coverKey: song.coverKey, provider: song.provider,
+                                                           profileId: profileId, store: app.store, activeId: coordinator.activeId()),
+                          length: song.durationSec.flatMap { $0 > 0 ? SongFacts.duration($0) : nil }, current: current)
+    }
+
+    /// The list paused for [openWords].
+    @ObservationIgnored private var paused = false
+    /// The song last listened to on its cover.
+    private var heard: String?
+    /// Where the list was when another song was listened to first; nil: there was none.
+    @ObservationIgnored private var listPlace: (key: String, sec: Double)?
+
+    private func isHeard(_ hit: ImageHitUI, _ now: InboxNowPlaying) -> Bool {
+        heard == hit.key && now.entryId == nil && hits[hit.key].map { $0.provider == now.provider && $0.mediaId == now.rawId } == true
+    }
+
+    /// Is this the song? Heard first, or paused.
+    func hear(_ hit: ImageHitUI) {
+        guard let song = hits[hit.key], let source = sourceId else { return }
+        if heard == hit.key { return player.togglePause() }
+        let now = state
+        if heard == nil, now.fromHere { listPlace = now.nowKey.map { ($0, player.positionSec) } }
+        heard = hit.key
+        Task { if !(await player.hear(source, song)) { notify(InboxOriginalCopy.playFailed, nil) } }
+    }
+
+    /// This is the song.
+    func pickHit(_ hit: ImageHitUI) {
+        guard let song = hits[hit.key], let key = words?.target, let source = sourceId, let provider = song.provider, let id = song.mediaId else { return }
+        looking?.cancel()
+        let old = songs(in: source).first { $0.key == key && $0.found }?.mediaId
+        images.updateSong(entryId, key: key) {
+            $0.corrected(ImageSearchHit(profileId: source, provider: provider, mediaId: id, title: song.title, artist: song.artist, album: song.album,
+                                        artworkUrl: song.artworkUrl, coverKey: song.coverKey, durationSec: song.durationSec))
         }
-    }
-
-    static func into(_ song: ImageSong, _ hit: ImageSearchHit) -> ImageSong {
-        var s = song
-        s.profileId = hit.profileId
-        s.provider = hit.provider
-        s.mediaId = hit.mediaId
-        s.title = hit.title
-        s.artist = hit.artist
-        s.album = hit.album
-        s.artworkUrl = hit.artworkUrl
-        s.coverKey = hit.coverKey
-        s.durationSec = hit.durationSec
-        s.state = .found
-        s.fixed = true
-        return s
-    }
-
-    // MARK: 改's search
-
-    /// Version words as catalogues spell them, mapped strictly to the three badges we show (Android `tagsOf`).
-    static func tagsOf(_ raw: [String]) -> [String] {
-        let lower = raw.map { $0.lowercased() }
-        var out: [String] = []
-        if lower.contains(where: { $0.contains("live") || $0.contains("现场") || $0.contains("ライブ") }) {
-            out.append("live")
-        }
-        if lower.contains(where: { $0.contains("cover") || $0.contains("翻唱") || $0.contains("カバー") }) {
-            out.append("cover")
-        }
-        if lower.contains(where: { $0.contains("remix") || $0.contains("mix") }) {
-            out.append("remix")
-        }
-        return out
-    }
-
-    private func run(_ query: String, limit: Int = 8) async -> ImageSearchUI {
-        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty else { return ImageSearchUI(query: query) }
-        if coordinator.accounts().isEmpty { return ImageSearchUI(query: query, searched: true, noAccount: true) }
-        guard let found = try? await images.choices(words) else {
-            return ImageSearchUI(query: query, searched: true, failed: true)
-        }
-        let shown = found.prefix(limit).map { hit in
-            ImageHitUI(hit: hit, accountName: accountName(hit.profileId),
-                       tags: Self.tagsOf(YoinInboxPictures.shared.versionTags(title: hit.title)))
-        }
-        return ImageSearchUI(query: query, searched: true, hits: Array(shown))
-    }
-
-    /// A 改 hit's cover: plays it.
-    func playHit(_ hit: ImageHitUI) {
-        Task {
-            if !(await playback.playMatch(hit.hit.profileId, .song, hit.hit.provider, hit.hit.mediaId, hit.hit.title ?? "")) {
-                notify(InboxOriginalCopy.playFailed, nil)
-            }
-        }
-    }
-
-    // MARK: 选词
-
-    func openWords() {
-        withAnimation(Yoin.spatial) { words = ImageWordsUI() }
-        retile(characters: false)
-    }
-
-    func closeWords() {
-        withAnimation(Yoin.spatial) { words = nil }
-        kotlinTiles = []
-    }
-
-    func setCharacters(_ on: Bool) { retile(characters: on) }
-
-    private func retile(characters: Bool) {
-        let text = image?.text ?? ""
-        kotlinTiles = YoinInboxPictures.shared.words(text: text, characters: characters)
-        let tiles = kotlinTiles.map { ImageTileUI(index: Int($0.index), text: $0.text) }
-        words = ImageWordsUI(characters: characters, tiles: tiles, picked: [], query: "")
-    }
-
-    func toggle(_ index: Int) {
-        guard var w = words else { return }
-        if w.picked.contains(index) { w.picked.remove(index) } else { w.picked.insert(index) }
-        w.query = join(w.picked)
-        words = w
-    }
-
-    /// A slide from [from] to [to]: the run crossed picked (or let go, when the slide began on a picked tile),
-    /// over what was picked when it began ([base]).
-    func pickRange(from: Int, to: Int, adding: Bool, base: Set<Int>) {
-        guard var w = words else { return }
-        let run = Set(YoinInboxPictures.shared.range(from: Int32(from), to: Int32(to)).map { Int($0.intValue) })
-        w.picked = adding ? base.union(run) : base.subtracting(run)
-        w.query = join(w.picked)
-        words = w
-    }
-
-    /// 全选, or 清空 when all are picked.
-    func pickAll() {
-        guard var w = words else { return }
-        w.picked = w.picked.count == w.tiles.count ? [] : Set(w.tiles.map(\.index))
-        w.query = join(w.picked)
-        words = w
-    }
-
-    func setWordsQuery(_ query: String) { words?.query = query }
-
-    private func join(_ picked: Set<Int>) -> String {
-        YoinInboxPictures.shared.join(text: image?.text ?? "", tiles: kotlinTiles,
-                                      picked: picked.sorted().map { KotlinInt(int: Int32($0)) })
-    }
-
-    // MARK: The menu
-
-    func reread() { images.reread(entryId) }
-    func clearReading() {
-        highlightTask?.cancel()
-        fixTask?.cancel()
+        if heard == nil, let old, old != id, source == coordinator.activeId() { player.replace(old, with: song) }
         words = nil
-        kotlinTiles = []
-        fix = nil
-        highlight = nil
-        images.clear(entryId)
+        picks = Picks()
+        landed = key
+        backToList(key, taken: hit.key)
     }
-    func lookAgain() { images.recheck(entryId) }
+
+    /// The list is what is heard again. [taken] was chosen for [key]: the list has it now, and goes on with it if it is what
+    /// was being listened to. Else it goes on where it was.
+    private func backToList(_ key: String? = nil, taken: String? = nil) {
+        let was = listPlace, hearing = heard, resume = paused
+        let on = hearing.flatMap { hits[$0] }.map { song in
+            player.now.map { $0.isPlaying && $0.entryId == nil && $0.provider == song.provider && $0.rawId == song.mediaId } ?? false
+        } ?? false
+        listPlace = nil
+        heard = nil
+        paused = false
+        guard hearing != nil else {
+            if resume { player.togglePause() }
+            return
+        }
+        if taken != nil, hearing == taken, on {
+            let sec = player.positionSec
+            Task { await list(key, sec: sec) }
+        } else if let was {
+            Task { await list(was.key, sec: was.key == key ? 0 : was.sec, paused: !resume) }
+        } else if on {
+            player.togglePause()
+        }
+    }
+
+    // MARK: 全部添加到播放列表
+
+    /// The playlists open in the songs' place: what the sheet everywhere else works with, without the sheet.
+    private struct Listing {
+        var session: PlaylistPickerSession?
+        var failed = false
+        var missing = 0
+        /// The one just written to: it says so for a beat. [new]: made for them.
+        var written: String?
+        var new: String?
+    }
+
+    static let newList = "new"
+
+    private var listing: Listing?
+    @ObservationIgnored private var listingTask: Task<Void, Never>?
+
+    private var lists: ImageListsUI? {
+        guard let listing else { return nil }
+        var ui = ImageListsUI(loading: !listing.failed, failed: listing.failed, missing: listing.missing)
+        if let session = listing.session {
+            switch session.list {
+            case .loading: break
+            case .failed: (ui.loading, ui.failed) = (false, true)
+            default: ui.loading = false
+            }
+            ui.lists = session.order.compactMap { id in
+                session.rows[id].map { ImageListUI(key: id, name: $0.name, palette: $0.palette, on: listing.written == id || session.isOn(id)) }
+            }
+            ui.canCreate = session.canCreate
+        } else {
+            ui.canCreate = false
+        }
+        if let new = listing.new { ui.lists.insert(ImageListUI(key: Self.newList, name: new, on: true), at: 0) }
+        return ui
+    }
+
+    /// Every song found on the pictures (or [key] alone) into a playlist of the account looked at, which is put in use as
+    /// playing from it does. How many it hasn't is said over the playlists.
+    func openPlaylists(_ key: String? = nil) {
+        guard let source = sourceId, state.canAddAll else { return }
+        listingTask?.cancel()
+        listing = Listing()
+        words = nil
+        picks = Picks()
+        listingTask = Task {
+            if coordinator.activeId() != source, !(await useAccount(source)) {
+                listing?.failed = true
+                return
+            }
+            guard !Task.isCancelled else { return }
+            var songs: [ImageMatch] = []
+            if let key {
+                songs = self.songs(in: source).first { $0.key == key }?.answer.map { [$0] } ?? []
+            } else {
+                let found = await images.foundIn(entryId, profileId: source)
+                guard !Task.isCancelled else { return }
+                songs = found.matches
+                listing?.missing = found.missing
+            }
+            let entries = songs.compactMap { $0.entry(app.store) }
+            guard !entries.isEmpty else {
+                notify(InboxImageCopy.addAllNone, nil)
+                showSongs()
+                return
+            }
+            let session = PlaylistPickerSession(entries: entries, canCreate: PlaylistActions.shared.canCreate(app.store) || !app.store.isReal)
+            listing?.session = session
+            await session.load(app)
+        }
+    }
+
+    private func endLists() {
+        listingTask?.cancel()
+        listing = nil
+    }
+
+    func addToPlaylist(_ key: String) {
+        guard let session = listing?.session, listing?.written == nil, key != Self.newList else { return }
+        // It holds the one song already: there is nothing to write.
+        if !session.isOn(key) { session.toggle(key) }
+        write(session, key)
+    }
+
+    func newPlaylist(_ name: String) {
+        guard let session = listing?.session, listing?.written == nil, session.canCreate, let called = Self.said(name) else { return }
+        session.stageCreate(called)
+        listing?.new = called
+        write(session, Self.newList)
+    }
+
+    /// Written at once (its notice has Undo); the row says so for a beat, and the songs are back.
+    private func write(_ session: PlaylistPickerSession, _ key: String) {
+        listingTask?.cancel()
+        PlaylistActions.shared.commitPicker(session)
+        listing?.written = key
+        listed = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(620))
+            if listing?.written != nil { showSongs() }
+            try? await Task.sleep(for: .seconds(2))
+            listed = false
+        }
+    }
+
+    /// Back to the songs.
+    func showSongs() {
+        looking?.cancel()
+        endLists()
+        words = nil
+        picks = Picks()
+        landed = nil
+        backToList()
+    }
+
+    // MARK: The picture
+
+    /// 清除结果: the words read and the songs found go (the picture stays); read again only when asked.
+    func clearReading() {
+        showSongs()
+        if let id = here?.id { images.clear(id) }
+    }
+
+    func reread() {
+        showSongs()
+        if let id = here?.id { images.reread(id) }
+    }
+
+    /// The pictures that weren't read (any more) are.
+    func readUnread() { pictures.shown.filter { $0.reading == .notRead }.forEach { images.reread($0.id) } }
+
+    func lookAgain() {
+        if pictures.shown.contains(where: { $0.reading == .unreached }) { images.recheck(entryId) }
+        if let source = sourceId { Task { await images.lookIn(entryId, profileId: source) } }
+    }
+
+    /// One more try at the account in use, as Home's Reconnect does; its own page opens when that didn't fix it.
+    func reconnect() {
+        Task {
+            _ = await app.profiles.retryActive()
+            if !needsReconnect() { lookAgain() } else if let id = coordinator.activeId() { openSettings(.account(id)) }
+        }
+    }
+
+    func addAccount() { openSettings(nil) }
+
+    private func openSettings(_ destination: SettingsDestination?) {
+        leave = true
+        app.openSettings(destination)
+    }
+
+    /// The words read on the picture in view.
+    var textHere: String? { here?.text.flatMap(Self.said) }
 
     func copy(_ text: String) {
         UIPasteboard.general.string = text
@@ -366,8 +851,6 @@ final class InboxImagePageModel {
         leave = true
         onArchive()
     }
-
-    // MARK: Out of the app
 
     /// Google 搜索: a web search for the words picked, in the browser.
     static func googleURL(_ words: String) -> URL? {

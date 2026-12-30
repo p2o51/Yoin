@@ -227,6 +227,9 @@ struct InboxNowPlaying: Hashable, Sendable {
     var rawId: String?
     var isPlaying: Bool
 
+    /// A song of a library.
+    init(provider: String?, rawId: String?, isPlaying: Bool) { (self.provider, self.rawId, self.isPlaying) = (provider, rawId, isPlaying) }
+
     init?(_ track: PlayableTrack?, isPlaying: Bool) {
         guard let track else { return nil }
         entryId = InboxTemporaryTracks.entryId(of: track)

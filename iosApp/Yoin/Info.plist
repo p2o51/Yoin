@@ -100,7 +100,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Yoin listens to identify the song playing nearby for your Inbox. ShazamKit matches a signature of the sound; the audio isn't saved.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Yoin saves your lyric, About, and note images to your photo library.</string>
+	<string>Yoin saves your lyric, About, and note images, and pictures from your Inbox, to your photo library.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSUserActivityTypes</key>

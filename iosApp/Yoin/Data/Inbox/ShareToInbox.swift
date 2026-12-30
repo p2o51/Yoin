@@ -78,20 +78,30 @@ final class ShareToInbox {
         if !files.isEmpty {
             let importer = audioFiles()
             Task {
-                for file in files {
-                    // A screenshot or photo (YOI-97): kept as a picture and read on the device.
-                    if file.url.lastPathComponent.hasPrefix(OpenInInbox.imagePrefix) {
-                        if case .kept = await InboxImages.shared.importFile(file.url, name: file.name, origin: .shared,
-                                                                            move: true) { continue }
-                        onRefused(.fileUnreadable)
-                        continue
-                    }
+                // Screenshots and photos (YOI-97): those of one share are one entry, read on the device.
+                for pictures in Self.shares(of: files.filter(\.isImage)) {
+                    let kept = await InboxImages.shared.importTogether(
+                        pictures.map { .file($0.url, name: $0.name, move: true) }, origin: .shared)
+                    if kept.entryId == nil { onRefused(.fileUnreadable) }
+                }
+                for file in files where !file.isImage {
                     let imported = await importer.importFile(file.url, name: file.name, move: true)
                     if let why = ShareRefusal(imported) { onRefused(why) }
                 }
             }
         }
         return outcomes + files.map { _ in .saved(entryId: "", again: false) }
+    }
+
+    /// [files] by the share they came with, in the order they came.
+    static func shares(of files: [OpenInInbox.IncomingFile]) -> [[OpenInInbox.IncomingFile]] {
+        files.reduce(into: []) { shares, file in
+            if let share = file.share, let at = shares.lastIndex(where: { $0[0].share == share }) {
+                shares[at].append(file)
+            } else {
+                shares.append([file])
+            }
+        }
     }
 
     /// Saves [text]'s first music link to the Inbox (kept before it is read), then reads it in the background.
