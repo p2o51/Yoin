@@ -39,7 +39,8 @@ struct InboxImagePage: View {
         GeometryReader { geo in
             let inset = geo.safeAreaInsets
             let space = ImageSpace(width: geo.size.width + inset.leading + inset.trailing, height: geo.size.height + inset.top + inset.bottom,
-                                   top: inset.top, bottom: inset.bottom, left: inset.leading, right: inset.trailing, low: tall == .compact)
+                                   top: inset.top, bottom: inset.bottom, left: inset.leading, right: inset.trailing,
+                                   controls: geo.containerCornerInsets.topLeading.width, low: tall == .compact)
             InboxImageScreen(state: state, space: space, looks: looks, page: page, does: does, onMenu: { menu = SongMenu(id: $0) }, onBack: back)
                 .ignoresSafeArea()
         }
@@ -282,9 +283,11 @@ struct InboxImageScreen: View {
         let y = space.top + (space.wide ? 8 : 6)
         let first = space.left + space.edge, last = space.width - space.right - space.edge - 48
         let rtl = direction == .rightToLeft
+        // Beside the controls of an iPad's window, not under them.
+        let aside = max(0, space.controls + 8 - space.edge) * (space.controls > 0 ? rtl ? -1 : 1 : 0)
         RoundKey(icon: "back", label: InboxCopy.fullBack, scheme: looks.scheme, action: onBack)
             .environment(\.layoutDirection, direction)
-            .offset(x: rtl ? last : first, y: y)
+            .offset(x: (rtl ? last : first) + aside, y: y)
             .accessibilityIdentifier("inboxImageBack")
         ZStack {
             if !state.gone, state.mode == .songs {

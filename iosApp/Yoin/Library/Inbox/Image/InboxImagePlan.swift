@@ -41,6 +41,8 @@ struct ImageSpace: Equatable {
     var bottom: CGFloat = 0
     var left: CGFloat = 0
     var right: CGFloat = 0
+    /// Taken at the top's start by the system: an iPad window's own controls.
+    var controls: CGFloat = 0
     /// A phone on its side.
     var low = false
 
