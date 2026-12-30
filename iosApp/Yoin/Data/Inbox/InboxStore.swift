@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// The Inbox's rows and matches as one value, with Android InboxRepository's rules (every change below is one
 /// write of the whole book, so it is as atomic as Android's Room transaction):
@@ -427,7 +428,9 @@ struct InboxEntitlement {
 }
 
 /// The Inbox's store on this device (Android InboxRepository over Room): [book] in a JSON file under Application
-/// Support, written after every change. Never synced: CloudSync and the backup export don't know it.
+/// Support, written off the main thread a moment after a change ([InboxBookWriter]) and at once when Yoin leaves the
+/// screen. Never synced: CloudSync and the backup export don't know it. No other process reads the file (the share
+/// extension leaves its shares in the App Group, the Inbox widget only opens Yoin), so what is in memory is the truth.
 @MainActor
 @Observable
 final class InboxStore {
@@ -443,14 +446,32 @@ final class InboxStore {
     @ObservationIgnored var clock: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     @ObservationIgnored var newId: () -> String = { UUID().uuidString.lowercased() }
 
-    /// [fileURL] nil: memory only (tests, the demo).
-    init(fileURL: URL? = InboxStore.defaultURL, entitlement: InboxEntitlement = InboxEntitlement()) {
+    @ObservationIgnored private let writer: InboxBookWriter?
+    @ObservationIgnored private var observers: InboxObservers?
+    /// Whether Yoin is in the background, where it may be stopped as soon as nothing holds it; what holds it then.
+    @ObservationIgnored var isAway: @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }
+    @ObservationIgnored var stayAwake: @MainActor () -> InboxAwake = { InboxAwake() }
+    @ObservationIgnored private var awake: InboxAwake?
+    @ObservationIgnored private var changedAway = false
+
+    /// [fileURL] nil: memory only (tests, the demo). The file is read here, on the main thread: read later, the Inbox
+    /// would show empty first, and an add made meanwhile would have to be merged into what was read.
+    init(fileURL: URL? = InboxStore.defaultURL, entitlement: InboxEntitlement = InboxEntitlement(),
+         write: @escaping InboxBookWriter.Write = InboxBookWriter.toDisk, center: NotificationCenter = .default) {
         self.fileURL = fileURL
         self.entitlement = entitlement
+        writer = fileURL.map { InboxBookWriter(url: $0, write: write) }
         if let fileURL, let data = try? Data(contentsOf: fileURL),
            let read = try? JSONDecoder().decode(InboxBook.self, from: data) {
             book = read
         }
+        guard let writer else { return }
+        // On its way out: written now, so that nothing is left to wait for in the background, but surely there by then.
+        observers = InboxObservers(center, [
+            (UIApplication.willResignActiveNotification, { @Sendable in Task { await writer.written() } }),
+            (UIApplication.didEnterBackgroundNotification, { @Sendable in writer.flush() }),
+            (UIApplication.willTerminateNotification, { @Sendable in writer.flush() }),
+        ])
     }
 
     nonisolated static var defaultURL: URL? {
@@ -615,12 +636,36 @@ final class InboxStore {
     }
 
     private func persist() {
-        guard let fileURL else { return }
-        do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(book).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            // A write that failed keeps the list in memory; the next change writes again.
+        guard let writer else { return }
+        writer.save(book)
+        guard isAway() else { return }
+        changedAway = true
+        guard awake == nil else { return }
+        awake = stayAwake()
+        Task {
+            while changedAway {
+                changedAway = false
+                try? await Task.sleep(for: .milliseconds(InboxBookWriter.windowMs))
+                await writer.written()
+            }
+            awake?.end()
+            awake = nil
         }
     }
+
+    /// Writes what waits now, off the main thread; returns once every change made before the call is on disk.
+    func written() async { await writer?.written() }
+}
+
+/// Notification observers, gone with their owner.
+private final class InboxObservers: @unchecked Sendable {
+    private let center: NotificationCenter
+    private let tokens: [NSObjectProtocol]
+
+    init(_ center: NotificationCenter, _ all: [(Notification.Name, @Sendable () -> Void)]) {
+        self.center = center
+        tokens = all.map { name, body in center.addObserver(forName: name, object: nil, queue: nil) { _ in body() } }
+    }
+
+    deinit { tokens.forEach(center.removeObserver) }
 }

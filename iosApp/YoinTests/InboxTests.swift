@@ -265,12 +265,13 @@ final class InboxTests: XCTestCase {
         XCTAssertNil(store.archive("missing"))
     }
 
-    func test_should_keepTheBookAcrossLaunches_when_writtenToItsFile() throws {
+    func test_should_keepTheBookAcrossLaunches_when_writtenToItsFile() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("inbox-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
         let defaults = UserDefaults(suiteName: "inbox-tests-\(UUID().uuidString)")!
         let a = InboxStore(fileURL: url, entitlement: InboxEntitlement(defaults: defaults))
         a.add(draft("Kept"))
+        await a.written()
         let b = InboxStore(fileURL: url, entitlement: InboxEntitlement(defaults: defaults))
         XCTAssertEqual(b.items.map(\.entry.title), ["Kept"])
     }
