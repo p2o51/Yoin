@@ -196,9 +196,25 @@ private struct ImageSongRow: View {
         SwipePillFrame(swipe: swipe, toStart: keep, toEnd: other) {
             ZStack {
                 HStack(spacing: 0) {
-                    lead.frame(width: 48, height: 48).padding(.leading, 8)
-                    RowText(title: song.title, line: song.artist ?? "", ink: ink, line2: now ? ink.opacity(0.78) : scheme.onSurfaceVariant)
-                        .padding(.leading, 16)
+                    // Read as the row itself: what a tap on it does.
+                    HStack(spacing: 0) {
+                        lead.frame(width: 48, height: 48).padding(.leading, 8)
+                        RowText(title: song.title, line: song.artist ?? "", ink: ink, line2: now ? ink.opacity(0.78) : scheme.onSurfaceVariant)
+                            .padding(.leading, 16)
+                    }
+                    .contentShape(.accessibility, .rect)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel([song.title, song.artist ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .accessibilityValue(song.state == .looking ? InboxImageCopy.lookingOne : song.state == .unlooked ? InboxImageCopy.unlooked : "")
+                    .accessibilityHint(song.found ? (playing ? InboxOriginalCopy.pause : InboxOriginalCopy.play) : song.state == .unlooked ? InboxImageCopy.lookAgain : "")
+                    .accessibilityAddTraits(now ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { page.play(song.key) }
+                    .accessibilityActions {
+                        if song.found { Button(InboxImageCopy.more) { does.menu(song.key) } }
+                        if song.state != .looking { Button(InboxImageCopy.swap) { page.openWords(song.key) } }
+                        Button(InboxImageCopy.remove) { page.remove(song.key) }
+                    }
+                    .accessibilityIdentifier("inboxImageSong-\(song.key)")
                     if song.found {
                         // Whoever hears the wrong song looks here: the row that plays says it can be another.
                         if now {
@@ -259,19 +275,6 @@ private struct ImageSongRow: View {
             }
         }
         .animation(looks.springs.animation(looks.springs.place), value: song.state)
-        // Read as the row itself: what a tap on it does.
-        .accessibilityElement()
-        .accessibilityLabel([song.title, song.artist ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityValue(song.state == .looking ? InboxImageCopy.lookingOne : song.state == .unlooked ? InboxImageCopy.unlooked : "")
-        .accessibilityHint(song.found ? (playing ? InboxOriginalCopy.pause : InboxOriginalCopy.play) : song.state == .unlooked ? InboxImageCopy.lookAgain : "")
-        .accessibilityAddTraits(now ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { page.play(song.key) }
-        .accessibilityActions {
-            if song.found { Button(InboxImageCopy.more) { does.menu(song.key) } }
-            if song.state != .looking { Button(InboxImageCopy.swap) { page.openWords(song.key) } }
-            Button(InboxImageCopy.remove) { page.remove(song.key) }
-        }
-        .accessibilityIdentifier("inboxImageSong-\(song.key)")
     }
 }
 
