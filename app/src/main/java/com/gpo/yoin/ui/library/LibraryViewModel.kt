@@ -256,7 +256,6 @@ class LibraryViewModel(
         val current = _uiState.value as? LibraryUiState.Content ?: return
         sortPipeline.selectSort(view, sort, current.sorts, current.sortOptions) { sorts ->
             _uiState.value = current.copy(sorts = sorts)
-            tabDataLoader.releaseHeldAlbums()
         }
     }
 
@@ -266,11 +265,8 @@ class LibraryViewModel(
     /** Discards the current random songs sample and loads a new one. */
     fun reshuffleSongs() = tabDataLoader.reshuffleSongs()
 
-    /** Refreshes Recents and releases any held background album batches when Library becomes visible. */
-    fun onLibraryShown() {
-        sortPipeline.onLibraryShown()
-        tabDataLoader.releaseHeldAlbums()
-    }
+    /** Library became visible: its lists stand in full order, and Recents are read again. */
+    fun onLibraryShown() = sortPipeline.onLibraryShown()
 
     fun showLibraryHome() = searchCoordinator.showLibraryHome()
 

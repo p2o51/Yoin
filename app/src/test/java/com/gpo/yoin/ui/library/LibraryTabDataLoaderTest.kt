@@ -55,7 +55,7 @@ class LibraryTabDataLoaderTest {
     }
 
     @Test
-    fun should_holdBackgroundAlbumBatchesUntilReadCompletes_when_sortOrderDiffersFromArrival() = runTest {
+    fun should_putBackgroundAlbumBatchesUnderTheRows_when_sortOrderDiffersFromArrival() = runTest {
         val firstBatch = (1..500).map { i -> album("a%03d".format(i), "Album %03d".format(i)) }
         val secondBatch = listOf(album("a000", "AAA Early"))
         val page2Gate = CompletableDeferred<List<Album>>()
@@ -78,8 +78,11 @@ class LibraryTabDataLoaderTest {
         val duringLoad = uiState.value as LibraryUiState.Content
         assertEquals(500, duringLoad.albums?.size)
 
-        // Completing page 2 releases held albums and sorts "AAA Early" to the front.
+        // Page 2 goes under them; the next time the list is put in order "AAA Early" is at the front.
         page2Gate.complete(secondBatch)
+        advanceUntilIdle()
+        assertEquals("AAA Early", (uiState.value as LibraryUiState.Content).albums?.last()?.name)
+        loader.listInFull()
         advanceUntilIdle()
 
         val afterLoad = uiState.value as LibraryUiState.Content
