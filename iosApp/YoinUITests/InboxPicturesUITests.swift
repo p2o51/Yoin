@@ -84,6 +84,11 @@ final class InboxPicturesUITests: XCTestCase {
         XCTAssertGreaterThan(songs, 3)
         picture.swipeLeft()
         until("the next one") { self.picture.value as? String != place }
+        // Back to the one before: a drag toward the end is the picture's, not the page's way out.
+        picture.swipeRight()
+        until("the one before") { self.picture.value as? String == place }
+        picture.swipeLeft()
+        until("the next one again") { self.picture.value as? String != place }
         sleep(1)
         shot("04-second")
 
@@ -118,6 +123,26 @@ final class InboxPicturesUITests: XCTestCase {
         XCTAssertTrue(piece.waitForExistence(timeout: 5))
     }
 
+    /// Back on the wall the pile is whole again: nothing of it is cut off by the page having grown out of it.
+    func test_thePileIsWhole_whenItsPageHasClosed() {
+        launch()
+        let piece = button("inboxPiece-demo-pictures-three")
+        XCTAssertTrue(piece.waitForExistence(timeout: 30))
+        sleep(2)
+        let was = piece.screenshot().pngRepresentation
+        shot("14-before")
+        piece.tap()
+        XCTAssertTrue(button("inboxImageBack").waitForExistence(timeout: 5))
+        sleep(2)
+        button("inboxImageBack").tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 5))
+        usleep(300_000)
+        shot("15-back-early")
+        sleep(2)
+        shot("15-back")
+        XCTAssertEqual(piece.screenshot().pngRepresentation.count / 2000, was.count / 2000)
+    }
+
     func test_aSongIsPutRight_byAnother() {
         launch("-inboxImageOpen", "YES")
         let song = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageSong-'")).firstMatch
@@ -125,8 +150,9 @@ final class InboxPicturesUITests: XCTestCase {
         sleep(3)
         let was = song.label
         // Pulled to the side: 换一首.
-        let from = song.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 50, dy: 0))
-        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 240, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.15)
+        let from = song.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let to = from.withOffset(CGVector(dx: app.frame.width * 0.45, dy: 0))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.15)
         usleep(200_000)
         shot("09b-pulled")
         let hits = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageHit-'"))
@@ -138,6 +164,74 @@ final class InboxPicturesUITests: XCTestCase {
         until("in its place") { song.label != was }
         sleep(1)
         shot("11-put-right")
+    }
+
+    func test_aNameIsTyped_thePlaylistsAreShown_andTheSourceIsChanged() {
+        launch("-inboxImageOpen", "YES")
+        XCTAssertTrue(picture.waitForExistence(timeout: 30))
+        sleep(3)
+        button("inboxImageTool-words").tap()
+        let field = app.textFields["inboxImageWords"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        sleep(1)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let plain = done.label
+        field.typeText("Slow Ferry Tidewater")
+        sleep(1)
+        shot("16-typing")
+        field.typeText("\n")
+        until("Done counts it") { self.done.label != plain }
+        XCTAssertTrue(done.isHittable, "over the keyboard")
+        done.tap()
+        let added = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageSong-' AND label CONTAINS 'Slow Ferry'")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5), "on top of the list")
+        until("found", 8) { added.label.contains("Tidewater") }
+        sleep(1)
+        shot("17-typed")
+
+        let lists = button("inboxImageBar-toPlaylist")
+        lists.tap()
+        XCTAssertTrue(button("inboxImageListsClose").waitForExistence(timeout: 5))
+        let list = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageList-'")).firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 8), "the playlists, in the songs' place")
+        sleep(1)
+        shot("20-playlists")
+        button("inboxImageListsClose").tap()
+        XCTAssertTrue(button("inboxImageBar-play").waitForExistence(timeout: 5))
+
+        let source = button("inboxImageBar-source")
+        let was = source.value as? String
+        source.tap()
+        let others = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageSource-'"))
+        until("the accounts") { others.count >= 2 }
+        sleep(2)
+        shot("18-sources")
+        others.element(boundBy: 1).tap()
+        until("as the other one has them", 8) { source.value as? String != was }
+        sleep(3)
+        shot("19-other-source")
+    }
+
+    func test_aSongsMenu_offersAnotherSong_andToRemoveIt() {
+        launch("-inboxImageOpen", "YES")
+        let song = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageSong-'")).firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 30))
+        sleep(3)
+        let title = song.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 90, dy: 0))
+        let play = button("inboxImageBar-play"), word = play.label
+        title.tap()
+        until("a tap plays it") { play.label != word }
+        title.press(forDuration: 0.9)
+        sleep(2)
+        shot("21-song-menu")
+        let remove = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", zh ? "从图片中移除" : "Remove from the picture")).firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 3))
+        let gone = song.identifier
+        remove.tap()
+        XCTAssertTrue(app.descendants(matching: .any)[gone].firstMatch.waitForNonExistence(timeout: 5))
+        sleep(1)
+        shot("22-removed")
     }
 
     func test_aPictureIsTakenOut_andPutBack() {
@@ -157,6 +251,22 @@ final class InboxPicturesUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 3))
         undo.tap()
         until("three again") { self.picture.value as? String == three }
+    }
+
+    /// An iPad's window made small by its corner while the page is up: everything has its place again. Only for looking at.
+    func test_stills_ofASmallWindow() throws {
+        guard env["RECORD_SHOT_DIR"] != nil, UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("an iPad's") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        launch("-inboxImageOpen", "YES")
+        XCTAssertTrue(picture.waitForExistence(timeout: 30))
+        sleep(3)
+        let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -7, dy: -7))
+        corner.press(forDuration: 0.3, thenDragTo: corner.withOffset(CGVector(dx: -app.frame.width * 0.62, dy: -20)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        shot("30-small")
+        button("inboxImageTool-words").tap()
+        sleep(2)
+        shot("31-small-words")
     }
 
     /// The pages as they stand, for looking at: each in the ways a window can be. Only with a folder for them.

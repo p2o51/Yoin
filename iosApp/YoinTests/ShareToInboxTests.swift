@@ -61,6 +61,18 @@ final class ShareToInboxTests: XCTestCase {
         XCTAssertEqual(OpenInInbox.takeQueued(from: defaults), [], "a month-old share is dropped")
     }
 
+    /// Pictures shared together stay together, whatever came between; those an older extension left have no share.
+    func test_should_putThePicturesOfOneShareTogether() throws {
+        let files = [("image-1", "a"), ("image-2", nil), ("image-3", "b"), ("image-4", "a"), ("image-5", nil)].map {
+            OpenInInbox.IncomingFile(url: URL(fileURLWithPath: "/tmp/\($0.0).png"), name: $0.0, share: $0.1)
+        }
+        XCTAssertEqual(ShareToInbox.shares(of: files).map { $0.map(\.name) },
+                       [["image-1", "image-4"], ["image-2"], ["image-3"], ["image-5"]])
+        XCTAssertTrue(files.allSatisfy(\.isImage))
+        let old = Data(#"[{"copy":"image-9.png","name":"Old","at":1}]"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode([OpenInInbox.QueuedFile].self, from: old).first?.share)
+    }
+
     func test_should_glanceTheServiceAndKind_fromMessyText() {
         XCTAssertEqual(OpenInInbox.glance("Check this out! \(playlist)?si=abc"),
                        OpenInInbox.Glance(service: "Spotify", kind: .playlist))
