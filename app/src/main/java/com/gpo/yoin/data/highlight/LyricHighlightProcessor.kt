@@ -165,8 +165,8 @@ class LyricHighlightProcessor(
      * Why Home has a line or not, once a visit (in the evening once more for the next day): in the exported log
      * ([PlayTrace]) and the system log on every build (no names, no account id, no text), so a phone can tell.
      */
-    private fun noteGreetings(outcome: String, store: HomeGreetingStore, passed: Int? = null) {
-        val line = HomeGreetingSchedule.traceLine(outcome, store.slotNow(), repository.currentProviderId(), passed)
+    private fun noteGreetings(outcome: String, store: HomeGreetingStore, passed: Int? = null, occasion: String? = null) {
+        val line = HomeGreetingSchedule.traceLine(outcome, store.slotNow(), repository.currentProviderId(), passed, occasion)
         trace(line)
         if (testMode) note(line) else Log.i(TAG, line)
     }
@@ -496,7 +496,7 @@ class LyricHighlightProcessor(
             HomeGreetingStore.GenerationOutcome.FAILED -> "failed (code ${store.lastErrorCode ?: "none"})"
             else -> outcome.name.lowercase().replace('_', ' ')
         }
-        noteGreetings(about + said, store, store.lastPassed)
+        noteGreetings(about + said, store, store.lastPassed, store.lastOccasion)
         return when (outcome) {
             HomeGreetingStore.GenerationOutcome.GENERATED,
             HomeGreetingStore.GenerationOutcome.UNUSABLE -> {
