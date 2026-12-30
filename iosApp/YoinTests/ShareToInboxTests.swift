@@ -142,6 +142,113 @@ final class ShareToInboxTests: XCTestCase {
         XCTAssertEqual(store.items.count, 10)
     }
 
+    // MARK: The Open in Yoin card's 加入收件箱 on a playlist or an artist (YOI-233)
+
+    private func prompt(_ url: String, serial: Int = 1, title: String? = nil) throws -> OpenInPrompt {
+        let link = try XCTUnwrap(OpenInLink.findFirst(url), url)
+        return OpenInPrompt(serial: serial, link: link, way: .external(link.canonicalUrl),
+                            metadata: title.map { MusicLinkMetadata(kind: link.kind, title: $0, artist: "Mira Sol") })
+    }
+
+    func test_should_keepThePlaylistAsSharingDoes_beforeItsTitleIsRead_thenNameTheReceipt() async throws {
+        let lookup = FakeLookup()
+        lookup.meta[playlist] = MusicLinkMetadata(kind: .playlist, title: "Late Trains", artist: "Mira Sol")
+        let shared = makeShare(lookup)
+        _ = shared.save(playlist)
+        await settle()
+        let share = makeShare(lookup)
+        let store = share.coordinator.store
+        let inbox = OpenInToInbox(share: share)
+        let card = try prompt("\(playlist)?si=abc")
+        XCTAssertTrue(inbox.canAdd(card))
+        inbox.add(card, serviceName: "Spotify")
+        XCTAssertEqual(inbox.added?.title, "", "kept at once, not read yet")
+        inbox.add(card, serviceName: "Spotify")
+        XCTAssertEqual(store.items.count, 1, "a second tap adds nothing")
+        await settle()
+        XCTAssertEqual(inbox.added?.title, "Late Trains")
+        let (mine, theirs) = (try XCTUnwrap(store.items.first?.entry), try XCTUnwrap(shared.coordinator.store.items.first?.entry))
+        XCTAssertEqual(mine.kind, theirs.kind)
+        XCTAssertEqual(mine.linkUrl, theirs.linkUrl)
+        XCTAssertEqual(mine.title, theirs.title)
+        XCTAssertEqual(mine.origin, theirs.origin)
+        XCTAssertEqual(mine.originService, theirs.originService)
+        inbox.undo(1)
+        XCTAssertNil(inbox.added)
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func test_should_keepAQqPlaylist_withoutTheSharersId() throws {
+        let share = makeShare(FakeLookup())
+        let inbox = OpenInToInbox(share: share)
+        inbox.add(try prompt("https://i2.y.qq.com/n3/other/pages/share/personalized_playlist_v2/index.html?"
+            + "platform=11&hosteuin=oSynthetic0000**&id=7326220501"), serviceName: "QQ Music")
+        let url = try XCTUnwrap(share.coordinator.store.items.first?.entry.linkUrl)
+        XCTAssertTrue(url.contains("7326220501"))
+        XCTAssertFalse(url.contains("hosteuin"))
+    }
+
+    func test_should_undoWhileTheLinkIsStillRead_andLeaveNothing() async throws {
+        let lookup = FakeLookup()
+        lookup.meta[playlist] = MusicLinkMetadata(kind: .playlist, title: "Late Trains", artist: "Mira Sol")
+        let share = makeShare(lookup)
+        let inbox = OpenInToInbox(share: share)
+        inbox.add(try prompt(playlist), serviceName: "Spotify")
+        inbox.undo(1)
+        await settle()
+        XCTAssertNil(inbox.added)
+        XCTAssertTrue(share.coordinator.store.items.isEmpty)
+    }
+
+    func test_should_putAnEntryKeptBefore_backInItsPlace_withTheTitleReadSince() async throws {
+        let lookup = FakeLookup()
+        let share = makeShare(lookup)
+        let store = share.coordinator.store
+        _ = share.save(playlist)
+        await settle()
+        store.add(InboxDraft(kind: .song, title: "Other", artist: "X", origin: .searched))
+        let before = try XCTUnwrap(store.pendingLinks.first)
+        lookup.meta[playlist] = MusicLinkMetadata(kind: .playlist, title: "Late Trains", artist: "Mira Sol")
+        let inbox = OpenInToInbox(share: share)
+        inbox.add(try prompt(playlist), serviceName: "Spotify")
+        await settle()
+        XCTAssertEqual(store.items.count, 2, "no second entry")
+        XCTAssertEqual(store.items.first?.entry.title, "Late Trains")
+        inbox.undo(1)
+        XCTAssertEqual(store.items.map(\.entry.title), ["Other", "Late Trains"])
+        XCTAssertEqual(store.entry(before.id)?.listedAt, before.listedAt)
+    }
+
+    func test_should_putBackTheEntryALinkJoined_whenUndone() async throws {
+        let lookup = FakeLookup()
+        lookup.meta[playlist] = MusicLinkMetadata(kind: .playlist, title: "Late Trains", artist: "Mira Sol")
+        let share = makeShare(lookup)
+        let store = share.coordinator.store
+        store.add(InboxDraft(kind: .playlist, title: "Late Trains", artist: "Mira Sol", origin: .searched))
+        let other = try XCTUnwrap(store.items.first?.entry)
+        store.add(InboxDraft(kind: .song, title: "Other", artist: "X", origin: .searched))
+        let inbox = OpenInToInbox(share: share)
+        inbox.add(try prompt(playlist), serviceName: "Spotify")
+        await settle()
+        XCTAssertEqual(store.items.map(\.entry.id).first, other.id, "one entry, on top")
+        XCTAssertEqual(store.items.count, 2)
+        inbox.undo(1)
+        XCTAssertEqual(store.entry(other.id), other)
+        XCTAssertEqual(store.items.map(\.entry.title), ["Other", "Late Trains"])
+    }
+
+    func test_should_keepAnArtist_andLeaveAnUnansweredOneAsALink() async throws {
+        let share = makeShare(FakeLookup())
+        let inbox = OpenInToInbox(share: share)
+        inbox.add(try prompt("https://music.apple.com/us/artist/synthetic/1000000001", title: "Mira Sol"), serviceName: "Apple Music")
+        XCTAssertEqual(inbox.added?.title, "Mira Sol", "the card had read it")
+        await settle()
+        let kept = try XCTUnwrap(share.coordinator.store.items.first?.entry)
+        XCTAssertEqual(kept.kind, .artist)
+        XCTAssertTrue(kept.pending)
+        XCTAssertEqual(inbox.added?.result.entryId, kept.id)
+    }
+
     func test_should_keepNothing_whenThereIsNoMusicLink() {
         let share = makeShare(FakeLookup())
         XCTAssertEqual(share.save("just some words"), .noLink)
