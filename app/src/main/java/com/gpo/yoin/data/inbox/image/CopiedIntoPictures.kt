@@ -53,8 +53,14 @@ class CopiedIntoPictures internal constructor(
             copied.links.filter { it.isSong }.map { ImageSong.linked(it.key, it.url).key }
         ).distinct()
 
-    /** Puts [copied], read from [text], with [entryId]'s pictures; its songs go with the picture [on] (null: the first). */
+    /**
+     * Puts [copied], read from [text], with [entryId]'s pictures; its songs go with the picture [on] (null: the first). A
+     * text that is there already stays as the listener left it, lines left out or put right included: nothing comes.
+     */
     suspend fun bring(entryId: String, copied: YoinCopiedText, text: String, on: String? = null): Arrival {
+        if (copied.kind == YoinCopiedKind.Songs) {
+            textOf(entryId, text)?.let { return Arrival(entryId, null, emptyList(), emptyList(), listOf(it.id)) }
+        }
         val at = clock()
         val rows = ArrayList<InboxCopiedRow>()
         val new = ArrayList<String>()
@@ -83,6 +89,13 @@ class CopiedIntoPictures internal constructor(
         val beside = fresh.mapIndexed { i, link -> rowOf(entryId, link, at, i + 1) }
         repository.keepCopied(entryId, rows.takeIf { new.isNotEmpty() || beside.isNotEmpty() }.orEmpty() + beside)
         return Arrival(entryId, id, new, beside.map { it.id }, there + known)
+    }
+
+    /** The text of [entryId] that is [text] as it was copied; blanks at the ends of its lines don't tell two apart. */
+    private suspend fun textOf(entryId: String, text: String): InboxCopiedRow? {
+        fun String.plain() = lines().map(String::trim).filter(String::isNotEmpty)
+        val said = text.plain()
+        return repository.copiedOf(entryId).firstOrNull { it.kind == InboxCopiedRow.TEXT && CopiedText.decode(it)?.text?.plain() == said }
     }
 
     private fun rowOf(entryId: String, link: YoinCopiedLink, at: Long, position: Int) =

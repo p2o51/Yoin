@@ -257,6 +257,31 @@ class CopiedIntoPicturesTest {
     }
 
     @Test
+    fun should_leaveTheTextAsTheListenerLeftIt_when_itIsCopiedAgain() = runBlocking {
+        val id = picture()
+        val arrival = bring(id, list)
+        val before = CopiedText.decode(repository.copied(arrival.id!!)!!)!!
+        val left = before.lines.indexOfFirst { it.title == "Citron" }
+        val turned = before.lines.indexOfFirst { it.title == "Glass Harbour" }
+        images.copied.split(arrival.id, before.toggled(left).swapped(turned))
+        val songs = names(id)
+        val kept = repository.copiedOf(id)
+        assertEquals(listOf("夜の庭" to "白瀬ナギ", "The Paper Lamps" to "Glass Harbour"), songs)
+
+        val again = bring(id, list.replace("\n", " \r\n") + "\n")
+        assertFalse(again.isNew)
+        assertEquals("the text itself is what is there", listOf(arrival.id), again.there)
+        assertEquals(songs, names(id))
+        assertEquals(kept, repository.copiedOf(id))
+
+        assertTrue("one line more is another text", bring(id, "$list\n4. Slow Tram / June Alder").isNew)
+        assertEquals(2, repository.copiedOf(id).size)
+
+        images.copied.removeText(arrival.id)
+        assertTrue("taken off, it comes as new", bring(id, list).isNew)
+    }
+
+    @Test
     fun should_keepTheAlbumBesideTheSongs_andReadItsName_when_theNetworkIsBack() = runBlocking {
         val id = picture()
         online = false

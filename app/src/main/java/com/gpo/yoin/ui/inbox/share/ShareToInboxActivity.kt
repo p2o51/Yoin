@@ -506,4 +506,3 @@ private fun rememberReducedMotion(): Boolean {
 
 /** A fixed state, for previews, renders and tests. */
 internal fun fixedShareState(state: ShareToInboxState): StateFlow<ShareToInboxState> = MutableStateFlow(state)
-

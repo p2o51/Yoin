@@ -610,6 +610,24 @@ class InboxImageViewModelTest {
     }
 
     @Test
+    fun should_sayItIsThere_andAddNothing_when_aTextWithALineLeftOutIsCopiedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.onClipboard(copiedList)
+        until { vm.state.value.copied.isNotEmpty() }
+        val text = vm.state.value.copied.single().id
+        vm.openText(text)
+        until { vm.state.value.split != null }
+        vm.changeText(vm.state.value.split!!.text.toggled(3))
+        vm.saveText()
+        until { vm.state.value.songs.size == 3 && vm.state.value.copied.single().songs == 2 }
+        vm.onClipboard(copiedList)
+        until { said.last() == UiText.Res(R.string.inbox_image_there) && vm.state.value.nudged?.key == text }
+        assertEquals(listOf("Glass Harbour", "夜を渡る傘"), vm.state.value.songs.take(2).map { it.title })
+        assertEquals(3, vm.state.value.songs.size)
+        assertEquals(listOf(text to 2), vm.state.value.copied.map { it.id to it.songs })
+    }
+
+    @Test
     fun should_keepALinkBesideTheSongs_andNotTwice() = runTest(UnconfinedTestDispatcher()) {
         val vm = page(lemon)
         vm.onClipboard("Have a look: $albumLink?si=abc")
