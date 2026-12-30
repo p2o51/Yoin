@@ -23,9 +23,14 @@ struct InboxBook: Codable, Hashable, Sendable {
     /// The audio an entry carries itself (Inbox phase 2: a Navidrome public share, a file shared in), by entry id
     /// (Android's `inbox_originals`). It follows its entry by id and goes once the entry leaves the list for good.
     var originals: [String: InboxOriginal] = [:]
-    /// A picture entry's copy, what was read off it and the songs found in it (YOI-97), by entry id. It follows its
-    /// entry by id and goes once the entry leaves the list for good (`InboxImages.sweep`).
+    /// The picture entries' copies, what was read off each and the songs found in it (YOI-97), by the picture's id; an
+    /// entry has one or more (YOI-226). They follow their entry and go once it leaves the list for good
+    /// (`InboxImages.sweep`). In the file they are kept so that an older build still reads them (`InboxPictureFile`).
     var images: [String: InboxImage] = [:]
+
+    private enum CodingKeys: String, CodingKey {
+        case entries, matches, playlists, playlistMatches, originals, images
+    }
 
     init(entries: [String: InboxEntry] = [:], matches: [String: [String: InboxMatch]] = [:],
          playlists: [String: InboxPlaylist] = [:], playlistMatches: [String: [String: InboxPlaylistMatch]] = [:],
@@ -47,7 +52,17 @@ struct InboxBook: Codable, Hashable, Sendable {
         playlistMatches = (try? c.decodeIfPresent([String: [String: InboxPlaylistMatch]].self,
                                                   forKey: .playlistMatches)) ?? [:]
         originals = (try? c.decodeIfPresent([String: InboxOriginal].self, forKey: .originals)) ?? [:]
-        images = (try? c.decodeIfPresent([String: InboxImage].self, forKey: .images)) ?? [:]
+        images = InboxPictureFile.read((try? c.decodeIfPresent([String: InboxImage].self, forKey: .images)) ?? [:])
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(entries, forKey: .entries)
+        try c.encode(matches, forKey: .matches)
+        try c.encode(playlists, forKey: .playlists)
+        try c.encode(playlistMatches, forKey: .playlistMatches)
+        try c.encode(originals, forKey: .originals)
+        try c.encode(InboxPictureFile.written(images), forKey: .images)
     }
 
     // MARK: Reads
@@ -225,7 +240,7 @@ struct InboxBook: Codable, Hashable, Sendable {
             playlists[result.entryId] = nil
             playlistMatches[result.entryId] = nil
             originals[result.entryId] = nil
-            images[result.entryId] = nil
+            deleteImages(of: result.entryId)
             entries[result.entryId] = nil
         } else if var previous = result.previous {
             // A link not read yet when it was kept again, and read since, keeps what it names: only its place, and how
@@ -250,7 +265,7 @@ struct InboxBook: Codable, Hashable, Sendable {
         playlists[id] = nil
         playlistMatches[id] = nil
         originals[id] = nil
-        images[id] = nil
+        deleteImages(of: id)
         entries[id] = nil
     }
 
@@ -287,7 +302,7 @@ struct InboxBook: Codable, Hashable, Sendable {
         playlists[id] = nil
         playlistMatches[id] = nil
         originals[id] = nil
-        images[id] = nil
+        deleteImages(of: id)
         entries[id] = nil
     }
 
@@ -456,6 +471,7 @@ final class InboxStore {
     @ObservationIgnored var clock: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     @ObservationIgnored var newId: () -> String = { UUID().uuidString.lowercased() }
 
+    @ObservationIgnored let lists = InboxPictureLists()
     @ObservationIgnored private let writer: InboxBookWriter?
     @ObservationIgnored private var observers: InboxObservers?
     /// Whether Yoin is in the background, where it may be stopped as soon as nothing holds it; what holds it then.

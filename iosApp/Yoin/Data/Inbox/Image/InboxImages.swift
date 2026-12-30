@@ -3,6 +3,30 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+/// What the page asks the accounts right now, and what they couldn't say.
+@MainActor
+@Observable
+final class InboxLookUps {
+    /// One song asked of one account.
+    struct LookUp: Hashable, Sendable {
+        var entryId: String
+        var key: String
+        var profileId: String
+    }
+
+    /// A song put on the list turned out to be one that is there already ([key]), the only one left.
+    struct Same: Hashable, Sendable {
+        var entryId: String
+        var was: String
+        var key: String
+    }
+
+    fileprivate(set) var looking: Set<LookUp> = []
+    /// Asked, and the account couldn't be: they are asked again once the network or the accounts change.
+    fileprivate(set) var unanswered: Set<LookUp> = []
+    fileprivate(set) var same: Same?
+}
+
 /// Screenshots and photos in the Inbox (YOI-97, the Inbox as a scrapbook; Android data/inbox/image/InboxImages.kt).
 /// Each one shared in, picked or pasted is copied into the app's own Inbox image folder ([directory]: private, never
 /// backed up), made no larger than it needs to be (turned the right way up) and kept as an image entry on top of the
@@ -11,7 +35,8 @@ import UniformTypeIdentifiers
 /// for in the listener's accounts ([finder]). Both answers are kept in the Inbox's book, so neither is worked out
 /// twice. The picture never leaves the device; its text does only when the AI service in Settings is asked.
 ///
-/// The copy lives as long as the entry is listed, as a shared audio file's does ([sweep]).
+/// Several of one thing are one entry (YOI-226): each picture is read by itself, and their songs are one list
+/// (`InboxPictures.songs`). The copies live as long as the entry is listed or archived ([sweep]).
 @MainActor
 final class InboxImages {
     static let shared = InboxImages(store: .shared)
@@ -26,8 +51,24 @@ final class InboxImages {
         case failed
     }
 
+    /// A picture handed in: its bytes, or the file they are in ([move]: removed once read).
+    enum Source: Sendable {
+        case data(Data, name: String?)
+        case file(URL, name: String?, move: Bool)
+    }
+
+    /// What became of pictures handed in together, each by itself: one that can't be kept keeps none of the others out.
+    /// [pictures]: the ids of those kept, in the entry's order; [fresh]: how many of them weren't there before.
+    struct Together: Equatable, Sendable {
+        var each: [Imported]
+        var entryId: String?
+        var pictures: [String] = []
+        var fresh = 0
+    }
+
     let store: InboxStore
     let directory: URL
+    let lookUps = InboxLookUps()
     /// The pictures coming in now, by stem: no entry holds them yet.
     private var incoming: Set<String> = []
     var reader: InboxTextReading = VisionTextReader()
@@ -51,8 +92,8 @@ final class InboxImages {
     nonisolated static let maxPixels = 16 * 1024 * 1024
     /// A copy kept as it came is no larger than this.
     nonisolated static let maxKeptBytes: Int64 = 12 * 1024 * 1024
-    /// Most pictures taken in at a time (a share or a pick of many): the free Inbox holds ten things.
-    nonisolated static let maxPerShare = 10
+    /// Most pictures taken in at a time (a share or a pick of many).
+    nonisolated static let maxPerShare = OpenInInbox.maxImages
 
     /// The app's Inbox image folder: Application Support/Inbox/images.
     nonisolated static var directory: URL {
@@ -68,42 +109,96 @@ final class InboxImages {
 
     /// Keeps the picture in [data]; [name] is its file name as the app gave it, [appName] the app it came from.
     func importData(_ data: Data, name: String?, origin: InboxOrigin, appName: String? = nil) async -> Imported {
-        guard !data.isEmpty else { return .failed }
-        guard Int64(data.count) <= Self.maxInputBytes else { return .tooLarge }
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let stem = newStem()
-        incoming.insert(stem)
-        defer { incoming.remove(stem) }
-        let dir = directory
-        let made: Kept?
-        do {
-            try prepareDirectory()
-            made = await Task.detached(priority: .userInitiated) { Self.normalize(data, into: dir, stem: stem) }.value
-        } catch {
-            return .failed
-        }
-        guard let kept = made else { return .notImage }
-        let screenshot = Self.looksLikeScreenshot(name: name, mime: kept.mime, width: kept.width, height: kept.height)
-        let result = store.keepImage(hash: hash, origin: origin, appName: appName, image: { id in
-            InboxImage(entryId: id, fileName: kept.fileName, mimeType: kept.mime, width: kept.width, height: kept.height,
-                       sizeBytes: kept.bytes, contentHash: hash, screenshot: screenshot, appName: appName)
-        }, copyExists: { [directory] in FileManager.default.fileExists(atPath: directory.appendingPathComponent($0.fileName).path) })
-        if result.reusedCopy { try? FileManager.default.removeItem(at: directory.appendingPathComponent(kept.fileName)) }
-        poke()
-        return .kept(entryId: result.result.entryId, wasListed: result.result.wasListed)
+        await importTogether([.data(data, name: name)], origin: origin, appName: appName).each[0]
     }
 
-    /// Keeps the picture at [url] (a file the share extension copied, when [move]: removed once read).
-    func importFile(_ url: URL, name: String? = nil, origin: InboxOrigin, appName: String? = nil, move: Bool = false) async -> Imported {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer {
-            if scoped { url.stopAccessingSecurityScopedResource() }
-            if move { try? FileManager.default.removeItem(at: url) }
+    /// Copies [sources] in and keeps them as one entry, in their order (shared or picked together, they are of one
+    /// thing), or adds them to the entry [into].
+    func importTogether(_ sources: [Source], origin: InboxOrigin, appName: String? = nil, into: String? = nil) async -> Together {
+        struct Taken { var hash: String; var kept: Kept; var screenshot: Bool }
+        enum Took { case taken(Taken), not(Imported) }
+        var stems: [String] = []
+        defer { incoming.subtract(stems) }
+        var took: [Took] = []
+        for source in sources {
+            let stem = newStem()
+            stems.append(stem)
+            incoming.insert(stem)
+            do { try prepareDirectory() } catch {
+                took.append(.not(.failed))
+                continue
+            }
+            switch await Task.detached(priority: .userInitiated, operation: { [directory] in Self.take(source, into: directory, stem: stem) }).value {
+            case .success(let one):
+                took.append(.taken(Taken(hash: one.hash, kept: one.kept, screenshot: Self.looksLikeScreenshot(
+                    name: one.name, mime: one.kept.mime, width: one.kept.width, height: one.kept.height))))
+            case .failure(let why): took.append(.not(why.imported))
+            }
         }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
-        if let size, size > Self.maxInputBytes { return .tooLarge }
-        guard let data = try? Data(contentsOf: url) else { return .failed }
-        return await importData(data, name: name ?? url.lastPathComponent, origin: origin, appName: appName)
+        let good = took.compactMap { if case .taken(let one) = $0 { one } else { nil } }
+        guard !good.isEmpty else { return Together(each: took.map { if case .not(let why) = $0 { why } else { .failed } }) }
+        let new = good.map { one in
+            InboxNewPicture(hash: one.hash) { entryId in
+                InboxImage(entryId: entryId, fileName: one.kept.fileName, mimeType: one.kept.mime, width: one.kept.width,
+                           height: one.kept.height, sizeBytes: one.kept.bytes, contentHash: one.hash, screenshot: one.screenshot,
+                           appName: appName)
+            }
+        }
+        let there: (InboxImage) -> Bool = { [directory] in
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent($0.fileName).path)
+        }
+        var entryId = into
+        var wasListed = true
+        var kept: [String: InboxImage] = [:]
+        var fresh = Set(good.map(\.hash))
+        if let into {
+            let added = store.addImages(into, new, copyExists: there)
+            kept = added?.pictures ?? [:]
+            fresh = added?.fresh ?? []
+        } else {
+            let made = store.keepImages(new, origin: origin, appName: appName, copyExists: there)
+            entryId = made.result.entryId
+            wasListed = made.result.wasListed
+            kept = made.pictures
+        }
+        // A copy no row has: the picture was there already, twice among these, or its entry is gone.
+        let used = Set(kept.values.map(\.fileName))
+        for one in good where !used.contains(one.kept.fileName) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(one.kept.fileName))
+        }
+        poke()
+        let ids = good.compactMap { kept[$0.hash]?.id }.uniqued()
+        return Together(each: took.map {
+            switch $0 {
+            case .not(let why): why
+            case .taken(let one): if let entryId, kept[one.hash] != nil { .kept(entryId: entryId, wasListed: wasListed) } else { .failed }
+            }
+        }, entryId: ids.isEmpty ? nil : entryId, pictures: ids, fresh: fresh.count)
+    }
+
+    private struct NotTaken: Error { var imported: Imported }
+
+    /// [source] copied into [dir] as it will be kept, or why it wasn't.
+    private nonisolated static func take(_ source: Source, into dir: URL, stem: String) -> Result<(hash: String, kept: Kept, name: String?), NotTaken> {
+        let data: Data
+        let name: String?
+        switch source {
+        case .data(let bytes, let said): (data, name) = (bytes, said)
+        case .file(let url, let said, let move):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                if move { try? FileManager.default.removeItem(at: url) }
+            }
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+            if let size, size > maxInputBytes { return .failure(NotTaken(imported: .tooLarge)) }
+            guard let bytes = try? Data(contentsOf: url) else { return .failure(NotTaken(imported: .failed)) }
+            (data, name) = (bytes, said ?? url.lastPathComponent)
+        }
+        guard !data.isEmpty else { return .failure(NotTaken(imported: .failed)) }
+        guard Int64(data.count) <= maxInputBytes else { return .failure(NotTaken(imported: .tooLarge)) }
+        guard let kept = normalize(data, into: dir, stem: stem) else { return .failure(NotTaken(imported: .notImage)) }
+        return .success((SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), kept, name))
     }
 
     // MARK: The worker
@@ -137,7 +232,7 @@ final class InboxImages {
     private func workAll() async {
         for image in store.imagesToWork {
             if image.textState == .pending { await read(image) }
-            if let now = store.image(image.entryId), now.textState == .read, now.songsState == .pending,
+            if let now = store.picture(image.id), now.textState == .read, now.songsState == .pending,
                store.entry(now.entryId)?.state == .inbox {
                 await check(now)
             }
@@ -146,65 +241,72 @@ final class InboxImages {
 
     /// Reads [image]'s words now.
     private func read(_ image: InboxImage) async {
-        let file = url(image)
-        guard FileManager.default.fileExists(atPath: file.path) else {
-            store.setImageText(image.entryId, state: .failed, text: nil, lines: [])
-            return
+        // The listener's own songs stay on the list, in the lines as they are read now.
+        func keep(_ state: InboxImageTextState, _ lines: [InboxImageLine] = []) {
+            let own = (store.picture(image.id)?.songs ?? []).map { song -> ImageSong in
+                if song.added { return song.readAgain(lines) }
+                var song = song
+                song.also = []
+                return song
+            }
+            store.setImageText(image.id, state: state, text: lines.isEmpty ? nil : lines.map(\.text).joined(separator: "\n"),
+                               lines: lines, songs: own)
         }
+        let file = url(image)
+        guard FileManager.default.fileExists(atPath: file.path) else { return keep(.failed) }
         do {
             let readings = try await reader.read(file, width: image.width, height: image.height)
             // Cleared or read again meanwhile: this reading is for nothing.
-            guard store.image(image.entryId)?.textState == .pending else { return }
+            guard store.picture(image.id)?.textState == .pending else { return }
             let lines = InboxImageText.merge(readings)
-            let text = lines.map(\.text).joined(separator: "\n")
             let empty = lines.allSatisfy { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            store.setImageText(image.entryId, state: empty ? .none : .read, text: empty ? nil : text, lines: empty ? [] : lines)
+            keep(empty ? .none : .read, empty ? [] : lines)
         } catch {
-            store.setImageText(image.entryId, state: .failed, text: nil, lines: [])
+            keep(.failed)
         }
     }
 
-    /// What earlier look-ups of a picture's names settled, by its entry, while some are still to be asked about; good
-    /// for the accounts asked.
+    /// What earlier look-ups of a picture's names settled, by its id, while some are still to be asked about; good for the
+    /// accounts asked.
     private var rounds: [String: (accounts: [String], settled: [InboxImageCandidate: ImageSong?])] = [:]
 
     /// Picks the names out of [image]'s text (once: they are kept) and looks for them; those no account answered for
     /// are kept as not looked for and tried again later, they alone ([retryUnreached]; by itself once an account that
     /// asked to be left alone has been).
     private func check(_ image: InboxImage) async {
-        let id = image.entryId
+        let id = image.id
         let candidates: [InboxImageCandidate]
         if let kept = image.names {
             candidates = kept
         } else {
             let read = await names.read(image.lines) { [store] in store.markImageTextSent(id) }
-            guard store.image(id)?.textState == .read else { return }
+            guard store.picture(id)?.textState == .read else { return }
             store.setImageNames(id, read.candidates, by: read.by, textSent: read.textSent)
             candidates = read.candidates
-        }
-        if candidates.isEmpty {
-            store.setImageSongs(id, [], namesBy: nil)
-            return
         }
         let text = image.text ?? image.lines.map(\.text).joined(separator: "\n")
         let accounts = finder.accounts().map(\.id)
         let earlier = rounds[id].flatMap { $0.accounts == accounts ? $0.settled : nil } ?? [:]
         let looked = await finder.look(candidates.filter { earlier[$0] == nil }, readText: text)
         // Cleared or read again meanwhile: these names are another reading's.
-        guard let now = store.image(id), now.textState == .read, now.names == candidates else { return }
-        // Hand-made changes since (a song saved, torn off or picked) stand.
+        guard let now = store.picture(id), now.textState == .read, now.names == candidates else { return }
         let settled = earlier.merging(looked.settled) { _, new in new }
+        let others = store.pictures(now.entryId).shown.filter { $0.id != id }.flatMap(\.songs)
+        var keys = Set<String>()
         let songs = candidates.compactMap { name -> ImageSong? in
             if let song = settled[name] { return song }
-            return name.weak ? nil : ImageSong(key: name.key, candidateTitle: name.title, candidateArtist: name.artist,
-                                               state: .unlooked, lines: name.lines)
-        }
-        if candidates.allSatisfy({ settled[$0] != nil }) {
+            // Not reached: what was found before is no less true.
+            if let was = now.songs.first(where: {
+                $0.names(name.key, name.title, name.artist) || !$0.added && $0.alsoNamed(name.title, name.artist)
+            }), !was.answers.isEmpty { return was }
+            return name.weak ? nil : looked.left[name]
+        }.filter { keys.insert($0.key).inserted }.oneRowEach().withHandMade(now.songs).map { $0.asOn(others) }
+        if looked.left.isEmpty {
             rounds[id] = nil
-            store.setImageSongs(id, merged(songs, before: now.songs), namesBy: nil)
+            store.setImageSongs(id, songs, namesBy: nil)
         } else {
             rounds[id] = (accounts, settled)
-            store.setImageUnreached(id, merged(songs, before: now.songs))
+            store.setImageUnreached(id, songs)
             if let rest = looked.rest { goOn(in: rest) }
         }
     }
@@ -217,37 +319,45 @@ final class InboxImages {
         }
     }
 
-    /// [songs], each one the listener worked on by hand kept as they left it, and hand-found ones not in [songs] kept.
-    private func merged(_ songs: [ImageSong], before: [ImageSong]) -> [ImageSong] {
-        let touched = Dictionary(before.filter(\.touched).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let keys = Set(songs.map(\.key))
-        return songs.map { touched[$0.key] ?? $0 } + before.filter { $0.touched && !keys.contains($0.key) }
-    }
-
     // MARK: What the page asks
 
-    /// 重新识别: read again from the start.
-    func reread(_ entryId: String) {
-        rounds[entryId] = nil
-        store.clearImageReading(entryId, state: .pending)
+    /// 重新识别 the picture [id]: read again from the start. A song torn off of it is wanted again if it is named, and so it
+    /// is on the entry's other pictures; the listener's own and what they put right stay.
+    func reread(_ id: String) {
+        guard let image = store.picture(id) else { return }
+        let torn = Set(image.songs.filter(\.dismissed).map(\.key))
+        if !torn.isEmpty {
+            store.editSongs(image.entryId) { pictures in
+                Dictionary(uniqueKeysWithValues: pictures.rows.filter { $0.id != id }.map { other in
+                    (other.id, other.songs.map { song in
+                        var song = song
+                        if torn.contains(song.key) { song.dismissed = false }
+                        return song
+                    })
+                })
+            }
+        }
+        rounds[id] = nil
+        store.clearImageReading(id, state: .pending, songs: image.songs.filter { !$0.dismissed && ($0.byHand || $0.touched) })
         poke()
     }
 
-    /// 清除识别结果: the words read and the songs found go; the picture stays.
-    func clear(_ entryId: String) {
-        rounds[entryId] = nil
-        store.clearImageReading(entryId, state: .cleared)
+    /// 清除识别结果 of the picture [id]: the words read and the songs found on it go; the picture stays, and so do the songs
+    /// the listener put there.
+    func clear(_ id: String) {
+        guard let image = store.picture(id) else { return }
+        rounds[id] = nil
+        store.clearImageReading(id, state: .cleared, songs: image.songs.filter { !$0.dismissed && $0.byHand })
     }
 
-    /// 再找一次: the names looked up again (an account added since, a search that failed).
+    /// 再找一次: the names on [entryId]'s pictures looked up again (an account added since, a search that failed).
     func recheck(_ entryId: String) {
-        store.recheckImage(entryId)
-        poke()
+        if store.recheckImages(entryId) { poke() }
     }
 
     /// Its page opened: a read that failed, or a look-up no account answered, is tried again now.
     func opened(_ entryId: String) {
-        let read = store.retryImage(entryId)
+        let read = store.retryImages(entryId)
         let looked = store.retryUnreached(entryId)
         if read || looked { poke() }
     }
@@ -255,37 +365,195 @@ final class InboxImages {
     /// The network back, Yoin in front, an account added: the names no account could be asked about, again.
     func retryUnreached() {
         if store.retryUnreached() { poke() }
+        let waiting = lookUps.unanswered
+        if !waiting.isEmpty { Task { await lookUp(Array(waiting)) } }
     }
 
-    func updateSong(_ entryId: String, key: String, _ change: (ImageSong?) -> ImageSong?) {
-        store.updateImageSong(entryId, key: key, change)
+    // MARK: An entry's pictures
+
+    /// The picture [id] taken out of its entry, its songs with it, unless another picture names them or the listener put
+    /// them on the list; [putPictureBack] brings all of it back until [sweep] has let it go. False when it isn't there, or
+    /// is the only one: that is the entry's to archive.
+    func takePictureOut(_ id: String) -> Bool {
+        guard let image = store.picture(id), store.pictures(image.entryId).shown.contains(where: { $0.id != id }),
+              store.takeOutImage(id) else { return false }
+        sweep(after: .milliseconds(Self.graceMs + 1_000))
+        return true
     }
 
-    /// The songs a search for [query] turns up in each account: the 改 picker and the search field.
-    func choices(_ query: String) async throws -> [ImageSearchHit] { try await finder.choices(query) }
+    /// [takePictureOut] undone; false: it has gone for good.
+    @discardableResult
+    func putPictureBack(_ id: String) -> Bool {
+        guard store.takeOutImage(id, back: true) else { return false }
+        poke()
+        return true
+    }
+
+    /// 从图片中移除: the song [key] torn off [entryId]'s list, as it was before; nil when it isn't there.
+    func remove(_ entryId: String, key: String) -> TornOff? {
+        guard let row = store.pictures(entryId).song(key) else { return nil }
+        var gone = row.song
+        gone.dismissed = true
+        store.editSongs(entryId) { $0.changed(row, gone) }
+        return TornOff(row)
+    }
+
+    /// [remove] undone.
+    func putBack(_ entryId: String, _ torn: TornOff) { store.editSongs(entryId) { $0.putBack(torn) } }
+
+    /// Changes the song [key] of [entryId]'s list; nothing when it isn't there (any more).
+    func updateSong(_ entryId: String, key: String, _ change: (ImageSong) -> ImageSong) {
+        store.editSongs(entryId) { pictures in
+            pictures.song(key).map { pictures.changed($0, change($0.song)) } ?? [:]
+        }
+    }
+
+    // MARK: A song put on the list by the listener, and what one account has
+
+    typealias LookUp = InboxLookUps.LookUp
+
+    /// Puts [song] (`ImageSong.added`) on top of [entryId]'s list, unless its words name a song that is there. [on]: where
+    /// its words stand on each picture they are from; none: on the first. The song's key, and whether it is new there.
+    func add(_ entryId: String, _ song: ImageSong, on: [String: [ImageSpan]] = [:]) -> (key: String, isNew: Bool) {
+        let pictures = store.pictures(entryId)
+        if let there = pictures.songs.first(where: { $0.song.reads(song.query) }) { return (there.key, false) }
+        var places = on.filter { id, _ in pictures.shown.contains { $0.id == id } }
+        if places.isEmpty, let first = pictures.shown.first { places = [first.id: []] }
+        var song = song
+        song.addedAt = clock()
+        store.editSongs(entryId) { $0.put(song, on: places) }
+        return (song.key, true)
+    }
+
+    /// What [profileId]'s account has for the song [key], asked now and kept. [justAdded]: the listener put it on the list
+    /// this moment, and if it turns out to be one that is there already, there is one row (`InboxLookUps.same`). At any
+    /// other time no answer takes a row away: another account may know two songs of the list as one.
+    func lookUp(_ entryId: String, key: String, profileId: String, justAdded: Bool = false) async {
+        await lookUp([LookUp(entryId: entryId, key: key, profileId: profileId)], justAdded: justAdded)
+    }
+
+    /// Each of [asks] that isn't being asked already, in their order.
+    private func lookUp(_ asks: [LookUp], justAdded: Bool = false) async {
+        let own = asks.filter { !lookUps.looking.contains($0) }
+        guard !own.isEmpty else { return }
+        lookUps.looking.formUnion(own)
+        lookUps.unanswered.subtract(own)
+        let running = own.map { ask in
+            Task { @MainActor in
+                await answer(ask, justAdded: justAdded)
+                lookUps.looking.remove(ask)
+            }
+        }
+        for one in running { await one.value }
+    }
+
+    private func answer(_ ask: LookUp, justAdded: Bool) async {
+        while let row = store.pictures(ask.entryId).song(ask.key) {
+            guard let answer = await finder.answer(in: ask.profileId, for: row.song,
+                                                   readText: store.pictures(ask.entryId).text(of: row)) else {
+                lookUps.unanswered.insert(ask)
+                goOn(with: ask.profileId)
+                return
+            }
+            let pictures = store.pictures(ask.entryId)
+            guard let now = pictures.song(ask.key) else { return }
+            let picked = now.song.answers[ask.profileId]?.fixed == true
+            // Put right meanwhile: that was the answer for the name it had. This account's own pick stands.
+            guard picked || now.song.asked == row.song.asked else { continue }
+            let twin = !justAdded || !now.song.added || !now.song.answers.isEmpty || !answer.found ? nil : pictures.songs.first {
+                $0.key != now.key && $0.song.answers[ask.profileId].map { $0.found && $0.mediaId == answer.mediaId } == true
+            }
+            if let twin {
+                store.editSongs(ask.entryId) { $0.joined(now, twin) }
+                lookUps.same = .init(entryId: ask.entryId, was: now.key, key: twin.key)
+            } else if !picked {
+                store.editSongs(ask.entryId) { $0.changed(now, now.song.withAnswer(ask.profileId, answer)) }
+            }
+            return
+        }
+    }
+
+    private var goingOn = Set<String>()
+
+    /// What [profileId]'s account wasn't asked because it wants to be left alone, once it has been.
+    private func goOn(with profileId: String) {
+        let rest = finder.asking.rest(profileId)
+        guard rest > 0, goingOn.insert(profileId).inserted else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(rest))
+            guard let self else { return }
+            goingOn.remove(profileId)
+            await lookUp(lookUps.unanswered.filter { $0.profileId == profileId })
+        }
+    }
+
+    /// Every song of [entryId] that [profileId]'s account hasn't answered for, asked now, from the top of the first picture.
+    func lookIn(_ entryId: String, profileId: String) async {
+        let pictures = store.pictures(entryId)
+        // The names read are the worker's while it is still to look for them.
+        let settled = Set(pictures.shown.filter { $0.songsState == .checked }.map(\.id))
+        let order = Dictionary(uniqueKeysWithValues: pictures.shown.enumerated().map { ($0.element.id, $0.offset) })
+        let read = pictures.shown.map { ($0.text ?? "").components(separatedBy: "\n") }
+        func place(_ row: ItemSong) -> (Int, Int) {
+            guard let first = row.copies.compactMap({ copy in order[copy.picture].map { ($0, copy.song) } }).min(by: { $0.0 < $1.0 })
+            else { return (.max, 0) }
+            return (first.0, InboxImageFinder.place(first.1.candidateTitle, first.1.lines, in: read[first.0]))
+        }
+        let songs = pictures.songs.filter { row in
+            row.song.answers[profileId] == nil && row.copies.contains { $0.song.byHand || settled.contains($0.picture) }
+        }
+        await lookUp(songs.map { ($0, place($0)) }.sorted { $0.1 < $1.1 }.map {
+            LookUp(entryId: entryId, key: $0.0.key, profileId: profileId)
+        })
+    }
+
+    /// The songs a search for [query] turns up in [profileId]'s account: what 换一首 chooses from; nil: not reached.
+    func choices(_ profileId: String, _ query: String) async -> [ImageSearchHit]? {
+        await finder.choices(in: profileId, query, count: Self.choices)
+    }
+
+    /// How many songs 换一首 offers.
+    nonisolated static let choices = 8
+
+    /// The songs found on [entryId]'s pictures (not torn off), as they are in [profileId]'s account, in the list's order
+    /// (全部添加到播放列表), and how many it hasn't.
+    func foundIn(_ entryId: String, profileId: String) async -> (matches: [ImageMatch], missing: Int) {
+        let pictures = store.pictures(entryId)
+        let found = pictures.songs.filter { $0.song.answers.values.contains(where: \.found) }
+        let running = found.map { row in
+            let text = pictures.text(of: row)
+            return Task { @MainActor [finder] in await finder.match(in: profileId, for: row.song, readText: text) }
+        }
+        var all: [ImageMatch?] = []
+        for one in running { all.append(await one.value) }
+        var ids = Set<String>()
+        return (all.compactMap { $0 }.filter { ids.insert("\($0.provider ?? ""):\($0.mediaId ?? "")").inserted }, all.filter { $0 == nil }.count)
+    }
 
     // MARK: Files
 
-    /// Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else in
-    /// the folder that old no entry holds. What goes is settled at once, the files off the main thread
-    /// ([InboxFileSweep]): the task is done when they are gone.
+    /// Deletes the copies of entries neither listed nor archived once [graceMs] has passed since they left, those of
+    /// pictures taken out of their entry that long ago, and anything else in the folder that old no entry holds. What goes
+    /// is settled at once, the files off the main thread ([InboxFileSweep]): the task is done when they are gone.
     @discardableResult
     func sweep(graceMs: Int64 = InboxImages.graceMs) -> Task<Void, Never> {
         let now = clock()
         var keep = Set<String>()
         var drop = Set<String>()
-        var left: [String] = []
         for (image, entry) in store.imagesWithEntries {
-            let kept = entry?.state == .inbox || (store.unlimited && entry?.state == .archived)
-            let leftLately = entry.map { now - $0.updatedAt < graceMs } ?? false
-            if kept || leftLately {
+            let stays = entry?.state == .inbox || (store.unlimited && entry?.state == .archived)
+                || entry.map { now - $0.updatedAt < graceMs } ?? false
+            let out = image.takenOutAt.map { now - $0 >= graceMs } ?? false
+            if stays, !out {
                 keep.insert(image.fileName)
             } else {
-                left.append(image.entryId)
+                // What the listener put on the list while looking at this one stays on it.
+                if stays { store.editSongs(image.entryId) { $0.handedOn(image) } }
+                rounds[image.id] = nil
+                store.deleteImage(image.id)
                 drop.insert(image.fileName)
             }
         }
-        if !left.isEmpty { store.mutate { book in left.forEach { book.deleteImage($0) } } }
         return Task { [directory, store, keep, drop] in
             await InboxFileSweep.run(in: directory, keep: keep, drop: drop, now: now, graceMs: graceMs,
                                      ready: { await store.written() }, held: { self.holds($0) })
@@ -373,5 +641,41 @@ final class InboxImages {
         let n = (name ?? "").lowercased()
         if screenshotNames.contains(where: { n.contains($0) }) { return true }
         return (mime == "image/png" || mime == "image/webp") && Double(height) >= Double(width) * 1.6
+    }
+}
+
+private extension ImageSong {
+    /// Whether this is the name [key] ([title] by [artist]) stands for, though another song may have its title now.
+    func names(_ key: String, _ title: String, _ artist: String?) -> Bool {
+        if self.key == key { return true }
+        guard !byHand, let own = candidateArtist, let artist else { return false }
+        return ImageNames.fold(candidateTitle) == ImageNames.fold(title) && ImageNames.fold(own) == ImageNames.fold(artist)
+    }
+}
+
+extension [ImageSong] {
+    /// Hand-made changes since (a song saved, torn off or picked) stand, and so does a song the listener put there; one read
+    /// now that is that very song is another place it stands at, not a second row.
+    func withHandMade(_ before: [ImageSong]) -> [ImageSong] {
+        let read = before.filter { !$0.byHand }
+        let merged = map { song -> ImageSong in
+            var song = song
+            guard let was = read.first(where: { $0.names(song.key, song.candidateTitle, song.candidateArtist) }) else { return song }
+            // Words of the picture that turned out to be this song are marked still.
+            song.also = (song.also + was.also.filter { !$0.spans.isEmpty }).uniqued()
+            guard was.touched || was.dismissed else { return song }
+            // Its other accounts' answers are as new as the look-up; but not once the listener made it another song.
+            let known = was.answers
+            var own = was.isStill(song) ? was.withAnswers(song.answers.filter { known[$0.key] == nil }) : was
+            own.key = song.key
+            own.lines = song.lines
+            own.also = song.also
+            return own
+        }
+        // One put right by hand whose name isn't read this time, too.
+        let lost = read.filter { own in
+            own.touched && !own.dismissed && !contains { own.names($0.key, $0.candidateTitle, $0.candidateArtist) }
+        }
+        return (before.filter(\.added) + merged + lost + before.filter { $0.byHand && !$0.added }).takenIn()
     }
 }

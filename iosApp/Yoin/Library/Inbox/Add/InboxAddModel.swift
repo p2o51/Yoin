@@ -191,6 +191,10 @@ final class InboxAddModel {
         var lookAtPicture: @MainActor (InboxShotPicture) async -> InboxLook = { await InboxLooker.app.picture($0) }
         /// Keeps a picture, with what was read off it so far; its entry's id.
         var keepPicture: @MainActor (Data, InboxOrigin, InboxLook?) async -> String? = { await InboxLooker.app.keep($0, $1, $2) }
+        /// Several picked together, as one entry; false when none could be kept.
+        var keepTogether: @MainActor ([Data]) async -> Bool = { datas in
+            await InboxLooker.app.images.importTogether(datas.map { .data($0, name: nil) }, origin: .picked).entryId != nil
+        }
         var keepAudio: @MainActor (URL) async -> InboxAudioFiles.Imported = { await InboxAudioFiles.shared.importFile($0) }
         var searchInYoin: @MainActor (String) -> Void = { AppModel.shared.handleOpenIn(.searchLibrary($0)) }
         var notice: @MainActor (String) -> Void = { PlaylistActions.shared.show($0) }
@@ -589,7 +593,7 @@ final class InboxAddModel {
     // MARK: Pictures
 
     /// Pictures picked in 照片. One is read for a code first (an album's barcode, a music link); else, or with several,
-    /// they are kept as pictures and the panel goes.
+    /// they are kept as one entry (YOI-226) and the panel goes.
     func takePictures(_ datas: [Data]) {
         guard !datas.isEmpty, open else { return }
         pictureTask?.cancel()
@@ -598,7 +602,9 @@ final class InboxAddModel {
             guard let self else { return }
             guard datas.count == 1, let picture = await InboxShotPicture.open(datas[0]) else {
                 // They go in whether or not the panel is still up.
-                Task { await self.keepPictures(Array(datas.prefix(InboxImages.maxPerShare)), origin: .picked) }
+                Task { [doors] in
+                    if await !doors.keepTogether(Array(datas.prefix(InboxImages.maxPerShare))) { doors.notice(InboxImageCopy.dropKeptFailed) }
+                }
                 if self.session == session { leave() }
                 return
             }
@@ -614,12 +620,6 @@ final class InboxAddModel {
             case .tide, nil: saveShot()
             }
         }
-    }
-
-    private func keepPictures(_ datas: [Data], origin: InboxOrigin) async {
-        var kept = 0
-        for data in datas where await doors.keepPicture(data, origin, nil) != nil { kept += 1 }
-        if kept == 0 { doors.notice(InboxImageCopy.dropKeptFailed) }
     }
 
     /// A picture off the clipboard: it goes in as one, and flies from the panel to its place.
@@ -917,19 +917,20 @@ struct InboxLooker {
 
     /// Keeps the picture in [data]; what [look] read is put beside it, so it is neither read nor sent anywhere twice.
     func keep(_ data: Data, _ origin: InboxOrigin, _ look: InboxLook?) async -> String? {
-        guard case let .kept(id, _) = await images.importData(data, name: nil, origin: origin) else { return nil }
+        let made = await images.importTogether([.data(data, name: nil)], origin: origin)
+        guard let entryId = made.entryId, let id = made.pictures.first else { return nil }
         let store = images.store
-        guard let look, let reading = look.reading, let image = store.image(id), image.textState == .pending else { return id }
+        guard let look, let reading = look.reading, let image = store.picture(id), image.textState == .pending else { return entryId }
         guard !reading.lines.isEmpty else {
             store.setImageText(id, state: .none, text: nil, lines: [])
-            return id
+            return entryId
         }
         // As the kept copy lies: it may be smaller than what was read.
         let sx = reading.width > 0 ? Double(image.width) / Double(reading.width) : 1
         let sy = reading.height > 0 ? Double(image.height) / Double(reading.height) : 1
         let lines = reading.lines.map { l in
             InboxImageLine(text: l.text, left: Int(Double(l.left) * sx), top: Int(Double(l.top) * sy),
-                           right: Int(Double(l.right) * sx), bottom: Int(Double(l.bottom) * sy))
+                           right: Int(Double(l.right) * sx), bottom: Int(Double(l.bottom) * sy), angle: l.angle)
         }
         store.setImageText(id, state: .read, text: lines.map(\.text).joined(separator: "\n"), lines: lines)
         if look.textSent { store.markImageTextSent(id) }
@@ -937,6 +938,6 @@ struct InboxLooker {
         // Names no account answered for are looked for again by the Inbox's own worker.
         if !look.unreached { store.setImageSongs(id, look.songs, namesBy: nil) }
         images.poke()
-        return id
+        return entryId
     }
 }
