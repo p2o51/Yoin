@@ -14,12 +14,14 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicSong
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.TrackNames
 import com.gpo.yoin.data.source.WebLinkKind
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -911,6 +913,81 @@ class AppleMusicSourceTest {
                 assertTrue(requests.all { it.queryParameterValues("limit").size == 1 })
             }
         }
+    }
+
+    /** Library artists `r.0`…, answered from the request's own offset and limit, with Apple's `meta.total`. */
+    private fun artistPages(total: Int, answer: (offset: Int, page: MockResponse) -> MockResponse = { _, page -> page }) =
+        object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val offset = url.queryParameter("offset")?.toInt() ?: 0
+                val end = minOf(offset + url.queryParameter("limit")!!.toInt(), total)
+                val rows = (offset until end).joinToString(",") {
+                    """{"id":"r.$it","type":"library-artists","attributes":{"name":"A"}}"""
+                }
+                val next = if (end < total) ""","next":"${url.encodedPath}?offset=$end"""" else ""
+                return answer(offset, MockResponse().setBody("""{"data":[$rows]$next,"meta":{"total":$total}}"""))
+            }
+        }
+
+    @Test fun should_readTheOtherArtistPagesTogether_when_appleSaysHowManyThereAre() = runBlocking {
+        val together = CountDownLatch(4)
+        var metAll = true
+        server.dispatcher = artistPages(450) { offset, page ->
+            if (offset > 0) {
+                together.countDown()
+                // Answers only once all four are out: read one after the other, the first of them would wait in vain.
+                if (!together.await(10, TimeUnit.SECONDS)) metAll = false
+            }
+            page
+        }
+        val artists = source.getArtists().flatMap { index -> index.artists }
+        assertTrue(metAll)
+        assertEquals(List(450) { "library:r.$it" }, artists.map { it.id.rawId })
+        assertEquals(5, server.requestCount)
+        val requests = List(5) { server.takeRequest().requestUrl!! }
+        assertTrue(requests.all { it.queryParameterValues("limit") == listOf("100") })
+        assertTrue(requests.all { it.queryParameterValues("include") == listOf("catalog") })
+    }
+
+    @Test fun should_listEveryArtistWithoutPortraits_when_aPageReadWithOthersRejectsTheInclude() = runBlocking {
+        val refusals = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            private val pages = artistPages(450)
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                if (url.queryParameter("offset") == "200" && url.queryParameter("include") != null) {
+                    refusals.incrementAndGet()
+                    return MockResponse().setResponseCode(400).setBody("""{"errors":[]}""")
+                }
+                return pages.dispatch(request)
+            }
+        }
+        val artists = source.getArtists().flatMap { index -> index.artists }
+        assertEquals(List(450) { "library:r.$it" }, artists.map { it.id.rawId })
+        assertEquals(1, refusals.get())
+    }
+
+    @Test fun should_failTheWholeRead_when_aPageReadWithOthersIsRateLimited() = runBlocking {
+        server.dispatcher = artistPages(450) { offset, page ->
+            if (offset == 300) MockResponse().setResponseCode(429) else page
+        }
+        val error = runCatching { source.getArtists() }.exceptionOrNull()
+        assertEquals(AppleMusicApiFailure.RateLimited, (error as AppleMusicApiException).failure)
+    }
+
+    @Test fun should_readPlaylistsInLargePages_when_theLibraryIsRead() = runTest {
+        reply("""{"data":[{"id":"p.1","type":"library-playlists","attributes":{"name":"One"}}]}""")
+        assertEquals(listOf("library:p.1"), source.getPlaylists().map { it.id.rawId })
+        assertEquals("100", server.takeRequest().requestUrl!!.queryParameter("limit"))
+    }
+
+    @Test fun should_readPlaylistsInDefaultPages_when_appleRefusesThePageSize() = runTest {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"errors":[]}"""))
+        reply("""{"data":[{"id":"p.1","type":"library-playlists","attributes":{"name":"One"}}]}""")
+        assertEquals(listOf("library:p.1"), source.getPlaylists().map { it.id.rawId })
+        server.takeRequest()
+        assertNull(server.takeRequest().requestUrl!!.queryParameter("limit"))
     }
 
     @Test fun should_failTheLibraryArtistListWithoutAnotherRetry_when_theFallbackPageFails() = runTest {

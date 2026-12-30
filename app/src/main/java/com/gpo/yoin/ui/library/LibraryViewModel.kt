@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendSummary
+import com.gpo.yoin.data.library.LibrarySnapshotStore
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
@@ -69,9 +70,15 @@ class LibraryViewModel(
     private val searchAccounts: LibrarySearchAccounts? = null,
     /** The listener's Blends, listed as playlists; null while Labs' Blend is off. */
     private val blends: Flow<List<BlendSummary>?> = flowOf(null),
+    private val configurationRevision: StateFlow<Long> = MutableStateFlow(0L),
+    /** What each account's library held last time; null in previews and tests. */
+    private val snapshots: LibrarySnapshotStore? = null,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+    /** The configuration what Library shows was read under. */
+    private var loadedConfiguration = configurationRevision.value
+
+    private val _uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists(repository.currentProfileId()))
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -116,6 +123,7 @@ class LibraryViewModel(
         consumePendingSearchShortcut = { searchCoordinator.consumePendingShortcut() },
         dispatchInitialSearch = { shortcut -> searchCoordinator.dispatchInitialSearch(shortcut) },
         canSearchCatalog = { providerId -> searchCoordinator.canSearchCatalog(providerId) },
+        snapshots = snapshots,
     )
 
     private val revisionObservers: LibraryRevisionObservers = LibraryRevisionObservers(
@@ -134,7 +142,10 @@ class LibraryViewModel(
                 updateCaches = tabDataLoader::applyFavoriteOverridesToCaches,
             )
         },
-        onProfileChanged = { mutationCoordinator.onProfileChanged() },
+        onProfileChanged = {
+            loadedConfiguration = configurationRevision.value
+            mutationCoordinator.onProfileChanged()
+        },
     )
 
     private val searchCoordinator: LibrarySearchCoordinator = LibrarySearchCoordinator(
@@ -179,16 +190,14 @@ class LibraryViewModel(
 
     val notedSongIds: StateFlow<Set<String>> = uiState
         .map { state ->
-            when (state) {
-                is LibraryUiState.Content -> when {
-                    state.searchQuery.isNotBlank() ->
-                        state.searchResults?.tracks.orEmpty().map(Track::id)
-                    state.selectedTab == LibraryTab.Songs ->
-                        state.songs.orEmpty().map(Track::id)
-                    state.selectedTab == LibraryTab.Favorites ->
-                        state.favorites?.tracks.orEmpty().map(Track::id)
-                    else -> emptyList()
-                }
+            when {
+                state !is LibraryUiState.Content -> emptyList()
+                state.searchQuery.isNotBlank() ->
+                    state.searchResults?.tracks.orEmpty().map(Track::id)
+                state.selectedTab == LibraryTab.Songs ->
+                    state.songs.orEmpty().map(Track::id)
+                state.selectedTab == LibraryTab.Favorites ->
+                    state.favorites?.tracks.orEmpty().map(Track::id)
                 else -> emptyList()
             }
         }
@@ -207,7 +216,19 @@ class LibraryViewModel(
     }
 
     /** Reloads Library from the active account's current data. */
-    fun refresh() = tabDataLoader.reloadLibrary()
+    fun refresh() {
+        loadedConfiguration = configurationRevision.value
+        tabDataLoader.reloadLibrary()
+    }
+
+    /**
+     * The account in use changed or its credentials did ([AppContainer.musicConfigurationRevision]). Reloads, unless
+     * what Library shows was read since: a shell that is only made again brings its last [revision] back, and a
+     * switch has had its reload from the account's change already.
+     */
+    fun onConfigurationChanged(revision: Long) {
+        if (revision > loadedConfiguration) refresh()
+    }
 
     /** Selects [tab] and loads its list if not yet cached. */
     fun selectTab(tab: LibraryTab) = tabDataLoader.selectTab(tab)
@@ -324,27 +345,9 @@ class LibraryViewModel(
             combine(repository.activeProviderId, repository.capabilities) { providerId, capabilities ->
                 providerId to capabilities
             }.distinctUntilChanged().collectLatest { (providerId, capabilities) ->
-                val current = _uiState.value as? LibraryUiState.Content
-                    ?: return@collectLatest
-                val visible = visibleLibraryTabs(capabilities, providerId)
-                val normalisedSelected = current.selectedTab
-                    .takeIf { it == LibraryTab.All || it == LibraryTab.Blends || it in visible }
-                    ?: LibraryTab.All
-                val sortSettings = sortPipeline.sortSettings(
-                    providerId = providerId,
-                    profileId = repository.currentProfileId(),
-                    held = current.sorts,
-                )
-                _uiState.value = current.copy(
-                    availableTabs = visible,
-                    selectedTab = normalisedSelected,
-                    canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,
-                    canReshuffleSongs = canReshuffleLibrarySongs(capabilities, providerId),
-                    canAddToLibrary = Capability.LIBRARY_ADD in capabilities,
-                    sorts = sortSettings.sorts,
-                    sortOptions = sortSettings.options,
-                ).withSearchFilters(capabilities)
-                sortPipeline.applySortSettings(sortSettings, capabilities)
+                // Before the account is up there is nothing to offer yet, not a service that offers nothing.
+                val up = (_uiState.value as? LibraryUiState.Content)?.accountReady == true
+                if (providerId != null || up) tabDataLoader.applyAccount(providerId, capabilities)
             }
         }
     }
@@ -376,6 +379,8 @@ class LibraryViewModel(
                 blends = container.blendLabsStore.enabled.flatMapLatest { on ->
                     if (on) container.blendRepository.observeBlends() else flowOf(null)
                 },
+                configurationRevision = container.musicConfigurationRevision,
+                snapshots = container.librarySnapshotStore,
             ) as T
     }
 

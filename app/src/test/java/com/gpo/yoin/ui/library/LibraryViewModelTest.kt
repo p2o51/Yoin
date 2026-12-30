@@ -33,6 +33,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -1812,6 +1813,111 @@ class LibraryViewModelTest {
         coVerify(exactly = 1) { repository.getAlbumList(any(), any(), any()) }
     }
 
+    /** YOI-234: the page waits for no list, and what is picked on it meanwhile stays picked. */
+    @Test
+    fun should_keepTheViewPickedMeanwhile_when_theArtistsAnswerLate() = runTest {
+        val artists = CompletableDeferred<List<ArtistIndex>>()
+        val repository = subsonicLibrary()
+        coEvery { repository.getArtists() } coAnswers { artists.await() }
+        val viewModel = libraryViewModel(repository)
+        advanceUntilIdle()
+
+        assertTrue(LibraryTab.Playlists in content(viewModel).availableTabs)
+        viewModel.selectTab(LibraryTab.Albums)
+        advanceUntilIdle()
+        assertEquals(listOf("Album"), content(viewModel).albums?.map(Album::name))
+
+        artists.complete(emptyList())
+        advanceUntilIdle()
+        assertEquals(LibraryTab.Albums, content(viewModel).selectedTab)
+        coVerify(exactly = 1) { repository.getArtists() }
+    }
+
+    @Test
+    fun should_readTheArtistsOnce_when_libraryShowsBeforeTheyAnswer() = runTest {
+        val artists = CompletableDeferred<List<ArtistIndex>>()
+        val repository = subsonicLibrary()
+        coEvery { repository.getArtists() } coAnswers { artists.await() }
+        val viewModel = libraryViewModel(repository)
+        advanceUntilIdle()
+        viewModel.ensureSelectedTabLoaded()
+        advanceUntilIdle()
+        assertEquals(
+            setOf("album:subsonic:al", "playlist:subsonic:pl"),
+            content(viewModel).allItems.orEmpty().map(LibraryItem::key).toSet(),
+        )
+
+        artists.complete(listOf(ArtistIndex("A", listOf(Artist(MediaId.subsonic("ar"), "Artist", null, null)))))
+        advanceUntilIdle()
+        assertEquals(3, content(viewModel).allItems?.size)
+        coVerify(exactly = 1) { repository.getArtists() }
+    }
+
+    @Test
+    fun should_searchWhatWasTyped_when_itWasTypedBeforeTheAccountWasUp() = runTest {
+        val source = CompletableDeferred<MusicSource?>()
+        val repository = subsonicLibrary()
+        coEvery { repository.awaitActiveSource(any()) } coAnswers { source.await() }
+        coEvery { repository.searchCurrentLibrary("nina") } coAnswers {
+            check(source.isCompleted) { "asked before there was an account to ask" }
+            SearchResults(tracks = listOf(subsonicTrack("t1")))
+        }
+        val viewModel = libraryViewModel(repository)
+        runCurrent()
+        viewModel.search("nina")
+        advanceUntilIdle()
+        assertTrue(content(viewModel).isSearching)
+
+        source.complete(mockk(relaxed = true))
+        advanceUntilIdle()
+        assertEquals("nina", content(viewModel).searchQuery)
+        assertEquals(1, content(viewModel).searchResults?.tracks?.size)
+    }
+
+    /** The shell replays its configuration revision whenever it is made again (a rotation, dark mode). */
+    @Test
+    fun should_keepWhatItRead_when_theShellIsOnlyMadeAgain() = runTest {
+        val repository = subsonicLibrary()
+        val revision = MutableStateFlow(3L)
+        val viewModel = libraryViewModel(repository, configurationRevision = revision)
+        advanceUntilIdle()
+        viewModel.selectTab(LibraryTab.Albums)
+        advanceUntilIdle()
+
+        viewModel.onConfigurationChanged(3L)
+        advanceUntilIdle()
+        assertEquals(LibraryTab.Albums, content(viewModel).selectedTab)
+        coVerify(exactly = 1) { repository.getArtists() }
+
+        // Credentials edited: that is another library.
+        revision.value = 4L
+        viewModel.onConfigurationChanged(4L)
+        advanceUntilIdle()
+        assertEquals(LibraryTab.All, content(viewModel).selectedTab)
+        coVerify(exactly = 2) { repository.getArtists() }
+    }
+
+    @Test
+    fun should_readTheNewAccountOnce_when_aSwitchMovesTheRevisionToo() = runTest {
+        val repository = subsonicLibrary()
+        val profile = MutableStateFlow<String?>("test-profile")
+        every { repository.currentProfileId() } answers { profile.value }
+        every { repository.currentProfileIdFlow } returns profile
+        val revision = MutableStateFlow(0L)
+        val viewModel = libraryViewModel(repository, configurationRevision = revision)
+        advanceUntilIdle()
+
+        // As ProfileManager commits: the account, then the revision; the shell hears of the revision last.
+        profile.value = "other"
+        revision.value = 1L
+        advanceUntilIdle()
+        viewModel.onConfigurationChanged(1L)
+        advanceUntilIdle()
+
+        assertEquals("other", content(viewModel).accountId)
+        coVerify(exactly = 2) { repository.getArtists() }
+    }
+
     @Test
     fun should_waitRatherThanShowEmpty_when_nothingHasArrivedYet() = runTest {
         val albums = CompletableDeferred<List<Album>>()
@@ -2480,6 +2586,7 @@ class LibraryViewModelTest {
         // Production's ceiling.
         albumsReadCeiling: Int = 100_000,
         musicLinkLookup: MusicLinkLookup? = null,
+        configurationRevision: StateFlow<Long> = MutableStateFlow(0L),
     ): LibraryViewModel = viewModels.track {
         LibraryViewModel(
             repository = repository,
@@ -2492,6 +2599,7 @@ class LibraryViewModelTest {
             scrollIndex = { JvmLibraryScrollIndex },
             albumsReadCeiling = albumsReadCeiling,
             musicLinkLookup = musicLinkLookup,
+            configurationRevision = configurationRevision,
         )
     }
 

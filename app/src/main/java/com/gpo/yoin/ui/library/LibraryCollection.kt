@@ -159,6 +159,9 @@ internal fun LibraryCollection(
     // Albums' kind and Favorites' group, picked in the chip row's split pill (YOI-92).
     kindFilter: ReleaseKindFilter = ReleaseKindFilter.All,
     favoritesSection: LibraryFavoritesSection? = null,
+    // None of the account's lists could be read (LibraryUiState.Content.listsFailure): its two ways on.
+    onRetry: () -> Unit = {},
+    onNavigateToSettings: () -> Unit = {},
 ) {
     val tab = state.selectedTab
     val entityLongClick = LocalLibraryEntityLongClick.current
@@ -175,7 +178,7 @@ internal fun LibraryCollection(
     val model = remember(
         tab, state.allItems, state.playlists, state.playlistItems, state.playlistsByYou, state.blends, state.artists, state.albums,
         state.songs, state.favorites, state.canReshuffleSongs, state.songsMore, state.scrollSections,
-        kindFilters, kindFilter, favoritesSection, state.pins,
+        kindFilters, kindFilter, favoritesSection, state.pins, state.listsFailure,
     ) { libraryCollection(state, kindFilters, kindFilter, favoritesSection) }
 
     KeepEachViewsPlace(gridState = gridState, tab = tab, cells = model.cells)
@@ -321,13 +324,22 @@ internal fun LibraryCollection(
                                 modifier = itemModifier,
                             )
                             is LibraryCell.Status -> Box(
-                                modifier = itemModifier.fillMaxWidth().height(statusHeight),
+                                modifier = itemModifier.fillMaxWidth().height(
+                                    if (cell.failure != null) statusHeight.coerceAtLeast(ErrorReserve) else statusHeight,
+                                ),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (cell.loading) {
-                                    YoinLoadingIndicator()
-                                } else {
-                                    EmptyState(message = stringResource(cell.tab.emptyMessageRes()), horizontalPadding = 0.dp)
+                                when {
+                                    cell.failure != null -> LibraryListsFailed(
+                                        failure = cell.failure,
+                                        onRetry = onRetry,
+                                        onNavigateToSettings = onNavigateToSettings,
+                                    )
+                                    cell.loading -> YoinLoadingIndicator()
+                                    else -> EmptyState(
+                                        message = stringResource(cell.tab.emptyMessageRes()),
+                                        horizontalPadding = 0.dp,
+                                    )
                                 }
                             }
                             is LibraryCell.Foot -> LibrarySongsFoot(
@@ -564,8 +576,8 @@ private class LibraryShownView(var tab: LibraryTab)
  */
 @Composable
 private fun KeepEachViewsPlace(gridState: LazyGridState, tab: LibraryTab, cells: List<LibraryCell>) {
-    val shown = remember { LibraryShownView(tab) }
-    val places = remember { HashMap<LibraryTab, Pair<Any, Int>>() }
+    val shown = remember(gridState) { LibraryShownView(tab) }
+    val places = remember(gridState) { HashMap<LibraryTab, Pair<Any, Int>>() }
     SideEffect {
         val previous = shown.tab
         if (previous == tab) return@SideEffect

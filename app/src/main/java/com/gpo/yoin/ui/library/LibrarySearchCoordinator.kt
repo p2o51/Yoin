@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -186,8 +187,8 @@ internal class LibrarySearchCoordinator(
 
     /**
      * Opens Search in [scope], empty or already searching [query]. When [targetProfileId] is set
-     * and Library has not finished switching to that profile yet, holds the request until
-     * [consumePendingShortcut] applies it after the post-switch reload lands.
+     * and Library has not finished switching to that profile yet, or the account isn't up at all
+     * ([LibraryUiState.Content.accountReady]), holds the request until [consumePendingShortcut] applies it.
      */
     fun openSearchShortcut(
         scope: LibrarySearchScope,
@@ -200,7 +201,7 @@ internal class LibrarySearchCoordinator(
         val current = uiState.value as? LibraryUiState.Content
         val waitingForTargetProfile = targetProfileId != null &&
             (loadedProfileId != targetProfileId || repository.currentProfileId() != targetProfileId)
-        if (current == null || waitingForTargetProfile) {
+        if (current?.accountReady != true || waitingForTargetProfile) {
             pendingSearchShortcut = QueuedSearchShortcut(
                 profileId = targetProfileId,
                 scope = scope,
@@ -520,6 +521,7 @@ internal class LibrarySearchCoordinator(
                         return@collectLatest
                     }
 
+                    awaitAccount()
                     val generation = currentDataGeneration()
                     val profileId = repository.currentProfileId()
                     // The account searched: another one picked on the surface's avatar, else the one in use.
@@ -625,6 +627,13 @@ internal class LibrarySearchCoordinator(
                         }
                     }
                 }
+        }
+    }
+
+    /** Typed before the account is up: it is asked once it is, or once it is plain that none is coming. */
+    private suspend fun awaitAccount() {
+        uiState.first { state ->
+            state !is LibraryUiState.Content || state.accountReady || state.listsFailure != null
         }
     }
 
