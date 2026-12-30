@@ -1,22 +1,32 @@
 package com.gpo.yoin.desktop.app
 
+import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.InboxEntryRecord
 import com.gpo.yoin.desktop.data.InboxImageRecord
 import com.gpo.yoin.desktop.data.InboxImageSongRecord
+import com.gpo.yoin.desktop.data.LibraryException
+import com.gpo.yoin.desktop.data.MusicLibrary
+import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.mac.MacPictures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_image_copied
+import com.gpo.yoin.desktop.spotify.SpotifyRateLimitException
+import com.gpo.yoin.shared.inbox.image.AccountAsking
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
+import com.gpo.yoin.shared.inbox.image.JudgedSong
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrMerge
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
+import com.gpo.yoin.shared.inbox.image.SongCandidate
 import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import java.net.URI
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -106,6 +116,73 @@ private suspend fun YoinApp.readPicture(entryId: String) {
     }
 }
 
+/** The accounts as the pictures ask them. */
+private val pictureAsking = AccountAsking(restOf = ::restMsOf)
+
+/** What was settled of a picture's names, by its entry, while some are still to be asked about. */
+private val pictureRounds = ConcurrentHashMap<String, Map<SongCandidate, InboxImageSongRecord?>>()
+
+/** How long Apple Music is left alone after a 429 it was already asked again after ([AppleMusicLibrary]), as on Android. */
+private const val APPLE_MUSIC_REST_MS = 15 * 60_000L
+
+/** How long a service asked to be left alone when [error] is its rate limit; null for any other failure. */
+internal fun restMsOf(error: Throwable): Long? {
+    val causes = generateSequence(error) { it.cause }
+    return causes.filterIsInstance<SpotifyRateLimitException>().firstOrNull()?.retryAfterMs
+        ?: APPLE_MUSIC_REST_MS.takeIf { causes.any { it is LibraryException && it.status == 429 } }
+}
+
+/**
+ * What a look-up came to: the names answered, each with its song (null: a weak name no search backed), and in how long
+ * to go on with the others when an account asked to be left alone.
+ */
+internal class NamesLooked(val settled: Map<SongCandidate, InboxImageSongRecord?>, val restMs: Long?)
+
+internal suspend fun lookUpNames(
+    candidates: List<SongCandidate>,
+    readText: String,
+    accounts: List<Account>,
+    asking: AccountAsking,
+    withLibrary: suspend (accountId: String, search: suspend (MusicLibrary) -> JudgedSong<TrackItem>?) -> JudgedSong<TrackItem>?,
+): NamesLooked {
+    val settled = HashMap<SongCandidate, InboxImageSongRecord?>()
+    val rests = ArrayList<Long>()
+    fun answered(candidate: SongCandidate, best: Pair<Account, JudgedSong<TrackItem>>?, restMs: Long?) = synchronized(settled) {
+        val judged = best?.second
+        val hit = judged?.hit
+        if (judged == null || hit == null && restMs != null) {
+            restMs?.let(rests::add)
+            return@synchronized
+        }
+        settled[candidate] = when {
+            // A name only a weak rule picked out (a lone word, a line's place) stays only if the search backs it.
+            !judge.keeps(candidate, judged.verdict.takeIf { hit != null }) -> null
+            hit == null -> InboxImageSongRecord(
+                state = ImageVerdict.NotFound.code, candidateTitle = candidate.title, candidateArtist = candidate.artist,
+                lines = candidate.lines,
+            )
+            else -> InboxImageSongRecord(
+                accountId = best.first.id, source = hit.track.source, mediaId = hit.track.id, title = hit.track.title,
+                artist = hit.track.artist, album = hit.track.album, coverRef = hit.coverRef,
+                durationSec = hit.track.durationMs?.div(1000)?.toInt(), saved = hit.starred, state = judged.verdict.code,
+                candidateTitle = judged.title, candidateArtist = judged.artist, lines = candidate.lines,
+            )
+        }
+    }
+    judge.find(candidates, accounts, asking = asking, idOf = { it.id }, readText = readText, onAnswer = ::answered) { account, candidate ->
+        withLibrary(account.id) { lib ->
+            judge.judge(
+                candidate = candidate,
+                readText = readText,
+                search = { query -> lib.search(query).songs },
+                titleOf = { it.track.title },
+                artistOf = { it.track.artist },
+            )
+        }
+    }
+    return NamesLooked(settled, rests.minOrNull())
+}
+
 /** Picks the names out of [entryId]'s words and looks for them (Android `InboxImages.check`, the rules alone). */
 private suspend fun YoinApp.checkPicture(entryId: String) {
     val image = entryOf(entryId)?.image ?: return
@@ -119,42 +196,26 @@ private suspend fun YoinApp.checkPicture(entryId: String) {
     val accounts = store.data.value.accounts.sortedBy { if (it.id == active) 0 else 1 }
     inboxLookingIds += entryId
     try {
-        val found = judge.find(candidates, accounts) { account, candidate ->
-            withAccountLibrary(account.id) { lib ->
-                judge.judge(
-                    candidate = candidate,
-                    readText = text.text,
-                    search = { query -> lib.search(query).songs },
-                    titleOf = { it.track.title },
-                    artistOf = { it.track.artist },
-                )
-            }
-        } ?: return // no account answered: left for later
-        val songs = candidates.zip(found).mapNotNull { (candidate, best) ->
-            val judged = best?.second
-            val hit = judged?.hit
-            // A name only a weak rule picked out (a lone word, a line's place) stays only if the search backs it.
-            if (!judge.keeps(candidate, judged?.verdict.takeIf { hit != null })) return@mapNotNull null
-            if (best == null || judged == null || hit == null) {
-                InboxImageSongRecord(
-                    state = ImageVerdict.NotFound.code, candidateTitle = candidate.title, candidateArtist = candidate.artist,
-                    lines = candidate.lines,
-                )
-            } else {
-                InboxImageSongRecord(
-                    accountId = best.first.id, source = hit.track.source, mediaId = hit.track.id, title = hit.track.title,
-                    artist = hit.track.artist, album = hit.track.album, coverRef = hit.coverRef,
-                    durationSec = hit.track.durationMs?.div(1000)?.toInt(), saved = hit.starred, state = judged.verdict.code,
-                    candidateTitle = judged.title, candidateArtist = judged.artist, lines = candidate.lines,
-                )
+        val earlier = pictureRounds[entryId].orEmpty()
+        val looked = lookUpNames(candidates.filterNot { it in earlier }, text.text, accounts, pictureAsking) { id, search -> withAccountLibrary(id, search) }
+        val settled = earlier + looked.settled
+        // Not answered (or an account wants to be left alone): not "not found", but looked for again, those alone.
+        val done = candidates.all { it in settled }
+        if (done) pictureRounds.remove(entryId) else pictureRounds[entryId] = settled
+        looked.restMs?.let { rest ->
+            launch {
+                delay(rest)
+                inboxReadPictures()
             }
         }
+        if (settled.isEmpty()) return
+        val songs = candidates.mapNotNull { settled[it] }
         updatePicture(entryId) { now ->
             // Hand-made changes since (a song saved, torn off or stuck on by hand) stand.
             val before = now.songs.associateBy { it.key }
             val kept = songs.map { s -> before[s.key]?.takeIf { it.saved || it.dismissed || it.fixed } ?: s }
             val keys = kept.map { it.key }.toSet()
-            now.copy(songs = kept + now.songs.filter { it.fixed && it.key !in keys }, songsChecked = true)
+            now.copy(songs = kept + now.songs.filter { it.fixed && it.key !in keys }, songsChecked = done)
         }
     } finally {
         inboxLookingIds -= entryId
@@ -163,12 +224,14 @@ private suspend fun YoinApp.checkPicture(entryId: String) {
 
 /** 重新识别: read again from the start (after Clear, or a read that failed); the songs found go too, as on the phone. */
 fun YoinApp.inboxRereadPicture(entryId: String) {
+    pictureRounds -= entryId
     updatePicture(entryId) { it.copy(textState = null, lines = emptyList(), songs = emptyList(), songsChecked = false) }
     inboxReadPictures()
 }
 
 /** 清除识别结果: the words read and the songs found go; the picture stays, not read again until asked. */
 fun YoinApp.inboxClearPicture(entryId: String) {
+    pictureRounds -= entryId
     updatePicture(entryId) {
         it.copy(textState = InboxImageRecord.TEXT_CLEARED, lines = emptyList(), songs = emptyList(), songsChecked = false)
     }
