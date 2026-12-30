@@ -254,7 +254,7 @@ struct InboxWallPieceView: View {
             VStack(alignment: .leading, spacing: 0) {
                 InboxPictureView(piece: piece, side: k, scheme: scheme, shape: { node.shape.value },
                                  playing: node.playing, peeks: node.near && !node.awaited, landed: !node.awaited)
-                    .modifier(InboxRollOff(on: rollsOff, size: CGSize(width: k, height: k)))
+                    .modifier(InboxRollOff(on: rollsOff, size: CGSize(width: k, height: k), room: piece.isPrint ? k * 0.2 : 0))
                     .modifier(PageSource(piece: piece))
                     .opacity(elsewhere ? 0 : 1)
                 if !piece.isPrint {

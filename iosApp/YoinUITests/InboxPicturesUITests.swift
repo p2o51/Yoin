@@ -125,8 +125,10 @@ final class InboxPicturesUITests: XCTestCase {
         sleep(3)
         let was = song.label
         // Pulled to the side: 换一首.
-        let from = song.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
-        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -song.frame.width * 0.5, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        let from = song.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 50, dy: 0))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 240, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.15)
+        usleep(200_000)
+        shot("09b-pulled")
         let hits = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageHit-'"))
         until("others for it", 8) { hits.count >= 2 }
         sleep(1)
@@ -160,7 +162,9 @@ final class InboxPicturesUITests: XCTestCase {
     /// The pages as they stand, for looking at: each in the ways a window can be. Only with a folder for them.
     func test_stills() throws {
         guard env["RECORD_SHOT_DIR"] != nil else { throw XCTSkip("no folder for the stills") }
-        for (name, way) in [("portrait", UIDeviceOrientation.portrait), ("landscape", .landscapeLeft)] {
+        let ways: [(String, UIDeviceOrientation)] = [("portrait", .portrait), ("landscape", .landscapeLeft)]
+        // An iPhone's window doesn't turn.
+        for (name, way) in ways where way == .portrait || UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = way
             launch()
             _ = button("inboxPiece-demo-pictures-three").waitForExistence(timeout: 30)

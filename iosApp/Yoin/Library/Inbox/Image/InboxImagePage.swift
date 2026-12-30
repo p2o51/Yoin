@@ -308,7 +308,9 @@ struct InboxImageScreen: View {
                 ImageFeel.tick()
                 action()
             } label: {
-                YoinIcon(icon, size: 24).foregroundStyle(scheme.onSurface).frame(width: 48, height: 48).contentShape(.circle)
+                YoinIcon(icon, size: 24).foregroundStyle(scheme.onSurface)
+                    .flipsForRightToLeftLayoutDirection(icon == "back")
+                    .frame(width: 48, height: 48).contentShape(.circle)
             }
             .buttonStyle(.plain).pointerHighlight()
             .yGlassEffect(.regular.interactive(), in: .circle)
