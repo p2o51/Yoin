@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.library
 
+import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProfileCredentials
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiClient
@@ -17,11 +18,13 @@ import kotlin.concurrent.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -48,7 +51,7 @@ class AppleMusicLibraryRoundTripsTest {
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val apple = SlowApple(artists = 750, albums = 240, playlists = 60)
     private val server = MockWebServer().apply { dispatcher = apple }
-    private val viewModels = LibraryTestViewModelStore()
+    private var library: LibraryViewModel? = null
 
     @Before
     fun setUp() {
@@ -58,7 +61,8 @@ class AppleMusicLibraryRoundTripsTest {
 
     @After
     fun tearDown() {
-        runBlocking(main) { viewModels.clear() }
+        // Every read still out has ended before Main goes: one that came back later would end in the next test.
+        runBlocking { library?.viewModelScope?.coroutineContext?.job?.cancelAndJoin() }
         Dispatchers.resetMain()
         main.close()
         server.shutdown()
@@ -89,13 +93,12 @@ class AppleMusicLibraryRoundTripsTest {
             api = AppleMusicApiClient({ "developer" }, { "user" }, baseUrl = server.url("/")),
             nameRegion = { names },
         )
-        val library = viewModels.track {
-            LibraryViewModel(
-                repository = repository(source),
-                nameOrder = { String.CASE_INSENSITIVE_ORDER },
-                scrollIndex = { JvmLibraryScrollIndex },
-            )
-        }
+        val library = LibraryViewModel(
+            repository = repository(source),
+            nameOrder = { String.CASE_INSENSITIVE_ORDER },
+            scrollIndex = { JvmLibraryScrollIndex },
+        )
+        this@AppleMusicLibraryRoundTripsTest.library = library
         library.ensureSelectedTabLoaded()
         withTimeout(60_000) {
             val first = library.uiState.map { roundOfFirstList(it) }.filterNotNull().first()
