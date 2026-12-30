@@ -282,8 +282,10 @@ struct InboxPlaylistMissing: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(rows) { row in
-                    Print(row: row, scheme: scheme, palette: row.candidate.map(palette), onSearch: { onSearch(row) },
-                          onTake: { onTake(row) }, onRemove: { onRemove(row) })
+                    InboxMatchPrint(title: row.title, line: row.artist,
+                                    candidate: row.candidate.map { .init(title: $0.title ?? "", artist: $0.artist ?? "", palette: palette($0)) },
+                                    seed: row.position, value: InboxWallCopy.none, hint: InboxPlaylistCopy.replace, id: "\(row.position)",
+                                    scheme: scheme, onSearch: { onSearch(row) }, onTake: { onTake(row) }, onRemove: { onRemove(row) })
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
@@ -296,117 +298,133 @@ struct InboxPlaylistMissing: View {
         .scrollClipDisabled()
         .accessibilityIdentifier("inboxPlaylistMissing")
     }
+}
 
-    private struct Print: View {
-        var row: InboxPlaylistPageUI.Missing
-        var scheme: CoverScheme
-        var palette: CoverPalette?
-        var onSearch: () -> Void
-        var onTake: () -> Void
-        var onRemove: () -> Void
+/// A song that wasn't found for sure, as a print: its cover (or a search glyph), its words, and on them the key that takes
+/// the song it may be. An Inbox picture's page pins its own up the same way.
+struct InboxMatchPrint: View {
+    struct Candidate: Hashable {
+        var title: String
+        var artist: String
+        var palette: CoverPalette
+    }
 
-        @ScaledMetric(relativeTo: .body) private var grown: CGFloat = 156
-        private var width: CGFloat { min(grown, 260) }
-        private static let paper: CGFloat = 6
+    var title: String
+    var line: String
+    var candidate: Candidate?
+    /// Which way it leans, and how much.
+    var seed: Int
+    var titleLines = 1
+    var value: String
+    var hint: String
+    var id: String
+    var scheme: CoverScheme
+    var onSearch: () -> Void
+    var onTake: () -> Void
+    var onRemove: () -> Void
 
-        private var lean: Double {
-            (1.4 + Double(row.position % 3) * 0.3) * ((row.position * 31 + row.title.count) % 2 == 0 ? 1 : -1)
-        }
+    @ScaledMetric(relativeTo: .body) private var grown: CGFloat = InboxMatchPrint.width
+    private var width: CGFloat { Self.width(grown) }
+    static let width: CGFloat = 156
+    static func width(_ grown: CGFloat) -> CGFloat { min(grown, 260) }
+    static let paper: CGFloat = 6
 
-        var body: some View {
-            let ink = InboxGround.ink(on: .white)
-            let side = width - 2 * Self.paper
-            Button {
-                UISelectionFeedbackGenerator().selectionChanged()
-                onSearch()
-            } label: {
-                VStack(alignment: .leading, spacing: 0) {
-                    Group {
-                        if let palette {
-                            CoverArt(palette: palette, cornerRadius: 0, maxPixel: 480)
-                        } else {
-                            YoinIcon("search", size: 40)
-                                .foregroundStyle(scheme.onSecondaryContainer)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(scheme.secondaryContainer)
-                        }
+    private var lean: Double { (1.4 + Double(seed % 3) * 0.3) * ((seed * 31 + title.count) % 2 == 0 ? 1 : -1) }
+
+    var body: some View {
+        let ink = InboxGround.ink(on: .white)
+        let side = width - 2 * Self.paper
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            onSearch()
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    if let candidate {
+                        CoverArt(palette: candidate.palette, cornerRadius: 0, maxPixel: 480)
+                    } else {
+                        YoinIcon("search", size: 40)
+                            .foregroundStyle(scheme.onSecondaryContainer)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(scheme.secondaryContainer)
                     }
-                    .frame(width: side, height: side)
-                    .clipped()
-                    Text(row.title)
-                        .yoinRole(Tokens.type.titleSmall)
-                        .foregroundStyle(ink)
-                        .padding(.top, 8)
-                    // An empty line keeps the prints one height.
-                    Text(row.artist.isEmpty ? " " : row.artist)
-                        .yoinRole(Tokens.type.bodySmall)
-                        .foregroundStyle(ink.mix(with: .white, by: 0.3, in: .device))
-                        .padding(.bottom, 6)
                 }
-                .lineLimit(1)
-                .frame(width: side, alignment: .leading)
-                .padding(Self.paper)
-                .background(.white, in: .rect(cornerRadius: InboxPictureSpot.printCorner, style: .continuous))
-                .contentShape(.rect)
-            }
-            .buttonStyle(PressScale())
-            .accessibilityLabel([row.title, row.artist].filter { !$0.isEmpty }.joined(separator: ", "))
-            .accessibilityValue(InboxWallCopy.none)
-            .accessibilityHint(InboxPlaylistCopy.replace)
-            .accessibilityIdentifier("inboxMissing-\(row.position)")
-            .overlay(alignment: .topTrailing) { remove(ink).padding(Self.paper) }
-            .overlay(alignment: .top) {
-                if let candidate = row.candidate {
-                    take(candidate)
-                        .frame(width: side, height: side, alignment: .bottom)
-                        .padding(.top, Self.paper)
-                }
-            }
-            .rotationEffect(.degrees(lean))
-        }
-
-        /// The check and the name of the song that may be the one meant.
-        private func take(_ candidate: InboxPlaylistTrackMatch) -> some View {
-            Button {
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                onTake()
-            } label: {
-                HStack(spacing: 4) {
-                    YoinIcon("check", size: 20)
-                    Text(candidate.title ?? "").yoinRole(Tokens.type.labelLarge).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(scheme.onPrimary)
-                .padding(.leading, 8)
-                .padding(.trailing, 12)
-                .frame(minHeight: 36)
-                .background(scheme.primary, in: .capsule)
-                .padding(6)
-                .contentShape(.rect)
-            }
-            .buttonStyle(PressScale())
-            .accessibilityLabel([candidate.title, candidate.artist].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
-            .accessibilityHint(InboxPlaylistCopy.take)
-            .accessibilityIdentifier("inboxTake-\(row.position)")
-        }
-
-        private func remove(_ ink: Color) -> some View {
-            Button {
-                UISelectionFeedbackGenerator().selectionChanged()
-                onRemove()
-            } label: {
-                YoinIcon("close", size: 16)
+                .frame(width: side, height: side)
+                .clipped()
+                Text(title)
+                    .yoinRole(Tokens.type.titleSmall)
                     .foregroundStyle(ink)
-                    .frame(width: 28, height: 28)
-                    .background(.white, in: .circle)
-                    .padding(6)
-                    .frame(width: 48, height: 48, alignment: .topTrailing)
-                    .contentShape(.rect)
+                    .lineLimit(titleLines, reservesSpace: titleLines > 1)
+                    .padding(.top, 8)
+                // An empty line keeps the prints one height.
+                Text(line.isEmpty ? " " : line)
+                    .yoinRole(Tokens.type.bodySmall)
+                    .foregroundStyle(ink.mix(with: .white, by: 0.3, in: .device))
+                    .lineLimit(1)
+                    .padding(.bottom, 6)
             }
-            .buttonStyle(PressScale())
-            .accessibilityLabel(InboxPlaylistCopy.remove)
-            .accessibilityIdentifier("inboxRemove-\(row.position)")
+            .frame(width: side, alignment: .leading)
+            .padding(Self.paper)
+            .background(.white, in: .rect(cornerRadius: InboxPictureSpot.printCorner, style: .continuous))
+            .contentShape(.rect)
         }
+        .buttonStyle(PressScale())
+        .accessibilityLabel([title, line == value ? "" : line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue(value)
+        .accessibilityHint(hint)
+        .accessibilityIdentifier("inboxMissing-\(id)")
+        .overlay(alignment: .topTrailing) { remove(ink).padding(Self.paper) }
+        .overlay(alignment: .top) {
+            if let candidate {
+                take(candidate)
+                    .frame(width: side, height: side, alignment: .bottom)
+                    .padding(.top, Self.paper)
+            }
+        }
+        .rotationEffect(.degrees(lean))
+    }
+
+    /// The check and the name of the song that may be the one meant.
+    private func take(_ candidate: Candidate) -> some View {
+        Button {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            onTake()
+        } label: {
+            HStack(spacing: 4) {
+                YoinIcon("check", size: 20)
+                Text(candidate.title).yoinRole(Tokens.type.labelLarge).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(scheme.onPrimary)
+            .padding(.leading, 8)
+            .padding(.trailing, 12)
+            .frame(minHeight: 36)
+            .background(scheme.primary, in: .capsule)
+            .padding(6)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel([candidate.title, candidate.artist].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityHint(InboxPlaylistCopy.take)
+        .accessibilityIdentifier("inboxTake-\(id)")
+    }
+
+    private func remove(_ ink: Color) -> some View {
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            onRemove()
+        } label: {
+            YoinIcon("close", size: 16)
+                .foregroundStyle(ink)
+                .frame(width: 28, height: 28)
+                .background(.white, in: .circle)
+                .padding(6)
+                .frame(width: 48, height: 48, alignment: .topTrailing)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(InboxPlaylistCopy.remove)
+        .accessibilityIdentifier("inboxRemove-\(id)")
     }
 }
 

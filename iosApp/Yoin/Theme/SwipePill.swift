@@ -6,6 +6,8 @@ struct SwipePillLook {
     var icon: String
     /// Past the line: the done mark ([solidAdded] draws the Library's own, filled).
     var armedIcon: String
+    /// Drawn in place of both, where Yoin's set has no such symbol.
+    var glyph: ImageIcon?
     var solidAdded = false
     var label: String
     var doneLabel: String
@@ -49,12 +51,12 @@ struct SwipePillIcon: View {
     var body: some View {
         ZStack {
             if armed {
-                YoinIcon(look.armedIcon, size: 24)
+                glyph(look.armedIcon)
                     .foregroundStyle(look.onArmedContainer)
                     .overlay { if look.solidAdded { Self.plate(look.onArmedContainer, tick: look.armedContainer) } }
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             } else {
-                YoinIcon(look.icon, size: 24)
+                glyph(look.icon)
                     .foregroundStyle(look.onContainer)
                     .transition(.asymmetric(insertion: .scale(scale: 0.4).combined(with: .opacity), removal: .opacity))
             }
@@ -62,6 +64,8 @@ struct SwipePillIcon: View {
         .frame(width: 24, height: 24)
         .animation(Yoin.spatialFast, value: armed)
     }
+
+    private func glyph(_ name: String) -> some View { ImageGlyph(icon: look.glyph ?? .yoin(name), size: 24) }
 
     /// `library_added` with its front plate filled and the tick in the pill's own colour (the family has no filled
     /// one): laid over the outline on the symbol's own 24 by 24 grid, as Android draws it.
