@@ -7,10 +7,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,7 +66,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.gpo.yoin.R
@@ -84,6 +79,7 @@ import com.gpo.yoin.ui.inbox.isSubmitKey
 import com.gpo.yoin.ui.inbox.rememberArrival
 import com.gpo.yoin.ui.inbox.rememberInboxSprings
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -363,16 +359,21 @@ private fun CountedText(words: String, count: Int, ink: Color, modifier: Modifie
         Text(words, style = style, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier)
         return
     }
-    val moves = YoinMotion.spatialSpring<IntOffset>()
-    val fades = YoinMotion.effectsSpring<Float>()
+    val reduced = rememberInboxSprings().reduced
     Row(modifier) {
         Text(words.substring(0, at), style = style, color = ink, maxLines = 1)
         AnimatedContent(
             targetState = count,
             transitionSpec = {
                 val up = if (targetState > initialState) 1 else -1
-                (slideInVertically(moves) { up * it } + fadeIn(fades)) togetherWith
-                    (slideOutVertically(moves) { -up * it } + fadeOut(fades)) using SizeTransform(clip = false)
+                val enter = YoinMotion.fadeIn(YoinMotionRole.Expressive)
+                val exit = YoinMotion.fadeOut(YoinMotionRole.Expressive)
+                if (reduced) {
+                    enter togetherWith exit
+                } else {
+                    enter + YoinMotion.slideInVertically(YoinMotionRole.Expressive) { up * it } togetherWith
+                        exit + YoinMotion.slideOutVertically(YoinMotionRole.Expressive) { -up * it }
+                } using SizeTransform(clip = false)
             },
             label = "inboxImageCount",
         ) { Text(it.toString(), style = style, color = ink, maxLines = 1) }
