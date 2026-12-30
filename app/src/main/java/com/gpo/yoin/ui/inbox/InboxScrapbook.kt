@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.gpo.yoin.R
 import com.gpo.yoin.ui.component.elasticPress
@@ -60,9 +61,10 @@ internal fun Modifier.squeezeClick(label: String? = null, onClick: () -> Unit): 
         .noRippleClickable(source, onClickLabel = label, onClick = onClick)
 }
 
-/** "微博截图", "截图", "照片". */
+/** "微博截图", "截图", "照片"; of several, how many ("3 张图片"). */
 @Composable
 internal fun imageName(image: InboxImageUi): String = when {
+    image.count > 1 -> pluralStringResource(R.plurals.inbox_image_pictures, image.count, image.count)
     image.screenshot && image.appName != null -> stringResource(R.string.inbox_image_screenshot_from, image.appName)
     image.screenshot -> stringResource(R.string.inbox_image_screenshot)
     image.appName != null -> image.appName

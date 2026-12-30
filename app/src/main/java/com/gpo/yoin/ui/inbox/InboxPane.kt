@@ -88,6 +88,7 @@ import com.gpo.yoin.ui.library.LibraryHeadTool
 import com.gpo.yoin.ui.library.floatingBottomGroupContentPadding
 import com.gpo.yoin.ui.settings.serviceIdentity
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
@@ -564,15 +565,20 @@ private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier:
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(48.dp).graphicsLayer { alpha = 0.72f }) {
-            WidgetBackdropArtwork(
-                model = row.coverUrl,
-                kind = row.kind.shapeKind(),
-                contentDescription = rowTitle(row),
-                extractBackdropColors = true,
-                requestSizePx = 200,
-                pressMorph = false,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val image = row.image
+            if (image != null) {
+                PrintPicture(image.filePath, InboxCoverPx, Modifier.fillMaxSize().clip(YoinArtworkShapes.Thumb))
+            } else {
+                WidgetBackdropArtwork(
+                    model = row.coverUrl,
+                    kind = row.kind.shapeKind(),
+                    contentDescription = rowTitle(row),
+                    extractBackdropColors = true,
+                    requestSizePx = 200,
+                    pressMorph = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {

@@ -17,6 +17,7 @@ import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.InboxUnsavable
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.inbox.image.InboxPictures
 import com.gpo.yoin.data.inbox.originalOn
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
@@ -100,10 +101,21 @@ data class InboxImageUi(
     val reviewCount: Int = 0,
     /** [InboxImageReading.Unreached]: the names picked out, not looked for yet. */
     val names: List<String> = emptyList(),
+    /** How many pictures the entry has; this one is the first (YOI-226). */
+    val count: Int = 1,
+    /** The next ones, seen behind the first ([InboxPrintsBehind] at most). */
+    val behind: List<InboxPrintUi> = emptyList(),
 ) {
     /** Height over width, kept within what a scrapbook piece shows (a long screenshot shows its top). */
     val aspect: Float get() = if (width <= 0 || height <= 0) 1f else (height.toFloat() / width).coerceIn(0.6f, 1.35f)
 }
+
+/** A picture as a print shows it: the copy ([filePath]) and its shape. */
+@Immutable
+data class InboxPrintUi(val filePath: String, val width: Int, val height: Int)
+
+/** How many of an entry's other pictures its print has behind it: enough to say there are several. */
+internal const val InboxPrintsBehind = 2
 
 /** How far reading an image has got. */
 enum class InboxImageReading {
@@ -149,6 +161,24 @@ internal fun imageReadingOf(row: InboxImageRow): InboxImageReading = when (row.t
     }
 }
 
+/**
+ * How far an entry's pictures ([each]) have got together, [songs] being on its list or not: it is busy while there is
+ * nothing to show and one is still being read; then what helps on comes first (a reader on its way, accounts to be asked).
+ */
+internal fun imageReadingOf(each: List<InboxImageReading>, songs: Boolean): InboxImageReading {
+    val working = each.filter { it.working }
+    if (working.isNotEmpty() && (!songs || working.size == each.size)) return working.first()
+    return ReadingOrder.firstOrNull { it in each } ?: InboxImageReading.Done
+}
+
+private val ReadingOrder = listOf(
+    InboxImageReading.Downloading,
+    InboxImageReading.Unreached,
+    InboxImageReading.Done,
+    InboxImageReading.NotRead,
+    InboxImageReading.NoText,
+)
+
 /** A song found in a picture, stuck on its corner. */
 @Immutable
 data class InboxStickerUi(
@@ -159,10 +189,13 @@ data class InboxStickerUi(
     val saved: Boolean,
 )
 
-/** An image's row as the scrapbook shows it; [cover] draws a found song's cover (null when it can't). */
-internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxImageUi {
-    val songs = ImageSong.decode(row.songsJson).filterNot { it.dismissed }
-    val reading = imageReadingOf(row)
+/** An entry's pictures as the scrapbook shows them; [cover] draws a found song's cover (null when it can't). Null: none left. */
+internal fun imageUi(pictures: InboxPictures, cover: (ImageSong) -> String?): InboxImageUi? {
+    val row = pictures.shown.firstOrNull() ?: return null
+    val songs = pictures.songs.map { it.song }
+    val each = pictures.shown.map(::imageReadingOf)
+    // The wall waits for all of them: more may be found.
+    val reading = each.firstOrNull { it.working } ?: imageReadingOf(each, songs.isNotEmpty())
     return InboxImageUi(
         filePath = row.filePath,
         width = row.width,
@@ -181,20 +214,22 @@ internal fun imageUi(row: InboxImageRow, cover: (ImageSong) -> String?): InboxIm
         },
         reviewCount = songs.count { it.state == ImageSong.REVIEW },
         names = if (reading == InboxImageReading.Unreached) songs.map { it.candidateTitle } else emptyList(),
+        count = pictures.shown.size,
+        behind = pictures.shown.drop(1).take(InboxPrintsBehind).map { InboxPrintUi(it.filePath, it.width, it.height) },
     )
 }
 
 /**
  * A photo taken or a picture picked in the "+" sheet's 图像 (YOI-146) whose reading found one song for sure and nothing
  * to check: it is kept as that song — the song leads (on the wall and on its page), the picture a small thumbnail
- * beside it. Anything else (a screenshot shared in, several songs, none) stays a picture with its page as before.
+ * beside it. Anything else (a screenshot shared in, several pictures or songs, none) stays a picture with its page as before.
  */
 internal fun isSongFirst(origin: InboxOrigin, reading: InboxImageReading, found: Int, review: Int): Boolean =
     (origin == InboxOrigin.Camera || origin == InboxOrigin.Picked) && reading == InboxImageReading.Done && found == 1 && review == 0
 
 /** The one song a song-first picture is kept as ([isSongFirst]); null for any other row. */
 internal val InboxRowUi.songFirst: InboxStickerUi?
-    get() = image?.takeIf { isSongFirst(origin, it.reading, it.stickers.size, it.reviewCount) }?.stickers?.firstOrNull()
+    get() = image?.takeIf { it.count == 1 && isSongFirst(origin, it.reading, it.stickers.size, it.reviewCount) }?.stickers?.firstOrNull()
 
 /** Whether a row's entry is what plays now: its cover shows the playing or paused mark. */
 enum class InboxPlayState { Idle, Playing, Paused }
@@ -552,7 +587,7 @@ data class InboxLanding(val entryId: String, val hit: InboxHitUi, val landed: Bo
  * hasn't been looked for in yet — or is being looked for in now — reading as searching.
  */
 /** An archived entry as a row of 已归档 (no account lines). */
-internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = InboxRowUi(
+internal fun archivedRow(entry: InboxEntry, coverUrl: String?, image: InboxImageUi? = null): InboxRowUi = InboxRowUi(
     id = entry.id,
     kind = entry.kind,
     title = entry.title,
@@ -566,6 +601,7 @@ internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = Inb
     linkUrl = entry.linkUrl,
     pending = entry.pending,
     artistId = ownArtistId(entry),
+    image = image,
 )
 
 internal fun inboxRows(
