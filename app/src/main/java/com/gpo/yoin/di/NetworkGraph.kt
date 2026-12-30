@@ -13,6 +13,7 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenStore
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokens
 import com.gpo.yoin.data.remote.applemusic.YoinTokenService
+import com.gpo.yoin.data.remote.chatgpt.ChatGptConnection
 import com.gpo.yoin.data.shareelsewhere.AggregateLinkClient
 import com.gpo.yoin.data.shareelsewhere.NetworkShareElsewhereSearcher
 import com.gpo.yoin.data.shareelsewhere.OdesliHttpClient
@@ -38,6 +39,7 @@ internal class NetworkGraph(
     private val context: Context,
     private val activeSource: () -> MusicSource?,
     private val appleMusicDeveloperTokenStore: () -> AppleMusicDeveloperTokenStore,
+    private val chatGpt: () -> ChatGptConnection,
 ) {
     val spotifyHttpClient: OkHttpClient by lazy {
         YoinNetworkCore.newApiBuilder()
@@ -102,6 +104,7 @@ internal class NetworkGraph(
                 ignoreUnknownKeys = true
                 isLenient = true
             },
+            chatGpt = chatGpt,
         )
     }
 

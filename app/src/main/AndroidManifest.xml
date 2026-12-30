@@ -47,6 +47,10 @@
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/*" />
         </intent>
+        <!-- ChatGPT sign-in: the browser that opens it as a tab over Yoin. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <application
@@ -469,6 +473,37 @@
                     android:pathPrefix="/neodb/callback" />
             </intent-filter>
         </activity>
+
+        <!-- ChatGPT sign-in (YOI-236): the browser answers Yoin on 127.0.0.1 (RFC 8252), never by a link. The exported
+             activity is only the "Back to Yoin" link on the last page: it carries nothing and reads nothing. -->
+        <activity
+            android:name=".data.integration.chatgpt.ChatGptSignInActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".data.integration.chatgpt.ChatGptReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="yoin"
+                    android:host="auth"
+                    android:pathPrefix="/chatgpt/return" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".data.integration.chatgpt.ChatGptSignInService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!-- The browser comes back from Plex's sign-in page here. It carries nothing and opens nothing: the screen that
              is waiting comes forward by itself. -->

@@ -10,6 +10,7 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.aiProviderNameText
+import com.gpo.yoin.ui.component.text
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -216,7 +217,7 @@ internal class NowPlayingAboutController(
                 YoinRepository.AskAboutResult.ApiKeyMissing ->
                     AskBarState.Error(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                 is YoinRepository.AskAboutResult.Error ->
-                    AskBarState.Error(UiText.Raw(result.message))
+                    AskBarState.Error(result.chatGpt?.text() ?: UiText.Raw(result.message))
             }
         }
     }
@@ -238,7 +239,7 @@ internal class NowPlayingAboutController(
                     YoinRepository.AboutRegenerateResult.ApiKeyMissing ->
                         onMessage(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                     is YoinRepository.AboutRegenerateResult.Error ->
-                        onMessage(UiText.Res(R.string.ai_failed, listOf(aiName())))
+                        onMessage(result.chatGpt?.text() ?: UiText.Res(R.string.ai_failed, listOf(aiName())))
                 }
             } finally {
                 _aboutRegenerating.update { it - ref }
@@ -276,7 +277,7 @@ internal class NowPlayingAboutController(
                     _aboutError.value = AboutUiState.ApiKeyMissing
                 }
                 is YoinRepository.AboutLoadResult.Error -> {
-                    _aboutError.value = AboutUiState.Error(result.message)
+                    _aboutError.value = AboutUiState.Error(result.message, result.chatGpt)
                 }
             }
         } finally {

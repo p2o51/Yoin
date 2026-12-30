@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.shared.nowplaying.YoinAboutLink
 import com.gpo.yoin.shared.nowplaying.YoinAboutLinks
+import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.component.AiErrorAction
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
 import com.gpo.yoin.ui.component.rememberAboutReducedMotion
 import androidx.compose.runtime.snapshotFlow
+import com.gpo.yoin.ui.component.text
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -210,15 +213,20 @@ fun AboutFullscreenPane(
             ) {
                 SourceReceipt(credits, facts)
                 Text(
-                    text = state.message,
+                    text = state.chatGpt?.text()?.asString() ?: state.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = roomInk().quiet,
                 )
-                TextButton(
-                    onClick = onRetryCanonical,
-                    modifier = Modifier.handPointer(),
-                    colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
-                ) { Text(stringResource(R.string.np_about_retry)) }
+                val context = LocalContext.current
+                Row {
+                    AiErrorAction(
+                        problem = state.chatGpt,
+                        onRetry = onRetryCanonical,
+                        onOpenSettings = { context.startActivity(SettingsActivity.intent(context)) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = roomInk().accent),
+                        retryToo = true,
+                    )
+                }
             }
         }
     }

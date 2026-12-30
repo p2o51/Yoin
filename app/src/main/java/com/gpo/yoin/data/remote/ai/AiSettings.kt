@@ -1,16 +1,20 @@
 package com.gpo.yoin.data.remote.ai
 
+import com.gpo.yoin.data.remote.chatgpt.ChatGptPrefs
+
 /**
  * Which online AI writes the About fields, answers Ask and translates lyrics
  * (owner 2026-11-12, AI settings v2). The user only picks a service, one of
  * its tiers where it has two, and pastes a key; Custom adds an endpoint, a
- * model, a thinking level and a search service.
+ * model, a thinking level and a search service. ChatGPT (YOI-236) has
+ * no key: the person signs in, and requests use their plan.
  *
  * Search is two kinds: the service's own (Gemini's Google Search, Qwen's
- * enable_search), or Yoin calling a search API first and putting the pages in
+ * enable_search, ChatGPT's web_search), or Yoin calling a search API first and putting the pages in
  * the prompt (DeepSeek, Custom). The second kind works with any model.
  */
 enum class AiProvider {
+    ChatGpt,
     Gemini,
     DeepSeek,
     Qwen,
@@ -20,13 +24,14 @@ enum class AiProvider {
     /**
      * The tiers this service offers. Qwen has one (owner 2026-11-13): on the 500-song benchmark
      * qwen-flash was more accurate, faster and cheaper than qwen-plus and qwen3.8-flash, so there
-     * was nothing for a second tier to be. Custom has none: its model is typed.
+     * was nothing for a second tier to be. Custom has none: its model is typed. ChatGPT has none: its
+     * model is picked from the account's own list.
      */
     val tiers: List<AiTier>
         get() = when (this) {
             Gemini, DeepSeek -> AiTier.entries
             Qwen -> listOf(AiTier.Good)
-            Custom -> emptyList()
+            Custom, ChatGpt -> emptyList()
         }
 }
 
@@ -63,6 +68,7 @@ data class AiProviderPrefs(
     val searchKeyBrave: String = "",
     val searchKeyDoubao: String = "",
     val aboutAutoGenerate: Boolean = true,
+    val chatGpt: ChatGptPrefs = ChatGptPrefs(),
 ) {
     /**
      * The tier in use: [tier] where [provider] offers it, otherwise the one it has. [tier] itself
@@ -104,14 +110,32 @@ data class AiSettings(
             AiProvider.DeepSeek -> prefs.deepSeekKey
             AiProvider.Qwen -> prefs.qwenKey
             AiProvider.Custom -> prefs.customKey
+            AiProvider.ChatGpt -> ""
         }.trim()
 
-    /** A call can be made: the key (and for Custom the endpoint and model) is set. */
-    val isReady: Boolean
-        get() = apiKey.isNotEmpty() && (
-            provider != AiProvider.Custom ||
-                (prefs.customBaseUrl.isNotBlank() && prefs.customModel.isNotBlank())
-            )
+    /** A call can be made: the key (and for Custom the endpoint and model) is set, or ChatGPT is signed in. */
+    val isReady: Boolean get() = isReady(provider)
+
+    /** The same for any [service], in use or not. */
+    fun isReady(service: AiProvider): Boolean = when (service) {
+        AiProvider.ChatGpt -> prefs.chatGpt.usable
+        AiProvider.Gemini -> geminiKey.isNotBlank()
+        AiProvider.DeepSeek -> prefs.deepSeekKey.isNotBlank()
+        AiProvider.Qwen -> prefs.qwenKey.isNotBlank()
+        AiProvider.Custom ->
+            prefs.customKey.isNotBlank() && prefs.customBaseUrl.isNotBlank() && prefs.customModel.isNotBlank()
+    }
+
+    /**
+     * [isReady], for a request nobody asked for (About writing itself, Memories, a lyrics search, names in a
+     * picture). After ChatGPT's usage limit or an outage these stay out until [ChatGptPrefs.pausedUntil].
+     */
+    fun isReadyByItself(now: Long = System.currentTimeMillis()): Boolean =
+        isReady && !(provider == AiProvider.ChatGpt && prefs.chatGpt.pausedAt(now))
+
+    /** These settings, with ChatGPT's model in use taken as one that can't search ([ChatGptPrefs.noSearch]). */
+    fun withoutChatGptSearch(): AiSettings =
+        copy(prefs = prefs.copy(chatGpt = prefs.chatGpt.let { it.copy(noSearch = it.noSearch + modelId) }))
 
     val modelId: String
         get() = when (provider) {
@@ -119,12 +143,15 @@ data class AiSettings(
             AiProvider.DeepSeek -> DEEPSEEK_MODEL
             AiProvider.Qwen -> QWEN_MODEL
             AiProvider.Custom -> prefs.customModel.trim()
+            AiProvider.ChatGpt -> prefs.chatGpt.modelInUse?.slug.orEmpty()
         }
 
     /** Where search comes from for a call that wants it. */
     val searchKind: SearchKind
         get() = when (provider) {
             AiProvider.Gemini, AiProvider.Qwen -> SearchKind.BuiltIn
+            // Never another service's paid search instead: a model without one answers from what it knows.
+            AiProvider.ChatGpt -> if (modelId in prefs.chatGpt.noSearch) SearchKind.None else SearchKind.BuiltIn
             AiProvider.DeepSeek -> SearchKind.External
             AiProvider.Custom ->
                 if (prefs.searchService == AiSearchService.None || searchApiKey.isEmpty()) {

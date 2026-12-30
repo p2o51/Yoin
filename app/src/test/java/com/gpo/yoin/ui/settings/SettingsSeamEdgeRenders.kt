@@ -28,6 +28,7 @@ import com.gpo.yoin.data.remote.ai.AiTier
 import com.gpo.yoin.ui.component.SeamTopPreference
 import com.gpo.yoin.ui.component.SeamTopStyle
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.settings.ai.AiSettingsLinks
 import com.gpo.yoin.ui.settings.ai.AiSettingsPageBody
 import com.gpo.yoin.ui.settings.ai.AiSettingsState
 import com.gpo.yoin.ui.settings.ai.AiSettingsStateActions
@@ -152,11 +153,9 @@ class SettingsSeamEdgeRenders {
                 AiSettingsPageBody(
                     state = ai.value,
                     actions = remember { AiSettingsStateActions(ai) },
-                    onOpenTiers = {},
-                    onOpenTry = {},
-                    onOpenLink = {},
-                    // The chart sits right under the service chips: its anchor is the last chip.
-                    providerModifier = { if (it == AiProvider.Custom) Modifier.testTag(ChartAnchorTag) else Modifier },
+                    links = AiSettingsLinks(),
+                    // The chart sits right under the service in use: its anchor is that row.
+                    changeModifier = Modifier.testTag(ChartAnchorTag),
                     tierModifier = { if (it == AiTier.Good) Modifier.testTag(TierTag) else Modifier },
                 )
                 RoomToScroll()

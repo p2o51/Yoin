@@ -31,7 +31,7 @@
 | `Explicit`（歌曲 / 专辑的 E 标） | **`含不雅内容`** | 只用于 E 标的读屏文字（`explicit_badge_cd`，在 `ui/components/src/sharedRes`）；标本身就是字母 E，不翻译。2026-11-25 Claude 暂拟，2026-11-26 owner 认可 |
 | `Blend`（Yoin 自己的混合列表） | **`拼配`** | 跨音源拼成的列表（YOI-137；2026-12-23 owner 定名，原来中文里也写 Blend）：资料库 chip、新建里的选项、「加入拼配」「新建拼配」「播放自拼配」，实验室里叫「Yoin 拼配」。前后不加空格。Spotify 自己的 Blend 歌单是专有名词，保留英文 |
 | `Made For You` | **`为你推荐`** | Spotify（daylist / Daily Mix / Blend 等）与 Apple Music 个人混合歌单首页区段 |
-| `Online AI` | **`在线 AI`** | `设置 › 功能 › 在线 AI`（涵盖 Gemini、DeepSeek、千问、自定义服务与外部搜索） |
+| `Online AI` | **`在线 AI`** | `设置 › 功能 › 在线 AI`（涵盖 ChatGPT、Gemini、DeepSeek、千问、自定义服务与外部搜索） |
 | `China Direct` | **`中国直连`** | 在中国大陆无需代理即可使用的服务（自建服务器、QQ/网易云歌词、DeepSeek、千问、HarmonyOS 等） |
 | `Closed testing` / `Open testing` | **`封闭测试`** / **`开放测试`** | Play / App 商店测试阶段表述（禁用「内测」「公测」） |
 | `Music source` / `Provider` | **`音源`** | Subsonic/OpenSubsonic、Spotify、Apple Music |

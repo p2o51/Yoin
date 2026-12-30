@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.settings
 
+import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
 import android.content.ClipData
@@ -134,6 +135,8 @@ import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberIsActivityEmbedded
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.settings.ai.AiServicePageContent
+import com.gpo.yoin.ui.settings.ai.AiServicesPageContent
 import com.gpo.yoin.ui.settings.ai.AiSettingsPageContent
 import com.gpo.yoin.ui.settings.ai.AiTiersPageContent
 import com.gpo.yoin.ui.settings.ai.AiTryPageContent
@@ -1375,6 +1378,8 @@ private val SmartAssistFeatures = setOf(
     SettingsFeature.AssistOnDevice,
     SettingsFeature.MusicLinks,
     SettingsFeature.Gemini,
+    SettingsFeature.AiServices,
+    SettingsFeature.AiService,
     SettingsFeature.AiTiers,
     SettingsFeature.AiTry,
     SettingsFeature.NanoDiagnostics,
@@ -1586,6 +1591,10 @@ enum class SettingsFeature {
     AssistHome,
     AssistOnDevice,
     Gemini,
+    AiServices,
+
+    /** One service's page; which one is [SettingsFeatureScreen]'s `aiService`. */
+    AiService,
     AiTiers,
     AiTry,
     Appearance,
@@ -1620,6 +1629,7 @@ internal fun SettingsFeatureScreen(
     feature: SettingsFeature,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    aiService: AiProvider = AiProvider.Gemini,
 ) {
     if (feature == SettingsFeature.ScreenCorners) {
         // A page of its own: the whole window is its preview, no list scaffold.
@@ -1653,6 +1663,8 @@ internal fun SettingsFeatureScreen(
         SettingsFeature.AssistHome -> stringResource(R.string.assist_home_title)
         SettingsFeature.AssistOnDevice -> stringResource(R.string.assist_on_device_title)
         SettingsFeature.Gemini -> stringResource(R.string.assist_ai_service_title)
+        SettingsFeature.AiServices -> stringResource(R.string.ai_services_title)
+        SettingsFeature.AiService -> providerName(aiService)
         SettingsFeature.AiTiers -> stringResource(R.string.ai_tiers_label)
         SettingsFeature.AiTry -> stringResource(R.string.ai_try)
         SettingsFeature.Appearance -> stringResource(R.string.settings_section_appearance)
@@ -1694,6 +1706,10 @@ internal fun SettingsFeatureScreen(
         } else if (feature == SettingsFeature.Gemini) {
             // Its own ViewModel over the AI settings: no need to wait for the Settings state.
             AiSettingsPageContent()
+        } else if (feature == SettingsFeature.AiServices) {
+            AiServicesPageContent()
+        } else if (feature == SettingsFeature.AiService) {
+            AiServicePageContent(aiService)
         } else if (feature == SettingsFeature.AiTiers) {
             AiTiersPageContent()
         } else if (feature == SettingsFeature.AiTry) {
