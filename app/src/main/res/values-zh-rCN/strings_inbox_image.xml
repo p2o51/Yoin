@@ -102,4 +102,12 @@
         <item quantity="other">完成（%d 首）</item>
     </plurals>
     <string name="inbox_image_there">已在列表中</string>
+    <!-- What was copied in Google Lens and came back (YOI-226). -->
+    <string name="inbox_image_text">一段文字</string>
+    <plurals name="inbox_image_text_came">
+        <item quantity="other">检测到一段文字，%d 首歌</item>
+    </plurals>
+    <string name="inbox_image_no_song">没认出歌</string>
+    <string name="inbox_image_link">链接</string>
+    <string name="inbox_image_link_menu">链接选项</string>
 </resources>

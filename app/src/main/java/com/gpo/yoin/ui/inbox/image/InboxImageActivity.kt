@@ -37,13 +37,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.MainActivity
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.openin.OpenInRouting
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.enableYoinEdgeToEdge
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.addpanel.AddPanelSymbols
 import com.gpo.yoin.ui.common.AppNotice
@@ -62,11 +69,15 @@ import com.gpo.yoin.ui.detail.TrackMenuSheet
 import com.gpo.yoin.ui.detail.applyDetailCloseTransition
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.sharedImageOf
+import com.gpo.yoin.ui.detail.detailShareText
 import com.gpo.yoin.ui.detail.detailWindowKey
 import com.gpo.yoin.ui.detail.launchDetailFromDetail
+import com.gpo.yoin.ui.detail.openInLinkLabel
 import com.gpo.yoin.ui.detail.prefetchDetail
 import com.gpo.yoin.ui.experience.installCoveredWindowAnimationGate
+import com.gpo.yoin.ui.inbox.openLinkOutside
 import com.gpo.yoin.ui.inbox.readClipboardText
+import com.gpo.yoin.ui.library.EntityRow
 import com.gpo.yoin.ui.settings.SettingsActivity
 import com.gpo.yoin.ui.settings.service.ServiceSetupContract
 import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
@@ -182,6 +193,8 @@ open class InboxImageActivity : ComponentActivity() {
                     }
                     // The song whose menu is open.
                     var menuKey by rememberSaveable { mutableStateOf<String?>(null) }
+                    // The text or link whose menu is.
+                    var copiedId by rememberSaveable { mutableStateOf<String?>(null) }
                     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(InboxImages.MAX_PER_SHARE)) { uris ->
                         viewModel.addPictures(uris.map { sharedImageOf(contentResolver, it) })
                     }
@@ -223,7 +236,11 @@ open class InboxImageActivity : ComponentActivity() {
                             },
                             does = does,
                             onSongMenu = { menuKey = it },
+                            onLink = { id -> state.copied.firstOrNull { it.id == id }?.let { openCopied(container, it) } },
+                            onLinkMenu = { copiedId = it },
                         )
+                        CopiedMenu(container, viewModel, state, copiedId) { copiedId = null }
+                        ImageTextSheet(state.split, viewModel)
                         SongMenu(container, viewModel, state, menuKey) { menuKey = null }
                         YoinSnackbarHost(
                             hostState = snackbar,
@@ -257,6 +274,72 @@ open class InboxImageActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         childGate.release()
+    }
+
+    /**
+     * What a copied link leads to (YOI-226). An album or an artist of the account in use opens over this page; else it goes
+     * the way every kept link does, in the shell; and what nothing in Yoin opens, outside.
+     */
+    private fun openCopied(container: AppContainer, thing: ImageCopiedUi) {
+        val url = thing.url ?: return
+        val link = YoinMusicLinkParser.parse(url)
+        if (link == null) {
+            openLinkOutside(url)
+            return
+        }
+        val own = container.profileManager.activeSource.value?.id?.takeIf { it == OpenInRouting.providerOf(link.service) }
+        if (own != null && !link.needsRedirectResolution) {
+            val id = MediaId(own, link.id).toString()
+            when (thing.kind) {
+                ImageCopiedKind.Album -> return openChild(AlbumDetailActivity.intent(this, id))
+                ImageCopiedKind.Artist -> return openChild(ArtistDetailActivity.intent(this, id))
+                else -> Unit
+            }
+        }
+        lifecycleScope.launch {
+            when (val way = container.openInCoordinator.openKept(link)) {
+                is OpenInWay.External -> openLinkOutside(way.url)
+                // Its songs would need a place in the Inbox: it is only a link here.
+                OpenInWay.SharedPlaylist -> openLinkOutside(url)
+                is OpenInWay.Hit, OpenInWay.Routed -> MainActivity.bringToFrontForOpenIn(this@InboxImageActivity)
+            }
+        }
+    }
+
+    /** The menu of a text or a link beside the songs. */
+    @Composable
+    private fun CopiedMenu(container: AppContainer, viewModel: InboxImageViewModel, state: InboxImageScreenState, id: String?, onClose: () -> Unit) {
+        val thing = id?.let { k -> state.copied.firstOrNull { it.id == k } }
+        val url = thing?.url
+        val rows = listOfNotNull(
+            if (thing?.saveIn == null) null else EntityRow(stringResource(R.string.inbox_image_save), YoinSymbols.LibraryAdd) { viewModel.saveAlbum(thing.id) },
+            if (url == null || thing.kind == ImageCopiedKind.Other) {
+                null
+            } else {
+                EntityRow(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater) {
+                    container.backgroundScope.launch {
+                        val kept = container.shareToInbox.share(url).first { it != ShareToInboxState.Saving } as? ShareToInboxState.Kept ?: return@launch
+                        val said = if (kept.alreadyListed) R.string.inbox_quick_add_moved else R.string.inbox_quick_add_added
+                        container.appNotices.post(AppNotice(UiText.Res(said)))
+                    }
+                }
+            },
+            if (url == null) {
+                null
+            } else {
+                EntityRow(stringResource(R.string.track_menu_share), YoinSymbols.Share) {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, detailShareText(thing.name, url))
+                    open(Intent.createChooser(send, null))
+                }
+            },
+            openInLinkLabel(url)?.let { label -> EntityRow(label, YoinSymbols.Launch) { openLinkOutside(url.orEmpty()) } },
+        )
+        ImageCopiedMenu(
+            thing = thing,
+            rows = rows,
+            remove = EntityRow(stringResource(R.string.inbox_image_remove), YoinSymbols.Delete) { thing?.let { viewModel.removeCopied(it.id) } },
+            onClose = onClose,
+        )
     }
 
     /** A found song's menu, the app's own, with what this page adds to it: another song for it, or none. */

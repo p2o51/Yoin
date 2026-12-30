@@ -98,11 +98,6 @@ internal sealed interface ImageRow {
         override val key get() = songKey(song.key)
     }
 
-    /** Words copied in Google Lens, on offer. */
-    data class Clip(val words: String) : ImageRow {
-        override val key get() = "clip"
-    }
-
     /** Songs couldn't be looked for: why, and the way on. */
     data class Trouble(val trouble: ImageLookupTrouble) : ImageRow {
         override val key get() = "trouble"
@@ -135,7 +130,6 @@ internal fun songKey(key: String) = "song:$key"
 
 internal fun rowsOf(state: InboxImageScreenState): List<ImageRow> = when (state.mode) {
     ImageMode.Songs, ImageMode.Words -> buildList {
-        state.clip?.let { add(ImageRow.Clip(it)) }
         state.list.mapTo(this) { ImageRow.Song(it, it.key == state.nowKey, it.key == state.nowKey && state.playing) }
         if (!state.busy) {
             if (state.lookupTrouble != null) add(ImageRow.Trouble(state.lookupTrouble))
@@ -197,7 +191,7 @@ internal class ImageRowList {
 /**
  * [rows], each coming, going and moving on its own, in the window [live] has for them, [under] them the prints
  * ([underHeight]; [extra] of it counts, nothing once they go); they scroll in it when there are more. [landed]: this one was picked at row [landedFrom] of the list before, and
- * goes to its place from there. [dropped]: this one falls in from the keys. [nudged]: this one is there already, and stirs.
+ * goes to its place from there. [dropped]: this one falls in from the keys; the songs of a text all do, one just after the other. [nudged]: this one is there already, and stirs.
  * [added]: the list comes back with these new on it, and in sight.
  */
 @Composable
@@ -222,13 +216,22 @@ internal fun BoxScope.ImageRows(
     val scroll = list.scroll
     val density = LocalDensity.current
     val window = remember(density) { with(density) { LiveCorner { 24.dp.toPx() } } }
-    val kind = rows.firstOrNull { it !is ImageRow.Clip }?.let { it::class }
+    val kind = rows.firstOrNull()?.let { it::class }
     // What fell or stirred before the page was built has done so.
     val seen = remember { intArrayOf(dropped?.n ?: 0, nudged?.n ?: 0) }
+    val awaited = remember { HashSet<String>() }
     val foot = remember { Animatable(rows.size.toFloat()) }
     LaunchedEffect(kind) { if (rows.firstOrNull() is ImageRow.Hit || rows.firstOrNull() is ImageRow.List) scroll.scrollTo(0) }
     LaunchedEffect(rows.size) { foot.animateTo(rows.size.toFloat(), springs.place) }
     LaunchedEffect(rows) {
+        if (dropped != null && dropped.n > seen[0]) {
+            seen[0] = dropped.n
+            awaited.clear()
+            if (!springs.reduced) dropped.keys.mapTo(awaited, ::songKey)
+        }
+        // Another list in its place: what comes back later was there before.
+        if (rows.any { it is ImageRow.Hit || it is ImageRow.List }) awaited.clear()
+        var falling = 0
         val here = slots.filterNot { it.leaving }.associateBy { it.row.key }
         val first = here.isEmpty()
         if (first && rows.isNotEmpty() && added.isNotEmpty()) {
@@ -247,12 +250,13 @@ internal fun BoxScope.ImageRows(
                 return@forEachIndexed
             }
             val lands = row.key == landed
-            val falls = !springs.reduced && dropped != null && dropped.n > seen[0] && row.key == songKey(dropped.key)
+            // Those that would land out of sight are there with the rest.
+            val falls = awaited.remove(row.key) && i < FallMost
             val slot = ImageRowSlot(list.next++, row, if (lands) landedFrom() else i.toFloat(), if (lands) 1f else 0f)
+            val wait = falling * NextRowMs
             if (falls) {
-                seen[0] = dropped.n
                 slot.fall = Animatable(0f)
-                scope.launch { scroll.animateScrollTo(0, springs.place) }
+                if (falling++ == 0) scope.launch { scroll.animateScrollTo(0, springs.place) }
             }
             slots += slot
             slot.entrance = scope.launch {
@@ -260,6 +264,7 @@ internal fun BoxScope.ImageRows(
                 when {
                     lands -> slot.at.animateTo(i.toFloat(), springs.place)
                     fall != null -> {
+                        if (wait > 0) delay(wait)
                         fall.animateTo(1f, springs.place)
                         // Leaving, it goes from the air.
                         if (slot.leaving) return@launch
@@ -519,24 +524,6 @@ internal fun BoxScope.ImageSongRow(
                 modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
-    }
-}
-
-/** Words waiting for their ↓: copied in Google Lens. */
-@Composable
-internal fun BoxScope.ImageClipRow(words: String, shown: () -> Float, onTake: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val label = stringResource(R.string.inbox_image_add_to_list)
-    TapRow(label, null, onTake) { _ ->
-        RowMark(AddPanelSymbols.Paste, scheme.imageQuiet, scheme.onSurface, shown)
-        RowText(words, "", shown)
-        Box(
-            Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(48.dp).graphicsLayer {
-                scaleX = shown().coerceAtLeast(0f)
-                scaleY = scaleX
-            }.clip(CircleShape).background(scheme.primary),
-            contentAlignment = Alignment.Center,
-        ) { Icon(AddPanelSymbols.Down, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(24.dp)) }
     }
 }
 
@@ -842,6 +829,9 @@ private const val RowsBeyond = 3
 private const val FirstRowMs = 70L
 private const val NextRowsMs = 40L
 private const val NextRowMs = 34L
+
+/** So many of a text's songs fall; no screen shows more. */
+private const val FallMost = 12
 
 /** Degrees a second, a record's own. */
 private const val TurnSpeed = 80f

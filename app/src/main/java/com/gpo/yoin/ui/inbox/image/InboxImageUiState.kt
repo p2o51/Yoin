@@ -8,6 +8,7 @@ import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxPlaylistAccountTab
+import com.gpo.yoin.ui.inbox.InboxTextListDraft
 
 /**
  * What a song of the picture came to in the account looked at: every one shows, none is dropped quietly. [Looking]: that
@@ -98,9 +99,31 @@ data class ImageListsUi(
 @Immutable
 internal data class ImageSourceUi(val account: InboxPlaylistAccountTab, val songs: Int, val asking: Boolean = false)
 
-/** Something that happened to the song [key] ([words]: what it was asked for by), once ([n] tells one from the next). */
+/**
+ * Something that happened to the song [key] ([words]: what it was asked for by), once ([n] tells one from the next); to
+ * all of [keys] at the same time, when a text brought them.
+ */
 @Immutable
-data class ImageBeat(val key: String, val n: Int, val words: String = "")
+data class ImageBeat(val key: String, val n: Int, val words: String = "", val keys: List<String> = listOf(key))
+
+/** What stands beside the songs: a text they came in, or a link to something that is no song. [Other]: a page Yoin doesn't know. */
+enum class ImageCopiedKind { Text, Album, Artist, Playlist, Other }
+
+/**
+ * Something copied in another app that is no song (YOI-226), by its row's [id]. A text has its number of [songs]; a link its
+ * [name] (the host until it is read), [artist] and cover. [saveIn]: the account an album can go into the library of.
+ */
+@Immutable
+internal data class ImageCopiedUi(
+    val id: String,
+    val kind: ImageCopiedKind,
+    val name: String = "",
+    val artist: String? = null,
+    val coverUrl: String? = null,
+    val songs: Int = 0,
+    val url: String? = null,
+    val saveIn: String? = null,
+)
 
 /** What the page is for now: its songs, choosing words for more, putting one right, or the playlists. */
 enum class ImageMode { Songs, Words, Fix, Playlists }
@@ -152,11 +175,13 @@ internal data class InboxImageScreenState(
     val playlists: ImageListsUi? = null,
     /** They have just gone into a playlist: the bar's key says so for a moment. */
     val listed: Boolean = false,
-    /** Words copied in Google Lens, waiting to be put on the list. */
-    val clip: String? = null,
+    /** The texts and links that came back from another app, the newest first: they stand between the keys and the songs. */
+    val copied: List<ImageCopiedUi> = emptyList(),
+    /** One of the texts, opened to be split another way. */
+    val split: InboxTextListDraft? = null,
     /** The song last put right: its row comes from where it was picked. */
     val landed: String? = null,
-    /** The words last sent to the list with ↓: they fall into it. */
+    /** What was last sent to the list, with ↓ or from another app: it falls into it. */
     val dropped: ImageBeat? = null,
     /** They were on it already: that one stirs. */
     val nudged: ImageBeat? = null,

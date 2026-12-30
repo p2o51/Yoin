@@ -86,7 +86,7 @@ class InboxImageScreenTest {
         override fun byLetter(on: Boolean) { done += "letters $on" }
         override fun drop() { done += "drop" }
         override fun done() { done += "done" }
-        override fun takeClip() { done += "clip" }
+        override fun openText(id: String) { done += "text $id" }
         override fun pickHit(hit: ImageHitUi) { done += "hit ${hit.key}" }
         override fun hear(hit: ImageHitUi) { done += "hear ${hit.key}" }
         override fun openPlaylists(key: String?) { done += "playlists" }
@@ -138,6 +138,8 @@ class InboxImageScreenTest {
                     onLens = { done += "lens" },
                     does = ImageMenuDoes({ done += "copy $it" }, { done += "google $it" }, { done += "save picture" }, { done += "share picture" }, { done += "add pictures" }),
                     onSongMenu = { done += "menu $it" },
+                    onLink = { done += "link $it" },
+                    onLinkMenu = { done += "link menu $it" },
                 )
             }
         }
@@ -165,6 +167,25 @@ class InboxImageScreenTest {
 
     /** ([x], [y]) of the picture's own px, on the screen (412dp wide, mdpi: the picture 380 wide from 16, 64 down). */
     private fun onPicture(x: Int, y: Int) = Offset(16 + x * .38f, 64 + y * .38f)
+
+    @Test
+    fun should_openTheTextOrTheLink_when_itsSignIsTapped() {
+        show()
+        state = state.copy(
+            songs = listOf(song("a", "Slow Ferry", ImageSongState.Looking, 1)) + state.songs,
+            dropped = ImageBeat("a", 1, "Slow Ferry", listOf("a", "gone")),
+            copied = listOf(ImageCopiedUi("t", ImageCopiedKind.Text, songs = 1), ImageCopiedUi("b", ImageCopiedKind.Album, "Paper Harbour")),
+        )
+        later()
+        rule.onNodeWithText("Slow Ferry").assertIsDisplayed()
+        rule.onNodeWithText(words(R.string.inbox_image_text)).performClick()
+        rule.onNodeWithText("Paper Harbour").performClick()
+        rule.onNodeWithText("Paper Harbour").performTouchInput { longClick() }
+        assertEquals(listOf("text t", "link b", "link menu b"), done)
+        state = state.copy(copied = emptyList())
+        later()
+        rule.onNodeWithText("Paper Harbour").assertDoesNotExist()
+    }
 
     @Test
     fun should_hangTheNewestInSight_asSoonAsItIsNotFound() {

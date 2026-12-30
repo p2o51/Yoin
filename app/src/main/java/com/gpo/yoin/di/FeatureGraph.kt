@@ -583,6 +583,7 @@ internal class FeatureGraph(
                 profiles.credentialsRevision.drop(1),
                 profiles.profiles.map { list -> list.map { it.id }.toSet() }.distinctUntilChanged().drop(1),
             ),
+            links = network.musicLinkLookup,
         ).also { it.start(scope) }
     }
 

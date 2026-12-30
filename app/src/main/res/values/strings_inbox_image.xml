@@ -109,4 +109,13 @@
         <item quantity="other">Done · %d songs</item>
     </plurals>
     <string name="inbox_image_there">On the list already</string>
+    <!-- What was copied in Google Lens and came back (YOI-226). -->
+    <string name="inbox_image_text">Text</string>
+    <plurals name="inbox_image_text_came">
+        <item quantity="one">Text with %d song</item>
+        <item quantity="other">Text with %d songs</item>
+    </plurals>
+    <string name="inbox_image_no_song">No song in it</string>
+    <string name="inbox_image_link">Link</string>
+    <string name="inbox_image_link_menu">Link options</string>
 </resources>

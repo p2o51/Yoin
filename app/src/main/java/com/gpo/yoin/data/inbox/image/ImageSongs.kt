@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.inbox.image
 
 import com.gpo.yoin.data.inbox.InboxAccounts
+import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.LinkedPlaylistReader
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
@@ -38,6 +39,9 @@ import kotlinx.serialization.json.Json
  * newest on top.
  *
  * [also]: where else on the picture it is named.
+ *
+ * [from]: the text it came in with, copied in another app ([com.gpo.yoin.data.local.InboxCopiedRow]); [swappable]: that
+ * text didn't say which of the two names is the title. [link]: the link it came by.
  */
 @Serializable
 data class ImageSong(
@@ -64,11 +68,18 @@ data class ImageSong(
     val wordsPerLine: List<Int> = emptyList(),
     val also: List<ImagePlace> = emptyList(),
     val addedAt: Long? = null,
+    val from: String? = null,
+    val swappable: Boolean = false,
+    val link: SongLink? = null,
 ) {
     val found: Boolean get() = state == FOUND && mediaId != null
 
     /** What to search for it again (换一首): the words read. */
     val query: String get() = words ?: listOfNotNull(candidateTitle, candidateArtist).joinToString(" ")
+
+    /** What it is called before an account has it: its title and artist where they are known apart, else its words. */
+    val calledTitle: String get() = if (added && words == null) candidateTitle.ifEmpty { link?.host.orEmpty() } else query
+    val calledArtist: String? get() = candidateArtist.takeIf { added && words == null }
 
     /** Not a name the app read off the picture: the listener put it there. */
     val byHand: Boolean get() = added || key.startsWith(BY_HAND)
@@ -108,6 +119,7 @@ data class ImageSong(
         private const val BY_HAND = "hand:"
 
         private const val ADDED = "add:"
+        private const val LINKED = "link:"
 
         /** A song put together from [words]: all of them are its key, so one title by two artists is two songs. */
         fun added(words: String, wordsPerLine: List<Int> = emptyList(), spans: List<ImageSpan> = emptyList()): ImageSong {
@@ -123,6 +135,18 @@ data class ImageSong(
                 wordsPerLine = wordsPerLine,
             )
         }
+
+        /** A song of a copied text: its title and artist are known apart, unless the text gave the title alone. */
+        fun copied(title: String, artist: String?, swappable: Boolean = false, from: String? = null): ImageSong =
+            if (artist == null) {
+                added(title).copy(from = from)
+            } else {
+                added("$title $artist").copy(candidateTitle = title, candidateArtist = artist, words = null, swappable = swappable, from = from)
+            }
+
+        /** A song that came as a link: its service is asked what it is. */
+        fun linked(key: String, url: String) =
+            ImageSong(key = LINKED + key, candidateTitle = "", state = UNLOOKED, added = true, link = SongLink(url))
 
         /** [candidate] as a name not looked for yet. */
         fun unlooked(candidate: SongCandidate) =
@@ -281,18 +305,30 @@ class ImageSongFinder(
     suspend fun answerIn(profileId: String, song: ImageSong, readText: String): ImageMatch? {
         val answer = asking.ask(profileId, accountTimeoutMs) {
             accounts.withSource(profileId) { source ->
+                val fixed = song.answers.values.any { it.fixed }
+                song.link?.takeUnless { fixed }?.let { link -> return@withSource link.answerOn(source.id) ?: byLink(link, source) }
                 val known = song.answers.values.filter { it.found && it.title != null }.sortedBy { !it.fixed }.firstOrNull()
                 val byName = known?.let { judged(source, SongCandidate(it.title!!, it.artist, CandidateRule.Labeled), readText).match() }
                 when {
                     byName?.mediaId != null -> byName
                     song.words != null -> judgedWords(source, song.words, song.wordsPerLine, readText).match()
                     byName != null -> byName
-                    else -> judged(source, SongCandidate(song.candidateTitle, song.candidateArtist, CandidateRule.Labeled), readText).match()
+                    else -> judged(
+                        source,
+                        SongCandidate(song.candidateTitle, song.candidateArtist, CandidateRule.Labeled, swappable = song.swappable),
+                        readText,
+                    ).match()
                 }
             }
         }
         return (answer as? AccountAsking.Answer.Given)?.value
     }
+
+    /** The song a [link] names, on another service: by its recording, else by its names. */
+    private suspend fun byLink(link: SongLink, source: MusicSource): ImageMatch =
+        matcher.findTrack(link.metadata(), source)?.let { ImageMatch.of(it, ImageSong.FOUND) } ?: ImageMatch.NONE
+
+    private val matcher = InboxMatcher()
 
     private suspend fun judged(source: MusicSource, candidate: SongCandidate, readText: String): JudgedSong<Hit> = judge.judge(
         candidate = candidate,

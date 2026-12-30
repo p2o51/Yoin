@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /*
- * Where an opened picture's parts lie, dp: the picture, the keys under it, the list. The list gets what it needs and the
+ * Where an opened picture's parts lie, dp: the picture, the keys under it, what came back from another app, the list. The list gets what it needs and the
  * picture the rest, so one screen shows every song; what is done most is at the bottom, under the thumb. While words are
  * chosen it is the other way round: the pictures have the room, whole, and the list is there only where it takes none.
  */
@@ -17,6 +17,9 @@ private const val Air = 16f
 /** Between the picture and its keys; where the dots stand between them, too. */
 private const val ToolsAir = 12f
 private const val DotsAir = 24f
+
+/** Between the texts and links and the list. */
+private const val CopiedAir = 8f
 
 /** The round buttons' row over the picture. */
 private const val Head = 64f
@@ -90,6 +93,9 @@ internal data class ImagePlan(
     val toolsHeight: Float,
     val columnLeft: Float,
     val columnWidth: Float,
+    /** The texts and links stand at the head of the list's column. */
+    val copiedTop: Float,
+    val copiedHeight: Float,
     val rowsTop: Float,
     val rowsHeight: Float,
     val barTop: Float,
@@ -127,7 +133,7 @@ internal fun ImageSpace.edge(): Float = if (wide) 24f else 16f
 
 /**
  * What the page has to show: [rows] of [rowHeight] with [extra] (the prints) under them, its keys [tools] high (0: none),
- * and whether there is a [bar]. [big]: the picture has all the room the list would take; [words]: so it has while its words
+ * the texts and links over it [copied] high (0: none), and whether there is a [bar]. [big]: the picture has all the room the list would take; [words]: so it has while its words
  * are chosen, and it is whole. [dots]: there are several pictures.
  */
 internal data class ImageWants(
@@ -139,7 +145,9 @@ internal data class ImageWants(
     val big: Boolean = false,
     val words: Boolean = false,
     val dots: Boolean = false,
+    val copied: Float = 0f,
 ) {
+    val overList: Float get() = if (copied > 0f) copied + CopiedAir else 0f
     val list: Float get() = rows * rowHeight + extra
     val air: Float get() = if (dots) DotsAir else ToolsAir
     val underPicture: Float get() = if (tools > 0f) air + tools else if (dots) DotsAir else 0f
@@ -171,7 +179,8 @@ private fun ImageSpace.foot(bar: Boolean): Float = if (bar) barTop() - Air else 
 private fun under(space: ImageSpace, ratios: List<Float>, wants: ImageWants): ImagePlan {
     val edge = space.edge()
     val top = space.top + Head
-    val most = max(0f, space.foot(wants.bar) - top - wants.underPicture)
+    val copied = if (wants.copied > 0f) Air + wants.copied - if (wants.list > 0f && !wants.big && !wants.words) Air - CopiedAir else 0f else 0f
+    val most = max(0f, space.foot(wants.bar) - top - wants.underPicture - copied)
     val inner = space.width - space.left - space.right - 2 * edge
     val width = min(PortraitMost, inner)
     val tallest = ratios.max()
@@ -196,8 +205,10 @@ private fun under(space: ImageSpace, ratios: List<Float>, wants: ImageWants): Im
         toolsHeight = wants.tools,
         columnLeft = middle - width / 2,
         columnWidth = width,
+        copiedTop = top + height + wants.underPicture + Air,
+        copiedHeight = wants.copied,
         // Folded away, it goes down into the bar.
-        rowsTop = if (wants.words) space.barTop() - Air else top + height + wants.underPicture + Air,
+        rowsTop = if (wants.words) space.barTop() - Air else top + height + wants.underPicture + Air + wants.overList,
         rowsHeight = listHeight,
         barTop = space.barTop(),
         step = tools + edge,
@@ -225,7 +236,8 @@ private fun beside(space: ImageSpace, ratios: List<Float>, wants: ImageWants): I
     val tools = max(fit.widest(ratios, height), min(ToolsLeast, inner * .5f))
     val column = min(ColumnMost, inner - ColumnGap - tools)
     val left = space.left + edge + (inner - tools - ColumnGap - column) / 2
-    val most = max(0f, space.foot(wants.bar) - top)
+    val rowsTop = top + wants.overList
+    val most = max(0f, space.foot(wants.bar) - rowsTop)
     return ImagePlan(
         middle = left + tools / 2,
         pictureTop = top,
@@ -238,7 +250,9 @@ private fun beside(space: ImageSpace, ratios: List<Float>, wants: ImageWants): I
         toolsHeight = wants.tools,
         columnLeft = left + tools + ColumnGap,
         columnWidth = column,
-        rowsTop = top,
+        copiedTop = top,
+        copiedHeight = wants.copied,
+        rowsTop = rowsTop,
         rowsHeight = fit(wants, most).coerceAtMost(most),
         barTop = space.barTop(),
         step = tools + ColumnGap,
@@ -267,6 +281,8 @@ private fun overLine(space: ImageSpace, edge: Float, top: Float, inner: Float, f
         toolsHeight = wants.tools,
         columnLeft = middle + line / 2 - done,
         columnWidth = done,
+        copiedTop = top,
+        copiedHeight = 0f,
         rowsTop = bar - Air,
         rowsHeight = 0f,
         barTop = bar,
@@ -286,7 +302,8 @@ private fun folded(space: ImageSpace, ratios: List<Float>, wants: ImageWants, hi
     val fit = wants.fit(width)
     val tallest = ratios.max()
     val toolsTop = hinge.endInclusive + Air
-    val rowsTop = toolsTop + if (wants.tools > 0f) wants.tools + Air else 0f
+    val copiedTop = toolsTop + if (wants.tools > 0f) wants.tools + Air else 0f
+    val rowsTop = copiedTop + wants.overList
     val most = max(0f, space.foot(wants.bar) - rowsTop)
     val middle = space.left + edge + inner / 2
     val height = min(fit.width(tallest, room) * tallest, room)
@@ -302,6 +319,8 @@ private fun folded(space: ImageSpace, ratios: List<Float>, wants: ImageWants, hi
         toolsHeight = wants.tools,
         columnLeft = middle - width / 2,
         columnWidth = width,
+        copiedTop = copiedTop,
+        copiedHeight = wants.copied,
         rowsTop = rowsTop,
         rowsHeight = fit(wants, most).coerceAtMost(most),
         barTop = space.barTop(),

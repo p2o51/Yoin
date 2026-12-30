@@ -116,6 +116,12 @@ fun ImageSong.corrected(profileId: String, track: Track): ImageSong {
 fun ImageSong.changed(profileId: String, change: (ImageMatch) -> ImageMatch): ImageSong =
     answers[profileId]?.let { withAnswer(profileId, change(it)) } ?: this
 
+/** Without the accounts that hadn't it for sure: they are asked again, by what it is called now. */
+internal fun ImageSong.foundOnly(): ImageSong {
+    val found = answers.filterValues { it.found }
+    return if (found.size == answers.size) this else with(null, ImageMatch(ImageSong.UNLOOKED)).copy(matches = emptyMap()).withAnswers(found)
+}
+
 /** The listener had a hand in it: kept, picked or put right in some account. */
 val ImageSong.touched: Boolean get() = answers.values.any { it.saved || it.fixed }
 

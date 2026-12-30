@@ -73,3 +73,58 @@ internal fun InboxPictures.handedOn(gone: InboxImageRow): SongEdits {
         .map { it.copy(lines = emptyList(), spans = emptyList(), also = emptyList()) }
     return if (own.isEmpty()) emptyMap() else edited(listOf(heir.id)) { _, songs -> own.filter { it.added } + songs + own.filterNot { it.added } }
 }
+
+/** What a text's songs did to the list: the [edits], the songs [there] already, and the ones read that they [took] in. */
+internal class ArrivedSongs(val edits: SongEdits, val new: List<String>, val there: List<String>, val took: List<SongCopy>)
+
+/**
+ * The [songs] of the text [from] on the list, together and in their order: the ones of it that are there stay as they are,
+ * the ones it doesn't name any more go. One the listener put there or had a hand in before isn't doubled; one Yoin read
+ * off a picture by itself is taken in, so the text's songs stand together. [on]: the picture they go with.
+ */
+internal fun InboxPictures.arrived(from: String, songs: List<ImageSong>, at: Long, on: String?): ArrivedSongs {
+    val home = rows.firstOrNull { row -> row.songs().any { it.from == from } }
+        ?: shown.firstOrNull { it.id == on } ?: shown.firstOrNull() ?: return ArrivedSongs(emptyMap(), emptyList(), emptyList(), emptyList())
+    val own = home.songs().filter { it.from == from }.associateBy { it.key }
+    val others = this.songs.filter { it.song.from != from }
+    val new = ArrayList<String>()
+    val there = ArrayList<String>()
+    val now = songs.distinctBy { it.key }.mapNotNull { song ->
+        own[song.key]?.let { return@mapNotNull it.copy(dismissed = false) }
+        val before = others.firstOrNull { it.isKnownAs(song.key) || it.song.reads(song.query) }
+        if (before != null && (before.song.byHand || before.song.touched)) {
+            there += before.key
+            null
+        } else {
+            new += song.key
+            song.copy(from = from, addedAt = at)
+        }
+    }
+    val keys = now.mapTo(HashSet()) { it.key }
+    val rest = home.songs().filter { it.from != from && it.key !in keys }
+    val list = (now + rest).takenIn().map { if (it.key in new) it.foundOnly() else it }
+    val left = list.mapTo(HashSet()) { it.key }
+    val took = rest.filter { it.key !in left }.map { SongCopy(home.id, it) }
+    val elsewhere = edited(rows.filter { row -> row.id != home.id && row.songs().any { it.from == from } }.map { it.id }) { _, all ->
+        all.filter { it.from != from || it.key in keys }
+    }
+    return ArrivedSongs(elsewhere + (home.id to list), new, there, took)
+}
+
+/** The songs of the text [from] gone again, and the ones they [took] in back. */
+internal fun InboxPictures.withoutText(from: String, took: List<SongCopy>): SongEdits =
+    edited(rows.map { it.id }) { picture, songs ->
+        val stay = songs.filter { it.from != from }
+        val keys = stay.mapTo(HashSet()) { it.key }
+        stay + took.filter { it.picture == picture.id && keys.add(it.song.key) }.map { it.song }
+    }
+
+/** [row], of a text that came just now, turned out to be [read], a song Yoin read by itself: it is [now], and takes that in. */
+internal fun InboxPictures.tookIn(row: ItemSong, read: ItemSong, now: ImageSong): SongEdits {
+    val twins = read.copies.associate { it.picture to it.song }
+    return edited(row.copies.map { it.picture }) { picture, songs ->
+        val own = row.copies.first { it.picture == picture.id }.song.key
+        val twin = twins[picture.id]
+        songs.filterNot { it.key == twin?.key }.map { if (it.key == own) it.like(now).let { mine -> twin?.let(mine::alsoAt) ?: mine } else it }
+    }
+}

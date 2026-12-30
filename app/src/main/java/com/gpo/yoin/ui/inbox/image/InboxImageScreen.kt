@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
  * it, and under the thumb listening to them. Choosing words, putting one right and the playlists only change what is in
  * the same places; nothing leaves the page.
  *
- * [onSongMenu]: a found song was held.
+ * [onSongMenu]: a found song was held. [onLink]: a link was tapped; [onLinkMenu]: held.
  */
 @Composable
 internal fun InboxImageScreen(
@@ -89,6 +89,8 @@ internal fun InboxImageScreen(
     does: ImageMenuDoes,
     modifier: Modifier = Modifier,
     onSongMenu: (String) -> Unit = {},
+    onLink: (String) -> Unit = {},
+    onLinkMenu: (String) -> Unit = {},
 ) {
     var panel by remember { mutableStateOf<ImagePanel?>(null) }
     LaunchedEffect(state.mode, state.busy) { panel = null }
@@ -97,7 +99,7 @@ internal fun InboxImageScreen(
         val space = rememberImageSpace(maxWidth.value, maxHeight.value)
         val leave = { if (state.mode != ImageMode.Songs) actions.showSongs() else onBack() }
         if (state.loaded && !state.gone) {
-            ImagePage(state, actions, space, panel, { panel = it }, leave, onLens, does, onSongMenu)
+            ImagePage(state, actions, space, panel, { panel = it }, leave, onLens, does, onSongMenu, onLink, onLinkMenu)
         } else {
             PageKeys(state, space, leave) {}
         }
@@ -124,6 +126,8 @@ private fun BoxScope.ImagePage(
     onLens: () -> Unit,
     does: ImageMenuDoes,
     onSongMenu: (String) -> Unit,
+    onLink: (String) -> Unit,
+    onLinkMenu: (String) -> Unit,
 ) {
     var big by rememberSaveable { mutableStateOf(false) }
     // Where the picture was tapped to be enlarged, a share of its height: that stays in sight.
@@ -133,6 +137,7 @@ private fun BoxScope.ImagePage(
     val rowHeight = addRowHeight()
     val tools = rememberToolsLook(narrow = !space.wide)
     val printsHeight = imagePrintsHeight()
+    val copiedHeight = imageCopiedHeight()
     val listed = rowsOf(state)
     val hung = if (state.mode == ImageMode.Songs || folds) state.hanging else emptyList()
     val plan = placeImage(
@@ -147,6 +152,7 @@ private fun BoxScope.ImagePage(
             big = big && state.mode == ImageMode.Songs,
             words = folds,
             dots = state.pictures.size > 1,
+            copied = if (state.mode == ImageMode.Songs && state.copied.isNotEmpty()) copiedHeight else 0f,
         ),
     )
     // Folded away the list goes, and comes back with what was put on it.
@@ -181,7 +187,6 @@ private fun BoxScope.ImagePage(
     val content: ImageRowContent = { row, shown, swipe, scope ->
         when (row) {
             is ImageRow.Song -> ImageSongRow(row, shown, swipe, scope, actions, onSongMenu)
-            is ImageRow.Clip -> ImageClipRow(row.words, shown, actions::takeClip)
             is ImageRow.Trouble -> TroubleRow(row.trouble, shown, actions)
             ImageRow.Unread -> ImageWayOnRow(stringResource(R.string.inbox_image_not_read), stringResource(R.string.inbox_image_reread), shown, actions::readUnread)
             is ImageRow.Hit -> ImageHitRow(row.hit, shown, onHear = { actions.hear(row.hit) }) {
@@ -207,6 +212,13 @@ private fun BoxScope.ImagePage(
         nudged = state.nudged,
         under = { ImagePrints(prints, state.nudged, printsHeight, actions) },
         content = content,
+    )
+    ImageCopiedRow(
+        things = if (state.mode == ImageMode.Songs) state.copied else emptyList(),
+        live = live,
+        nudged = state.nudged,
+        onOpen = { thing -> if (thing.kind == ImageCopiedKind.Text) actions.openText(thing.id) else onLink(thing.id) },
+        onMenu = { onLinkMenu(it.id) },
     )
     ImageFalling(
         list = list,
@@ -325,6 +337,8 @@ internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
     val dotsY = Animatable(plan.dotsY)
     val columnLeft = Animatable(plan.columnLeft)
     val columnWidth = Animatable(plan.columnWidth)
+    val copiedTop = Animatable(plan.copiedTop)
+    val copiedHeight = Animatable(plan.copiedHeight)
     val rowsTop = Animatable(plan.rowsTop)
     val rowsHeight = Animatable(plan.rowsHeight)
     val barTop = Animatable(plan.barTop)
@@ -342,6 +356,9 @@ internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
         dotsY.go(plan.dotsY)
         columnLeft.go(plan.columnLeft)
         columnWidth.go(plan.columnWidth)
+        copiedTop.go(plan.copiedTop)
+        // As the keys do.
+        if (plan.copiedHeight > 0f) copiedHeight.go(plan.copiedHeight)
         rowsTop.go(plan.rowsTop)
         rowsHeight.go(plan.rowsHeight)
         barTop.go(plan.barTop)

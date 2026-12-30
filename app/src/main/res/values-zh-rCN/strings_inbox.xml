@@ -128,5 +128,13 @@
     <plurals name="inbox_text_list_save">
         <item quantity="other">加入收件箱（%1$d 首）</item>
     </plurals>
+    <!-- How a text is split into songs, and one of its lines put right (YOI-226). -->
+    <string name="inbox_text_list_rule_auto">自动</string>
+    <string name="inbox_text_list_rule_title">歌名在前</string>
+    <string name="inbox_text_list_rule_artist">艺术家在前</string>
+    <string name="inbox_text_list_rule_line">整行歌名</string>
+    <string name="inbox_text_list_edit">编辑这一行</string>
+    <string name="inbox_text_list_cut">从这里拆开</string>
+    <string name="inbox_text_list_join">与下一行合并</string>
     <string name="inbox_source_text">来自文本</string>
 </resources>

@@ -7,6 +7,8 @@ import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
+import com.gpo.yoin.data.inbox.image.CopiedLink
+import com.gpo.yoin.data.inbox.image.CopiedText
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.ImageSpan
 import com.gpo.yoin.data.inbox.image.InboxImages
@@ -18,10 +20,12 @@ import com.gpo.yoin.data.inbox.image.changed
 import com.gpo.yoin.data.inbox.image.corrected
 import com.gpo.yoin.data.inbox.image.id
 import com.gpo.yoin.data.inbox.image.inAccount
+import com.gpo.yoin.data.local.InboxCopiedRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.data.playlist.PlaylistPickerBackend
 import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.data.source.Capability
@@ -31,6 +35,11 @@ import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.shared.inbox.image.WordTiles
+import com.gpo.yoin.shared.openin.YoinCopiedKind
+import com.gpo.yoin.shared.openin.YoinCopiedText
+import com.gpo.yoin.shared.openin.YoinCopiedTextReader
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
@@ -40,6 +49,7 @@ import com.gpo.yoin.ui.inbox.InboxAccountFace
 import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxNowPlaying
 import com.gpo.yoin.ui.inbox.InboxPlayback
+import com.gpo.yoin.ui.inbox.InboxTextListDraft
 import com.gpo.yoin.ui.inbox.imageReadingOf
 import com.gpo.yoin.ui.inbox.inboxAccountFaces
 import com.gpo.yoin.ui.inbox.playlistAccountTab
@@ -108,8 +118,19 @@ internal interface InboxImageActions {
     /** 完成: the words still chosen are the last song. */
     fun done() = Unit
 
-    /** What was copied in Google Lens is a song of the list. */
-    fun takeClip() = Unit
+    /** The text [id] line by line, to be split another way. */
+    fun openText(id: String) = Unit
+    fun changeText(text: CopiedText) = Unit
+
+    /** The list follows the text as it is now; with no song taken from it, it goes. */
+    fun saveText() = Unit
+    fun closeText() = Unit
+
+    /** A text with its songs, or a link, taken off the page, with Undo. */
+    fun removeCopied(id: String) = Unit
+
+    /** The album a link leads to, into its account's library. */
+    fun saveAlbum(id: String) = Unit
 
     /** This is the song. */
     fun pickHit(hit: ImageHitUi) = Unit
@@ -148,6 +169,7 @@ internal class InboxImageViewModel(
     private val activeProfileId: StateFlow<String?>,
     private val activeSource: StateFlow<MusicSource?>,
     private val addSong: suspend (profileId: String, id: MediaId) -> Result<Unit>,
+    private val addAlbum: suspend (profileId: String, id: MediaId) -> Result<Unit> = { _, _ -> Result.success(Unit) },
     private val player: ImagePlayer,
     /** Puts an account in use, as playing from it does; false: it didn't come up. */
     private val useAccount: suspend (profileId: String) -> Boolean = { false },
@@ -179,6 +201,7 @@ internal class InboxImageViewModel(
         activeProfileId = container.profileManager.activeProfileId,
         activeSource = container.profileManager.activeSource,
         addSong = container.inboxCoordinator::addSong,
+        addAlbum = container.inboxCoordinator::addAlbum,
         player = AppImagePlayer(container, entryId),
         useAccount = { InboxPlayback.use(container, it) != null },
         archiveEntry = { container.inboxCoordinator.archive(entryId)?.let { gone -> { container.inboxCoordinator.undoArchive(gone) } } },
@@ -211,7 +234,7 @@ internal class InboxImageViewModel(
         val at: String? = null,
         val playlists: ImageListsUi? = null,
         val listed: Boolean = false,
-        val clip: String? = null,
+        val split: InboxTextListDraft? = null,
         val landed: String? = null,
         val dropped: ImageBeat? = null,
         val nudged: ImageBeat? = null,
@@ -244,15 +267,21 @@ internal class InboxImageViewModel(
     /** The account the songs were first looked at in: it stays, whatever else is found since. */
     private var pinned: String? = null
 
+    private class Own(val pictures: InboxPictures, val copied: List<InboxCopiedRow>)
+
     val state: StateFlow<InboxImageScreenState> = combine(
-        repository.observePictures(entryId),
+        combine(repository.observePictures(entryId), repository.observeCopied(entryId), ::Own),
         combine(profiles, activeProfileId, activeSource, needsReconnect, faces.onStart { emit(emptyMap()) }, ::Accounts),
         combine(images.looking, images.unanswered, covers.known, ::Asked),
         player.now,
         local,
     ) { own, accounts, asked, now, l ->
-        pictures = own
-        if (own.shown.isEmpty()) InboxImageScreenState(loaded = true, gone = true) else shown(own, accounts, asked, now, l)
+        pictures = own.pictures
+        if (own.pictures.shown.isEmpty()) {
+            InboxImageScreenState(loaded = true, gone = true)
+        } else {
+            shown(own.pictures, accounts, asked, now, l).let { it.copy(copied = copied(own.copied, accounts, it.source)) }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 
     private fun shown(own: InboxPictures, accounts: Accounts, asked: Asked, now: InboxNowPlaying?, l: Local): InboxImageScreenState {
@@ -320,7 +349,7 @@ internal class InboxImageViewModel(
             },
             playlists = l.playlists,
             listed = l.listed,
-            clip = l.clip,
+            split = l.split,
             landed = l.landed,
             dropped = l.dropped,
             nudged = l.nudged,
@@ -341,13 +370,102 @@ internal class InboxImageViewModel(
         state = state,
         readTitle = song.candidateTitle,
         readArtist = song.candidateArtist,
-        title = song.title ?: song.query,
-        artist = song.artist.takeIf { song.mediaId != null },
-        coverUrl = source?.let { coverOf(song.coverKey, it, accounts.active, accounts.source, known) },
+        title = song.title ?: song.calledTitle,
+        artist = if (song.mediaId != null) song.artist else song.calledArtist,
+        coverUrl = source?.let { coverOf(song.coverKey, it, accounts.active, accounts.source, known) } ?: song.link?.coverUrl,
         saved = song.saved,
         places = row.copies.filter { it.shown }.map { it.picture }.distinct().associateWith(row::placesOn),
         words = song.query,
     )
+
+    // ---- What came back from another app, beside the songs ----
+
+    /** Each row read once: a text may be long. */
+    private val decoded = HashMap<String, Pair<String, Any?>>()
+
+    private fun copied(rows: List<InboxCopiedRow>, accounts: Accounts, source: String?): List<ImageCopiedUi> =
+        rows.sortedWith(compareByDescending<InboxCopiedRow> { it.at }.thenBy { it.position }).mapNotNull { row ->
+            val content = decoded[row.id]?.takeIf { it.first == row.contentJson }?.second
+                ?: (if (row.kind == InboxCopiedRow.TEXT) CopiedText.decode(row) else CopiedLink.decode(row)).also { decoded[row.id] = row.contentJson to it }
+            when (content) {
+                is CopiedText -> ImageCopiedUi(row.id, ImageCopiedKind.Text, songs = content.picked)
+                is CopiedLink -> linkUi(row.id, content, accounts.all, source)
+                else -> null
+            }
+        }
+
+    private fun linkUi(id: String, link: CopiedLink, all: List<Profile>, source: String?): ImageCopiedUi {
+        val kind = when (link.music?.kind) {
+            YoinMusicLinkKind.Album -> ImageCopiedKind.Album
+            YoinMusicLinkKind.Artist -> ImageCopiedKind.Artist
+            YoinMusicLinkKind.Playlist -> ImageCopiedKind.Playlist
+            else -> ImageCopiedKind.Other
+        }
+        val own = link.music?.takeIf { kind == ImageCopiedKind.Album && !it.needsRedirectResolution }?.let { OpenInRouting.providerOf(it.service) }
+        val accounts = all.filter { own != null && it.provider == own }
+        return ImageCopiedUi(
+            id = id,
+            kind = kind,
+            name = link.title ?: link.host,
+            artist = link.artist,
+            coverUrl = link.coverUrl,
+            url = link.url,
+            saveIn = (accounts.firstOrNull { it.id == source } ?: accounts.firstOrNull())?.id,
+        )
+    }
+
+    override fun removeCopied(id: String) {
+        val text = state.value.copied.firstOrNull { it.id == id }?.kind == ImageCopiedKind.Text
+        scope.launch {
+            val back: suspend () -> Unit = if (text) {
+                val again = images.copied.removeText(id) ?: return@launch
+                { lookUp(again()) }
+            } else {
+                images.copied.removeLink(id) ?: return@launch
+            }
+            notices.post(AppNotice(UiText.Res(R.string.inbox_image_removed), undo(back)))
+        }
+    }
+
+    override fun saveAlbum(id: String) {
+        val album = state.value.copied.firstOrNull { it.id == id } ?: return
+        val profileId = album.saveIn ?: return
+        val link = album.url?.let(YoinMusicLinkParser::parse) ?: return
+        val provider = OpenInRouting.providerOf(link.service) ?: return
+        scope.launch {
+            val saved = addAlbum(profileId, MediaId(provider, link.id)).isSuccess
+            say(UiText.Res(if (saved) R.string.inbox_image_saved else R.string.inbox_image_save_failed))
+        }
+    }
+
+    override fun openText(id: String) {
+        scope.launch {
+            val text = repository.copied(id)?.let(CopiedText::decode) ?: return@launch
+            local.update { it.copy(split = InboxTextListDraft(name = null, text = text, id = id)) }
+        }
+    }
+
+    override fun changeText(text: CopiedText) = local.update { it.copy(split = it.split?.copy(text = text)) }
+
+    override fun closeText() = local.update { it.copy(split = null) }
+
+    override fun saveText() {
+        val draft = local.value.split ?: return
+        val id = draft.id ?: return
+        closeText()
+        if (draft.picked == 0) {
+            removeCopied(id)
+        } else {
+            scope.launch { lookUp(images.copied.split(id, draft.text)) }
+        }
+    }
+
+    private suspend fun lookUp(keys: List<String>) {
+        val profileId = sourceId ?: return
+        images.lookUp(keys.map { InboxImages.LookUp(entryId, it, profileId) }, justAdded = true)
+    }
+
+    private fun undo(does: suspend () -> Unit) = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) { scope.launch { does() } }
 
     // ---- The pictures, side by side ----
 
@@ -529,10 +647,13 @@ internal class InboxImageViewModel(
     }
 
     override fun remove(key: String) {
+        val from = songOf(key)?.from
         scope.launch {
             val song = images.remove(entryId, key) ?: return@launch
-            val back = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
-                scope.launch { images.putBack(entryId, song) }
+            if (from != null) images.copied.tick(from, key, on = false)
+            val back = undo {
+                images.putBack(entryId, song)
+                if (from != null) images.copied.tick(from, key, on = true)
             }
             notices.post(AppNotice(UiText.Res(R.string.inbox_image_removed), back))
         }
@@ -679,13 +800,14 @@ internal class InboxImageViewModel(
     }
 
     /** On top of the list, and looked for at once; what is there already stirs instead. */
-    private fun put(song: ImageSong, on: Map<String, List<ImageSpan>>? = here?.let { mapOf(it to emptyList()) }) {
+    private fun put(song: ImageSong, on: Map<String, List<ImageSpan>>? = here?.let { mapOf(it to emptyList()) }, onNew: () -> Unit = {}) {
         local.update { it.copy(dropped = ImageBeat(song.key, ++beats, song.query), landed = null) }
         val profileId = sourceId
         scope.launch {
             val added = images.add(entryId, song, on)
             if (added.isNew) {
                 local.update { it.copy(added = it.added + added.key) }
+                onNew()
                 profileId?.let { images.lookUp(entryId, added.key, it, justAdded = true) }
             } else {
                 nudge(added.key)
@@ -698,16 +820,50 @@ internal class InboxImageViewModel(
         showSongs()
     }
 
-    /** Back from Google Lens with [text] copied there: it waits on the list for its ↓. */
+    /**
+     * Back from Google Lens with [text] copied there. What it is Yoin sees by itself ([YoinCopiedTextReader]) and puts it
+     * where that belongs, with one Undo for all of it; a name goes into the field while that is open.
+     */
     fun onClipboard(text: String?) {
-        val words = text?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_CLIP)?.takeIf(String::isNotEmpty) ?: return
-        if (local.value.words != null) setQuery(words) else local.update { it.copy(clip = words) }
+        val copied = YoinCopiedTextReader.read(text.orEmpty())
+        when (copied.kind) {
+            YoinCopiedKind.Songs, YoinCopiedKind.Links -> bring(copied, text.orEmpty())
+            YoinCopiedKind.Name -> {
+                val name = copied.name.joinToString(" ")
+                if (local.value.words != null) {
+                    setQuery(name)
+                } else {
+                    val song = ImageSong.added(name, copied.name.map { it.split(' ').size })
+                    put(song) { notices.post(AppNotice(UiText.Res(R.string.inbox_image_in_list), undo { images.remove(entryId, song.key) })) }
+                }
+            }
+            YoinCopiedKind.Nothing -> say(UiText.Res(R.string.inbox_image_no_song))
+        }
     }
 
-    override fun takeClip() {
-        val clip = local.value.clip ?: return
-        local.update { it.copy(clip = null) }
-        put(ImageSong.added(clip))
+    private fun bring(copied: YoinCopiedText, text: String) {
+        // One song put right, or the playlists: the list is wanted now.
+        if (local.value.words?.target != null || local.value.playlists != null) showSongs()
+        val on = here
+        val keys = images.copied.songKeys(copied)
+        if (keys.isNotEmpty()) {
+            val first = copied.list.songs.firstOrNull()?.title ?: copied.links.first().host
+            local.update { it.copy(dropped = ImageBeat(keys.first(), ++beats, first, keys), landed = null) }
+        }
+        scope.launch {
+            val arrival = images.copied.bring(entryId, copied, text, on)
+            if (!arrival.isNew) {
+                arrival.there.firstOrNull()?.let(::nudge)
+                say(UiText.Res(R.string.inbox_image_there))
+                return@launch
+            }
+            local.update { it.copy(added = it.added + arrival.songs) }
+            val songs = copied.list.songs.size
+            val came = if (copied.kind == YoinCopiedKind.Songs) UiText.Plural(R.plurals.inbox_image_text_came, songs, listOf(songs)) else UiText.Res(R.string.inbox_image_in_list)
+            notices.post(AppNotice(came, undo { images.copied.takeBack(arrival) }))
+            launch { images.copied.read(entryId) }
+            lookUp(arrival.songs)
+        }
     }
 
     // ---- 换一首: one song put right ----
@@ -1001,6 +1157,7 @@ internal class InboxImageViewModel(
         viewModelScope.launch { profiles.collect { profilesNow = it } }
         // A read that failed or waited for the text reader is tried again as the page opens.
         viewModelScope.launch { images.opened(entryId) }
+        scope.launch { images.copied.read(entryId) }
         // The account looked at is asked for every song it hasn't answered for: chosen just now, or the names just read
         // (of one more picture).
         viewModelScope.launch {
@@ -1019,7 +1176,6 @@ internal class InboxImageViewModel(
 
     internal companion object {
         const val COVER_PX = 256
-        const val MAX_CLIP = 60
         const val NEW_LIST = "new"
 
         /** A word picked or typed, before it is looked for: the next one may be on its way. */

@@ -144,14 +144,16 @@ private fun amazonPath(kind: YoinMusicLinkKind): String = when (kind) {
 object YoinMusicLinkParser {
 
     /** The first supported link in [text] (shared text, a clipboard), or null. Never throws. */
-    fun findFirst(text: String): YoinMusicLink? {
-        if (text.isBlank()) return null
-        val candidates = (CANDIDATE.findAll(text) + SPOTIFY_URI_CANDIDATE.findAll(text))
+    fun findFirst(text: String): YoinMusicLink? = links(text).firstOrNull()
+
+    /** Every supported link in [text] in its order, the same item once ([YoinMusicLink.key]). Never throws. */
+    fun findAll(text: String): List<YoinMusicLink> = links(text).distinctBy { it.key }.toList()
+
+    private fun links(text: String): Sequence<YoinMusicLink> {
+        if (text.isBlank()) return emptySequence()
+        return (CANDIDATE.findAll(text) + SPOTIFY_URI_CANDIDATE.findAll(text))
             .sortedBy { it.range.first }
-        for (match in candidates) {
-            parse(match.value)?.let { return it }
-        }
-        return null
+            .mapNotNull { parse(it.value) }
     }
 
     /** Whether [text] holds a supported link: [findFirst] without keeping it. */

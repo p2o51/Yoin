@@ -103,6 +103,10 @@ class InboxCoordinator(
     suspend fun addSong(profileId: String, id: MediaId): Result<Unit> =
         outlivingThePage { writer.add(profileId, InboxKind.Song, id) }
 
+    /** The same for an album whose link was copied to a picture (YOI-226). */
+    suspend fun addAlbum(profileId: String, id: MediaId): Result<Unit> =
+        outlivingThePage { writer.add(profileId, InboxKind.Album, id) }
+
     /**
      * Searches every account [entryId] has no answer from yet. Not for an entry that isn't looked for per account
      * ([InboxEntry.matchable]: a playlist, an artist, a shared link not read yet).

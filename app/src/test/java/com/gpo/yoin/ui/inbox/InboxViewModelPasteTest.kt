@@ -463,8 +463,7 @@ class InboxViewModelPasteTest {
         vm.pasteLink("周杰伦 - 晴天\n刘若英 - 后来\n王菲 - 红豆")
         advanceUntilIdle()
 
-        vm.swapAllTextSongs()
-        vm.toggleTextSong(2)
+        vm.changeTextList(vm.sheet.value.textList!!.text.swapped().toggled(2))
         vm.saveTextList("周末循环", "周杰伦、刘若英")
         advanceUntilIdle()
 

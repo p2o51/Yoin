@@ -5,6 +5,7 @@ import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
@@ -80,7 +81,12 @@ class InboxImages(
     private val shared: File? = null,
     /** How long after a failed round the worker tries again, one after another ([RETRY_DELAYS]). */
     private val retryDelays: List<Long> = RETRY_DELAYS,
+    /** What a copied link names; null: nothing reads one. */
+    links: MusicLinkLookup? = null,
 ) {
+    /** What was copied in another app and brought back to an entry's pictures. */
+    val copied = CopiedIntoPictures(repository, this, links, clock)
+
     /** A picture handed in: its display [name] and [mimeType] as the app gave them, and how to read it. */
     class SharedImage(
         val name: String?,
@@ -326,6 +332,7 @@ class InboxImages(
                 rounds.clear()
                 if (repository.retryUnreachedImages()) poke()
                 launch { lookUp(_unanswered.value.toList()) }
+                launch { copied.readAll() }
             }
         }
         // What failed or waited last time is tried again.
@@ -588,7 +595,7 @@ class InboxImages(
     /** Every change of a list goes one after the other: look-ups answer whenever they do. */
     private val writes = Mutex()
 
-    private suspend fun edit(entryId: String, change: (InboxPictures) -> SongEdits) = writes.withLock {
+    internal suspend fun edit(entryId: String, change: (InboxPictures) -> SongEdits) = writes.withLock {
         val pictures = repository.pictures(entryId)
         val before = pictures.rows.associate { it.id to ImageSong.decode(it.songsJson) }
         change(pictures).forEach { (id, songs) -> if (songs != before[id]) repository.setImageSongsOnly(id, ImageSong.encode(songs)) }
@@ -643,7 +650,7 @@ class InboxImages(
     suspend fun add(entryId: String, song: ImageSong, on: Map<String, List<ImageSpan>>? = null): Added {
         var added = Added(song.key, isNew = true)
         edit(entryId) { pictures ->
-            val there = pictures.songs.firstOrNull { it.song.reads(song.query) }
+            val there = pictures.songs.firstOrNull { it.isKnownAs(song.key) || it.song.reads(song.query) }
             val places = on?.filterKeys { id -> pictures.shown.any { it.id == id } }?.takeIf { it.isNotEmpty() }
                 ?: pictures.shown.firstOrNull()?.let { mapOf(it.id to song.spans.takeIf { on == null }.orEmpty()) }
             if (there != null || places == null) {
@@ -665,7 +672,7 @@ class InboxImages(
         lookUp(listOf(LookUp(entryId, key, profileId)), justAdded)
 
     /** Each of [asks] that isn't being asked already, in their order. */
-    private suspend fun lookUp(asks: List<LookUp>, justAdded: Boolean = false) {
+    internal suspend fun lookUp(asks: List<LookUp>, justAdded: Boolean = false) {
         val own = asks.filter { ask -> ask !in _looking.getAndUpdate { it + ask } }
         try {
             _unanswered.update { it - own.toSet() }
@@ -692,6 +699,14 @@ class InboxImages(
         var told = false
         while (!told) {
             val row = pictures?.songs?.firstOrNull { it.isKnownAs(ask.key) } ?: return
+            if (row.song.link?.read == false) {
+                if (!copied.readSong(ask.entryId, row.key)) {
+                    _unanswered.update { it + ask }
+                    return
+                }
+                pictures = repository.pictures(ask.entryId)
+                continue
+            }
             val answer = finder.answerIn(ask.profileId, row.song, pictures.textOf(row))
             if (answer == null) {
                 _unanswered.update { it + ask }
@@ -726,6 +741,10 @@ class InboxImages(
         val song = row.song
         val twin = if (!justAdded || !song.added || song.answers.isNotEmpty() || !answer.found) null else songs.firstOrNull {
             it.key != row.key && it.song.answers[ask.profileId]?.let { a -> a.found && a.mediaId == answer.mediaId } == true
+        }
+        if (twin != null && song.from != null && !twin.song.byHand && !twin.song.touched) {
+            copied.took(song.from, twin.copies)
+            return tookIn(row, twin, song.withAnswers(twin.song.answers.filterValues { it.found } + (ask.profileId to answer)))
         }
         if (twin != null) {
             _same.tryEmit(ask.copy(key = twin.key))
