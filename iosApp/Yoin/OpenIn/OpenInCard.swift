@@ -12,6 +12,9 @@ import UniformTypeIdentifiers
 /// - **Found** (default target account is on another service): text only, "title · artist", and the same Split
 ///   Button ("Search") with account switcher.
 ///
+/// The button says what its tap does (`OpenInPrompt.action`). A playlist or an artist is never searched: its menu has
+/// only the accounts on its own service, and with none the button has no menu.
+///
 /// Until the link's title is read the card says "<service> link in clipboard" (or "Shared <service> link").
 /// It leaves on its own after 12 s while its menu is closed (not while VoiceOver runs), and hides only during
 /// the first-run landing so it stays visible over Home, Library, Detail, Now Playing, and Search.
@@ -67,13 +70,17 @@ struct OpenInCardLayer: View {
         .animation(Yoin.effects, value: coordinator.prompt)
     }
 
-    /// 加入收件箱 on a song or album link (Android OpenInCardInbox); nil draws the card without it.
+    /// 加入收件箱 on a link the Inbox can keep (Android OpenInCardInbox); nil draws the card without it.
     private func inboxAction(_ prompt: OpenInPrompt) -> OpenInCard.InboxAction? {
         let inbox = OpenInToInbox.shared
         let added = inbox.added.flatMap { $0.serial == prompt.serial ? $0 : nil }
         guard added != nil || inbox.canAdd(prompt) else { return nil }
         return OpenInCard.InboxAction(
-            added: added.map { [$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " · ") },
+            // A link kept before it could be read: "QQ Music link", as the Inbox lists it.
+            added: added.map {
+                $0.title.isEmpty ? InboxCopy.origin(.link, service: prompt.link?.serviceName)
+                    : [$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " · ")
+            },
             onAdd: { withAnimation(Yoin.spatial) { inbox.add(prompt, serviceName: prompt.link?.serviceName ?? "") } },
             onUndo: { withAnimation(Yoin.spatial) { inbox.undo(prompt.serial) } })
     }
@@ -104,22 +111,44 @@ struct OpenInCard: View {
         var onUndo: () -> Void
     }
 
-    private var hit: Bool { prompt.target.isHit }
+    /// What the button says, from where its tap goes.
+    private var actionLabel: String {
+        switch prompt.action {
+        case .open: String(localized: "Open")
+        case .search: String(localized: "Search")
+        case .outside: outsideLabel
+        }
+    }
 
-    private var currentChoice: OpenInAccountChoice {
-        prompt.accounts.first(where: \.isCurrent)
-            ?? OpenInAccountChoice(
+    private var outsideLabel: String {
+        guard case .external(let url) = prompt.way, let label = WebLinks.openInLabel(URL(string: url)) else {
+            return String(localized: "Open in browser")
+        }
+        return label
+    }
+
+    /// The account in use, when it is one the link can be asked of: a playlist's or artist's menu is only the accounts
+    /// on its own service.
+    private var currentChoice: OpenInAccountChoice? {
+        if let current = prompt.accounts.first(where: \.isCurrent) { return current }
+        switch prompt.way {
+        case .hit, .external: return nil
+        case .routed, nil:
+            return OpenInAccountChoice(
                 profileId: prompt.target.profileId,
                 displayName: prompt.target.profileName.isEmpty ? prompt.target.service.name : prompt.target.profileName,
                 service: prompt.target.service,
                 isCurrent: true,
-                directOpen: hit
+                directOpen: prompt.target.isHit
             )
+        }
     }
 
     private var otherChoices: [OpenInAccountChoice] {
-        prompt.accounts.filter { $0.profileId != currentChoice.profileId }
+        prompt.accounts.filter { $0.profileId != currentChoice?.profileId }
     }
+
+    private var hasMenu: Bool { currentChoice != nil || !otherChoices.isEmpty }
 
     var body: some View {
         Group {
@@ -325,9 +354,11 @@ struct OpenInCard: View {
             .accessibilityHidden(true)
     }
 
+    /// The Split Button; a plain pill when there is no account to pick.
     private var splitAcceptButton: some View {
+        let inner: CGFloat = hasMenu ? 6 : 20
         let primaryShape = UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: 20, bottomLeading: 20, bottomTrailing: 6, topTrailing: 6),
+            cornerRadii: RectangleCornerRadii(topLeading: 20, bottomLeading: 20, bottomTrailing: inner, topTrailing: inner),
             style: .continuous
         )
         let trailingShape = UnevenRoundedRectangle(
@@ -343,9 +374,11 @@ struct OpenInCard: View {
             Button(action: onAccept) {
                 HStack(spacing: 6) {
                     YoinIcon("launch", size: 17)
-                    Text(hit ? String(localized: "Open") : String(localized: "Search"))
+                    Text(actionLabel)
                         .yoinRole(Tokens.type.labelLarge, weight: .semibold)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .contentTransition(.opacity)
                 }
                 .foregroundStyle(app.onPrimary)
                 .padding(.horizontal, 12)
@@ -355,23 +388,26 @@ struct OpenInCard: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain).pointerHighlight()
-            .accessibilityLabel(hit ? Text(String(localized: "Open")) : Text(String(localized: "Search on \(currentService)")))
+            .accessibilityLabel(prompt.action == .search ? String(localized: "Search on \(currentService)") : actionLabel)
             .demoTarget("openInAccept")
 
-            Button { menuOpen.toggle() } label: {
-                YoinIcon("chevron_down", size: 18)
-                    .rotationEffect(.degrees(menuOpen ? 180 : 0))
-                    .foregroundStyle(app.onPrimary)
-                    .frame(width: 34, height: 40)
-                    .background(app.primary, in: trailingShape)
-                    .frame(minWidth: 38, minHeight: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain).pointerHighlight()
-            .accessibilityLabel(String(localized: "More account options"))
-            .popover(isPresented: $menuOpen, arrowEdge: .bottom) {
-                accountMenu
-                    .presentationCompactAdaptation(.popover)
+            if hasMenu {
+                Button { menuOpen.toggle() } label: {
+                    YoinIcon("chevron_down", size: 18)
+                        .rotationEffect(.degrees(menuOpen ? 180 : 0))
+                        .foregroundStyle(app.onPrimary)
+                        .frame(width: 34, height: 40)
+                        .background(app.primary, in: trailingShape)
+                        .frame(minWidth: 38, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain).pointerHighlight()
+                .accessibilityLabel(String(localized: "More account options"))
+                .popover(isPresented: $menuOpen, arrowEdge: .bottom) {
+                    accountMenu
+                        .presentationCompactAdaptation(.popover)
+                }
+                .transition(.opacity)
             }
         }
         .animation(Yoin.effects, value: menuOpen)
@@ -379,10 +415,12 @@ struct OpenInCard: View {
 
     private var accountMenu: some View {
         VStack(alignment: .leading, spacing: 4) {
-            menuHeader(String(localized: "Current account"))
-            accountMenuRow(currentChoice)
+            if let currentChoice {
+                menuHeader(String(localized: "Current account"))
+                accountMenuRow(currentChoice)
+            }
             if !otherChoices.isEmpty {
-                Divider().padding(.vertical, 4)
+                if currentChoice != nil { Divider().padding(.vertical, 4) }
                 menuHeader(String(localized: "Other accounts"))
                 ForEach(otherChoices) { choice in
                     accountMenuRow(choice)

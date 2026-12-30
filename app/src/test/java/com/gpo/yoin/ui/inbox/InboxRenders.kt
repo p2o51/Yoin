@@ -37,6 +37,7 @@ import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInAccountChoice
 import com.gpo.yoin.data.openin.OpenInPrompt
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -383,6 +384,7 @@ class InboxRenders {
             serial = 1,
             link = YoinMusicLink(YoinMusicLinkService.QQMusic, YoinMusicLinkKind.Track, "x", storefront = null, url = "https://example.invalid/t"),
             target = OpenInTarget.Hit("sp", "Spotify", MediaId.PROVIDER_SPOTIFY),
+            way = OpenInWay.Routed,
             metadata = MusicLinkMetadata(YoinMusicLinkKind.Track, "Ajala", "Ezra Collective", artworkUrl = cover),
             accounts = listOf(
                 OpenInAccountChoice("sp", "Spotify", MediaId.PROVIDER_SPOTIFY, isCurrent = true, directOpen = true),

@@ -63,6 +63,7 @@ class AppleMusicValidationViewModel(application: Application) : AndroidViewModel
         regionStore.put(id, region)
         viewModelScope.launch {
             container.repository.forgetDetails(id)
+            container.librarySnapshotStore.forget(id)
             container.notifyMusicConfigurationChanged()
         }
     }

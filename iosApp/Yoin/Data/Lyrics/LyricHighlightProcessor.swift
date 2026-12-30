@@ -113,9 +113,9 @@ final class LyricHighlightProcessor {
 
     /// Why Home has a line or not, once a visit (in the evening once more for the next day): in the exported log
     /// (PlayTrace) and the system log (no names, no account id, no text), so a phone can tell (Android noteGreetings).
-    private func noteGreetings(_ outcome: String, provider: String?, passed: Int? = nil) {
+    private func noteGreetings(_ outcome: String, provider: String?, passed: Int? = nil, occasion: String? = nil) {
         let line = YoinOnDeviceAi.shared.greetingTraceLine(outcome: outcome, slot: greetings.slotNow(), provider: provider,
-                                                           passed: passed.map { KotlinInt(int: Int32($0)) })
+                                                           passed: passed.map { KotlinInt(int: Int32($0)) }, occasion: occasion)
         trace(line)
         Self.log.info("\(line, privacy: .public)")
     }
@@ -321,7 +321,7 @@ final class LyricHighlightProcessor {
         case .failed where Task.isCancelled: "stopped while the model wrote"
         default: String(describing: outcome)
         }
-        noteGreetings(about + said, provider: provider, passed: greetings.lastPassed)
+        noteGreetings(about + said, provider: provider, passed: greetings.lastPassed, occasion: greetings.lastOccasion)
         switch outcome {
         case .generated, .unusable:
             store.budget = store.budget.afterSuccess(today: Self.today(Self.nowMs))

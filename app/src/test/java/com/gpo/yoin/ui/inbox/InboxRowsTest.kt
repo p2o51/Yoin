@@ -17,6 +17,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInPrompt
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -230,6 +231,7 @@ class InboxRowsTest {
         serial = 1,
         link = YoinMusicLink(YoinMusicLinkService.Spotify, kind, "x", storefront = null, url = "https://example.invalid/x"),
         target = OpenInTarget.Hit("sp", "Spotify", MediaId.PROVIDER_SPOTIFY),
+        way = OpenInWay.Routed,
         metadata = MusicLinkMetadata(kind, title, "Ezra Collective", album = "Where I'm Meant to Be", artworkUrl = "https://i/x.jpg"),
         fromShare = fromShare,
     )

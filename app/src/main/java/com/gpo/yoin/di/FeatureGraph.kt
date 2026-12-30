@@ -593,7 +593,7 @@ internal class FeatureGraph(
 
     /** The Open in Yoin card's 加入收件箱. */
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox by lazy {
-        com.gpo.yoin.data.inbox.OpenInInbox(scope, inboxCoordinator)
+        com.gpo.yoin.data.inbox.OpenInInbox(scope, inboxCoordinator, keepLink = shareToInbox::share)
     }
 
     private fun inboxTrack(id: MediaId) = com.gpo.yoin.data.model.Track(

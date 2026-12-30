@@ -37,9 +37,12 @@ import com.gpo.yoin.data.source.WebLinkKind
 import com.gpo.yoin.data.source.spotify.MadeForYouPlaylist
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -88,6 +91,7 @@ class AppleMusicSource(
         pathFor = ::path,
         fetchPage = fetchPage,
         fetchAll = { path, query -> all(path, query) },
+        fetchLibrary = { path -> all(path, PageLimitQuery, fallback = emptyMap(), ahead = true) },
     )
 
     private val writeCoordinator = AppleMusicWriteCoordinator(
@@ -182,31 +186,62 @@ class AppleMusicSource(
     /**
      * Collects all pages of [path], retrying at the same position with [fallback] when Apple refuses
      * an include ([mayRefuseInclude]) and stripping dropped parameters from subsequent `next` links.
+     * [ahead]: once a page says how many entries there are, the pages after it are read together
+     * ([pagesAhead]) instead of each waiting for the one before.
      */
     private suspend fun all(
         path: List<String>,
         query: Map<String, String> = emptyMap(),
         fallback: Map<String, String>? = null,
+        ahead: Boolean = false,
     ): List<JsonObject> {
         val result = mutableListOf<JsonObject>()
         val visited = mutableSetOf<String>()
-        var pageQuery = query
-        var excludedQueryParameters = emptySet<String>()
+        var refused = false
         var next: String? = null
-        do {
-            val response = try {
-                page(path, pageQuery, next, excludedQueryParameters = excludedQueryParameters)
-            } catch (error: AppleMusicApiException) {
-                if (fallback == null || pageQuery == fallback || !error.mayRefuseInclude()) throw error
-                pageQuery = fallback
-                excludedQueryParameters = query.keys - fallback.keys
-                page(path, pageQuery, next, excludedQueryParameters = excludedQueryParameters)
+        suspend fun read(link: String?): JsonObject {
+            if (!refused) {
+                try {
+                    return page(path, query, link)
+                } catch (error: AppleMusicApiException) {
+                    if (fallback == null || !error.mayRefuseInclude()) throw error
+                    refused = true
+                }
             }
+            val plain = fallback.orEmpty()
+            return page(path, plain, link, excludedQueryParameters = query.keys - plain.keys)
+        }
+        do {
+            val response = read(next)
             result += response.resources()
             next = response.text("next")
             check(next == null || visited.add(next)) { "Apple Music repeated a pagination link" }
+            val links = if (ahead && visited.size == 1) next?.let { response.pagesAhead(it) }.orEmpty() else emptyList()
+            if (links.isNotEmpty()) {
+                val pages = coroutineScope {
+                    val permits = Semaphore(PagesAheadParallelism)
+                    links.map { link -> async { permits.withPermit { read(link) } } }.awaitAll()
+                }
+                pages.forEach { result += it.resources() }
+                // Null, unless the library grew meanwhile.
+                next = pages.last().text("next")
+                check(next == null || visited.add(next)) { "Apple Music repeated a pagination link" }
+            }
         } while (next != null)
         return result
+    }
+
+    /**
+     * The links of every page after this first one: [next], and the same link at each later offset up to `meta.total`.
+     * Empty where Apple doesn't say the total, or leads on by anything but a plain offset: then page by page.
+     */
+    private fun JsonObject.pagesAhead(next: String): List<String> {
+        val total = (get("meta") as? JsonObject)?.text("total")?.toIntOrNull() ?: return emptyList()
+        val offset = OffsetInLink.find(next) ?: return emptyList()
+        val step = offset.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return emptyList()
+        // A page shorter or longer than its step would leave rows out, or bring them twice.
+        if (resources().size != step) return emptyList()
+        return (step until total step step).map { next.replaceRange(offset.groups[1]!!.range, it.toString()) }
     }
 
     override suspend fun getRecentlyPlayedAlbums(size: Int): List<Album> {
@@ -270,7 +305,7 @@ class AppleMusicSource(
     }
 
     override suspend fun getArtists(): List<ArtistIndex> =
-        regionalArtists(all(path("artists"), LibraryArtistsQuery, fallback = PageLimitQuery))
+        regionalArtists(all(path("artists"), LibraryArtistsQuery, fallback = PageLimitQuery, ahead = true))
             .groupBy { it.name.firstOrNull()?.uppercase() ?: "#" }.toSortedMap()
             .map { (letter, artists) -> ArtistIndex(letter, artists) }
 
@@ -488,6 +523,10 @@ class AppleMusicSource(
 private const val PlaybackTokenMinValiditySeconds = 300L
 private const val RecentPlayedMaxPages = 5
 private const val CatalogBatch = 100
+
+/** Library pages asked for at once: as many as the name lookups are. */
+private const val PagesAheadParallelism = 4
+private val OffsetInLink = Regex("[?&]offset=([0-9]+)")
 
 private val RecentPlayedPageQuery = mapOf("limit" to "10")
 private val RecentPlayedCatalogQuery = RecentPlayedPageQuery + ("include[library-albums]" to "catalog")

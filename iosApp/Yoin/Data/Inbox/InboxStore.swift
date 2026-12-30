@@ -227,7 +227,17 @@ struct InboxBook: Codable, Hashable, Sendable {
             originals[result.entryId] = nil
             images[result.entryId] = nil
             entries[result.entryId] = nil
-        } else if let previous = result.previous {
+        } else if var previous = result.previous {
+            // A link not read yet when it was kept again, and read since, keeps what it names: only its place, and how
+            // it came in, go back (Android `keepingWhatWasRead`).
+            if previous.pending, var read = entries[previous.id], !read.pending {
+                read.state = previous.state
+                read.origin = previous.origin
+                read.originService = previous.originService
+                read.listedAt = previous.listedAt
+                read.updatedAt = previous.updatedAt
+                previous = read
+            }
             entries[previous.id] = previous
         }
         for row in result.evicted { entries[row.id] = row }

@@ -66,7 +66,7 @@ class LibraryTabDataLoaderTest {
         val sortStore = LibrarySortStore.InMemory().apply {
             setSort("p1", LibraryTab.Albums, LibrarySort.Alphabetical)
         }
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val loader = loader(repository = repository, uiState = uiState, sortStore = sortStore)
         loader.loadInitialData()
         advanceUntilIdle()
@@ -98,7 +98,7 @@ class LibraryTabDataLoaderTest {
             listOf(ArtistIndex("*", currentArtists))
         }
 
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = loaderWithObservers(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()
@@ -136,7 +136,7 @@ class LibraryTabDataLoaderTest {
         coEvery { repository.getArtists() } coAnswers { listOf(ArtistIndex("*", currentArtists)) }
 
         var retried = 0
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = loaderWithObservers(
             repository = repository,
             uiState = uiState,
@@ -181,7 +181,7 @@ class LibraryTabDataLoaderTest {
         }
         coEvery { repository.getAlbumList("newest", size = 500) } coAnswers { mirrorAlbums }
 
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = loaderWithObservers(repository = repository, uiState = uiState)
         loader.loadInitialData()
         observers.start()
@@ -215,7 +215,7 @@ class LibraryTabDataLoaderTest {
         }
         coEvery { repository.getAlbum(any()) } coAnswers { albums.firstOrNull { it.id == firstArg<MediaId>() } }
 
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val loader = loader(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()
@@ -249,7 +249,7 @@ class LibraryTabDataLoaderTest {
         coEvery { repository.getPlaylists() } returns listOf(p1, p2)
 
         val deletions = MutableStateFlow(PlaylistDeletions.State())
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = loaderWithObservers(
             repository = repository,
             uiState = uiState,
@@ -285,7 +285,7 @@ class LibraryTabDataLoaderTest {
         val repository = mockRepository(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
         val pages = List(5) { CompletableDeferred<List<Track>>() }
         coEvery { repository.getLibrarySongs(size = 100, offset = any()) } coAnswers { pages[secondArg<Int>() / 100].await() }
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val loader = loader(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()
@@ -334,7 +334,7 @@ class LibraryTabDataLoaderTest {
                 cancelled += offset
             }
         }
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val loader = loader(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()
@@ -360,7 +360,7 @@ class LibraryTabDataLoaderTest {
         val firstPage = CompletableDeferred<List<Track>>()
         coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers { firstPage.await() }
         coEvery { repository.getLibrarySongs(size = 100, offset = 100) } returns listOf(appleTrack("b", "Beta"))
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val loader = loader(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()
@@ -390,7 +390,7 @@ class LibraryTabDataLoaderTest {
                 else -> applePage(page, 100)
             }
         }
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val loader = loader(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()

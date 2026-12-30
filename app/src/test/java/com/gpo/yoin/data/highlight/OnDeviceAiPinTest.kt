@@ -2,6 +2,7 @@ package com.gpo.yoin.data.highlight
 
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.shared.ondevice.AboutFollowUpPrompt
+import com.gpo.yoin.shared.ondevice.HomeGreetingCalendar
 import com.gpo.yoin.shared.ondevice.HomeGreetingPrompt
 import com.gpo.yoin.shared.ondevice.HomeGreetingSchedule
 import com.gpo.yoin.shared.reference.RefAboutFollowUpPrompt
@@ -13,8 +14,6 @@ import com.gpo.yoin.ui.home.HomeDayPart
 import com.gpo.yoin.ui.home.homeDayPartAt
 import com.gpo.yoin.ui.home.toGreetingSlot
 import java.io.File
-import java.time.DayOfWeek
-import java.time.Month
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -33,10 +32,10 @@ import org.junit.Test
 
 /**
  * Android answers the on-device AI golden vectors (shared/src/commonTest/resources/golden/ondevice-ai.json), which
- * iOS is tested against, twice: through the app's own paths (the `java.time` overloads, the Room rows mapped to the
+ * iOS is tested against, twice: through the app's own paths (the Room rows mapped to the
  * shared entry, Home's day parts, `NanoBudget.dayOf`) and through the pre-move app code kept verbatim under
  * `shared/reference` (RefHomeGreetingPrompt, RefAboutFollowUpPrompt, RefHomeGreetingSchedule). Both must give what
- * the file says, so Gemini Nano gets exactly the prompts it got before the words moved to :shared (2026-11-27).
+ * the file says, but for the greeting prompts, whose words changed after the move to :shared (YOI-227).
  */
 class OnDeviceAiPinTest {
 
@@ -49,26 +48,31 @@ class OnDeviceAiPinTest {
 
     private fun section(name: String): List<JsonObject> = golden.getValue(name).jsonArray.map { it.jsonObject }
 
+    /** The words themselves changed on purpose with YOI-227 (one line may know the day), so only the file pins them. */
     @Test
-    fun should_buildTheSameGreetingPrompts_when_comparedWithThePreMoveCode() {
+    fun should_buildTheGreetingPromptsOfTheFile() {
         section("greetingInstructions").forEach { v ->
-            val expected = v.string("instructions")
-            assertEquals(expected, HomeGreetingPrompt.systemInstruction(v.bool("hasAnyCue"), v.string("localeTag")!!))
-            assertEquals(expected, RefHomeGreetingPrompt.systemInstruction(v.bool("hasAnyCue"), v.string("localeTag")!!))
+            assertEquals(
+                v.string("instructions"),
+                HomeGreetingPrompt.systemInstruction(v.bool("hasAnyCue"), v.string("localeTag")!!),
+            )
         }
         section("greetingUserPrompt").forEach { v ->
-            val day = DayOfWeek.of(v.int("dayOfWeek"))
-            val month = v.int("month").takeIf { it in 1..12 }?.let(Month::of)
             val lang = v.string("localeTag")!!
             val avoid = v.strings("avoidRecent")
-            val cues = cues(v.obj("cues"))
-            val ref = refCues(v.obj("cues"))
-            assertEquals(v.string("prompt"), HomeGreetingPrompt.userPrompt(cues, day, month, lang, avoid))
-            assertEquals(v.string("prompt"), RefHomeGreetingPrompt.userPrompt(ref, day, month, lang, avoid))
-            assertEquals(v.string("plainPrompt"), HomeGreetingPrompt.buildPrompt(cues, day, month, lang, avoid))
-            assertEquals(v.string("plainPrompt"), RefHomeGreetingPrompt.buildPrompt(ref, day, month, lang, avoid))
+            val existing = (v["existing"] as? JsonObject)?.let { e ->
+                DailyHomeGreetings(
+                    e.long("day"), e.string("localeTag")!!, e.string("profileId")!!, e.string("morning"),
+                    e.string("afternoon"), e.string("evening"),
+                )
+            }
+            val day = HomeGreetingCalendar.on(v.long("day"), lang, v.string("zoneId")!!)
+                .at(HomeGreetingSlot.valueOf(v.string("currentSlot")!!), existing)
+            val cues = cues(v.obj("cues")).on(day)
+            assertEquals(v.string("prompt"), HomeGreetingPrompt.userPrompt(cues, lang, avoid))
+            assertEquals(v.string("plainPrompt"), HomeGreetingPrompt.buildPrompt(cues, lang, avoid))
             assertEquals(v.string("fingerprint"), cues.fingerprint())
-            assertEquals(v.string("fingerprint"), ref.fingerprint())
+            assertEquals(v.string("fingerprint"), refCues(v.obj("cues")).fingerprint())
         }
     }
 
@@ -247,8 +251,8 @@ class OnDeviceAiPinTest {
     @Test
     fun should_coverEverySection() {
         listOf(
-            "greetingInstructions", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse",
-            "visualWidth", "conflictsWithNoon", "slotAtHour", "dayOf", "cachedText", "needsGeneration",
+            "greetingInstructions", "greetingDay", "greetingUserPrompt", "greetingSanitize", "greetingValidate", "greetingParse",
+            "dayValidate", "greetingText", "visualWidth", "conflictsWithNoon", "slotAtHour", "dayOf", "cachedText", "needsGeneration",
             "shouldGenerate", "merged", "missingLine", "nextDay", "nextDayPrompt", "nextDayValidate", "cueAlbumName", "history", "pickCues",
             "followUpPrepare", "followUpParse", "followUpValidate", "followUpMerge",
         ).forEach { assertTrue(it, section(it).isNotEmpty()) }

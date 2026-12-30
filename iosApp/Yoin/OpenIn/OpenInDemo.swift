@@ -6,6 +6,7 @@ import SwiftUI
 /// - `hit` / `found`: the clipboard card for a Spotify song link, as a hit (a Spotify account) or found (none).
 ///   Its title, artist and cover are read live from the open.spotify.com page, as the app reads them without
 ///   a login; offline it falls back to the same words without a cover.
+/// - `playlist`: a QQ Music playlist's card (made up, nothing read): no account to search it on, 加入收件箱 beside the button.
 /// - `paste`: the card before the clipboard is read ("Link in clipboard", the system Paste button).
 /// - `share-confirm`: the share extension's confirmation (YoinShare/ShareConfirmation.swift) over Home.
 /// - `nolink`: after a paste with no music link in it ("No music link found").
@@ -38,6 +39,16 @@ enum OpenInDemo {
             Task {
                 try? await Task.sleep(for: .milliseconds(1200))
                 withAnimation(Yoin.spatial) { model.openIn.pasted("https://example.com/not-music") }
+            }
+        case "playlist":
+            Task {
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard let link = OpenInLink.parse("https://y.qq.com/n/ryqq/playlist/1000000001") else { return }
+                withAnimation(Yoin.spatial) {
+                    model.openIn.show(OpenInPrompt(serial: 1, link: link,
+                                                   way: OpenInRouting.way(link, profiles: [], activeId: nil),
+                                                   metadata: MusicLinkMetadata(kind: .playlist, title: "Late Trains", artist: "Mira Sol")))
+                }
             }
         case "hit", "found":
             Task {
