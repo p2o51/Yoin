@@ -19,6 +19,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -172,13 +173,19 @@ open class InboxImageActivity : ComponentActivity() {
                     var awaitingLens by rememberSaveable { mutableStateOf(false) }
                     var leftAt by rememberSaveable { mutableLongStateOf(0L) }
                     val windowInfo = LocalWindowInfo.current
+                    // Yoin's own prompt for a link in the clipboard keeps out of it: the page takes the link.
+                    val prompts = container.clipboardLinkWatcher
+                    DisposableEffect(prompts) { onDispose { prompts.backOnPage(took = false) } }
                     LaunchedEffect(awaitingLens) {
                         if (!awaitingLens) return@LaunchedEffect
+                        prompts.leaveToPage()
                         snapshotFlow { windowInfo.isWindowFocused }.first { !it }
                         snapshotFlow { windowInfo.isWindowFocused }.first { it }
                         awaitingLens = false
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        if ((clipboard?.primaryClipDescription?.timestamp ?: 0L) >= leftAt) viewModel.onClipboard(readClipboardText(context))
+                        val copied = (clipboard?.primaryClipDescription?.timestamp ?: 0L) >= leftAt
+                        prompts.backOnPage(took = copied)
+                        if (copied) viewModel.onClipboard(readClipboardText(context)) else prompts.onShellFocused()
                     }
                     val scope = rememberCoroutineScope()
                     // The picture on its way to another app: one tap, one copy.

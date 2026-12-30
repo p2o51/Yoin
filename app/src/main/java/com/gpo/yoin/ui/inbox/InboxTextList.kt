@@ -3,6 +3,7 @@
 package com.gpo.yoin.ui.inbox
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +52,7 @@ import com.gpo.yoin.data.inbox.image.CopiedText
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.shared.openin.YoinTextSongRule
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.CookieTick
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
@@ -77,6 +78,7 @@ data class InboxTextListActions(
     val save: (name: String, artistLine: String) -> Unit = { _, _ -> },
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InboxTextListContent(
     draft: InboxTextListDraft,
@@ -116,15 +118,17 @@ internal fun InboxTextListContent(
             open = NONE
             actions.change(text.by(rule))
         }
-        Row(
+        // With large letters the key goes under the count.
+        FlowRow(
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 12.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(R.string.inbox_text_list_picked, draft.picked, text.lines.count { it.title != null }),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.padding(vertical = 4.dp),
             )
             if (text.lines.any { it.artist != null }) {
                 TextButton(onClick = { actions.change(text.swapped()) }, modifier = Modifier.handPointer()) {
@@ -206,14 +210,14 @@ private fun TextLineRow(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val faded = if (line.isSong) 1f else 0.5f
+    val faded by animateFloatAsState(if (line.isSong) 1f else 0.5f, YoinMotion.effectsSpring(), label = "textLineFaded")
     Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Checkbox(checked = line.isSong, onCheckedChange = { onToggle() }, modifier = Modifier.semantics { contentDescription = line.title ?: line.text })
+            CookieTick(checked = line.isSong, onCheckedChange = { onToggle() }, modifier = Modifier.semantics { contentDescription = line.title ?: line.text })
             Column(
                 Modifier
                     .weight(1f)

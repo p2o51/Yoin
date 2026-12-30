@@ -573,6 +573,18 @@ class InboxImageViewModelTest {
     }
 
     @Test
+    fun should_sayItIsOnTheList_when_theNameCopiedIsThereAlready() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page()
+        vm.onClipboard("Blue Rev")
+        until { vm.state.value.found.size == 1 && said.size == 1 }
+        vm.onClipboard("Blue Rev")
+        until { said.size == 2 }
+        assertEquals(UiText.Res(R.string.inbox_image_there), said.last())
+        assertEquals(1, vm.state.value.songs.size)
+    }
+
+    @Test
     fun should_sayThereIsNoSong_andPutNothingIn_when_theTextHasNone() = runTest(UnconfinedTestDispatcher()) {
         val vm = page(lemon)
         vm.onClipboard("I couldn't tell you much about this picture, but it looks like a quiet evening street somewhere near the coast.")

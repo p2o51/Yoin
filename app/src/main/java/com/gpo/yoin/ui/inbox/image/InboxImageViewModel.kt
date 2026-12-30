@@ -800,7 +800,7 @@ internal class InboxImageViewModel(
     }
 
     /** On top of the list, and looked for at once; what is there already stirs instead. */
-    private fun put(song: ImageSong, on: Map<String, List<ImageSpan>>? = here?.let { mapOf(it to emptyList()) }, onNew: () -> Unit = {}) {
+    private fun put(song: ImageSong, on: Map<String, List<ImageSpan>>? = here?.let { mapOf(it to emptyList()) }, onThere: () -> Unit = {}, onNew: () -> Unit = {}) {
         local.update { it.copy(dropped = ImageBeat(song.key, ++beats, song.query), landed = null) }
         val profileId = sourceId
         scope.launch {
@@ -811,6 +811,7 @@ internal class InboxImageViewModel(
                 profileId?.let { images.lookUp(entryId, added.key, it, justAdded = true) }
             } else {
                 nudge(added.key)
+                onThere()
             }
         }
     }
@@ -834,7 +835,10 @@ internal class InboxImageViewModel(
                     setQuery(name)
                 } else {
                     val song = ImageSong.added(name, copied.name.map { it.split(' ').size })
-                    put(song) { notices.post(AppNotice(UiText.Res(R.string.inbox_image_in_list), undo { images.remove(entryId, song.key) })) }
+                    // Said too: a row that stirs while the page is still coming back isn't seen.
+                    put(song, onThere = { say(UiText.Res(R.string.inbox_image_there)) }) {
+                        notices.post(AppNotice(UiText.Res(R.string.inbox_image_in_list), undo { images.remove(entryId, song.key) }))
+                    }
                 }
             }
             YoinCopiedKind.Nothing -> say(UiText.Res(R.string.inbox_image_no_song))

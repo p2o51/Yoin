@@ -172,6 +172,12 @@ class InboxImageRenders {
     @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi", fontScale = 1.5f)
     @Test fun copiedPhoneEnglishLarge() = render("copied-phone-150-en", "light", 412, 915, copied)
 
+    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi", fontScale = 2f)
+    @Test fun copiedPhoneEnglishLargest() = render("copied-phone-200-en", "light", 412, 915, copied)
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi", fontScale = 2f)
+    @Test fun copiedPhoneLargest() = render("copied-phone-200", "light", 412, 915, copied)
+
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries - several.toSet() - copied.toSet())
 

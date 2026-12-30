@@ -188,6 +188,44 @@ class CopiedIntoPicturesTest {
         assertEquals(setOf("Glas Harbor", "Something Else"), repository.pictures(id).songs.mapTo(HashSet()) { it.song.candidateTitle })
     }
 
+    private fun readAs(title: String, artist: String?, found: String, by: String, id: String) = ImageSong(
+        "$title|", title, artist, ImageSong.FOUND, lines = listOf(2), profileId = "nav", provider = MediaId.PROVIDER_SUBSONIC,
+        mediaId = id, title = found, artist = by,
+    )
+
+    @Test
+    fun should_beOneSong_when_theOneReadWasFoundAsAnotherRelease() = runBlocking {
+        // Read with a letter wrong in the artist, found as a remaster; the text would find the first release.
+        val remaster = readAs("Citron", "0tt0 Va1e", "Citron (Remastered 2014)", "Otto Vale", "r")
+        // Known by a name in other letters: only the look-up tells.
+        val abroad = readAs("Glass Harb0ur", null, "Glass Harbour (Remastered 2019)", "ザ・ペーパーランプス", "m")
+        // Another recording, and one by somebody else: songs of their own.
+        val live = readAs("Citron (Live)", "Otto Vale", "Citron (Live)", "Otto Vale", "l")
+        val other = readAs("Citron cover", null, "Citron", "Mara Lind", "o")
+        val id = picture(remaster, abroad, live, other)
+        has(Triple("g", "Glass Harbour", "ザ・ペーパーランプス"))
+
+        val arrival = bring(id, "1. Glass Harbour / ザ・ペーパーランプス\n2. Citron / Otto Vale")
+        images.lookUp(listOf(InboxImages.LookUp(id, arrival.songs[0], "nav")), justAdded = true)
+        val songs = repository.pictures(id).songs
+        assertEquals(listOf("Glass Harbour", "Citron", "Citron (Live) Otto Vale", "Citron cover"), songs.map { it.song.calledTitle })
+        assertEquals("what was found is known still", "r", songs[1].song.mediaId)
+
+        images.copied.takeBack(arrival)
+        assertEquals(setOf("r", "m", "l", "o"), repository.pictures(id).songs.mapTo(HashSet()) { it.song.mediaId })
+    }
+
+    @Test
+    fun should_beOneSong_when_onlyTheLookUpTellsTheArtistsAreOne() = runBlocking {
+        val id = picture(readAs("Glass Harb0ur", null, "Glass Harbour (Remastered 2019)", "Paper Lamps", "m"))
+        has(Triple("g", "Glass Harbour", "Paper Lamps"))
+        val arrival = bring(id, "1. Glass Harbour / Paper Lamps Trio\n2. Citron / Otto Vale")
+        assertEquals("not sure yet", 3, names(id).size)
+        images.lookUp(listOf(InboxImages.LookUp(id, arrival.songs[0], "nav")), justAdded = true)
+        assertEquals(listOf("Glass Harbour", "Citron"), names(id).map { it.first })
+        assertEquals("g", repository.pictures(id).songs[0].song.mediaId)
+    }
+
     @Test
     fun should_lookOnlyForWhatIsNew_when_theTextIsSplitAgain() = runBlocking {
         val id = picture()

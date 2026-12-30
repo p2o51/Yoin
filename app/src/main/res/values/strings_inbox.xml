@@ -137,12 +137,12 @@
         <item quantity="other">Keep %1$d songs in Inbox</item>
     </plurals>
     <!-- How a text is split into songs, and one of its lines put right (YOI-226). -->
-    <string name="inbox_text_list_rule_auto">Automatic</string>
+    <string name="inbox_text_list_rule_auto">Auto</string>
     <string name="inbox_text_list_rule_title">Title first</string>
     <string name="inbox_text_list_rule_artist">Artist first</string>
-    <string name="inbox_text_list_rule_line">Whole lines</string>
-    <string name="inbox_text_list_edit">Edit this line</string>
-    <string name="inbox_text_list_cut">Split before</string>
-    <string name="inbox_text_list_join">Join with next line</string>
+    <string name="inbox_text_list_rule_line">Title only</string>
+    <string name="inbox_text_list_edit">Adjust this line</string>
+    <string name="inbox_text_list_cut">Split line before</string>
+    <string name="inbox_text_list_join">Merge with next line</string>
     <string name="inbox_source_text">From text</string>
 </resources>

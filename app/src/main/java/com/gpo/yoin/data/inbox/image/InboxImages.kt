@@ -739,9 +739,15 @@ class InboxImages(
 
     private fun InboxPictures.answered(row: ItemSong, ask: LookUp, answer: ImageMatch, justAdded: Boolean): SongEdits {
         val song = row.song
-        val twin = if (!justAdded || !song.added || song.answers.isNotEmpty() || !answer.found) null else songs.firstOrNull {
-            it.key != row.key && it.song.answers[ask.profileId]?.let { a -> a.found && a.mediaId == answer.mediaId } == true
+        val others = if (!justAdded || !song.added || song.answers.isNotEmpty() || !answer.found) emptyList() else songs.filter {
+            it.key != row.key && it.song.answers[ask.profileId]?.found == true
         }
+        val twin = others.firstOrNull { it.song.answers[ask.profileId]?.mediaId == answer.mediaId }
+            // A text's song, found as another release than the picture's own reading of it: still one song.
+            ?: others.firstOrNull {
+                song.from != null && !it.song.byHand && !it.song.touched &&
+                    song.sameSong(it.song, it.song.answers.getValue(ask.profileId), answer.title, answer.artist)
+            }
         if (twin != null && song.from != null && !twin.song.byHand && !twin.song.touched) {
             copied.took(song.from, twin.copies)
             return tookIn(row, twin, song.withAnswers(twin.song.answers.filterValues { it.found } + (ask.profileId to answer)))

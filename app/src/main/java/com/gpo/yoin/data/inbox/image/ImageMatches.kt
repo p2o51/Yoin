@@ -199,6 +199,19 @@ internal fun ImageSong.oneSongAs(other: ImageSong): Boolean {
     return TrackMatcher.versionTags(words ?: candidateTitle) == TrackMatcher.versionTags(other.words ?: other.candidateTitle)
 }
 
+/**
+ * Whether [read], read off the picture by itself, was found as the song a copied text names here: another release of it will
+ * do (First Love, First Love (Remastered 2014)), as long as neither was written with a version.
+ */
+internal fun ImageSong.isFoundAs(read: ImageSong): Boolean =
+    from != null && candidateArtist != null && read.answers.values.any { it.found && sameSong(read, it, candidateTitle, candidateArtist) }
+
+/** Whether [title] by [artist], what this song of a text is called or was found as, is what [read] was [found] as. */
+internal fun ImageSong.sameSong(read: ImageSong, found: ImageMatch, title: String?, artist: String?): Boolean =
+    TrackMatcher.normalizeTitle(title.orEmpty()).let { it.isNotEmpty() && it == TrackMatcher.normalizeTitle(found.title.orEmpty()) } &&
+        !artist.isNullOrBlank() && !found.artist.isNullOrBlank() && TrackMatcher.artistSimilarity(artist, found.artist) >= ONE_ARTIST &&
+        TrackMatcher.versionTags(query) == TrackMatcher.versionTags(read.query)
+
 /** What the listener put on the list takes in the same song read off the picture by itself; it is never the one to go. */
 internal fun List<ImageSong>.takenIn(): List<ImageSong> {
     val own = filter { it.added }.toMutableList()
@@ -206,7 +219,7 @@ internal fun List<ImageSong>.takenIn(): List<ImageSong> {
     val rest = filterNot { it.added }.filter { read ->
         if (read.byHand || read.touched || read.dismissed) return@filter true
         val at = own.indexOfFirst {
-            it.alsoNamed(read.candidateTitle, read.candidateArtist) || !it.dismissed && (it.reads(read.query) || it.oneSongAs(read) && read.found)
+            it.alsoNamed(read.candidateTitle, read.candidateArtist) || !it.dismissed && (it.reads(read.query) || it.oneSongAs(read) && read.found || it.isFoundAs(read))
         }
         if (at < 0) return@filter true
         own[at] = own[at].alsoAt(read).let { mine -> mine.withAnswers(read.answers.filterKeys { it !in mine.answers && mine.isStill(read) }) }
@@ -217,6 +230,9 @@ internal fun List<ImageSong>.takenIn(): List<ImageSong> {
 
 private const val SAME_TITLE = .85
 private const val SAME_ARTIST = .6
+
+/** Two releases of a song: an artist as good as written the same. */
+private const val ONE_ARTIST = .9
 
 /** The provider's own id of the song, once there is one. */
 val ImageSong.id: MediaId? get() = provider?.let { p -> mediaId?.let { MediaId(p, it) } }

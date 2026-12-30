@@ -33,6 +33,9 @@ class ClipboardLinkWatcher(
     @Volatile private var armed = false
     private var installed = false
 
+    /** A page waits for what is copied in another app and takes it itself ([leaveToPage]). */
+    private var pageTakes = false
+
     /** Main thread. Idempotent. */
     fun install() {
         if (installed) return
@@ -48,7 +51,7 @@ class ClipboardLinkWatcher(
 
     /** The shell's window got focus. Main thread. */
     fun onShellFocused() {
-        if (!armed) return
+        if (!armed || pageTakes) return
         armed = false
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
         val facts = runCatching { clipboard.primaryClipDescription?.let(::facts) }.getOrNull()
@@ -67,6 +70,27 @@ class ClipboardLinkWatcher(
         scope.launch {
             if (coordinator.offerClipboard(link)) store.lastHandledLinkHash = hash
         }
+    }
+
+    /**
+     * The listener went to another app from a page that takes what is copied there itself (Google Lens from an Inbox picture):
+     * no prompt about it on the way back. The page says how it went ([backOnPage]). Main thread.
+     */
+    fun leaveToPage() {
+        pageTakes = true
+    }
+
+    /**
+     * Back on that page, or it is gone: [took] the clip, which is then as good as looked at; else it is looked at as ever.
+     * Main thread.
+     */
+    fun backOnPage(took: Boolean) {
+        if (!pageTakes) return
+        pageTakes = false
+        if (!took) return
+        armed = false
+        val description = runCatching { context.getSystemService(ClipboardManager::class.java)?.primaryClipDescription }.getOrNull()
+        description?.timestamp?.takeIf { it > 0L }?.let { store.lastSeenClipTimestampMs = it }
     }
 
     private fun facts(description: ClipDescription): ClipDescriptionFacts = ClipDescriptionFacts(

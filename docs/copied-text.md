@@ -25,7 +25,8 @@ turned into songs.
 - Tap on a link opens it; a long press has the menu: library (an album on an account's own service), Inbox, share, open in its
   service, remove. Tap on a text opens it line by line.
 - A song already on the list isn't doubled: one the listener put there stays where it is, one Yoin read off the picture by
-  itself is taken in by the text's own.
+  itself is taken in by the text's own, also when it was found as another release of it ("First Love (Remastered 2014)").
+- The app's own prompt for a link in the clipboard stays away: the page has taken what was copied.
 - Songs are there at once with title and artist as read, then each finds its song, as many at a time as the picture's
   own. Without a network they stay and are looked for later; so are the names and covers of links.
 - One Undo takes the whole arrival back, the songs that were taken in included.
