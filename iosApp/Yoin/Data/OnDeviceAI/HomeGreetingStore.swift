@@ -127,7 +127,7 @@ final class HomeGreetingStore {
     /// For the diagnostics log: how many of the last answer's 3 lines passed the checks, nil without an answer.
     @ObservationIgnored private(set) var lastPassed: Int?
 
-    /// For the diagnostics log: the occasion the last answer was written for (an id, "newyear"), nil on other days.
+    /// For the diagnostics log: the occasion on the day the last answer was written for (an id, "newyear"), nil on other days.
     @ObservationIgnored private(set) var lastOccasion: String?
 
     /// The time of day Home shows now.
@@ -219,7 +219,7 @@ final class HomeGreetingStore {
     /// What the model said: it didn't answer, or its lines (nil when they weren't usable).
     private enum Answer { case refused(Outcome), answered(DailyHomeGreetings?) }
 
-    /// What the lines of [day] may know about it (New Year's Eve, Friday, the start of spring), where this device is
+    /// What the lines of [day] may know about it (Friday, the start of spring, a holiday), where this device is
     /// (YOI-227; shared HomeGreetingCalendar).
     private func dayFor(_ day: Int64, lang: String) -> HomeGreetingDay {
         ai.greetingDay(day: day, localeTag: lang, zoneId: timeZone().identifier)

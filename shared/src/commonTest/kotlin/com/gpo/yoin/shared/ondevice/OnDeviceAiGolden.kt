@@ -72,7 +72,7 @@ internal object OnDeviceAiGolden {
         "cuesFingerprint" to JsonPrimitive(fp), "refreshCount" to JsonPrimitive(refresh),
     )
 
-    private const val TODAY = 20_419L
+    private const val TODAY = 20_420L
 
     private fun aboutEntry(
         kind: String,
@@ -125,12 +125,12 @@ internal object OnDeviceAiGolden {
                 add(userPromptInput(zhCues, date(2027, 1, 17), lang, listOf("  ", "接着听", "接着听", "a", "b", "c")))
                 add(userPromptInput(blankCue, date(2027, 1, 12), lang))
                 add(userPromptInput(cues(JsonNull, JsonNull, play("Bill Evans", "")), date(2026, 12, 31), lang))
-                // First opened in the afternoon of New Year's Day: nothing says it yet, then a line does.
-                val newYear = date(2027, 1, 1)
-                val plain = greetings(newYear, HomeGreetingPrompt.normalizeLocale(lang), "A b c", "D e f", null)
-                val said = greetings(newYear, HomeGreetingPrompt.normalizeLocale(lang), "A b c", "Happy New Year", null)
+                // First opened on a Monday afternoon: nothing says so yet, then a line does.
+                val monday = date(2027, 1, 11)
+                val plain = greetings(monday, HomeGreetingPrompt.normalizeLocale(lang), "A b c", "D e f", null)
+                val said = greetings(monday, HomeGreetingPrompt.normalizeLocale(lang), "A b c", "Monday, once more", null)
                 for (existing in listOf(plain, said)) {
-                    add(userPromptInput(fullCues, newYear, lang, slot = HomeGreetingSlot.AFTERNOON, existing = existing))
+                    add(userPromptInput(fullCues, monday, lang, slot = HomeGreetingSlot.AFTERNOON, existing = existing))
                 }
             }
         },
@@ -208,7 +208,9 @@ internal object OnDeviceAiGolden {
             }
             add(textInput(eve, date(2027, 1, 1), "zh", 0))
             add(textInput(greetings(date(2027, 1, 1), "en", "A new year this morning", null, "Bill Evans tonight"), date(2027, 1, 1), "en", 1))
-            add(textInput(JsonNull, date(2027, 1, 1), "en", 1))
+            for ((y, m, d) in DATES) {
+                for (lang in listOf("en", "zh")) for (hour in listOf(1, 12, 20)) add(textInput(JsonNull, date(y, m, d), lang, hour))
+            }
         },
         "visualWidth" to listOf("", "abc", "周五", "这周常听 Radiohead 的《In Rainbows》", "Ｈｉ", "ᄀ", "ჿ", "🎧")
             .map { obj("text" to JsonPrimitive(it)) },

@@ -38,9 +38,9 @@ data class DailyHomeGreetings(
  * - **De-prescriptive Yoin voice**: observational music notes instead of wellness-app commands ("放松一下").
  * - **Visual width measurement**: CJK/full-width = 2, ASCII = 1, so mixed ZH + English band names like
  *   `这周常听 Radiohead 的《In Rainbows》` are never falsely dropped.
- * - **One line about the day (YOI-227)**: New Year, Friday or the first days of spring reach the model as a hint beside
- *   one slot, worked out by [HomeGreetingCalendar]; the weekday itself is not in the input, so the other two lines have
- *   nothing to say about it, and [HomeGreetingDayCheck] drops what is untrue that day.
+ * - **One line about the day (YOI-227)**: Friday or the first days of spring reach the model as a hint beside one slot,
+ *   worked out by [HomeGreetingCalendar] (New Year and the other holidays have lines of their own, [HomeGreetingOccasion]);
+ *   the weekday itself is not in the input, so the other two lines have nothing to say about it, and [HomeGreetingDayCheck] drops what is untrue that day.
  * - **Grounding & 7-day dedup**: blocks few-shot example bleed (unless the listener actually played that artist)
  *   and skips exact phrases shown in the last 7 days.
  */
@@ -209,8 +209,7 @@ object HomeGreetingPrompt {
 
     /**
      * Compact user input paired with [systemInstruction]: the month of [SlotCues.day], then each slot's cue, any slot
-     * that has none left out. The one slot that talks about the day has its hint beside the cue, or in place of it on
-     * an occasion.
+     * that has none left out. The one slot that talks about the day has its hint beside the cue.
      */
     fun userPrompt(cues: SlotCues, localeTag: String, avoidRecent: Collection<String> = emptyList()): String {
         val lang = normalizeLocale(localeTag)
@@ -224,7 +223,7 @@ object HomeGreetingPrompt {
             val today = hint.takeIf { cues.day?.slot == slot }
             return when {
                 today == null -> play?.let { label + it }
-                play == null || cues.day?.occasion != null -> if (zh) "$name·今天：$today" else "$name (today): $today"
+                play == null -> if (zh) "$name·今天：$today" else "$name (today): $today"
                 else -> label + play + if (zh) "（今天：$today）" else " (today: $today)"
             }
         }

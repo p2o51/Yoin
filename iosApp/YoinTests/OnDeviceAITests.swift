@@ -580,28 +580,26 @@ final class OnDeviceAITests: XCTestCase {
             .text(at: clock.now, profileId: "p1"), "Been a while since Bill Evans")
     }
 
-    /// YOI-227: on New Year's Eve the evening's line may say so, and that evening's second ask is for New Year's Day.
-    func testNewYearsEveWritesItsOwnLineAndNewYearsDays() async {
+    /// YOI-227: New Year's Eve and New Year's Day show their own lines, whatever the model wrote or didn't.
+    func testNewYearsEveAndNewYearsDayHaveTheirOwnLines() async {
         let eve = 34 // 2026-12-31, counted from 11-27
-        let clock = Clock(date(19, dayOffset: eve)), s = store(clock, language: "zh-Hans")
+        let clock = Clock(date(12, dayOffset: eve)), s = store(clock, language: "zh-Hans")
+        XCTAssertEqual(s.text(at: date(19, dayOffset: eve), profileId: "p1"), "今年最后一晚，用哪首歌收尾？", "nothing written yet")
+        XCTAssertNil(s.text(at: date(12, dayOffset: eve), profileId: "p1"))
+
         let model = FakeOnDeviceTextModel()
         model.greetingReply = .value(OnDeviceGreetingSlots(morning: "《In Rainbows》放第二遍了", afternoon: "最近常听宇多田",
-                                                           evening: "跨年夜，慢慢听"))
+                                                           evening: "睡前留一首歌"))
         check(await s.generateIfNeeded(profileId: "p1", cues: radioheadCues, model: model), .generated)
         XCTAssertEqual(s.lastOccasion, "newyearseve")
-        XCTAssertTrue(model.greetingCalls[0].prompt.contains("跨年夜"), model.greetingCalls[0].prompt)
-        XCTAssertEqual(s.text(at: date(23, 59, dayOffset: eve), profileId: "p1"), "跨年夜，慢慢听")
-        XCTAssertNil(s.text(at: date(0, 1, dayOffset: eve), profileId: "p1"), "its own small hours came before that evening")
+        XCTAssertFalse(model.greetingCalls[0].prompt.contains("跨年"), model.greetingCalls[0].prompt)
+        XCTAssertEqual(s.text(at: date(23, 59, dayOffset: eve), profileId: "p1"), "今年最后一晚，用哪首歌收尾？")
+        XCTAssertEqual(s.text(at: date(0, 1, dayOffset: eve), profileId: "p1"), "睡前留一首歌",
+                       "its own small hours came before that evening")
 
-        model.greetingReply = .value(OnDeviceGreetingSlots(morning: "新年第一天，放张唱片", afternoon: "最近常听宇多田",
-                                                           evening: "跨年夜，再听一张"))
-        check(await s.generateNextDay(profileId: "p1", cues: radioheadCues, model: model), .generated)
-        XCTAssertEqual(s.lastOccasion, "newyear")
-        XCTAssertTrue(model.greetingCalls[1].prompt.contains("元旦"), model.greetingCalls[1].prompt)
-        XCTAssertEqual(s.text(at: date(0, 1, dayOffset: eve + 1), profileId: "p1"), "新年第一天，放张唱片")
-        XCTAssertEqual(s.text(at: date(9, dayOffset: eve + 1), profileId: "p1"), "新年第一天，放张唱片")
-        XCTAssertNil(s.text(at: date(20, dayOffset: eve + 1), profileId: "p1"), "New Year's Eve is over: dropped")
-        XCTAssertEqual(model.greetingCalls.count, 2)
+        XCTAssertEqual(s.text(at: date(0, 1, dayOffset: eve + 1), profileId: "p1"), "新年第一天，先听哪首？")
+        XCTAssertEqual(s.text(at: date(15, dayOffset: eve + 1), profileId: "p1"), "新年第一天，先听哪首？")
+        XCTAssertNil(s.text(at: date(20, dayOffset: eve + 1), profileId: "p1"))
     }
 
     func testNothingIsWrittenAheadByDayOrPastMidnight() async {

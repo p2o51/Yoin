@@ -374,35 +374,37 @@ class HomeGreetingAccountTest {
         HomeGreetingSlot.entries.forEach { assertNull(line("spotify-1", it)) }
     }
 
-    /** YOI-227: New Year's Eve's evening visit, midnight, and the first morning, over an update on the way. */
+    /** YOI-227: New Year's Eve's evening visit, midnight, and the first day, over an update on the way. */
     @Test
-    fun should_openTheNewYearWithItsOwnLine_when_newYearsEveWroteIt() = runTest {
+    fun should_openTheNewYearWithItsOwnLine_whateverTheModelSays() = runTest {
         now = NEW_YEARS_EVE
         zone = ZoneOffset.ofHours(8)
         val model = FakeModel()
-        model.reply = { n ->
-            NanoAnswer.Text(
-                if (n == 1) {
-                    """{"morning":"先放一首歌","afternoon":"挑张专辑听","evening":"跨年夜，放张唱片"}"""
-                } else {
-                    """{"morning":"新年第一天，换张唱片","afternoon":"元旦下午，接着听","evening":"睡前留一首歌"}"""
-                },
-            )
-        }
+        model.reply = { NanoAnswer.Text("""{"morning":"新年快乐","afternoon":"换张唱片","evening":"睡前留一首歌"}""") }
         visit(processor(model))
-        assertEquals("a holiday costs no ask of its own", 2, model.prompts.size)
-        assertTrue(model.prompts[0], "晚·今天：跨年夜，今年最后一晚" in model.prompts[0])
-        assertTrue(model.prompts[1], "早·今天：元旦，新年第一天" in model.prompts[1])
-        assertEquals("跨年夜，放张唱片", line("spotify-1", HomeGreetingSlot.EVENING))
-        assertTrue(traced.toString(), traced[0].endsWith("3 of 3 lines passed · day=newyearseve"))
-        assertTrue(traced.toString(), traced[1].endsWith("2 of 3 lines passed · day=newyear"))
+        assertEquals("the evening has its line: only the next day is asked for", 1, model.prompts.size)
+        assertTrue(model.prompts[0], "今天：" !in model.prompts[0].substringAfterLast("输入："))
+        assertEquals("今年最后一晚，用哪首歌收尾？", line("spotify-1", HomeGreetingSlot.EVENING))
+        assertTrue(traced.toString(), traced.last().endsWith("2 of 3 lines passed · day=newyear"))
 
         now = NEW_YEARS_EVE + 5 * HOUR // 00:30
         store = openStore()
-        assertEquals("新年第一天，换张唱片", line("spotify-1", HomeGreetingSlot.EVENING))
+        assertEquals("新年第一天，先听哪首？", line("spotify-1", HomeGreetingSlot.EVENING))
         now += 8 * HOUR
-        assertEquals("新年第一天，换张唱片", line("spotify-1", HomeGreetingSlot.MORNING))
-        assertNull("the day is one line's to say", line("spotify-1"))
+        assertEquals("新年第一天，先听哪首？", line("spotify-1", HomeGreetingSlot.MORNING))
+        now += 12 * HOUR // 20:30
+        assertEquals("睡前留一首歌", line("spotify-1", HomeGreetingSlot.EVENING))
+    }
+
+    @Test
+    fun should_sayTheHolidaysLine_when_theModelNeverAnswered() {
+        now = NEW_YEARS_EVE
+        zone = ZoneOffset.ofHours(8)
+        store = openStore()
+        assertEquals("今年最后一晚，用哪首歌收尾？", line("spotify-1", HomeGreetingSlot.EVENING))
+        assertNull(line("spotify-1", HomeGreetingSlot.MORNING))
+        now -= 12 * HOUR
+        assertNull(line("spotify-1", HomeGreetingSlot.MORNING))
     }
 
     @Test
@@ -428,10 +430,10 @@ class HomeGreetingAccountTest {
         store = openStore()
         val model = FakeModel()
         visit(processor(model))
-        assertEquals("天黑了，放张唱片", line("spotify-1", HomeGreetingSlot.EVENING))
+        assertEquals("今年最后一晚，用哪首歌收尾？", line("spotify-1", HomeGreetingSlot.EVENING))
         now = NEW_YEARS_EVE + 13 * HOUR
         visit(processor(model))
-        assertEquals("周五早，先泡杯热的", line("spotify-1", HomeGreetingSlot.MORNING))
+        assertEquals("新年第一天，先听哪首？", line("spotify-1", HomeGreetingSlot.MORNING))
         assertEquals(0, model.prompts.size)
     }
 

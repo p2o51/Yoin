@@ -180,14 +180,15 @@ class HomeGreetingCalendarTest {
             Day.NEW_YEARS_EVE, Day.LUNAR_NEW_YEARS_EVE, Day.LANTERN, Day.VALENTINES, Day.QIXI, Day.MID_AUTUMN,
             Day.HALLOWEEN, Day.THANKSGIVING, Day.WINTER_SOLSTICE, Day.CHRISTMAS_EVE,
         )
-        for (day in Day.entries) assertEquals(if (day in nights) evening else morning, day.slot, day.name)
+        for (day in Day.entries) assertEquals(day in nights, day.night, day.name)
     }
 
     @Test
     fun should_letTheOccasionBeatTheWeekday_andTheWeekdayTheSeason() {
         // 2027-01-01 is a Friday, 2027-03-01 a Monday and the first day of spring, the 2nd a plain Tuesday.
-        assertEquals("元旦，新年第一天", on(2027, 1, 1).hint("zh"))
-        assertEquals(morning, on(2027, 1, 1).slot)
+        assertEquals(Day.NEW_YEARS_DAY, on(2027, 1, 1).occasion)
+        assertNull(on(2027, 1, 1).slot)
+        assertNull(on(2027, 1, 1).hint("zh"))
         assertNull(on(2027, 3, 1).season)
         assertEquals("周一，一周刚开始", on(2027, 3, 1).hint("zh"))
         assertEquals(HomeGreetingSeason.SPRING, on(2027, 3, 2).season)
@@ -211,14 +212,14 @@ class HomeGreetingCalendarTest {
 
     @Test
     fun should_moveThePastLinesSayToTheOneOnScreen_unlessItWasSaid() {
-        val newYear = on(2027, 1, 1)
-        fun held(m: String?, a: String?) = DailyHomeGreetings(newYear.day, "zh", "p", m, a, null)
-        assertEquals(morning, newYear.at(morning, null).slot)
-        assertEquals(afternoon, newYear.at(afternoon, null).slot, "first opened after lunch")
-        assertEquals(evening, newYear.at(evening, held("早上接着听", "午间挑张专辑")).slot)
-        assertEquals(morning, newYear.at(evening, held("元旦，先听这张", "午间挑张专辑")).slot, "said this morning")
-        assertEquals(morning, newYear.at(evening, held(null, "新年第一天，放张唱片")).slot, "said this afternoon")
-        assertEquals(evening, on(2026, 12, 31).at(morning, null).slot, "still to come")
+        val monday = on(2027, 1, 11)
+        fun held(m: String?, a: String?) = DailyHomeGreetings(monday.day, "zh", "p", m, a, null)
+        assertEquals(morning, monday.at(morning, null).slot)
+        assertEquals(afternoon, monday.at(afternoon, null).slot, "first opened after lunch")
+        assertEquals(evening, monday.at(evening, held("早上接着听", "午间挑张专辑")).slot)
+        assertEquals(morning, monday.at(evening, held("周一，先听这张", "午间挑张专辑")).slot, "said this morning")
+        assertEquals(morning, monday.at(evening, held(null, "星期一，放张唱片")).slot, "said this afternoon")
+        assertEquals(evening, on(2027, 1, 17).at(morning, null).slot, "still to come")
         assertNull(on(2027, 1, 12).at(evening, null).slot)
     }
 

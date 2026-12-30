@@ -33,8 +33,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - **The next day's lines** (YOI-156): an evening visit also writes the next day's three ([generateNextDay]), kept
  *   beside today's and used once that day is today, so its first opening already has a line.
  *
- * - **The day** (YOI-227): at most one of the three lines knows it is New Year's Eve, Friday or the start of spring;
- *   :shared's [HomeGreetingCalendar] works out which, from the date the lines are for and the device's zone.
+ * - **The day** (YOI-227): at most one of the three lines knows it is Friday or the start of spring; :shared's
+ *   [HomeGreetingCalendar] works out which, from the date the lines are for and the device's zone. New Year's Eve and
+ *   the other holidays show a line of their own ([HomeGreetingSchedule.occasionText]), whatever the model wrote.
  *
  * The decisions (slots, when to generate, the merge, the history, the cue picks) are :shared's
  * [HomeGreetingSchedule] since parity p5 (2026-11-27), so iOS's store decides the same; this class keeps the
@@ -64,7 +65,7 @@ class HomeGreetingStore(
      * Returns today's cached greeting for [slot] and [profileId], or null when absent/stale/mismatched.
      * When [isNoon] is true (11:00–13:00), drops any middle-slot greeting containing "下午"/"afternoon" so Home
      * falls back cleanly to static "中午好". Between midnight and five the evening's line is the new day's
-     * ([HomeGreetingSchedule.textAt]).
+     * ([HomeGreetingSchedule.textAt]). A holiday's own line comes before any of it.
      */
     fun cachedFor(
         slot: HomeGreetingSlot,
@@ -76,6 +77,7 @@ class HomeGreetingStore(
         val lang = lang()
         val set = setFor(profileId.orEmpty(), today, lang)
         val hour = hourOf(now)
+        if (currentSlotAt(now) == slot) HomeGreetingSchedule.occasionText(today, lang, hour)?.let { return it }
         return if (slot == HomeGreetingSlot.EVENING && currentSlotAt(now) == slot) {
             HomeGreetingSchedule.textAt(set, today, lang, hour)
         } else {
@@ -115,7 +117,7 @@ class HomeGreetingStore(
     var lastErrorCode: Int? = null
         private set
 
-    /** For the diagnostics log: the occasion the last answer was written for (an id, "newyear"), null on other days. */
+    /** For the diagnostics log: the occasion on the day the last answer was written for (an id, "newyear"), null on other days. */
     var lastOccasion: String? = null
         private set
 

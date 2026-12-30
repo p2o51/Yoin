@@ -4,32 +4,39 @@ package com.gpo.yoin.shared.ondevice
  * The days Home's greeting knows by name (YOI-227). Festive days only, by the owner's list; which ones a language
  * knows, and which wins when two fall on one day, is [HomeGreetingCalendar]'s.
  *
- * [id] is what the exported log may say. [slot] is the one line of the three that talks about the day: a night's
- * occasion in the evening, a day's in the morning.
+ * Their lines are written here, not by the model: on the owner's Pixel (2026-12-30) Gemini Nano's lines for New Year
+ * were empty ("大年初一的氛围"), made up, or this text again. [HomeGreetingSchedule.occasionText] shows them.
+ *
+ * [id] is what the exported log may say. A [night]'s line shows in the evening, a day's from midnight until then.
+ * [en] is null on the days only the Chinese app marks.
  */
 enum class HomeGreetingOccasion(
     val id: String,
-    val slot: HomeGreetingSlot,
+    internal val night: Boolean,
     internal val zh: String,
-    internal val en: String,
+    internal val en: String? = null,
 ) {
-    NEW_YEARS_EVE("newyearseve", HomeGreetingSlot.EVENING, "跨年夜，今年最后一晚", "New Year's Eve, the last night of the year"),
-    NEW_YEARS_DAY("newyear", HomeGreetingSlot.MORNING, "元旦，新年第一天", "New Year's Day, the first day of the year"),
-    LUNAR_NEW_YEARS_EVE("lunareve", HomeGreetingSlot.EVENING, "除夕，农历年最后一晚", "Lunar New Year's Eve"),
-    LUNAR_NEW_YEAR("lunarnewyear", HomeGreetingSlot.MORNING, "春节，大年初一", "Lunar New Year"),
-    LUNAR_NEW_YEAR_2("lunarnewyear", HomeGreetingSlot.MORNING, "大年初二，还在春节里", "Lunar New Year"),
-    LUNAR_NEW_YEAR_3("lunarnewyear", HomeGreetingSlot.MORNING, "大年初三，还在春节里", "Lunar New Year"),
-    LANTERN("lantern", HomeGreetingSlot.EVENING, "元宵节，正月十五", "Lantern Festival"),
-    VALENTINES("valentine", HomeGreetingSlot.EVENING, "情人节", "Valentine's Day"),
-    EASTER("easter", HomeGreetingSlot.MORNING, "复活节", "Easter Sunday"),
-    DRAGON_BOAT("dragonboat", HomeGreetingSlot.MORNING, "端午节", "Dragon Boat Festival"),
-    QIXI("qixi", HomeGreetingSlot.EVENING, "七夕", "Qixi"),
-    MID_AUTUMN("midautumn", HomeGreetingSlot.EVENING, "中秋节的晚上", "Mid-Autumn Festival"),
-    HALLOWEEN("halloween", HomeGreetingSlot.EVENING, "万圣夜", "Halloween"),
-    THANKSGIVING("thanksgiving", HomeGreetingSlot.EVENING, "感恩节", "Thanksgiving"),
-    WINTER_SOLSTICE("solstice", HomeGreetingSlot.EVENING, "冬至", "Winter solstice"),
-    CHRISTMAS_EVE("christmaseve", HomeGreetingSlot.EVENING, "平安夜", "Christmas Eve"),
-    CHRISTMAS("christmas", HomeGreetingSlot.MORNING, "圣诞节", "Christmas Day"),
+    NEW_YEARS_EVE("newyearseve", true, "今年最后一晚，用哪首歌收尾？", "Last night of the year. One more song?"),
+    NEW_YEARS_DAY("newyear", false, "新年第一天，先听哪首？", "New Year's Day. What plays first?"),
+    LUNAR_NEW_YEARS_EVE("lunareve", true, "除夕夜，给家里放点歌"),
+    LUNAR_NEW_YEAR("lunarnewyear", false, "大年初一，过年好", "Happy Lunar New Year"),
+    LUNAR_NEW_YEAR_2("lunarnewyear", false, "大年初二，接着放歌"),
+    LUNAR_NEW_YEAR_3("lunarnewyear", false, "大年初三，慢慢听"),
+    LANTERN("lantern", true, "元宵节快乐"),
+    VALENTINES("valentine", true, "情人节，放首喜欢的歌", "Valentine's Day. Play one you love"),
+    EASTER("easter", false, "复活节快乐", "Happy Easter"),
+    DRAGON_BOAT("dragonboat", false, "端午节，吃粽子了吗？"),
+    QIXI("qixi", true, "七夕，今晚放首情歌"),
+    MID_AUTUMN("midautumn", true, "中秋节，今晚看月亮了吗？"),
+    HALLOWEEN("halloween", true, "万圣夜，放点吓人的", "Halloween night. Something spooky?"),
+    THANKSGIVING("thanksgiving", true, "感恩节快乐", "Happy Thanksgiving"),
+    WINTER_SOLSTICE("solstice", true, "冬至，吃饺子还是汤圆？"),
+    CHRISTMAS_EVE("christmaseve", true, "平安夜，放张圣诞唱片", "Christmas Eve. Any carols tonight?"),
+    CHRISTMAS("christmas", false, "圣诞节快乐", "Merry Christmas"),
+    ;
+
+    /** What Home says that day, in [lang] ("zh"/"en"). */
+    fun line(lang: String): String? = if (lang == "zh") zh else en
 }
 
 enum class HomeGreetingSeason(internal val zh: String, internal val en: String) {
@@ -40,9 +47,9 @@ enum class HomeGreetingSeason(internal val zh: String, internal val en: String) 
 }
 
 /**
- * What the lines for one date may know about it: computed here, never guessed by the model. At most one thing, an
- * occasion before the weekday, the weekday before the season, in one line of the three ([slot]); a day with none of
- * them (most Tuesdays and Thursdays) leaves all three to the listening cues.
+ * What the lines for one date may know about it: computed here, never guessed by the model. At most one thing, the
+ * weekday before the season, in one line of the three ([slot]); a day with neither (most Tuesdays and Thursdays)
+ * leaves all three to the listening cues, and so does an [occasion], whose line is its own.
  */
 data class HomeGreetingDay(
     /** Days since 1970-01-01, the date the lines show. */
@@ -60,7 +67,6 @@ data class HomeGreetingDay(
      */
     fun hint(lang: String): String? = when {
         slot == null -> null
-        occasion != null -> if (lang == "zh") occasion.zh else occasion.en
         season != null -> if (lang == "zh") season.zh else season.en
         else -> WEEKDAY_HINTS[weekday]?.let { if (lang == "zh") it.first else it.second }
     }
@@ -179,7 +185,7 @@ object HomeGreetingCalendar {
         val (_, month, dayOfMonth) = civil(day)
         val weekday = (day + 3).mod(7L).toInt() + 1
         val plain = HomeGreetingDay(day, weekday, month)
-        occasionOn(day, localeTag)?.let { return plain.copy(occasion = it, slot = it.slot) }
+        occasionOn(day, localeTag)?.let { return plain.copy(occasion = it) }
         HomeGreetingDay.WEEKDAY_SLOTS[weekday]?.let { return plain.copy(slot = it) }
         val season = if (dayOfMonth <= SEASON_DAYS) seasonStartingIn(month, HomeGreetingHemisphere.of(zoneId)) else null
         return if (season == null) plain else plain.copy(season = season, slot = HomeGreetingSlot.MORNING)

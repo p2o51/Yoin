@@ -48,23 +48,15 @@ class HomeGreetingDayCheckTest {
     private val jan1 = Triple(2027, 1, 1)
 
     @Test
-    fun should_keepTheDaysOwnWords() {
-        keeps(dec31, "zh", "跨年夜，放张喜欢的唱片", "今年最后一晚，听《Discovery》", "跨年夜，明天就是新年", "新年快到了，再听一张", "明天元旦，今晚慢慢听")
-        keeps(jan1, "zh", "元旦，先听一首", "新年快乐", "新年第一天，从孙燕姿开始", "新的一年，接着听")
-        keeps(Triple(2027, 2, 5), "zh", "除夕，家里放点歌", "年夜饭后听一张", "春节快到了", "新年快乐")
-        keeps(Triple(2027, 2, 6), "zh", "大年初一，放首热闹的", "春节，先听一首", "过年了，音量开大", "新年第一天")
-        keeps(Triple(2027, 2, 7), "zh", "大年初二，接着听", "春节里，慢慢听")
-        keeps(Triple(2027, 9, 15), "zh", "中秋，月亮和《Homogenic》", "中秋节快乐")
-        keeps(Triple(2026, 12, 24), "zh", "平安夜，放一张唱片", "明天就是圣诞")
-        keeps(Triple(2026, 12, 25), "zh", "圣诞快乐", "圣诞节的早上，先听一首")
-        keeps(Triple(2027, 2, 14), "zh", "情人节，听《Homogenic》")
-        keeps(Triple(2027, 12, 22), "zh", "冬至，夜最长", "冬至的冬夜，听一张")
-        keeps(dec31, "en", "New Year's Eve with Homogenic", "Last night of the year, press play", "One more before New Year")
-        keeps(jan1, "en", "Happy New Year", "First day of the year, Discovery", "New Year’s Day, press play")
-        keeps(Triple(2027, 2, 6), "en", "Lunar New Year, press play", "Happy New Year")
-        keeps(Triple(2026, 12, 24), "en", "Christmas Eve, one record", "Almost Christmas, press play")
-        keeps(Triple(2026, 11, 26), "en", "Thanksgiving, one more record")
-        keeps(Triple(2027, 3, 28), "en", "Easter Sunday, full album")
+    fun should_leaveAHolidayToItsOwnLine_evenThatDay() {
+        drops(dec31, "zh", "跨年夜，放张喜欢的唱片", "今年最后一晚，听《Discovery》", "新年快到了，再听一张", "明天元旦，今晚慢慢听")
+        drops(jan1, "zh", "元旦的第一天听了什么", "新年快乐", "新的一年，接着听", "元旦快到了")
+        drops(Triple(2027, 2, 6), "zh", "大年初一的氛围", "春节，先听一首", "过年了，音量开大")
+        drops(Triple(2027, 9, 15), "zh", "中秋，月亮和《Homogenic》")
+        drops(Triple(2027, 12, 22), "zh", "冬至，夜最长", "冬夜里听一张")
+        drops(dec31, "en", "New Year's Eve with Homogenic", "Last night of the year, press play")
+        drops(jan1, "en", "Happy New Year", "First day of the year, Discovery", "New Year’s Day, press play")
+        drops(Triple(2026, 12, 24), "en", "Christmas Eve, one record", "Almost Christmas, press play")
     }
 
     @Test
@@ -78,17 +70,6 @@ class HomeGreetingDayCheckTest {
         drops(Triple(2027, 1, 12), "en", "Happy New Year", "Thanksgiving record", "Christmas Eve, press play")
         // A Western day an English app does not mark is no news to it either.
         drops(Triple(2027, 9, 15), "en", "Mid-Autumn, one record")
-    }
-
-    @Test
-    fun should_dropAWishOnTheWrongSideOfTheDay() {
-        drops(jan1, "zh", "元旦快到了", "新年快到了，先听一首", "明天就是新年", "元旦过完了，接着听", "即将新年，听一首")
-        drops(dec31, "zh", "跨年夜快到了", "昨天跨年，今天慢听", "新年过完了")
-        drops(Triple(2026, 12, 25), "zh", "明天圣诞，先听一首", "圣诞要来了", "平安夜，放一张")
-        drops(Triple(2027, 9, 15), "zh", "中秋快到了", "中秋过了，听一张")
-        drops(jan1, "en", "Almost New Year, press play", "New Year is coming", "Tomorrow is New Year's Day", "Day after New Year")
-        drops(Triple(2026, 12, 25), "en", "Christmas is around the corner", "Nearly Christmas")
-        drops(dec31, "en", "New Year is over")
     }
 
     @Test
@@ -110,12 +91,13 @@ class HomeGreetingDayCheckTest {
     fun should_dropCardPhrases_andSayAnExclamationPlainly() {
         drops(Triple(2027, 2, 6), "zh", "恭喜发财，新年快乐", "春节快乐，阖家欢乐", "祝你新年快乐", "新年万事如意")
         drops(jan1, "en", "Wishing you a happy New Year", "Best wishes for the New Year", "May your New Year be bright")
-        assertEquals("新年快乐，先听《Discovery》", kept("新年快乐！先听《Discovery》", jan1, "zh"))
-        assertEquals("新年快乐", kept("新年快乐！", jan1, "zh"))
-        assertEquals("Happy New Year. Discovery first", kept("Happy New Year! Discovery first", jan1, "en"))
-        drops(jan1, "zh", "新年快乐🎉")
+        val tuesday = Triple(2027, 1, 12)
+        assertEquals("早上好，先听《Discovery》", kept("早上好！先听《Discovery》", tuesday, "zh"))
+        assertEquals("音量开大一点", kept("音量开大一点！", tuesday, "zh"))
+        assertEquals("Up already. Discovery first", kept("Up already! Discovery first", tuesday, "en"))
+        drops(tuesday, "zh", "先放一首歌🎉")
         val floyd = cues.copy(morning = play("Pink Floyd", "Wish You Were Here"))
-        assertNotNull(kept("Wish You Were Here again", Triple(2027, 1, 12), "en", cues = floyd))
+        assertNotNull(kept("Wish You Were Here again", tuesday, "en", cues = floyd))
     }
 
     @Test
@@ -146,33 +128,71 @@ class HomeGreetingDayCheckTest {
 
     @Test
     fun should_keepTheDayToItsOwnLine_withoutThrowingTheAnswerAway() {
-        val day = calendar.on(eve, "zh", "Asia/Tokyo")
-        val all = HomeGreetingPrompt.validateSlots(
-            "跨年夜前先听一首", "跨年夜，挑张专辑", "跨年夜，放《Homogenic》", eve, "zh", "p", cues.on(day),
-        )
-        assertEquals(listOf(null, null, "跨年夜，放《Homogenic》"), listOf(all?.morning, all?.afternoon, all?.evening))
+        val monday = calendar.epochDay(2027, 1, 11)
+        val dated = cues.on(calendar.on(monday, "zh", "Asia/Tokyo"))
+        fun lines(m: String, a: String, e: String) = HomeGreetingPrompt.validateSlots(m, a, e, monday, "zh", "p", dated)
+        val all = lines("周一，从《Discovery》开始", "周一，挑张专辑", "周一晚上放《Homogenic》")
+        assertEquals(listOf("周一，从《Discovery》开始", null, null), listOf(all?.morning, all?.afternoon, all?.evening))
         // Untrue ones do count against it.
-        assertNull(HomeGreetingPrompt.validateSlots("圣诞快乐", "中秋快乐", "跨年夜，放一张", eve, "zh", "p", cues.on(day)))
+        assertNull(lines("周一，先听一首", "中秋快乐", "圣诞快乐"))
     }
 
     // ── past midnight ───────────────────────────────────────────────────────────────────────────────────
 
     @Test
     fun should_openTheNewYearAtMidnight_notTheNightBefore() {
-        val ofEve = DailyHomeGreetings(eve, "zh", "p", "早上接着听", "挑张专辑听", "跨年夜，放一张")
-        val ofNewYear = DailyHomeGreetings(newYear, "zh", "p", "新年第一天，放张唱片", "挑张专辑听", "睡前留一首歌")
+        val plain = DailyHomeGreetings(eve, "zh", "p", "早上接着听", "挑张专辑听", "睡前留一首歌")
         for (hour in 0..4) {
-            assertNull(schedule.textAt(ofEve, eve, "zh", hour), "$hour:00 on the 31st: its evening is far")
-            assertEquals("新年第一天，放张唱片", schedule.textAt(ofNewYear, newYear, "zh", hour))
+            assertEquals("睡前留一首歌", schedule.textAt(plain, eve, "zh", hour), "$hour:00 on the 31st: its evening is far")
         }
-        assertEquals("跨年夜，放一张", schedule.textAt(ofEve, eve, "zh", 23))
-        assertNull(schedule.textAt(ofEve, newYear, "zh", 0), "the old year's line ends with it")
-        val saysMorning = ofNewYear.copy(morning = "元旦早上，放张唱片")
-        assertEquals("睡前留一首歌", schedule.textAt(saysMorning, newYear, "zh", 0))
+        for (hour in 0..17) {
+            assertEquals("新年第一天，先听哪首？", schedule.textAt(plain.copy(day = newYear), newYear, "zh", hour), "$hour:00")
+        }
+        assertEquals("早上接着听", schedule.textAt(plain, eve, "zh", 9))
+        for (hour in 18..23) assertEquals("今年最后一晚，用哪首歌收尾？", schedule.textAt(plain, eve, "zh", hour), "$hour:00")
+        assertEquals("睡前留一首歌", schedule.textAt(plain.copy(day = newYear), newYear, "zh", 20))
         val sunday = DailyHomeGreetings(calendar.epochDay(2027, 1, 17), "zh", "p", null, null, "周日晚，留一首歌收尾")
         assertNull(schedule.textAt(sunday, sunday.day, "zh", 1), "Saturday's night still")
+        assertEquals("周日晚，留一首歌收尾", schedule.textAt(sunday, sunday.day, "zh", 19))
         val titled = sunday.copy(evening = "再放一遍《圣诞结》")
         assertEquals("再放一遍《圣诞结》", schedule.textAt(titled, titled.day, "zh", 1))
+    }
+
+    @Test
+    fun should_sayTheHolidaysLine_withNothingFromTheModel() {
+        assertEquals("Last night of the year. One more song?", schedule.textAt(null, eve, "en", 21))
+        assertNull(schedule.textAt(null, eve, "en", 12))
+        assertNull(schedule.textAt(null, newYear, "en", 18))
+        // Only the Chinese app marks the eve of the Lunar New Year.
+        val lunarEve = calendar.epochDay(2027, 2, 5)
+        assertEquals("除夕夜，给家里放点歌", schedule.textAt(null, lunarEve, "zh", 20))
+        assertNull(schedule.textAt(null, lunarEve, "en", 20))
+    }
+
+    @Test
+    fun should_missNoLine_whereTheHolidayHasItsOwn() {
+        val (morning, afternoon, evening) = HomeGreetingSlot.entries
+        assertFalse(schedule.missesLine(null, eve, "zh", evening), "New Year's Eve asks only for the next day")
+        assertNull(schedule.nextDaySkip(null, null, eve, "zh", null, null))
+        val noEvening = DailyHomeGreetings(eve, "zh", "p", "早上接着听", "挑张专辑听", null)
+        assertFalse(schedule.missesLine(noEvening, eve, "zh", morning))
+        assertTrue(schedule.missesLine(null, eve, "zh", afternoon))
+        val onlyEvening = DailyHomeGreetings(newYear, "zh", "p", null, null, "睡前留一首歌")
+        assertFalse(schedule.missesLine(onlyEvening, newYear, "zh", morning))
+        assertTrue(schedule.missesLine(null, newYear, "zh", evening))
+    }
+
+    @Test
+    fun should_haveALineForEveryDayALanguageKnows_withinWhatHomeShows() {
+        for (lang in listOf("zh", "en")) {
+            for (occasion in calendar.occasionsIn(lang)) {
+                val line = assertNotNull(occasion.line(lang), "$occasion $lang")
+                assertEquals(line, HomeGreetingPrompt.sanitize(line, lang))
+                assertFalse(HomeGreetingPrompt.conflictsWithNoon(line), line)
+            }
+            HomeGreetingOccasion.entries.filter { it.line(lang) != null }
+                .forEach { assertTrue(it in calendar.occasionsIn(lang), "$it $lang") }
+        }
     }
 
     // ── what was written before ─────────────────────────────────────────────────────────────────────────
@@ -182,7 +202,7 @@ class HomeGreetingDayCheckTest {
         // As the last version wrote it on 31 December, weekday and all.
         val old = DailyHomeGreetings(eve, "zh", "p", "周四早，先泡杯热的听歌", "午间挑张专辑听", "天黑了，放张喜欢的唱片", cues.fingerprint())
         assertEquals("周四早，先泡杯热的听歌", schedule.textAt(old, eve, "zh", 9))
-        assertEquals("天黑了，放张喜欢的唱片", schedule.textAt(old, eve, "zh", 20))
+        assertEquals("今年最后一晚，用哪首歌收尾？", schedule.textAt(old, eve, "zh", 20))
         // The day is no part of the cues' fingerprint: nothing is asked for anew.
         val dated = cues.on(calendar.on(eve, "zh", "Asia/Tokyo"))
         assertEquals(old.cuesFingerprint, dated.fingerprint())
@@ -216,16 +236,12 @@ class HomeGreetingDayCheckTest {
     @Test
     fun should_writeNewYearsDay_onNewYearsEve() {
         assertEquals(newYear, schedule.nextDayAt(eve, 20))
-        for ((lang, said, unsaid) in listOf(Triple("zh", "元旦，新年第一天", "跨年"), Triple("en", "New Year's Day", "New Year's Eve"))) {
+        for (lang in listOf("zh", "en")) {
             val dated = YoinOnDeviceAi.nextDayCues(cues, YoinOnDeviceAi.greetingDay(newYear, lang, "Asia/Tokyo"))
             val prompt = HomeGreetingPrompt.userPrompt(dated, lang)
-            assertTrue(said in prompt && unsaid !in prompt, prompt)
-            assertTrue(prompt.startsWith(if (lang == "zh") "一月\n早·今天：" else "January\nMorning (today): "), prompt)
+            assertTrue(prompt.startsWith(if (lang == "zh") "一月\n早·最近听过：" else "January\nMorning (played lately): "), prompt)
+            assertTrue("今天" !in prompt && "today" !in prompt && "元旦" !in prompt && "New Year" !in prompt, prompt)
         }
-        val dated = YoinOnDeviceAi.nextDayCues(cues, YoinOnDeviceAi.greetingDay(newYear, "zh", "Asia/Tokyo"))
-        val set = HomeGreetingPrompt.validateSlots("新年快乐，先听《Discovery》", "最近常听孙燕姿", "昨晚跨年听的《Homogenic》", newYear, "zh", "p", dated)
-        assertEquals("新年快乐，先听《Discovery》", set?.morning)
-        assertNull(set?.evening)
     }
 
     @Test
