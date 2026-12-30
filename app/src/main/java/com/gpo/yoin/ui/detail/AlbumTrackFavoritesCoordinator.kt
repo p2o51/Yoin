@@ -161,17 +161,29 @@ internal class AlbumTrackFavoritesCoordinator(
         val row = (uiState.value as? AlbumDetailUiState.Content)?.libraryRow?.takeIf { it.acts } ?: return
         if (repository.currentProfileId() != albumOwner) return
         val target = row == AlbumLibraryRow.Save
+        // The menu closes with the tap, and Apple Music takes seconds: the songs going in show it meanwhile.
+        val goingIn = if (target) songsToGoIn() else emptySet()
+        workingLibraryTrackIds.value += goingIn
         scope.launch {
-            repository.setAlbumSaved(currentAlbum, target).onFailure { error ->
-                Log.w(TAG, "Album ${if (target) "save" else "removal"} failed for ${currentAlbum.id}", error)
-                onMessage(
-                    error.toLibrarySaveMessage(
-                        if (target) R.string.detail_album_save_failed else R.string.detail_album_remove_failed,
-                    ),
-                )
+            try {
+                repository.setAlbumSaved(currentAlbum, target).onFailure { error ->
+                    Log.w(TAG, "Album ${if (target) "save" else "removal"} failed for ${currentAlbum.id}", error)
+                    onMessage(
+                        error.toLibrarySaveMessage(
+                            if (target) R.string.detail_album_save_failed else R.string.detail_album_remove_failed,
+                        ),
+                    )
+                }
+            } finally {
+                workingLibraryTrackIds.value -= goingIn
             }
         }
     }
+
+    /** The page's songs an added album brings along: neither there yet nor being added on their own. */
+    private fun songsToGoIn(): Set<String> = (uiState.value as? AlbumDetailUiState.Content)?.songs.orEmpty()
+        .filter { it.libraryMembership != LibraryMembership.Added && !it.isUnavailable }
+        .mapTo(HashSet()) { it.id } - workingLibraryTrackIds.value
 
     private fun observeAlbumSaved(albumId: MediaId) {
         albumSavedJob?.cancel()

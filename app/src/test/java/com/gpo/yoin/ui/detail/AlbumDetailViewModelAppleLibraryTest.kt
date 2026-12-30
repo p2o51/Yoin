@@ -12,6 +12,7 @@ import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.testutil.testAlbum
 import com.gpo.yoin.testutil.testTrack
 import com.gpo.yoin.testutil.testYoinRepository
+import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,6 +79,7 @@ class AlbumDetailViewModelAppleLibraryTest {
 
     private val AlbumDetailViewModel.content get() = uiState.value as AlbumDetailUiState.Content
     private val AlbumDetailViewModel.checks get() = content.songs.map { it.libraryMembership }
+    private val AlbumDetailViewModel.goingIn get() = content.songs.map { it.libraryActionInFlight }
 
     @Test
     fun should_offerToSave_showItOnItsWay_thenOnlySayItIsThere() = runTest {
@@ -91,10 +93,12 @@ class AlbumDetailViewModelAppleLibraryTest {
         page.toggleLibrarySaved()
         runCurrent()
         assertEquals(AlbumLibraryRow.Saving, page.content.libraryRow)
+        assertEquals(listOf(true, true), page.goingIn)
         page.toggleLibrarySaved()
 
         answer.complete(Result.success(Unit))
         runCurrent()
+        assertEquals(listOf(false, false), page.goingIn)
         assertEquals(AlbumLibraryRow.InLibrary, page.content.libraryRow)
         assertEquals(listOf(LibraryMembership.Added, LibraryMembership.Added), page.checks)
 
@@ -102,6 +106,24 @@ class AlbumDetailViewModelAppleLibraryTest {
         page.toggleLibrarySaved()
         runCurrent()
         assertEquals(listOf(album.id to true), source.fakeWriteActions.albumSaves)
+    }
+
+    @Test
+    fun should_stopShowingTheSongsGoingIn_when_theAddFails() = runTest {
+        libraryHasIt(false)
+        val page = page()
+        val answer = CompletableDeferred<Result<Unit>>()
+        source.fakeWriteActions.pendingAlbumSave = answer
+        page.toggleLibrarySaved()
+        runCurrent()
+        assertEquals(listOf(true, true), page.goingIn)
+
+        answer.complete(Result.failure(IOException("offline")))
+        runCurrent()
+
+        assertEquals(listOf(false, false), page.goingIn)
+        assertEquals(AlbumLibraryRow.Save, page.content.libraryRow)
+        assertEquals(listOf(LibraryMembership.NotAdded, LibraryMembership.NotAdded), page.checks)
     }
 
     @Test
