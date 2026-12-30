@@ -50,6 +50,7 @@ import com.gpo.yoin.ui.detail.rememberDetailShare
 import com.gpo.yoin.ui.detail.hasQueueableSongs
 import com.gpo.yoin.ui.detail.playArtist
 import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
+import com.gpo.yoin.ui.detail.albumLinkId
 import com.gpo.yoin.ui.detail.rememberDetailMenu
 import com.gpo.yoin.ui.detail.albumInboxAdd
 import com.gpo.yoin.ui.detail.artistInboxAdd
@@ -155,7 +156,8 @@ internal fun AlbumPaneEntry(
             .coerceAtLeast(0)
         playFrom(startIndex = index, shuffle = false)
     }
-    val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, route.albumId)
+    val linkId = albumLinkId(route.albumId, uiState)
+    val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, linkId)
     // ▾ 链接到… / 取消链接, and the picker while it is open (album links).
     val albumLink = rememberAlbumLinkHost(viewModel)
     val menu = rememberDetailMenu(
@@ -165,7 +167,7 @@ internal fun AlbumPaneEntry(
         tracks = { viewModel.getAlbumSongs() },
         onMessage = onMessage,
         onAddToPlaylist = onAddToPlaylist,
-        inLibrary = content?.librarySaved,
+        library = content?.libraryRow,
         onToggleLibrary = viewModel::toggleLibrarySaved,
         queueAvailable = content?.hasQueueableSongs() == true,
         offline = rememberOfflineToggle(
@@ -189,7 +191,7 @@ internal fun AlbumPaneEntry(
             onGoToArtist = { id -> currentOnOpenArtist(id) },
         )
     }
-    val shareAlbumLink = rememberDetailShare(app.container, WebLinkKind.Album, route.albumId, webLink)
+    val shareAlbumLink = rememberDetailShare(app.container, WebLinkKind.Album, linkId, webLink)
     val share = {
         shareAlbumLink(
             content?.let {

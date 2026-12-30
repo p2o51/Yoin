@@ -22,6 +22,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -54,6 +55,8 @@ class AlbumTrackFavoritesCoordinatorTest {
         every { repository.observeFavoriteStates(any()) } returns favoriteStates
         every { repository.trackLibraryStates } returns libraryStates
         every { repository.observeAlbumSaved(any()) } returns albumSaved
+        every { repository.currentProfileId() } returns "p"
+        every { repository.currentProfileIdFlow } returns flowOf("p")
     }
 
     @After
@@ -179,7 +182,7 @@ class AlbumTrackFavoritesCoordinatorTest {
         coordinator.onAlbumPublished(album, openingCheck)
         runCurrent()
 
-        assertEquals(false, (uiState.value as AlbumDetailUiState.Content).librarySaved)
+        assertEquals(AlbumLibraryRow.Save, (uiState.value as AlbumDetailUiState.Content).libraryRow)
 
         coordinator.toggleLibrarySaved(album)
         runCurrent()
