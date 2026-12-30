@@ -125,8 +125,8 @@ struct InboxPictureView: View {
     var landed = true
 
     var body: some View {
-        if let image = piece.image {
-            InboxPrint(piece: piece, image: image, side: side, scheme: scheme, lean: lean, peeks: peeks, landed: landed)
+        if let pictures = piece.pictures, let image = pictures.shown.first {
+            InboxPrint(piece: piece, pictures: pictures, image: image, side: side, scheme: scheme, lean: lean, peeks: peeks, landed: landed)
         } else {
             InboxCoverOnShape(piece: piece, side: side, scheme: scheme, shape: shape, corner: corner, playing: playing)
         }
@@ -222,9 +222,11 @@ struct GlideCorner: ViewModifier {
 }
 
 /// A picture as a print: white paper by day and by night, the picture in it, and up to three found covers peeking out
-/// below. While it is being read a turning shape peeks out where the first cover will be.
+/// below. While it is being read a turning shape peeks out where the first cover will be. Several pictures are a small pile
+/// of prints: the next ones lie under the first, each turned a little further.
 struct InboxPrint: View {
     var piece: InboxPiece
+    var pictures: InboxPictures
     var image: InboxImage
     var side: CGFloat
     var scheme: CoverScheme
@@ -239,56 +241,72 @@ struct InboxPrint: View {
     private static let peekShare: CGFloat = 0.285
     private static let peekTop: CGFloat = 0.835
     private static let peekHidden: CGFloat = 0.6
+    /// How many of the other pictures lie behind the first: enough to say there are several.
+    private static let behind = 2
 
-    init(piece: InboxPiece, image: InboxImage, side: CGFloat, scheme: CoverScheme, lean: (() -> CGFloat)? = nil,
+    init(piece: InboxPiece, pictures: InboxPictures, image: InboxImage, side: CGFloat, scheme: CoverScheme, lean: (() -> CGFloat)? = nil,
          peeks: Bool = true, landed: Bool = true) {
         self.piece = piece
+        self.pictures = pictures
         self.image = image
         self.side = side
         self.scheme = scheme
         self.lean = lean
         self.peeks = peeks
         self.landed = landed
-        let count = peeks && landed ? image.foundSongs.count : 0
+        let count = peeks && landed ? pictures.found.count : 0
         _outs = State(initialValue: (0..<Self.peekCount).map { Glide($0 < count ? 1 : 0) })
     }
 
-    private var ready: Int { peeks && landed ? min(Self.peekCount, image.foundSongs.count) : 0 }
+    private var ready: Int { peeks && landed ? min(Self.peekCount, pictures.found.count) : 0 }
 
     var body: some View {
         let spot = InboxPictureSpot.self
         let paper = side * spot.printShare
         ZStack(alignment: .topLeading) {
             Color.clear
-            InboxSeekingShape(shown: image.reading == .working && landed && peeks, color: scheme.primary)
+            ForEach(Array(pictures.shown.dropFirst().prefix(Self.behind).enumerated()).reversed(), id: \.element.id) { i, under in
+                // White on white is one sheet: each lies a little deeper in the dark.
+                sheet(under)
+                    .overlay { RoundedRectangle(cornerRadius: spot.printCorner, style: .continuous).fill(.black.opacity(0.1 * Double(i + 1))) }
+                    .frame(width: paper, height: paper)
+                    .rotationEffect(.degrees(i % 2 == 0 ? 4.5 : -4))
+                    .offset(x: side * spot.printInset)
+                    .transition(.opacity)
+            }
+            InboxSeekingShape(shown: pictures.reading == .working && landed && peeks, color: scheme.primary)
                 .frame(width: side * Self.peekShare, height: side * Self.peekShare)
                 .offset(x: Self.left(0) * side, y: (Self.peekTop - 0.06) * side)
-            ForEach(Array(image.foundSongs.prefix(Self.peekCount).enumerated()), id: \.element.key) { i, song in
+            ForEach(Array(pictures.found.prefix(Self.peekCount).enumerated()), id: \.element.key) { i, song in
                 CoverArt(palette: ImageSongCovers.palette(song, store: model.store, activeId: model.profiles.activeId),
                          cornerRadius: 0, maxPixel: 160)
                     .frame(width: side * Self.peekShare, height: side * Self.peekShare)
                     .clipShape(.rect(cornerRadius: spot.coverCorner, style: .continuous))
                     .modifier(Peek(out: outs[i], index: i, side: side))
             }
-            RoundedRectangle(cornerRadius: spot.printCorner, style: .continuous)
-                .fill(.white)
-                .overlay {
-                    // The picture itself; a long screenshot shows its top.
-                    Color.clear
-                        .overlay(alignment: .top) {
-                            InboxPicture(url: InboxImages.shared.url(image), maxPixel: 900, scheme: scheme).scaledToFill()
-                        }
-                        .clipped()
-                        .padding(side * spot.printBorder)
-                }
-                .frame(width: paper, height: paper)
+            sheet(image).frame(width: paper, height: paper)
                 .offset(x: side * spot.printInset)
         }
         .environment(\.layoutDirection, .leftToRight)
         .frame(width: side, height: side)
         .modifier(Lean(lean: lean ?? { InboxPictureSpot.lean(piece) }))
         .onChange(of: ready) { _, count in slide(count) }
+        .animation(Yoin.effects, value: pictures.shown.count)
         .accessibilityHidden(true)
+    }
+
+    private func sheet(_ image: InboxImage) -> some View {
+        RoundedRectangle(cornerRadius: InboxPictureSpot.printCorner, style: .continuous)
+            .fill(.white)
+            .overlay {
+                // The picture itself; a long screenshot shows its top.
+                Color.clear
+                    .overlay(alignment: .top) {
+                        InboxPicture(url: InboxImages.shared.url(image), maxPixel: 900, scheme: scheme).scaledToFill()
+                    }
+                    .clipped()
+                    .padding(side * InboxPictureSpot.printBorder)
+            }
     }
 
     private static func left(_ i: Int) -> CGFloat { 0.065 + CGFloat(i) * 0.325 }
