@@ -11,6 +11,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInPrompt
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -36,6 +37,7 @@ class OpenInCardInboxCountdownTest {
         serial = 7,
         link = YoinMusicLink(YoinMusicLinkService.Spotify, YoinMusicLinkKind.Track, "x", storefront = null, url = "https://example.invalid/t"),
         target = OpenInTarget.Hit("sp", "Spotify", MediaId.PROVIDER_SPOTIFY),
+        way = OpenInWay.Routed,
         metadata = MusicLinkMetadata(YoinMusicLinkKind.Track, "Ajala", "Ezra Collective"),
     )
 
