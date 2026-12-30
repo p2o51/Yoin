@@ -21,8 +21,8 @@ class InboxWordsTest {
         assertEquals("周 杰 伦 的 晴 天 bohemian rhapsody", InboxWords.document("周杰伦的《晴天》 Bohemian-Rhapsody"))
         // Width and accents folded as Library's search folds them.
         assertEquals("bjork 2024", InboxWords.document("Ｂｊöｒｋ ２０２４"))
-        // Traditional characters and split elisions stay as the index already stored on phones has them.
-        assertEquals("周 杰 倫 don t", InboxWords.document("周杰倫 don't"))
+        // So are traditional characters and apostrophes; what follows an apostrophe can be found by itself too.
+        assertEquals("周 杰 伦 dont t", InboxWords.document("周杰倫 don't"))
         // A kana's voicing mark stays with it, so が is not か.
         assertTrue(InboxWords.matches("がとう", "ありがとう"))
         assertFalse(InboxWords.matches("か", "が"))
@@ -40,6 +40,41 @@ class InboxWordsTest {
         assertFalse(InboxWords.matches("晴天", "晴朗的天"), "CJK characters side by side")
         assertFalse(InboxWords.matches("queen lemon", weibo))
         assertFalse(InboxWords.matches("《》", weibo), "marks alone match nothing")
+    }
+
+    @Test
+    fun should_findTraditionalForSimplified_andBack() {
+        assertTrue(InboxWords.matches("周杰伦 叶惠美", "周杰倫《葉惠美》"))
+        assertTrue(InboxWords.matches("周杰倫 葉惠美", "周杰伦《叶惠美》"))
+        assertTrue(InboxWords.matchesAny("叶惠美 周杰伦", "葉惠美", "周杰倫"))
+        assertEquals(InboxWords.ftsMatch("周杰伦"), InboxWords.ftsMatch("周杰倫"))
+        val snippet = assertNotNull(InboxWords.snippet("叶惠美", "今天\n周杰倫的《葉惠美》真好聽"))
+        assertEquals("葉惠美", snippet.text.substring(snippet.highlight))
+        assertFalse(InboxWords.matches("周杰伦", "周传雄 林俊杰"), "the same characters, but not side by side")
+        assertFalse(InboxWords.matches("叶惠美", "葉倩文"))
+    }
+
+    @Test
+    fun should_findAWordWithItsApostrophe_withoutIt_andByWhatFollowsIt() {
+        for (query in listOf("don't stop", "don’t stop", "dont stop")) {
+            assertTrue(InboxWords.matches(query, "Don’t Stop Me Now"), query)
+            assertTrue(InboxWords.matches(query, "Dont Stop"), query)
+        }
+        assertTrue(InboxWords.matches("don t stop", "Don’t Stop Me Now"))
+        for (query in listOf("l'amour", "lamour", "amour", "amour-fou", "l'amour-fou")) {
+            assertTrue(InboxWords.matches(query, "L'Amour-fou"), query)
+        }
+        assertFalse(InboxWords.matches("mour", "L'Amour-fou"), "still from a word's start")
+        assertFalse(InboxWords.matches("'", "L'Amour-fou"), "an apostrophe alone matches nothing")
+    }
+
+    @Test
+    fun should_readAMiddleDotAsNothingButASpace() {
+        assertEquals("爱 死 你", InboxWords.document("爱·死・你"))
+        assertTrue(InboxWords.matches("爱死你", "爱·死・你"))
+        assertTrue(InboxWords.matches("爱・死", "爱死你"))
+        assertFalse(InboxWords.matches("・", "爱·死・你"))
+        assertFalse(InboxWords.matches("·", "爱·死・你"))
     }
 
     @Test

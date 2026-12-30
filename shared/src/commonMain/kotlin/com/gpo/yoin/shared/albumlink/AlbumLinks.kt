@@ -2,6 +2,8 @@ package com.gpo.yoin.shared.albumlink
 
 import com.gpo.yoin.shared.release.AlbumCopy
 import com.gpo.yoin.shared.release.AlbumDuplicates
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.holds
 
 /*
  * Album links (owner 51, 2026-11-29: "首先是智能提醒，然后是手动绑定"). Spotify, and sometimes an artist, lists one
@@ -254,8 +256,9 @@ object AlbumLinks {
 
     /**
      * The 链接到… picker's rows for [current]: every candidate with records in its provider but [current] and the
-     * albums already linked to it, filtered by [query] (its words, normalized, each in the album's name or
-     * artist; blank keeps all), likely matches first ([AlbumLinkMatch] order), then the most records, then name.
+     * albums already linked to it, filtered by [query] (its words, each in the album's name or artist, as Library's
+     * search meets an album: accents, apostrophes, simplified and traditional; blank keeps all), likely matches first
+     * ([AlbumLinkMatch] order), then the most records, then name.
      */
     fun pickerRows(
         current: AlbumRef,
@@ -267,12 +270,13 @@ object AlbumLinks {
     ): List<AlbumLinkPick> {
         val linked = linkedTo(edges, current).toHashSet()
         val words = AlbumDuplicates.normalizedName(query).split(' ').filter(String::isNotEmpty)
+        val typed = SearchQuery(query)
         return candidates
             .filter { it.ref != current && it.ref.provider == current.provider && it.ref !in linked && it.records > 0 }
             .filter { c ->
                 val hay = AlbumDuplicates.normalizedName(c.copy.name) + " " +
                     AlbumDuplicates.normalizedName(c.copy.artist.orEmpty())
-                words.all { hay.contains(it) }
+                words.all { hay.contains(it) } || typed.holds(c.copy.name, c.copy.artist)
             }
             .distinctBy { it.ref }
             .map { AlbumLinkPick(it, match(currentCopy, currentTitles, it)) }
