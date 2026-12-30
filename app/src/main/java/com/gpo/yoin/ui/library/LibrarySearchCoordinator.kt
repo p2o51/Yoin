@@ -606,6 +606,12 @@ internal class LibrarySearchCoordinator(
                                 )
                             }
                         }
+                        // The words of another service's song or album found nothing: the link itself is offered, once.
+                        val link = hint?.link
+                        if (link != null && results.isEmpty && memories.isEmpty) {
+                            activeSearchMatchHint = OpenInSearchHint(query, hint.metadata)
+                            offerMusicLink(link, query, normaliseSearchScope(request.scope))
+                        }
                     }.onFailure { error ->
                         if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
                         messages.tryEmit(
@@ -642,9 +648,11 @@ internal class LibrarySearchCoordinator(
     /**
      * Recognizes a pasted Spotify or Apple Music URL:
      * - Same-service URLs navigate directly to the album, artist, playlist, or track's album.
-     * - Any other link is offered as the Open in Yoin card offers a copied one ([offerLink]).
-     * - One that isn't offered (its service is turned off) rewrites the query via CAS to extracted
-     *   keywords (or offline URL slugs) and triggers an immediate search.
+     * - Another service's song or album rewrites the query via CAS to extracted keywords (or offline
+     *   URL slugs) and triggers an immediate search; what that can't find is offered then.
+     * - Any other link (a playlist, an artist, one with no words, one its own service can't open) is
+     *   offered as the Open in Yoin card offers a copied one ([offerLink]), or searched by its words
+     *   where it can't be (its service is turned off).
      */
     private suspend fun handleMusicLinkSearch(
         query: String,
@@ -668,7 +676,8 @@ internal class LibrarySearchCoordinator(
         }
         val linkProvider = OpenInRouting.providerOf(resolved.service)
 
-        if (linkProvider != null && searchProvider == linkProvider) {
+        val ownService = linkProvider != null && searchProvider == linkProvider
+        if (linkProvider != null && ownService) {
             val navigation = resolveDirectSearchNavigation(linkProvider, resolved)
             if (!isDataLoadCurrent(generation, profileId)) return true
             if (navigation != null) {
@@ -679,19 +688,20 @@ internal class LibrarySearchCoordinator(
             }
         }
 
-        if (offerMusicLink(resolved, query, effectiveScope)) return true
+        val searched = !ownService && (resolved.kind == YoinMusicLinkKind.Track || resolved.kind == YoinMusicLinkKind.Album)
+        if (!searched && offerMusicLink(resolved, query, effectiveScope)) return true
         val metadata = runSuspendCatching { musicLinkLookup?.metadata(resolved) }.getOrNull()
         if (!isDataLoadCurrent(generation, profileId)) return true
         val keyword = OpenInMatcher.searchKeyword(metadata) ?: OpenInMatcher.offlineKeywordFromLink(resolved)
         if (keyword == null) {
-            return !isSearchQueryCurrent(query, effectiveScope)
+            return offerMusicLink(resolved, query, effectiveScope) || !isSearchQueryCurrent(query, effectiveScope)
         }
         val targetScope = if (effectiveScope == LibrarySearchScope.CurrentLibrary) {
             preferredCatalogScope() ?: effectiveScope
         } else {
             effectiveScope
         }
-        activeSearchMatchHint = metadata?.let { OpenInSearchHint(keyword, it) }
+        activeSearchMatchHint = OpenInSearchHint(keyword, metadata, link = resolved)
         if (!replaceSearchQueryIfCurrent(query, effectiveScope, keyword, targetScope)) return true
         searchRequestFlow.value = searchRequest(
             query = keyword,
@@ -702,7 +712,10 @@ internal class LibrarySearchCoordinator(
         return true
     }
 
-    /** Offers [link], which [query] is, and waits with an empty page for the choice; false when it isn't offered. */
+    /**
+     * Offers [link], which [query] is or was made of, and waits for the choice on what [query] has found (for the link
+     * itself: an empty page), the keyboard out of its way; false when it isn't offered.
+     */
     private suspend fun offerMusicLink(link: YoinMusicLink, query: String, scope: LibrarySearchScope): Boolean {
         val offer = offerLink ?: return false
         if (!isSearchQueryCurrent(query, scope)) return true
@@ -710,7 +723,7 @@ internal class LibrarySearchCoordinator(
         updateContent {
             if (searchQuery != query) return@updateContent this
             copy(
-                searchResults = null,
+                searchResults = searchResults.takeIf { searchResultsQuery == query },
                 isSearching = false,
                 searchError = null,
                 searchMemories = MemorySearchMatches.Empty,
@@ -1008,7 +1021,9 @@ private class QueuedSearchShortcut(
 
 private class OpenInSearchHint(
     val query: String,
-    val metadata: MusicLinkMetadata,
+    val metadata: MusicLinkMetadata?,
+    /** The link [query] was made of, until it has been offered; null for words from elsewhere. */
+    val link: YoinMusicLink? = null,
 )
 
 private data class LibrarySearchRequest(

@@ -15,16 +15,19 @@ import com.gpo.yoin.ui.openin.OpenInCard
 import com.gpo.yoin.ui.openin.rememberOpenInCardInbox
 
 /**
- * The Open in Yoin card over the search surface, for the link typed into it ([OpenInPrompt.pastedQuery]) when search
- * can't open it itself. It is there for as long as [query] is that link; other words take it away.
+ * The Open in Yoin card over the search surface, for the link typed into it when search can neither open it nor find it
+ * by its words. It is there for as long as [query] is what it answers ([OpenInPrompt.pastedQuery]); other words take it
+ * away.
  *
  * [onAccept] runs once a choice is made; `opens` is whether it opens a page in Yoin, which search is left for.
+ * [onClose] runs once it is closed, or its Inbox receipt has had its time: the field is emptied with it.
  */
 @Composable
 internal fun librarySearchLinkCard(
     container: AppContainer,
     query: String,
     onAccept: (opens: Boolean) -> Unit,
+    onClose: () -> Unit,
 ): @Composable (Modifier) -> Unit {
     val openIn = container.openInCoordinator
     LaunchedEffect(openIn, query) {
@@ -45,7 +48,10 @@ internal fun librarySearchLinkCard(
                 openIn.acceptProfile(profileId)
                 onAccept(shown?.accounts?.firstOrNull { it.profileId == profileId }?.directOpen == true)
             },
-            onDismiss = openIn::dismiss,
+            onDismiss = {
+                openIn.dismiss()
+                if (shown != null) onClose()
+            },
             currentProvider = activeSource?.id,
             modifier = modifier,
             inbox = rememberOpenInCardInbox(container.openInInbox),

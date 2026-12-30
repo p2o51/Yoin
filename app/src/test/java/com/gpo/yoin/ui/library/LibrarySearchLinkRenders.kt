@@ -18,6 +18,7 @@ import com.gpo.yoin.data.inbox.InboxAddResult
 import com.gpo.yoin.data.inbox.OpenInInbox
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInCoordinator
@@ -44,9 +45,9 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * Review renders of a link pasted into Library search that it can't open itself (YOI-233), not a check (skipped unless
- * YOIN_RENDER_OUT names a folder): the Open in Yoin card over the search surface, for a playlist, an album and a song,
- * and as the Inbox's receipt. Files: `<YOIN_RENDER_OUT>/search-link-<frame>-<theme>-<look>.png`.
+ * Review renders of a link pasted into Library search that it can neither open nor find (YOI-233), not a check (skipped
+ * unless YOIN_RENDER_OUT names a folder): the Open in Yoin card over the search surface, for a playlist, as the Inbox's
+ * receipt, and for a song whose words found nothing. Files: `<YOIN_RENDER_OUT>/search-link-<frame>-<theme>-<look>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LibrarySearchLinkRenders'`
  */
@@ -59,11 +60,11 @@ class LibrarySearchLinkRenders {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    private enum class Look(val url: String, val title: String, val kept: Boolean = false) {
+    /** [words]: what is in the field, where it isn't the link itself. */
+    private enum class Look(val url: String, val title: String, val kept: Boolean = false, val words: String? = null) {
         Playlist("https://open.spotify.com/playlist/0Synthetic000000000000", "Late Trains"),
-        Album("https://open.spotify.com/album/0Synthetic000000000000", "Harbour Lights"),
-        Song("https://open.spotify.com/track/0Synthetic000000000000", "Paper Moon"),
         PlaylistKept("https://open.spotify.com/playlist/0Synthetic000000000000", "Late Trains", kept = true),
+        SongNotFound("https://open.spotify.com/track/0Synthetic000000000000", "Paper Moon", words = "Paper Moon Mira Sol"),
     }
 
     private var shown by mutableStateOf<Pair<Look, OpenInPrompt>?>(null)
@@ -101,8 +102,9 @@ class LibrarySearchLinkRenders {
                             songs = emptyList(),
                             playlists = emptyList(),
                             favorites = null,
-                            searchQuery = look.url,
-                            searchResults = null,
+                            searchQuery = look.words ?: look.url,
+                            searchResults = look.words?.let { SearchResults() },
+                            searchResultsQuery = look.words.orEmpty(),
                             isSearching = false,
                             searchFocusRequestId = 1L,
                             searchHideKeyboardRequestId = 1L,

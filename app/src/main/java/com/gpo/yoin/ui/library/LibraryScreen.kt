@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -627,17 +628,23 @@ fun LibraryScreen(
         }
     }
 
-    // A link typed into search that it can't open: the Open in Yoin card's choice. It is made for the account searched,
+    // A link typed into search that it can't open or find: the Open in Yoin card's choice. It is made for the account searched,
     // so the pick there is over.
     val searchLinkCard = appContainer?.let { container ->
-        librarySearchLinkCard(container, typedQuery) { opens ->
-            searchPick = null
-            viewModel.forgetSearchAccount()
-            if (opens) {
-                viewModel.clearSearch()
-                searchCollapseTrigger += 1L
-            }
-        }
+        librarySearchLinkCard(
+            container = container,
+            query = typedQuery,
+            onAccept = { opens ->
+                searchPick = null
+                viewModel.forgetSearchAccount()
+                if (opens) {
+                    viewModel.clearSearch()
+                    searchCollapseTrigger += 1L
+                }
+            },
+            // As the field's own ✕: the account and scope searched stay.
+            onClose = { viewModel.search("") },
+        )
     }
 
     // The account in use in the header's corner, as on Home (owner 2026-10-13:
@@ -1598,7 +1605,8 @@ private fun LibraryContentBody(
                     }
                 }
             }
-            searchLinkCard?.invoke(Modifier.navigationBarsPadding())
+            // The keyboard goes when the card comes; called back by a tap on the field, it has the card stand on it.
+            searchLinkCard?.invoke(Modifier.navigationBarsPadding().imePadding())
             }
         }
     }
