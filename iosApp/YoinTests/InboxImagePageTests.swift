@@ -79,7 +79,10 @@ final class InboxImagePageTests: XCTestCase {
             asked.append("\(account.id) \(query)")
             if down.contains(account.id) { throw URLError(.notConnectedToInternet) }
             let said = ImageNames.letters(query)
-            return (catalog[account.id] ?? []).filter { said.contains(ImageNames.letters($0.0)) || ImageNames.letters($0.0).contains(said) }
+            return (catalog[account.id] ?? []).filter { song in
+                let title = ImageNames.letters(song.0.replacingOccurrences(of: " (Live)", with: ""))
+                return said.contains(title) || title.contains(said)
+            }
                 .map { Self.hit(account, $0.0, $0.1) }
         })
     }
@@ -167,7 +170,7 @@ final class InboxImagePageTests: XCTestCase {
         await until("asked") { page.state.sources.allSatisfy { !$0.asking } && page.state.sources.map(\.songs) == [2, 1] }
         page.chooseSource("p2")
         XCTAssertEqual(page.state.found.map(\.title), ["糸車"])
-        XCTAssertEqual(page.state.hanging.map(\.words), ["満ちる潮"])
+        XCTAssertEqual(page.state.hanging.map(\.words), ["満ちる潮 柊そら"])
         page.playAll()
         await until("plays") { !player.calls.isEmpty }
         XCTAssertEqual(player.calls, ["list p2 糸車 @0 0"])
@@ -288,7 +291,7 @@ final class InboxImagePageTests: XCTestCase {
         page.drop()
         await until("hangs") { page.state.hanging.map(\.words) == ["Nowhere Song"] }
         down = ["p1", "p2"]
-        page.setQuery("Citron")
+        page.setQuery("Citron 水野ハル")
         page.done()
         await until("not looked up") { page.state.list.first?.state == .unlooked }
         XCTAssertEqual(page.state.trouble, .unreachable)
