@@ -166,7 +166,6 @@ struct InboxImageScreen: View {
             Color.clear
             if !state.gone {
                 Group {
-                    InboxImagePictures(state: state, plan: plan, space: space, stage: stage, looks: looks, big: big, looked: looked)
                     ZStack(alignment: .top) {
                         if !(rows.isEmpty && prints.isEmpty) {
                             InboxImageRows(state: state, rows: rows, prints: prints, rowHeight: rowHeight, printsHeight: printsHeight, looks: looks,
@@ -177,6 +176,8 @@ struct InboxImageScreen: View {
                     .environment(\.layoutDirection, direction)
                     .frame(width: plan.columnWidth, height: plan.rowsHeight)
                     .offset(x: plan.columnLeft, y: plan.rowsTop)
+                    // Over the list: while the picture has all the room, or gives it back, that lies under it.
+                    InboxImagePictures(state: state, plan: plan, space: space, stage: stage, looks: looks, big: big, looked: looked)
                     fallingDrops(plan, rows, rowHeight, tools, rowsDo, toList: true)
                     InboxImageTools(state: state, width: plan.toolsWidth, look: tools, beside: space.sideBySide, looks: looks, page: page, does: does)
                         .environment(\.layoutDirection, direction)

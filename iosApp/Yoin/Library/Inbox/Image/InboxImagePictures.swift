@@ -48,6 +48,8 @@ struct InboxImagePictures: View {
                                       big: big, looked: looked)
                 }
                 .transition(.scale(scale: 0.86).combined(with: .opacity).animation(looks.springs.animation(looks.springs.close)))
+                // A long one reaches out of its window, unseen, over the list.
+                .allowsHitTesting(false)
             }
             ImageTouches(stage: stage).frame(width: wide, height: plan.pictureHeight)
         }
