@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** An entry found on this month-day [yearsAgo] years ago (回响 / Echoes: "N 年前的今天 · 你发现了"). */
 data class InboxFind(val entry: InboxEntry, val yearsAgo: Int)
@@ -42,6 +44,8 @@ class InboxRepository(
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
     private val dao get() = database.inboxDao()
+    private val wordsRefresh = Mutex()
+    private var wordsRefreshed = false
 
     /** The cap in force now, or null for the unlimited Inbox. */
     fun limit(): Int? = InboxCapacity.limit(entitlement)
@@ -142,10 +146,15 @@ class InboxRepository(
 
     /**
      * The pictures whose words hold [query] (the Inbox's search, YOI-97), by entry, with the words read off them;
-     * empty for a query with no words. Asked of the full-text index (`inbox_image_words`).
+     * empty for a query with no words. Asked of the full-text index (`inbox_image_words`), brought up to date by the
+     * first search after Yoin starts.
      */
     suspend fun searchImageWords(query: String): Map<String, String?> {
         val match = InboxWords.ftsMatch(query) ?: return emptyMap()
+        wordsRefresh.withLock {
+            if (!wordsRefreshed) dao.refreshImageWords()
+            wordsRefreshed = true
+        }
         return dao.searchImageWords(match).associate { it.entryId to it.text }
     }
 
