@@ -2,6 +2,8 @@ package com.gpo.yoin.ui.library
 
 import android.util.Log
 import com.gpo.yoin.R
+import com.gpo.yoin.data.library.LibraryLists
+import com.gpo.yoin.data.library.LibrarySnapshotStore
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.ArtistIndex
@@ -52,7 +54,15 @@ internal class LibraryTabDataLoader(
     private val consumePendingSearchShortcut: () -> PendingSearchShortcut,
     private val dispatchInitialSearch: (PendingSearchShortcut) -> Unit,
     private val canSearchCatalog: (String) -> Boolean,
+    snapshots: LibrarySnapshotStore? = null,
 ) {
+    /** What the library held last time, listed until it is read again. */
+    private val kept = LibraryKeptLists(scope, snapshots) {
+        val profileId = repository.currentProfileId()
+        val provider = repository.currentProviderId()
+        if (profileId == null || provider == null) null else LibraryKeptLists.Account(profileId, provider)
+    }
+
     var cachedArtists: List<Artist>? = null
         private set
     var cachedAlbums: List<Album>? = null
@@ -132,6 +142,7 @@ internal class LibraryTabDataLoader(
             try {
                 if (repository.currentProviderId() != null) {
                     applyAccount(repository.currentProviderId(), repository.currentCapabilities())
+                    kept.open(onKept = ::publishLists)
                     if (isSpotifyProvider()) repository.refreshSpotifyLibrary()
                     if (!isDataLoadCurrent(generation, profileId)) return@launch
                     openAccount()
@@ -219,6 +230,8 @@ internal class LibraryTabDataLoader(
      * for as long as it is said: that is worked out off the main thread and may land later.
      */
     private fun showListsFailure(error: Throwable, fallback: UiText) {
+        // What was kept from last time is still listed; the view's own read says that it isn't news.
+        if (kept.fill(LibraryTab.All)) return
         val failure = LibraryListsFailure(copyResolver.uiTextOr(error, fallback), error.diagnosticReport())
         if (repository.currentProviderId() != null) {
             updateContent { copy(listsFailure = failure) }
@@ -313,12 +326,14 @@ internal class LibraryTabDataLoader(
                 if (e is CancellationException) throw e
                 if (!isCurrent()) return@launch
                 if (isSpotifyProvider() && hasSpotifyTabCache(tab)) return@launch
-                if (tab == LibraryTab.All && previousTab == LibraryTab.All) {
-                    showListsFailure(e, tab.loadFailure())
-                    return@launch
+                if (!kept.fill(tab)) {
+                    if (tab == LibraryTab.All && previousTab == LibraryTab.All) {
+                        showListsFailure(e, tab.loadFailure())
+                        return@launch
+                    }
+                    // Step back to the previous tab so a failed tab does not stay stuck on a spinner.
+                    updateContent { if (selectedTab == tab) copy(selectedTab = previousTab) else this }
                 }
-                // Step back to the previous tab so a failed tab does not stay stuck on a spinner.
-                updateContent { if (selectedTab == tab) copy(selectedTab = previousTab) else this }
                 messages.tryEmit(
                     copyResolver.snackbarOr(e, tab.loadFailureRes(), "Failed to load ${tab.name}"),
                 )
@@ -414,14 +429,23 @@ internal class LibraryTabDataLoader(
     }
 
     fun publishLists() {
+        val albumsWhole = albumsNextOffset == null
+        val albumsShown = cachedAlbums?.let { albums ->
+            if (albumsHeldBack.isEmpty()) albums else albums.filterNot { it.id in albumsHeldBack }
+        }
         sortPipeline.updateLists(
             generation = libraryDataGeneration,
-            artists = cachedArtists,
-            albums = cachedAlbums?.let { albums ->
-                if (albumsHeldBack.isEmpty()) albums else albums.filterNot { it.id in albumsHeldBack }
-            },
-            playlists = cachedPlaylists?.let(visiblePlaylists),
+            artists = kept.artists(cachedArtists),
+            albums = kept.albums(albumsShown, whole = albumsWhole),
+            playlists = kept.playlists(cachedPlaylists)?.let(visiblePlaylists),
             allSettled = allSettled,
+        )
+        kept.onRead(
+            LibraryLists(
+                artists = cachedArtists,
+                albums = cachedAlbums.takeIf { albumsWhole },
+                playlists = currentPlaylists(),
+            ),
         )
     }
 
@@ -447,6 +471,8 @@ internal class LibraryTabDataLoader(
     }
 
     fun onPlaylistCreated(created: Playlist) {
+        // The only one known of a list that hasn't been read yet: it still has to be.
+        if (cachedPlaylists == null) playlistsStale = true
         cachedPlaylists = cachedPlaylists.orEmpty() + created
         publishLists()
     }
@@ -484,6 +510,7 @@ internal class LibraryTabDataLoader(
         albumsHeldBack = emptySet()
         forgetSongs()
         allSettled = false
+        kept.close()
         publishLists()
         if (resetSearch) onResetSearchForReload()
         loadInitialData()
@@ -521,6 +548,7 @@ internal class LibraryTabDataLoader(
 
     fun removeDeletedPlaylists(ids: Set<MediaId>) {
         cachedPlaylists = cachedPlaylists?.filterNot { it.id in ids }
+        kept.forgetPlaylists { it.id in ids }
     }
 
     fun applyRefreshedSongsPage(pager: NewestAlbumSongsPager, tracks: List<Track>) {
@@ -680,6 +708,7 @@ internal class LibraryTabDataLoader(
             if (offset >= albumsReadCeiling) {
                 Log.w(TAG, "Library albums stopped at the $albumsReadCeiling-album ceiling")
                 albumsNextOffset = null
+                publishLists()
                 return true
             }
             val batch = runSuspendCatching {
@@ -707,7 +736,11 @@ internal class LibraryTabDataLoader(
         val known = cachedAlbums.orEmpty()
         val ids = known.mapTo(HashSet(), Album::id)
         val added = batch.filter { ids.add(it.id) }
-        if (added.isEmpty()) return
+        if (added.isEmpty()) {
+            // Nothing new, and nothing more: what is known is the whole list.
+            if (nextOffset == null) publishLists()
+            return
+        }
         cachedAlbums = known + added
         if (hold) albumsHeldBack = albumsHeldBack + added.map(Album::id)
         publishLists()

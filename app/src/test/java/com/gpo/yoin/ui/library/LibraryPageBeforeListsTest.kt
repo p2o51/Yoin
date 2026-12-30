@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.inbox.InboxAccounts
@@ -20,6 +23,8 @@ import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
+import com.gpo.yoin.data.library.LibraryLists
+import com.gpo.yoin.data.library.LibrarySnapshotStore
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
@@ -46,9 +51,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -64,6 +71,9 @@ class LibraryPageBeforeListsTest {
 
     @get:Rule
     val rule = createComposeRule()
+
+    @get:Rule
+    val temp = TemporaryFolder()
 
     private val viewModels = LibraryTestViewModelStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -162,13 +172,40 @@ class LibraryPageBeforeListsTest {
         rule.onAllNodesWithText("Nina Simone").fetchSemanticsNodes().let { left -> check(left.isEmpty()) { "the first account's" } }
     }
 
-    private fun show(repository: YoinRepository) {
+    /** The list kept from last time is up at once; what the service answers changes it where it stands. */
+    @Test
+    fun should_stayWhereItWasScrolledTo_when_theListIsReadAgain() {
+        val last = List(90) { album("Album %03d".format(it)) }
+        val snapshots = LibrarySnapshotStore(
+            directory = { temp.root },
+            scope = scope,
+            ioDispatcher = Dispatchers.Main,
+            settleMs = 0,
+        )
+        snapshots.save("first", MediaId.PROVIDER_SUBSONIC, LibraryLists(emptyList(), last, emptyList()))
+        rule.waitForIdle()
+        val answer = CompletableDeferred<List<Album>>()
+        show(repository(artists = { emptyList() }, albums = { answer.await() }), snapshots)
+        rule.onNodeWithText("Album 000").assertIsDisplayed()
+
+        rule.onNode(verticallyScrollable).performScrollToNode(hasText("Album 060"))
+        settle()
+        val before = rule.onNodeWithText("Album 060").assertIsDisplayed().getBoundsInRoot()
+
+        answer.complete(listOf(album("Album 000 A"), album("Album 001 A"), album("Album 002 A")) + last)
+        settle()
+        val after = rule.onNodeWithText("Album 060").assertIsDisplayed().getBoundsInRoot()
+        assertEquals(before.top.value, after.top.value, 1f)
+    }
+
+    private fun show(repository: YoinRepository, snapshots: LibrarySnapshotStore? = null) {
         val library = viewModels.track {
             LibraryViewModel(
                 repository = repository,
                 sortDispatcher = Dispatchers.Main,
                 nameOrder = { String.CASE_INSENSITIVE_ORDER },
                 scrollIndex = { JvmLibraryScrollIndex },
+                snapshots = snapshots,
             )
         }
         val inbox = viewModels.track { inboxViewModel() }
@@ -201,6 +238,10 @@ class LibraryPageBeforeListsTest {
         rule.onNodeWithContentDescription("Clear filter").performClick()
         settle()
     }
+
+    /** The lists; the chip row scrolls sideways. */
+    private val verticallyScrollable: SemanticsMatcher =
+        hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
 
     private fun selected(label: String): SemanticsMatcher =
         hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)

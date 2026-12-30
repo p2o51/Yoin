@@ -62,6 +62,8 @@ class ProfileManager(
     private val onSwitchPrepare: suspend () -> Unit = {},
     private val onSwitchCommit: suspend () -> Unit = {},
     private val onProfileDeleted: suspend (profileId: String) -> Unit = {},
+    /** The profile signs in anew, perhaps as someone else or to another server: what it held may not be its any more. */
+    private val onSignInReplaced: suspend (profileId: String) -> Unit = {},
 ) {
     val profiles: Flow<List<Profile>> = profileDao.observeAll()
 
@@ -278,6 +280,7 @@ class ProfileManager(
             credentialsJson = if (credentials != null) STORE_MARKER_V1 else existing.credentialsJson,
         )
         profileDao.upsert(updated)
+        if (credentials != null) runSuspendCatching { onSignInReplaced(id) }
         if (id == _activeProfileId.value && credentials != null) {
             _activeSource.value?.dispose()
             _activeSource.value = buildSource(updated)

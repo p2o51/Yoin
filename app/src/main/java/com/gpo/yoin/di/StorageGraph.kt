@@ -15,6 +15,7 @@ import com.gpo.yoin.data.highlight.HomeGreetingStore
 import com.gpo.yoin.data.home.HomeLayoutStore
 import com.gpo.yoin.data.home.HomeSnapshotStore
 import com.gpo.yoin.data.integration.neodb.NeoDbTokenStore
+import com.gpo.yoin.data.library.LibrarySnapshotStore
 import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.FileAiProviderStore
 import com.gpo.yoin.data.local.YoinDatabase
@@ -165,6 +166,14 @@ internal class StorageGraph(
     val homeSnapshotStore: HomeSnapshotStore by lazy {
         HomeSnapshotStore(
             directory = { File(context.noBackupFilesDir, HomeSnapshotStore.DIRECTORY_NAME) },
+            scope = scope,
+        )
+    }
+
+    /** What each account's library held last time, under `noBackupFilesDir` as [homeSnapshotStore]'s feeds are. */
+    val librarySnapshotStore: LibrarySnapshotStore by lazy {
+        LibrarySnapshotStore(
+            directory = { File(context.noBackupFilesDir, LibrarySnapshotStore.DIRECTORY_NAME) },
             scope = scope,
         )
     }

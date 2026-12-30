@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendSummary
+import com.gpo.yoin.data.library.LibrarySnapshotStore
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
@@ -70,6 +71,8 @@ class LibraryViewModel(
     /** The listener's Blends, listed as playlists; null while Labs' Blend is off. */
     private val blends: Flow<List<BlendSummary>?> = flowOf(null),
     private val configurationRevision: StateFlow<Long> = MutableStateFlow(0L),
+    /** What each account's library held last time; null in previews and tests. */
+    private val snapshots: LibrarySnapshotStore? = null,
 ) : ViewModel() {
 
     /** The configuration what Library shows was read under. */
@@ -120,6 +123,7 @@ class LibraryViewModel(
         consumePendingSearchShortcut = { searchCoordinator.consumePendingShortcut() },
         dispatchInitialSearch = { shortcut -> searchCoordinator.dispatchInitialSearch(shortcut) },
         canSearchCatalog = { providerId -> searchCoordinator.canSearchCatalog(providerId) },
+        snapshots = snapshots,
     )
 
     private val revisionObservers: LibraryRevisionObservers = LibraryRevisionObservers(
@@ -376,6 +380,7 @@ class LibraryViewModel(
                     if (on) container.blendRepository.observeBlends() else flowOf(null)
                 },
                 configurationRevision = container.musicConfigurationRevision,
+                snapshots = container.librarySnapshotStore,
             ) as T
     }
 

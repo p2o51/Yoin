@@ -83,6 +83,28 @@ class ProfileManagerPersistenceTest {
         scope.cancelChildren()
     }
 
+    /** What was kept of the library belongs to the sign-in it was read with (`LibrarySnapshotStore`). */
+    @Test
+    fun should_sayWhoseSignInWasReplaced_when_credentialsAreUpdated() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val replaced = mutableListOf<String>()
+        val manager = ProfileManager(
+            profileDao = InMemoryProfileDao(),
+            activeIdStore = InMemoryActiveIdStore(),
+            credentialsStore = InMemoryProfileCredentialsStore(),
+            legacyCodec = PlaintextProfileCredentialsCodec(),
+            scope = scope,
+            onSignInReplaced = { replaced += it },
+        )
+        val profile = manager.create("demo", subsonic("demo"))
+        manager.update(profile.id, displayName = "renamed")
+        assertEquals(emptyList<String>(), replaced)
+
+        manager.update(profile.id, credentials = subsonic("someone-else"))
+        assertEquals(listOf(profile.id), replaced)
+        scope.cancelChildren()
+    }
+
     @Test
     fun update_rebuilds_active_source_when_credentials_change() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
