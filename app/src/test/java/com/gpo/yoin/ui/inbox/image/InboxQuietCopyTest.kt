@@ -83,15 +83,11 @@ class InboxQuietCopyTest {
 
     private fun page(namesBy: NamesBy) = InboxImageScreenState(
         loaded = true,
-        width = 1080,
-        height = 2400,
-        screenshot = true,
+        pictures = listOf(ImagePictureUi(OnePicture, "/nowhere.png", 1080, 2400, screenshot = true, text = "糸 中島みゆき", namesBy = namesBy)),
         reading = InboxImageReading.Done,
-        text = "糸 中島みゆき",
         songs = listOf(
-            ImageSongUi("ito", ImageSongState.Review, "糸", "中島みゆき", "糸", "菅田将暉", null, saved = false, lines = listOf(0)),
+            ImageSongUi("ito", ImageSongState.Review, "糸", "中島みゆき", "糸", "菅田将暉", null, saved = false).on(listOf(0)),
         ),
-        namesBy = namesBy,
     )
 
     private fun show(state: InboxImageScreenState) = rule.setContent {

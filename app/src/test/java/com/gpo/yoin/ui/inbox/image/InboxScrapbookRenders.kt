@@ -29,6 +29,7 @@ import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxImageUi
 import com.gpo.yoin.ui.inbox.InboxInspection
 import com.gpo.yoin.ui.inbox.InboxPane
+import com.gpo.yoin.ui.inbox.InboxPrintUi
 import com.gpo.yoin.ui.inbox.InboxRenders
 import com.gpo.yoin.ui.inbox.InboxRowUi
 import com.gpo.yoin.ui.inbox.InboxStickerUi
@@ -169,6 +170,15 @@ class InboxScrapbookRenders {
                         sticker("a", "また明日の駅で", "水野ハル", cover("al1", 21)),
                         sticker("b", "夜明けの自転車", "ミナトノオト", cover("al2", 5)),
                     ),
+                )
+            }),
+            // Three of one thing, shared together.
+            imageRow("img-many", "weibo", 11, { p ->
+                InboxImageUi(
+                    p.path, p.width, p.height, screenshot = true, appName = "微博", reading = InboxImageReading.Done,
+                    stickers = XhsSongs.mapIndexed { i, (artist, song) -> sticker(song, song, artist, cover("y$i", 44 + i * 5)) },
+                    count = 3,
+                    behind = listOf("xhs", "photo").map { pictures.getValue(it) }.map { InboxPrintUi(it.path, it.width, it.height) },
                 )
             }),
             // A photo taken in the Inbox that named one song: kept as the song, the photo small beside it.

@@ -7,7 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -57,6 +60,8 @@ import com.gpo.yoin.ui.detail.TrackMenuHost
 import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.detail.TrackMenuSheet
 import com.gpo.yoin.ui.detail.applyDetailCloseTransition
+import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.sharedImageOf
 import com.gpo.yoin.ui.detail.detailWindowKey
 import com.gpo.yoin.ui.detail.launchDetailFromDetail
 import com.gpo.yoin.ui.detail.prefetchDetail
@@ -168,7 +173,7 @@ open class InboxImageActivity : ComponentActivity() {
                     // The picture on its way to another app: one tap, one copy.
                     val handing = remember { arrayOfNulls<Job>(1) }
                     fun handOver(intent: suspend (File) -> Intent?, onOpen: () -> Unit = {}) {
-                        val path = viewModel.state.value.filePath
+                        val path = viewModel.state.value.picture?.filePath
                         if (path == null || handing[0]?.isActive == true) return
                         handing[0] = scope.launch {
                             val out = intent(File(path))
@@ -177,6 +182,9 @@ open class InboxImageActivity : ComponentActivity() {
                     }
                     // The song whose menu is open.
                     var menuKey by rememberSaveable { mutableStateOf<String?>(null) }
+                    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(InboxImages.MAX_PER_SHARE)) { uris ->
+                        viewModel.addPictures(uris.map { sharedImageOf(contentResolver, it) })
+                    }
                     val does = remember(viewModel, container) {
                         fun say(text: Int) = container.appNotices.post(AppNotice(UiText.Res(text)))
                         ImageMenuDoes(
@@ -192,12 +200,13 @@ open class InboxImageActivity : ComponentActivity() {
                                 if (!open(Intent(Intent.ACTION_VIEW, uri))) say(R.string.inbox_image_google_failed)
                             },
                             savePicture = {
-                                val shown = viewModel.state.value
+                                val shown = viewModel.state.value.picture
                                 scope.launch {
-                                    val saved = shown.filePath?.let { PictureOut.save(applicationContext, File(it), shown.mimeType) } == true
+                                    val saved = shown != null && PictureOut.save(applicationContext, File(shown.filePath), shown.mimeType)
                                     say(if (saved) R.string.inbox_image_picture_saved else R.string.inbox_image_picture_save_failed)
                                 }
                             },
+                            addPictures = { runCatching { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                             sharePicture = { handOver({ PictureOut.shareIntent(context, entryId, it) }) },
                         )
                     }

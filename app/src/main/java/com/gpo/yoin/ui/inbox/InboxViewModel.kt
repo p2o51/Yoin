@@ -29,7 +29,7 @@ import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
 import com.gpo.yoin.data.inbox.image.InboxPictureCodeReader
-import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.data.inbox.image.InboxPictures
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.OpenInWay
@@ -167,7 +167,7 @@ class InboxViewModel internal constructor(
         nowPlaying = inboxNowPlaying(container.playbackManager.playbackState),
         keepImages = { images, origin ->
             val importer = container.inboxImages
-            images.take(InboxImages.MAX_PER_SHARE).map { importer.import(it, origin, appName = null) }
+            importer.importTogether(images.take(InboxImages.MAX_PER_SHARE), origin, appName = null)
         },
         songsInText = { text -> container.inboxImages.songsInText(text) },
         pictureCodes = com.gpo.yoin.data.inbox.image.InboxPictureCodes(container.appContext),
@@ -216,7 +216,7 @@ class InboxViewModel internal constructor(
         coordinator.unsavable,
     ) { matches, active, pending, unsavable -> PlaylistOverlay(matches, active, pending, unsavable) }
 
-    private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxImageRow>>> =
+    private val temporaryOverlay: Flow<Triple<Map<String, com.gpo.yoin.data.inbox.InboxOriginal>, InboxNowPlaying?, Map<String, InboxPictures>>> =
         combine(coordinator.repository.originals, nowPlaying, coordinator.repository.images) { originals, playing, images ->
             Triple(originals, playing, images)
         }
@@ -260,7 +260,7 @@ class InboxViewModel internal constructor(
                 activePlaylistMatch = overlay.active,
                 originals = originals,
                 nowPlaying = playing,
-                images = images.mapValues { (_, row) -> imageUi(row) { songCover(it, active, source) } },
+                images = images.mapNotNull { (id, own) -> imageUi(own) { songCover(it, active, source) }?.let { id to it } }.toMap(),
                 faces = emblems,
                 playlistMatches = overlay.matches,
                 unsavable = overlay.unsavable,
@@ -287,15 +287,17 @@ class InboxViewModel internal constructor(
 
     private val unsearched: Flow<InboxUiState> = combine(
         listed,
-        coordinator.repository.archived,
+        combine(coordinator.repository.archived, coordinator.repository.archivedImages, ::Pair),
         coordinator.repository.limits,
         archiveNote,
         activeSource,
-    ) { list, archived, limit, note, source ->
+    ) { list, (archived, images), limit, note, source ->
         val active = activeProfileId.value
         list.copy(
             limit = limit,
-            archived = archived.map { archivedRow(it, coverUrl(it, active, source)) },
+            archived = archived.map { entry ->
+                archivedRow(entry, coverUrl(entry, active, source), images[entry.id]?.let { own -> imageUi(own) { songCover(it, active, source) } })
+            },
             archiveNote = note,
         )
     }
@@ -669,7 +671,8 @@ class InboxViewModel internal constructor(
 
     /**
      * Pictures from the drop area (YOI-97): 选图片's picks ([InboxOrigin.Picked]) or a picture on the clipboard
-     * ([InboxOrigin.Pasted]). Each lands on the wall at once; its words are read and its songs looked for after.
+     * ([InboxOrigin.Pasted]): one entry, however many (YOI-226), on the wall at once; their words are read and their songs
+     * looked for after.
      */
     fun keepPictures(images: List<InboxImages.SharedImage>, origin: InboxOrigin) {
         val keep = keepImages ?: return
@@ -888,7 +891,7 @@ class InboxViewModel internal constructor(
     /**
      * A photo just taken ([InboxOrigin.Camera]) or pictures picked ([InboxOrigin.Picked]). One picture is read for a
      * code first — a tide code, then an album's barcode, whose album the sheet then shows as a scan's was; otherwise
-     * (or several pictures) they are kept as pictures, their songs read after, and the sheet goes.
+     * (or several pictures, one entry) they are kept as pictures, their songs read after, and the sheet goes.
      */
     fun takePictures(images: List<InboxImages.SharedImage>, origin: InboxOrigin) {
         if (images.isEmpty()) return

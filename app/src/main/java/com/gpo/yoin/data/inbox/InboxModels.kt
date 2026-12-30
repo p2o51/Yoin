@@ -1,6 +1,7 @@
 package com.gpo.yoin.data.inbox
 
 import com.gpo.yoin.data.local.InboxEntryRow
+import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.InboxMatchRow
 import java.text.Normalizer
 import kotlinx.coroutines.flow.Flow
@@ -261,8 +262,17 @@ data class InboxAddResult(
     val wasListed: Boolean get() = previous?.state == InboxEntryRow.STATE_INBOX
 }
 
-/** What keeping a picture did ([InboxRepository.keepImage]): the add, and whether the copy kept before was reused. */
-data class InboxImageKept(val result: InboxAddResult, val reusedCopy: Boolean)
+/** A picture to keep: the [hash] of its bytes, and its row in the entry it goes into. */
+class InboxNewPicture(val hash: String, val row: (entryId: String) -> InboxImageRow)
+
+/**
+ * What keeping pictures did ([InboxRepository.keepImages]): the add, and the [pictures] as the entry has them now, by the
+ * hash of their bytes. One that was there already is as it was: its copy and what was read off it.
+ */
+data class InboxImageKept(val result: InboxAddResult, val pictures: Map<String, InboxImageRow>)
+
+/** What went into an entry that was there ([InboxRepository.addImages]): its [pictures] by hash; [fresh]: new to it. */
+data class InboxImagesAdded(val pictures: Map<String, InboxImageRow>, val fresh: Set<String>)
 
 /**
  * What keeping a shared link did ([InboxRepository.keepLink]): the entry (new and not read yet, or the one the

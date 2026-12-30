@@ -51,7 +51,7 @@ import androidx.room.RoomDatabase
         BlendBlockEntity::class,
         BlendBlockTrackEntity::class,
     ],
-    version = PLAY_HISTORY_INDEX_FROM + 1,
+    version = INBOX_PICTURES_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {

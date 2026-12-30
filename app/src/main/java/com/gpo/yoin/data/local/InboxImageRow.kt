@@ -1,26 +1,30 @@
 package com.gpo.yoin.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * A screenshot or photo kept in the Inbox (YOI-97, the Inbox as a junk drawer): one row per image entry
- * (`inbox_entries.kind = 'image'`). The picture itself is a copy in the app's own Inbox folder ([filePath]); the
+ * A screenshot or photo kept in the Inbox (YOI-97, the Inbox as a junk drawer): one row per picture of an image entry
+ * (`inbox_entries.kind = 'image'`), which may have several (YOI-226), in the order of [position]. The picture itself is a copy in the app's own Inbox folder ([filePath]); the
  * text read off it on the device ([text], [linesJson]) and the songs that text named and Yoin found
  * ([songsJson]) are kept here so neither is worked out twice.
  *
  * Local to this device, like the rest of the Inbox: nothing in cloud sync or backup export reads this table.
  */
-@Entity(tableName = "inbox_images")
+@Entity(
+    tableName = "inbox_images",
+    indices = [Index(value = ["entryId", "position"], name = "index_inbox_images_entryId_position")],
+)
 data class InboxImageRow(
-    @PrimaryKey val entryId: String,
+    val entryId: String,
     /** The copy in the app's Inbox image folder (absolute path). */
     val filePath: String,
     val mimeType: String?,
     val width: Int,
     val height: Int,
     val sizeBytes: Long,
-    /** SHA-256 of the copy's bytes: the same picture shared twice is one entry. */
+    /** SHA-256 of the copy's bytes: the same picture shared twice is one entry, and once in it. */
     val contentHash: String,
     /** Looks like a screenshot (its name, its shape) rather than a photo. */
     val screenshot: Boolean,
@@ -56,6 +60,12 @@ data class InboxImageRow(
      * looked for again without asking a model again. Null until picked out, and again once the text is read anew.
      */
     val namesJson: String? = null,
+    /** The picture's own id. One kept before an entry could have several goes by its entry's. */
+    @PrimaryKey val id: String = entryId,
+    /** Its place among the entry's pictures, as they were shared. Gaps mean nothing. */
+    val position: Int = 0,
+    /** Taken out of the entry then: it shows nowhere, and its row and copy wait for the Undo to be over. */
+    val takenOutAt: Long? = null,
 ) {
     companion object {
         const val TEXT_PENDING = "pending"

@@ -83,7 +83,7 @@ internal fun rememberToolsLook(narrow: Boolean): ImageToolsLook {
 
 /**
  * The keys under the picture: 分词, Google Lens and ⋯. While words are chosen the first is the field they come into and the
- * second ↓, which sends them to the list ([beside]: it is at the end side, and so does the arrow point); while one song is
+ * second ↓, which sends them to the list ([beside]: it, or 完成 that takes them in its place, is at the end side, and so does the arrow point); while one song is
  * put right, its words and the way back. The keys turn into each other where they are, and ⋯ stays.
  *
  * [fieldWidth] is told how wide the field is, for what falls out of it.
@@ -112,7 +112,7 @@ internal fun BoxScope.ImageTools(
     val field = animateFloatAsState(if (typing) 1f else 0f, springs.close, label = "inboxImageField")
     val keys by remember { derivedStateOf { field.value < .99f } }
     val fields by remember { derivedStateOf { field.value > .01f } }
-    val wordless = state.lines.isEmpty()
+    val wordless = state.picture?.wordless != false
     // How wide the second key is, a share of what the two have (0 … 1), or fixed, dp.
     val part = animateFloatAsState(
         targetValue = when {
