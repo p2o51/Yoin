@@ -14,6 +14,8 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +37,7 @@ import okhttp3.OkHttpClient
 
 /**
  * Owns configured [Profile]s and the currently active [MusicSource]. Switching profiles builds and
- * pings the target source, disposes the previous one, and warms provider caches in the background.
+ * pings the target source, then ends playback, disposes the previous one, and warms provider caches in the background.
  *
  * Storage layout:
  * - Room `profiles` holds metadata plus [STORE_MARKER_V1] (`"store:v1"`) in `credentialsJson` once
@@ -184,44 +187,55 @@ class ProfileManager(
         }
     }
 
-    /** Builds and pings target [id] off the main thread, swaps the active source, and primes in background. */
+    /**
+     * Switches to account [id]: builds and pings its source off the main thread first, and only once it has answered
+     * ends playback, disposes the outgoing source and swaps ([takeOver]). A switch that fails, times out or is
+     * cancelled before that leaves the account in use, and what plays from it, as they were (YOI-234).
+     */
     suspend fun switchTo(id: String) {
         if (_switchingState.value is SwitchState.Switching) return
         val target = profileDao.getById(id) ?: return
         if (_activeProfileId.value == id) return
 
-        val previousSource = _activeSource.value
-        var newSource: MusicSource? = null
-
-        _switchingState.value = SwitchState.Switching(id, SwitchState.Stage.Preparing)
+        // Built, not yet the account in use: disposed on any way out.
+        var connecting: MusicSource? = null
+        _switchingState.value = SwitchState.Switching(id, SwitchState.Stage.Connecting)
         try {
-            onSwitchPrepare()
-            _switchingState.value = SwitchState.Switching(id, SwitchState.Stage.Connecting)
             // Wait for any inactive-profile Spotify peek to finish persisting a rotated refresh token.
             spotifyPeekLock.withLock { }
-            newSource = withContext(Dispatchers.IO) { buildSource(target) }
+            val source = withContext(Dispatchers.IO) { buildSource(target) }
                 ?: throw IllegalStateException("Profile ${target.displayName} has invalid credentials")
-            withTimeoutOrNull(newSource.pingTimeoutMs) { newSource.library().ping() }
-                ?: throw IllegalStateException("Server did not respond within ${newSource.pingTimeoutMs / 1000}s")
+            connecting = source
+            withTimeoutOrNull(source.pingTimeoutMs) { source.library().ping() }
+                ?: throw IllegalStateException("Server did not respond within ${source.pingTimeoutMs / 1000}s")
 
-            previousSource?.dispose()
-            _activeSource.value = newSource
-            setActive(id)
-            onSwitchCommit()
-            _switchingState.value = SwitchState.Idle
-
-            val warming = newSource
-            scope.launch(Dispatchers.IO) {
-                runSuspendCatching { withTimeoutOrNull(PRIME_TIMEOUT_MS) { warming.prime() } }
+            // From here on playback is ending: leaving the screen the switch began on must not strand it halfway.
+            withContext(NonCancellable) {
+                _switchingState.value = SwitchState.Switching(id, SwitchState.Stage.Preparing)
+                onSwitchPrepare()
+                connecting = null
+                takeOver(id, source)
             }
         } catch (t: Throwable) {
-            if (newSource != null && newSource !== previousSource) newSource.dispose()
-            _activeSource.value = previousSource
-            if (t is CancellationException) {
+            connecting?.dispose()
+            // A timeout inside the switch is a failure of it, not its caller leaving.
+            if (t is CancellationException && !currentCoroutineContext().isActive) {
                 _switchingState.value = SwitchState.Idle
                 throw t
             }
             _switchingState.value = SwitchState.Error(id, t.message ?: t.toString())
+        }
+    }
+
+    /** Makes [source] the account in use, in place of the one whose playback has just ended, and primes it. */
+    private suspend fun takeOver(id: String, source: MusicSource) {
+        _activeSource.value?.dispose()
+        _activeSource.value = source
+        setActive(id)
+        onSwitchCommit()
+        _switchingState.value = SwitchState.Idle
+        scope.launch(Dispatchers.IO) {
+            runSuspendCatching { withTimeoutOrNull(PRIME_TIMEOUT_MS) { source.prime() } }
         }
     }
 
@@ -406,11 +420,11 @@ class ProfileManager(
         data class Error(val profileId: String, val message: String) : SwitchState
 
         enum class Stage {
-            /** Outgoing account playback is being released. */
-            Preparing,
-
-            /** Target source is being constructed and pinged. */
+            /** Target source is being constructed and pinged; the account in use plays on. */
             Connecting,
+
+            /** The target answered: the outgoing account's playback is being released. */
+            Preparing,
         }
     }
 
