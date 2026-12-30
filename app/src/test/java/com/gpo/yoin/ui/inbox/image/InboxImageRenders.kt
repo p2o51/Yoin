@@ -229,7 +229,7 @@ class InboxImageRenders {
                 }
                 Screen.WordsLongEnd -> rule.onRoot().performTouchInput {
                     repeat(3) {
-                        down(Offset(this.width * .5f, this.height * .6f))
+                        down(Offset(this.width * (if (width >= 840 && height >= 600) .25f else .5f), this.height * .6f))
                         repeat(10) { moveBy(Offset(0f, -this.height * .05f)) }
                         repeat(10) { move(delayMillis = 40) }
                         up()

@@ -6,16 +6,24 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.inbox.InboxCapacity
+import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxEntitlement
+import com.gpo.yoin.data.inbox.InboxLibraryWriter
+import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
+import com.gpo.yoin.data.inbox.ShareToInbox
+import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.openin.MusicLinkLookup
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.testProfile
 import com.gpo.yoin.testutil.testTrack
@@ -164,6 +172,33 @@ class InboxPicturesTest {
         }
         assertEquals(3, repository.items.first().size)
         assertEquals("nothing else in the folder", 26, dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun should_sayHowManyWereKept_onTheReceiptOfTheOneEntry() = runBlocking {
+        val share = ShareToInbox(
+            scope = scope,
+            repository = repository,
+            coordinator = InboxCoordinator(scope, repository, accounts, InboxMatcher(), InboxLibraryWriter { _, _, _ -> Result.success(Unit) }),
+            lookup = object : MusicLinkLookup {
+                override suspend fun resolve(link: YoinMusicLink): YoinMusicLink? = null
+                override suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata? = null
+            },
+            serviceName = { it.name },
+            images = { images },
+        )
+        suspend fun receipt(vararg shared: InboxImages.SharedImage) = withTimeout(10_000) {
+            share.shareImages(shared.toList(), "Weibo", null).first { it is ShareToInboxState.Kept } as ShareToInboxState.Kept
+        }
+        val broken = InboxImages.SharedImage("notes.txt", "text/plain", 3L) { "abc".byteInputStream() }
+        val first = receipt(picture(100), broken, picture(101), picture(100))
+        assertEquals("one that isn't a picture keeps none of the others out", 2, first.count)
+        assertFalse(first.alreadyListed)
+        assertEquals(listOf(100, 101), widths(first.entryId))
+        val again = receipt(picture(101), picture(100))
+        assertEquals(first.entryId, again.entryId)
+        assertTrue(again.alreadyListed)
+        assertEquals(1, repository.items.first().size)
     }
 
     @Test
