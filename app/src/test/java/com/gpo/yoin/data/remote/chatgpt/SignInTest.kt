@@ -227,7 +227,9 @@ class SignInTest {
             assertEquals(200 to "page", FakeOpenAi.get("$base/auth/callback?state=a%20b&code=c"))
         }
         assertEquals(mapOf("state" to "a b", "code" to "c"), callback.await())
-        assertTrue(runCatching { FakeOpenAi.get("$base/auth/callback?code=again") }.isFailure)
+        // Refused, or turned away by the accept that was still waiting when the listener closed.
+        val again = runCatching { FakeOpenAi.get("$base/auth/callback?code=again").first }.getOrNull()
+        assertTrue("answered $again", again == null || again == 410)
     }
 
     @Test

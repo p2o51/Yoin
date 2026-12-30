@@ -1,24 +1,23 @@
 package com.gpo.yoin.ui.inbox.image
 
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.advanceTimeBy
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
-import com.gpo.yoin.data.inbox.image.ImageSong
-import com.gpo.yoin.data.inbox.image.withAnswer
 import com.gpo.yoin.data.inbox.image.ImageMatch
+import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.ImageSongFinder
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxTextRead
 import com.gpo.yoin.data.inbox.image.InboxTextReader
+import com.gpo.yoin.data.inbox.image.withAnswer
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
@@ -41,12 +40,15 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -76,6 +78,7 @@ class InboxImageViewModelTest {
     private lateinit var database: YoinDatabase
     private lateinit var repository: InboxRepository
     private lateinit var entryId: String
+    private val opened = mutableListOf<InboxImageViewModel>()
 
     /** Every state the page had, in order: the test clock runs ahead while a test waits. */
     private val seen = CopyOnWriteArrayList<InboxImageScreenState>()
@@ -152,7 +155,11 @@ class InboxImageViewModelTest {
     }
 
     @After
-    fun tearDown() = database.close()
+    fun tearDown() {
+        // A page still reading must be gone before its database is.
+        opened.forEach { it.viewModelScope.cancel() }
+        database.close()
+    }
 
     /** The picture's words: two songs and a line of talk. */
     private var lines = listOf(
@@ -259,6 +266,7 @@ class InboxImageViewModelTest {
             archiveOnWall = archiveOnWall,
             online = { online },
         )
+        opened += vm
         backgroundScope.launch(main) { vm.state.collect { seen += it } }
         backgroundScope.launch(main) { posted.notices.collect { notices += it } }
         until { vm.state.value.loaded && !vm.state.value.gone }
