@@ -1,8 +1,6 @@
 package com.gpo.yoin.ui.settings.ai
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -102,9 +100,9 @@ internal fun AiServicePageBody(
         }
         AnimatedVisibility(
             visible = state.ai.isReady(service) && state.prefs.provider != service,
-            enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+            enter = YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Top) +
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-            exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+            exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Top) +
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             UseServiceButton(onClick = { actions.setProvider(service) })

@@ -310,7 +310,7 @@ class AlbumDetailViewModelScrapbookTest {
     @Test
     fun should_writeTheAlbumAboutOnce_andShowItPending_when_thePageSettles() = runTest {
         val answer = CompletableDeferred<YoinRepository.AboutLoadResult>()
-        coEvery { repository.isAiReady() } returns true
+        coEvery { repository.isAiReady(byItself = true) } returns true
         coEvery { repository.ensureAlbumAbout(any(), any()) } coAnswers { answer.await() }
         val viewModel = viewModel()
         advanceUntilIdle()
@@ -329,7 +329,7 @@ class AlbumDetailViewModelScrapbookTest {
 
     @Test
     fun should_showNoWritingCard_when_noAiIsSetUp() = runTest {
-        coEvery { repository.isAiReady() } returns false
+        coEvery { repository.isAiReady(byItself = true) } returns false
         val viewModel = viewModel()
         advanceUntilIdle()
 
@@ -342,7 +342,7 @@ class AlbumDetailViewModelScrapbookTest {
 
     @Test
     fun should_notAskTheAi_when_theAlbumAboutIsAlreadyWritten() = runTest {
-        coEvery { repository.isAiReady() } returns true
+        coEvery { repository.isAiReady(byItself = true) } returns true
         data.value = AlbumScrapbookData(albumAbout = AlbumAboutContent(blurb = "Cached.", generated = true))
         val viewModel = viewModel()
         advanceUntilIdle()

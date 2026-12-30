@@ -4,12 +4,14 @@ import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -341,6 +343,26 @@ class ChatGptConnectionTest {
         hasty.signIn(ChatGptSignIn.Account) {}
         hasty.onVisible()
         assertEquals(ChatGptProblem.Cancelled, hasty.rest().problem)
+    }
+
+    @Test
+    fun `a sign-in cancelled before it got a thread ends all the same`() = runBlocking {
+        val gate = CountDownLatch(1)
+        val busy = Executors.newSingleThreadExecutor()
+        val scope = CoroutineScope(SupervisorJob() + busy.asCoroutineDispatcher())
+        busy.execute { gate.await(10, TimeUnit.SECONDS) }
+        val connection = connection(scope)
+
+        var opened = false
+        connection.signIn(ChatGptSignIn.Account) { opened = true }
+        connection.cancelSignIn()
+        gate.countDown()
+
+        assertEquals(ChatGptProblem.Cancelled, connection.rest().problem)
+        assertFalse(opened)
+        assertFalse(alive)
+        scope.cancel()
+        busy.shutdown()
     }
 
     @Test

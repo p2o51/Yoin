@@ -3,6 +3,9 @@ package com.gpo.yoin.data.remote.chatgpt
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -160,14 +163,17 @@ class ChatGptConnection(
     }
 
     /** [openBrowser] runs with the address to open; it throws `browser_missing` when nothing can. */
+    @OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
     @Synchronized
     fun signIn(kind: ChatGptSignIn, openBrowser: suspend (String) -> Unit) {
         if (signInJob?.isActive == true) return
         _activity.value = ChatGptActivity(phase = ChatGptActivity.Phase.WaitingBrowser)
         returnExpected = true
-        signInJob = scope.launch {
+        // Atomic: cancelled before it got a thread, it must still reach the `finally` that ends the waiting.
+        signInJob = scope.launch(start = CoroutineStart.ATOMIC) {
             var problem: ChatGptProblem? = ChatGptProblem.Unknown
             try {
+                currentCoroutineContext().ensureActive()
                 load()
                 runCatching { unfinished.createNewFile() }
                 keepAlive.start()

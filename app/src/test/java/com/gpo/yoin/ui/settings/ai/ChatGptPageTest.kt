@@ -169,7 +169,7 @@ class ChatGptPageTest {
         account(ChatGptState.SignedOut, activity = ChatGptActivity(ChatGptActivity.Phase.WaitingBrowser))
         showAccount()
 
-        rule.onNodeWithText("Finish signing in in your browser").assertIsDisplayed()
+        rule.onNodeWithText("Finish the sign-in in your browser").assertIsDisplayed()
         rule.onNode(hasText("Cancel") and hasClickAction()).assertIsDisplayed()
         rule.onNodeWithText("Continue with ChatGPT").assertDoesNotExist()
     }

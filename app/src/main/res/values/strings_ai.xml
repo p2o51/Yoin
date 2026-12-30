@@ -116,7 +116,7 @@
     <string name="chatgpt_other_service">Use another AI service</string>
     <string name="chatgpt_models_loading">Loading models…</string>
     <string name="chatgpt_models_reload">Reload models</string>
-    <string name="chatgpt_waiting">Finish signing in in your browser</string>
+    <string name="chatgpt_waiting">Finish the sign-in in your browser</string>
     <string name="chatgpt_finishing">Signing in…</string>
     <string name="chatgpt_signing_out">Signing out…</string>
     <string name="chatgpt_cancel">Cancel</string>
@@ -128,7 +128,7 @@
 
     <!-- Notification while the browser is open. -->
     <string name="chatgpt_notification_channel">ChatGPT sign-in</string>
-    <string name="chatgpt_notification_title">Waiting for you to sign in in the browser</string>
+    <string name="chatgpt_notification_title">Waiting for your sign-in in the browser</string>
 
     <!-- The page the browser shows at the end. -->
     <string name="chatgpt_page_done_title">Signed in</string>
