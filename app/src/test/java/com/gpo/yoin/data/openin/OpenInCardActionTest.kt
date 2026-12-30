@@ -87,6 +87,24 @@ class OpenInCardActionTest {
     }
 
     @Test
+    fun should_offerTheSameChoiceOnTheAccountSearched_when_theLinkIsPastedIntoSearch() = runTest(UnconfinedTestDispatcher()) {
+        val url = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
+        val openIn = coordinator { listOf(nav, am) }
+        assertTrue(openIn.offerPasted(YoinMusicLinkParser.parse(url)!!, query = url, profileId = "am"))
+        advanceUntilIdle()
+
+        val prompt = openIn.prompt.value!!
+        assertEquals(url, prompt.pastedQuery)
+        assertEquals("am", prompt.target.profileId)
+        assertEquals(OpenInAction.Search, prompt.action)
+        assertEquals(listOf("am", "nav"), prompt.accounts.map { it.profileId })
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(search(am)(prompt.link), awaitItem())
+        }
+    }
+
+    @Test
     fun should_openInYoin_withNoMenu_when_yoinReadsThePlaylistsSongs() {
         for (url in listOf(QQ_PLAYLIST, NETEASE_PLAYLIST, NETEASE_PROGRAM)) {
             for (accounts in listOf(listOf(nav), listOf(sp), listOf(am, nav), listOf(nav, sp, am))) {

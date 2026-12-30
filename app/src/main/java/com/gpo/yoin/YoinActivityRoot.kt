@@ -321,7 +321,7 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     OpenInCard(
-                        prompt = openInPrompt.takeIf { isResumed && !windowCovered.value },
+                        prompt = openInPrompt?.takeIf { isResumed && !windowCovered.value && it.pastedQuery == null },
                         onAccept = {
                             openIn.accept()
                             MainActivity.bringToFrontForOpenIn(activity)

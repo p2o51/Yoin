@@ -51,6 +51,7 @@ class OpenInServiceSwitchTest(private val service: YoinMusicLinkService, private
     fun should_notOfferTheClipboardLink_when_itsServiceIsOff() = runTest(UnconfinedTestDispatcher()) {
         val openIn = coordinator(off = setOf(service))
         assertFalse(openIn.offerClipboard(link))
+        assertFalse(openIn.offerPasted(link, query = url, profileId = null))
         advanceUntilIdle()
         assertNull(openIn.prompt.value)
     }

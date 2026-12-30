@@ -68,6 +68,8 @@ class LibraryViewModel(
     private val memorySearch: MemorySearchSource? = null,
     private val musicLinkLookup: MusicLinkLookup? = null,
     private val searchAccounts: LibrarySearchAccounts? = null,
+    /** Offers the choice of the Open in Yoin card for a link typed into search; see [LibrarySearchCoordinator]. */
+    private val offerLink: LibraryLinkOffer? = null,
     /** The listener's Blends, listed as playlists; null while Labs' Blend is off. */
     private val blends: Flow<List<BlendSummary>?> = flowOf(null),
     private val configurationRevision: StateFlow<Long> = MutableStateFlow(0L),
@@ -163,6 +165,7 @@ class LibraryViewModel(
         cachedPlaylists = { tabDataLoader.cachedPlaylists },
         visiblePlaylists = revisionObservers::visiblePlaylists,
         searchAccounts = searchAccounts,
+        offerLink = offerLink,
     )
 
     private val mutationCoordinator: LibraryMutationCoordinator = LibraryMutationCoordinator(
@@ -372,6 +375,7 @@ class LibraryViewModel(
                 ),
                 musicLinkLookup = container.musicLinkLookup,
                 searchAccounts = ContainerLibrarySearchAccounts(container),
+                offerLink = LibraryLinkOffer(container.openInCoordinator::offerPasted),
                 blends = container.blendLabsStore.enabled.flatMapLatest { on ->
                     if (on) container.blendRepository.observeBlends() else flowOf(null)
                 },

@@ -69,6 +69,8 @@ internal class LibrarySearchCoordinator(
     private val visiblePlaylists: (List<Playlist>) -> List<Playlist>,
     // Another account's search (YOI-146); null where none can be read (tests, previews).
     private val searchAccounts: LibrarySearchAccounts? = null,
+    // A link search can't open itself; null where nothing offers it (tests, previews).
+    private val offerLink: LibraryLinkOffer? = null,
     private val debounceMs: Long = SEARCH_DEBOUNCE_MS,
 ) {
     private val _searchNavigations = Channel<LibrarySearchNavigation>(Channel.BUFFERED)
@@ -640,8 +642,9 @@ internal class LibrarySearchCoordinator(
     /**
      * Recognizes a pasted Spotify or Apple Music URL:
      * - Same-service URLs navigate directly to the album, artist, playlist, or track's album.
-     * - Cross-service URLs or fallback lookups rewrite the query via CAS to extracted keywords
-     *   (or offline URL slugs) and trigger an immediate search.
+     * - Any other link is offered as the Open in Yoin card offers a copied one ([offerLink]).
+     * - One that isn't offered (its service is turned off) rewrites the query via CAS to extracted
+     *   keywords (or offline URL slugs) and triggers an immediate search.
      */
     private suspend fun handleMusicLinkSearch(
         query: String,
@@ -652,12 +655,12 @@ internal class LibrarySearchCoordinator(
         val parsed = YoinMusicLinkParser.parse(query.trim())
             ?: (if (request.immediate) YoinMusicLinkParser.findFirst(query) else null)
             ?: return false
+        val effectiveScope = normaliseSearchScope(request.scope)
         val resolved = runSuspendCatching { musicLinkLookup?.resolve(parsed) }.getOrNull()
             ?: parsed.takeUnless { it.needsRedirectResolution }
-            ?: return false
+            ?: return offerMusicLink(parsed, query, effectiveScope)
         if (!isDataLoadCurrent(generation, profileId)) return true
 
-        val effectiveScope = normaliseSearchScope(request.scope)
         val searchProvider = when (effectiveScope) {
             LibrarySearchScope.SpotifyGlobal -> MediaId.PROVIDER_SPOTIFY
             LibrarySearchScope.AppleMusicGlobal -> MediaId.PROVIDER_APPLE_MUSIC
@@ -676,6 +679,7 @@ internal class LibrarySearchCoordinator(
             }
         }
 
+        if (offerMusicLink(resolved, query, effectiveScope)) return true
         val metadata = runSuspendCatching { musicLinkLookup?.metadata(resolved) }.getOrNull()
         if (!isDataLoadCurrent(generation, profileId)) return true
         val keyword = OpenInMatcher.searchKeyword(metadata) ?: OpenInMatcher.offlineKeywordFromLink(resolved)
@@ -695,6 +699,25 @@ internal class LibrarySearchCoordinator(
             attempt = request.attempt,
             immediate = true,
         )
+        return true
+    }
+
+    /** Offers [link], which [query] is, and waits with an empty page for the choice; false when it isn't offered. */
+    private suspend fun offerMusicLink(link: YoinMusicLink, query: String, scope: LibrarySearchScope): Boolean {
+        val offer = offerLink ?: return false
+        if (!isSearchQueryCurrent(query, scope)) return true
+        if (!offer.offer(link, query, searchAccount()?.id)) return false
+        updateContent {
+            if (searchQuery != query) return@updateContent this
+            copy(
+                searchResults = null,
+                isSearching = false,
+                searchError = null,
+                searchMemories = MemorySearchMatches.Empty,
+                searchMemoriesQuery = query,
+                searchHideKeyboardRequestId = nextSearchHideKeyboardRequestId(),
+            )
+        }
         return true
     }
 
@@ -960,6 +983,11 @@ internal class LibrarySearchCoordinator(
         private const val TAG = "LibrarySearchCoordinator"
         internal const val SEARCH_DEBOUNCE_MS = 300L
     }
+}
+
+/** Offers a link typed into search as [query], on the account searched (null: the one in use); false if it can't be. */
+fun interface LibraryLinkOffer {
+    suspend fun offer(link: YoinMusicLink, query: String, profileId: String?): Boolean
 }
 
 internal data class PendingSearchShortcut(
