@@ -12,6 +12,19 @@ struct TrackMenuContext {
     var index: Int? = nil
     /// The album page's own page 2 (Android onViewInScrapbook).
     var viewInScrapbook: (() -> Void)? = nil
+    /// Opened from a cover over the shell (an Inbox picture's page): what is that page's own.
+    var page: Page? = nil
+
+    struct Page {
+        /// Rows of its own, under the others.
+        var rows: [TrackMenuRow]
+        /// The playlists as that page shows them (the shell's sheet would open under it); nil: not from there.
+        var addToPlaylist: (() -> Void)?
+        /// The song is another account's than the one in use: what goes to that account's library isn't offered.
+        var elsewhere = false
+        /// The page goes, before what a row opens does.
+        var leave: () -> Void
+    }
 
     static var library: TrackMenuContext { TrackMenuContext(kind: .library) }
     static var nowPlaying: TrackMenuContext { TrackMenuContext(kind: .nowPlaying) }
@@ -387,6 +400,8 @@ struct TrackMenuSheet: View {
     }
 
     private var quick: [Quick] {
+        // Another account's song can't be queued with this one's.
+        if context.page?.elsewhere == true { return [Quick(id: "share", label: String(localized: "Share"), icon: "share", share: shareText)] }
         var share = Quick(id: "share", label: String(localized: "Share"), icon: "share", share: shareText)
         // A server's song has no public page: Share asks the server for a share link (Android #175).
         if link == nil, SubsonicShareLinks.canShare(.track, track.track.id), let client = store.client {
@@ -434,7 +449,10 @@ struct TrackMenuSheet: View {
 
     private var groups: [[Row]] {
         var queue: [Row] = []
-        if context.kind != .nowPlaying && actions.canAddToPlaylist(store) {
+        if let page = context.page {
+            if let add = page.addToPlaylist { queue.append(Row(label: String(localized: "Add to playlist"), icon: "playlist", action: add)) }
+            if page.elsewhere { return [queue, page.rows].filter { !$0.isEmpty } }
+        } else if context.kind != .nowPlaying && actions.canAddToPlaylist(store) {
             queue.append(Row(label: String(localized: "Add to playlist"), icon: "playlist") { [track] in
                 PlaylistActions.shared.addAfterDismiss([track])
             })
@@ -468,7 +486,7 @@ struct TrackMenuSheet: View {
         var go: [Row] = []
         if context.kind != .album, let album = goAlbum {
             go.append(Row(label: String(localized: "Go to album"), icon: "album") { [model] in
-                Self.leaveOverlays(model)
+                Self.leaveOverlays(model, context)
                 model.open(album)
             })
         }
@@ -480,13 +498,13 @@ struct TrackMenuSheet: View {
             for row in artistRows {
                 let label = row.name.map { String(localized: "Go to \($0)") } ?? String(localized: "Go to artist")
                 go.append(Row(label: label, icon: "artist") { [model, artist] in
-                    Self.leaveOverlays(model)
+                    Self.leaveOverlays(model, context)
                     model.openArtist(row.name ?? artist, id: row.artistId)
                 })
             }
         } else if track.album.id.provider == "mock" {
             go.append(Row(label: String(localized: "Go to artist"), icon: "artist") { [model, artist] in
-                Self.leaveOverlays(model)
+                Self.leaveOverlays(model, context)
                 model.openArtist(artist)
             })
         }
@@ -500,6 +518,7 @@ struct TrackMenuSheet: View {
                 PlaylistActions.shared.remove(at: index, from: id, store: store, expecting: track)
             })
         }
+        edit += context.page?.rows ?? []
         return [queue, go, edit].filter { !$0.isEmpty }
     }
 
@@ -509,9 +528,9 @@ struct TrackMenuSheet: View {
     private var openScrapbook: (() -> Void)? {
         if let view = context.viewInScrapbook { return view }
         guard let album = goAlbum else { return nil }
-        return { [model, track] in
+        return { [model, track, context] in
             ScrapbookFocusRequest.shared.request(songId: track.track.id, album: album.id, openSheet: false)
-            Self.leaveOverlays(model)
+            Self.leaveOverlays(model, context)
             model.open(album)
         }
     }
@@ -578,7 +597,8 @@ struct TrackMenuSheet: View {
     }
 
     /// Going somewhere closes Search and Now Playing first (Search's own rule).
-    private static func leaveOverlays(_ model: AppModel) {
+    private static func leaveOverlays(_ model: AppModel, _ context: TrackMenuContext) {
+        context.page?.leave()
         withAnimation(Yoin.spatial) { model.searchActive = false }
         if model.npExpanded { model.setNowPlaying(expanded: false) }
     }

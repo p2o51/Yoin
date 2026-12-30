@@ -2,19 +2,19 @@
   "sourceLanguage": "en",
   "strings": {
     "NSPhotoLibraryAddUsageDescription": {
-      "comment": "Save to Photos from the share sheet (lyrics / About / note images). Copy: Rebecca, 2026-11-26.",
+      "comment": "Save to Photos from the share sheet (lyrics / About / note images) and from an Inbox picture. Copy: Rebecca, 2026-11-26.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yoin saves your lyric, About, and note images to your photo library."
+            "value": "Yoin saves your lyric, About, and note images, and pictures from your Inbox, to your photo library."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将你生成的歌词、关于和笔记图片保存到照片。"
+            "value": "将你生成的歌词、关于和笔记图片，以及收件箱里的图片保存到照片。"
           }
         }
       }

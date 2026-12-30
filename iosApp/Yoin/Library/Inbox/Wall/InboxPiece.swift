@@ -79,17 +79,20 @@ extension InboxPlaylistMatch {
 /// One entry as the wall draws it: its row, its picture, its cover, and what can be done with it.
 struct InboxPiece: Equatable, Identifiable {
     var row: InboxRowUI
-    var image: InboxImage?
+    /// An entry kept as pictures; nil: any other.
+    var pictures: InboxPictures?
     var palette: CoverPalette
     var page: InboxPage?
     var playlistAdd: InboxPlaylistAdd?
 
     var id: String { row.id }
     var kind: InboxKind { row.entry.kind }
-    var isPrint: Bool { image != nil }
-    var title: String { image.map(InboxImageName.of) ?? InboxCopy.title(row.entry) }
+    /// The first of its pictures, on top.
+    var image: InboxImage? { pictures?.shown.first }
+    var isPrint: Bool { pictures != nil }
+    var title: String { pictures.map(InboxImageName.of) ?? InboxCopy.title(row.entry) }
     var byline: String {
-        if let image { return InboxImageName.state(image) }
+        if let pictures { return InboxImageName.state(pictures) }
         return row.entry.pending ? InboxCopy.matchLater : row.entry.artist
     }
     /// "Title, artist", as VoiceOver reads it.
@@ -98,7 +101,7 @@ struct InboxPiece: Equatable, Identifiable {
     /// The account in use has it: 加入资料库 is on.
     var canAddHere: Bool { playlistAdd == .original || playlistAdd == .whole || row.canAddHere }
     /// A pull to the start does something: 加入资料库, or a playlist's songs to look at first.
-    var addable: Bool { image == nil && (canAddHere || playlistAdd == .review) }
+    var addable: Bool { pictures == nil && (canAddHere || playlistAdd == .review) }
     /// Being read or on its way: the name is known, or not even that, and no cover to show.
     var seeking: Bool { row.entry.pending && palette.cover == nil }
 
@@ -107,14 +110,15 @@ struct InboxPiece: Equatable, Identifiable {
                     unsavable: Set<InboxSearchKey>) -> [InboxPiece] {
         rows.map { row in
             let entry = row.entry
-            let image = entry.kind == .image ? store.image(entry.id) : nil
+            let own = entry.kind == .image ? store.pictures(entry.id) : nil
+            let pictures = own?.shown.isEmpty == false ? own : nil
             let match = activeId.flatMap { store.playlistMatch(entry.id, profileId: $0) }
             let savable = activeId.map { !unsavable.contains(InboxSearchKey(entryId: entry.id, profileId: $0)) } ?? false
             return InboxPiece(
-                row: row, image: image,
+                row: row, pictures: pictures,
                 palette: InboxCovers.palette(entry, store: library, activeId: activeId),
                 page: InboxPage.of(InboxItem(entry: entry, matches: store.matches(entry.id)), activeId: activeId,
-                                   activeProvider: activeProvider, original: store.original(entry.id), picture: image != nil),
+                                   activeProvider: activeProvider, original: store.original(entry.id), picture: pictures != nil),
                 playlistAdd: InboxPlaylistAdd.of(entry, provider: activeProvider, match: match, savable: savable))
         }
     }

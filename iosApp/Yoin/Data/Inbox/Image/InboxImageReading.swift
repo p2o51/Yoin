@@ -68,9 +68,18 @@ struct VisionTextReader: InboxTextReading {
                 left: Int((box.minX * CGFloat(width)).rounded()),
                 top: Int(((1 - box.maxY) * CGFloat(height)).rounded()),
                 right: Int((box.maxX * CGFloat(width)).rounded()),
-                bottom: Int(((1 - box.minY) * CGFloat(height)).rounded()))
+                bottom: Int(((1 - box.minY) * CGFloat(height)).rounded()),
+                angle: tilt(observation, width: width, height: height))
             return InboxReadLine(line: line, confidence: best.confidence)
         }
+    }
+
+    /// How far the line's lower edge leans, clockwise; nil when it is as good as level.
+    private static func tilt(_ line: VNRecognizedTextObservation, width: Int, height: Int) -> Float? {
+        let across = (line.bottomRight.x - line.bottomLeft.x) * CGFloat(width)
+        let down = (line.bottomLeft.y - line.bottomRight.y) * CGFloat(height)
+        let angle = Float(atan2(down, across) * 180 / .pi)
+        return abs(angle) >= 0.5 ? angle : nil
     }
 
     /// The picture at [url], upright (its EXIF orientation applied), its longer side at most [maxPixel].
@@ -91,9 +100,8 @@ struct VisionTextReader: InboxTextReading {
 enum InboxImageText {
     static func kotlin(_ lines: [InboxReadLine]) -> [OcrLine] {
         lines.map {
-            YoinInboxPictures.shared.line(text: $0.line.text, left: Int32($0.line.left), top: Int32($0.line.top),
-                                          right: Int32($0.line.right), bottom: Int32($0.line.bottom),
-                                          confidence: $0.confidence)
+            OcrLine(text: $0.line.text, left: Int32($0.line.left), top: Int32($0.line.top), right: Int32($0.line.right),
+                    bottom: Int32($0.line.bottom), confidence: $0.confidence, angle: $0.line.angle ?? 0)
         }
     }
 
@@ -102,7 +110,10 @@ enum InboxImageText {
     }
 
     static func swift(_ lines: [OcrLine]) -> [InboxImageLine] {
-        lines.map { InboxImageLine(text: $0.text, left: Int($0.left), top: Int($0.top), right: Int($0.right), bottom: Int($0.bottom)) }
+        lines.map {
+            InboxImageLine(text: $0.text, left: Int($0.left), top: Int($0.top), right: Int($0.right), bottom: Int($0.bottom),
+                           angle: $0.angle == 0 ? nil : $0.angle)
+        }
     }
 
     /// The three readings as one, in reading order (Android's OcrMerge: kana over none, Hangul where the Korean
@@ -338,18 +349,20 @@ struct ImageSearchHit: Sendable, Hashable {
 struct InboxImageFinder {
     var accounts: @MainActor () -> [InboxAccount] = { InboxCoordinator.shared.accounts() }
     /// One account's search for [query]; throws when the service can't be reached.
-    var search: @MainActor (InboxAccount, String) async throws -> [ImageSearchHit] = { account, query in
+    var search: @MainActor @Sendable (InboxAccount, String) async throws -> [ImageSearchHit] = { account, query in
         try await InboxImageFinder.appSearch(account, query)
     }
-    /// How long an account is waited for in all (Android AccountAsking.PATIENCE_MS); a longer rest leaves the names.
-    var patience: TimeInterval = 30
     var sleep: @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    /// Every picture's questions, and the page's: a few at a time to each account, none while it wants to be left alone.
+    var asking = InboxAccountAsking()
 
     /// What a look-up came to (Android ImageSongFinder.Looked).
     struct Looked: Sendable {
         /// Each name answered, with its song; nil for a weak name no search backed, not shown.
         var settled: [InboxImageCandidate: ImageSong?] = [:]
-        /// In how long to go on with the others, when an account asked to be left alone.
+        /// The names still to be asked about, with what is known so far.
+        var left: [InboxImageCandidate: ImageSong] = [:]
+        /// In how long to go on with them, when an account asked to be left alone.
         var rest: TimeInterval?
     }
 
@@ -362,114 +375,213 @@ struct InboxImageFinder {
 
     func look(_ candidates: [InboxImageCandidate], readText: String) async -> Looked {
         var looked = Looked()
-        // When each account that wants to be left alone can be asked again; what is left of the patience with it.
-        var rests: [String: Date] = [:]
-        var left: [String: TimeInterval] = [:]
         let read = readText.components(separatedBy: "\n")
         let all = accounts()
+        // One that couldn't be asked in time isn't waited on again for each name.
+        var down = Set<String>()
         for candidate in candidates.sorted(by: { Self.place($0, in: read) < Self.place($1, in: read) }) {
             var best: Judged?
+            var known: [String: ImageMatch] = [:]
             var resting = false
-            accounts: for account in all {
-                while true {
-                    let wait = rests[account.id]?.timeIntervalSinceNow ?? 0
-                    if wait > 0 {
-                        guard wait <= left[account.id] ?? patience, (try? await sleep(wait)) != nil else {
-                            resting = true
-                            looked.rest = min(looked.rest ?? .infinity, wait)
-                            continue accounts
-                        }
-                        left[account.id] = (left[account.id] ?? patience) - wait
-                        rests[account.id] = nil
-                    }
-                    do {
-                        let judged = try await judge(candidate, readText: readText, in: account)
-                        if judged.verdict == .found {
-                            best = judged
-                            break accounts
-                        }
-                        if best == nil || (best?.verdict == .notFound && judged.verdict == .review) { best = judged }
-                        continue accounts
-                    } catch {
-                        guard let rest = Self.rest(error) else { continue accounts }
-                        rests[account.id] = Date(timeIntervalSinceNow: rest)
-                    }
+            for account in all where !down.contains(account.id) {
+                let answer = await asking.ask(account.id, sleep: sleep) { try await judge(candidate, readText: readText, in: account) }
+                switch answer {
+                case .given(let judged):
+                    known[account.id] = judged.match
+                    if best == nil || judged.verdict == .found || best?.verdict == .notFound && judged.verdict == .review { best = judged }
+                case .silent: down.insert(account.id)
+                case .failed: break
+                case .resting(let wait):
+                    resting = true
+                    looked.rest = min(looked.rest ?? .infinity, wait)
                 }
+                if best?.verdict == .found { break }
             }
-            guard let best else { continue }
-            if let hit = best.hit, best.verdict != .notFound {
-                looked.settled[candidate] = .some(ImageSong(
-                    key: candidate.key, candidateTitle: best.title, candidateArtist: best.artist, state: best.verdict,
-                    lines: candidate.lines, profileId: hit.profileId, provider: hit.provider, mediaId: hit.mediaId,
-                    title: hit.title, artist: hit.artist, album: hit.album, artworkUrl: hit.artworkUrl,
-                    coverKey: hit.coverKey, durationSec: hit.durationSec))
-            } else if !resting {
-                looked.settled[candidate] = .some(candidate.weak ? nil : ImageSong(
-                    key: candidate.key, candidateTitle: candidate.title, candidateArtist: candidate.artist,
-                    state: .notFound, lines: candidate.lines))
+            var song = ImageSong(key: candidate.key, candidateTitle: candidate.title, candidateArtist: candidate.artist,
+                                 state: .unlooked, lines: candidate.lines)
+            if let best, let hit = best.hit {
+                song.candidateTitle = best.title
+                song.candidateArtist = best.artist
+                looked.settled[candidate] = .some(song.withAnswer(hit.profileId, best.match).withAnswers(known))
+            } else if best != nil, !resting {
+                looked.settled[candidate] = .some(candidate.weak ? nil : song.withAnswers(known))
+            } else {
+                song.matches = known
+                looked.left[candidate] = song
             }
         }
         return looked
     }
 
     /// Where in the picture [candidate] stands: its title's line.
-    private static func place(_ candidate: InboxImageCandidate, in read: [String]) -> Int {
-        Int(AccountAskingKt.placeOf(title: candidate.title, lines: candidate.lines.map { KotlinInt(int: Int32($0)) }, read: read))
+    private static func place(_ candidate: InboxImageCandidate, in read: [String]) -> Int { place(candidate.title, candidate.lines, in: read) }
+
+    static func place(_ title: String, _ lines: [Int], in read: [String]) -> Int {
+        Int(AccountAskingKt.placeOf(title: title, lines: lines.map { KotlinInt(int: Int32($0)) }, read: read))
     }
 
     /// How long a service asked to be left alone when [error] is its rate limit; nil for any other failure. Apple Music
     /// names no time (Android's 15 minutes).
-    static func rest(_ error: Error) -> TimeInterval? {
+    nonisolated static func rest(_ error: Error) -> TimeInterval? {
         if case SpotifyAPIError.rateLimited(let seconds) = error { return TimeInterval(max(1, seconds)) }
         return AppleMusicSource.httpStatus(of: error) == 429 ? 15 * 60 : nil
     }
 
-    private typealias Judged = (verdict: ImageSong.State, hit: ImageSearchHit?, title: String, artist: String?)
+    /// A name judged in one account: the song it is ([verdict] not found: none), and the words the search that found it was
+    /// made with.
+    struct Judged: Sendable {
+        var verdict: ImageSong.State
+        var hit: ImageSearchHit?
+        var title: String
+        var artist: String?
+
+        var match: ImageMatch { hit.map { ImageMatch($0, state: verdict) } ?? .none }
+    }
+
+    /// What [profileId]'s account has for [song]: by the song another account was told it is, or found for sure; else by
+    /// the words it was added with, or the name read. Nil when that account couldn't be asked, or rests.
+    func answer(in profileId: String, for song: ImageSong, readText: String) async -> ImageMatch? {
+        guard let account = accounts().first(where: { $0.id == profileId }) else { return nil }
+        let known = song.answers.sorted { $0.key < $1.key }.map(\.value).filter { $0.found && $0.title != nil }
+        let told = known.first(where: \.fixed) ?? known.first
+        let answer = await asking.ask(profileId, sleep: sleep) { () async throws -> ImageMatch in
+            func named(_ title: String, _ artist: String?) async throws -> ImageMatch {
+                let name = InboxImageCandidate(title: title, artist: artist, key: song.key)
+                return try await judge(name, readText: readText, in: account).match
+            }
+            var byName: ImageMatch?
+            if let told, let title = told.title { byName = try await named(title, told.artist) }
+            if let byName, byName.mediaId != nil { return byName }
+            if let words = song.words {
+                return try await judgeWords(words, lineBreaks: song.wordsPerLine, readText: readText, in: account).match
+            }
+            if let byName { return byName }
+            return try await named(song.candidateTitle, song.candidateArtist)
+        }
+        if case .given(let match) = answer { return match }
+        return nil
+    }
+
+    /// [song] in [profileId]'s account (全部添加到播放列表): as that account found it, else the first of its search hits sure to
+    /// be it. Nil when that account hasn't it, or couldn't be asked.
+    func match(in profileId: String, for song: ImageSong, readText: String) async -> ImageMatch? {
+        if let here = song.answers[profileId], here.state != .unlooked { return here.found ? here : nil }
+        return await answer(in: profileId, for: song, readText: readText).flatMap { $0.found ? $0 : nil }
+    }
+
+    /// The search results for [query] in [profileId]'s account: what 换一首 chooses from. Nil: it couldn't be asked.
+    func choices(in profileId: String, _ query: String, count: Int) async -> [ImageSearchHit]? {
+        guard let account = accounts().first(where: { $0.id == profileId }) else { return nil }
+        return await OnDeviceTimeout.run(InboxAccountAsking.timeout, fallback: nil) { [search] in
+            (try? await search(account, query)).map { Array($0.prefix(count)) }
+        }
+    }
+
+    // MARK: ImageSongJudge
+
+    private static let searchDepth = Int(YoinInboxPictures.shared.searchDepth)
+    /// How many of a title-only search's songs are weighed: a common title's song may be well down the list.
+    private static let titleDepth = 25
+    /// How many readings of a listener's words are searched for on their own.
+    private static let maxReadings = 3
+
+    /// The searches one question makes, each asked once.
+    @MainActor private final class Searched {
+        var hits: [String: [ImageSearchHit]] = [:]
+        let find: @MainActor @Sendable (String) async throws -> [ImageSearchHit]
+        init(_ find: @escaping @MainActor @Sendable (String) async throws -> [ImageSearchHit]) { self.find = find }
+        func callAsFunction(_ query: String, _ depth: Int) async throws -> [ImageSearchHit] {
+            if let known = hits[query] { return Array(known.prefix(depth)) }
+            let found = try await find(query)
+            hits[query] = found
+            return Array(found.prefix(depth))
+        }
+    }
 
     /// [candidate] in one account (Android ImageSongJudge.judge): a search for title and artist (the other way round too
-    /// when the text doesn't say which is which), else for the title alone; the first found of the first few songs,
-    /// else the first to check. Throws when the account couldn't be asked.
+    /// when the text doesn't say which is which), and when that finds it for no one sure, for the title alone; then, with
+    /// nothing near yet, for the artist alone (a misread title finds nothing however it is searched), and for the title as
+    /// it likely was. The first found of the first few songs, else the first to check. Throws when the account couldn't be
+    /// asked.
     private func judge(_ candidate: InboxImageCandidate, readText: String, in account: InboxAccount) async throws -> Judged {
+        try await judge(candidate, readText: readText, Searched { [search] in try await search(account, $0) })
+    }
+
+    private func judge(_ candidate: InboxImageCandidate, readText: String, _ searched: Searched) async throws -> Judged {
         var orders: [(String, String?)] = [(candidate.title, candidate.artist)]
         if candidate.swappable, let artist = candidate.artist { orders.append((artist, candidate.title)) }
-        let depth = Int(YoinInboxPictures.shared.searchDepth)
         var review: Judged?
         for (title, artist) in orders {
-            let query = [title, artist].compactMap { $0 }.joined(separator: " ")
-            var hits = Array(try await search(account, query).prefix(depth))
-            if hits.isEmpty, artist != nil { hits = Array(try await search(account, title).prefix(depth)) }
-            for hit in hits {
-                switch Self.verdict(title: title, artist: artist, readText: readText, hit: hit) {
-                case .found: return (.found, hit, title, artist)
-                case .review: if review == nil { review = (.review, hit, title, artist) }
-                case .notFound, .unlooked: break
+            let depth = artist == nil ? Self.titleDepth : Self.searchDepth
+            /// The first of [hits] that is it for sure; the first likely one is kept. [guessed]: only ever to check.
+            func sure(_ hits: [ImageSearchHit], guessed: Bool = false) -> Judged? {
+                for hit in hits {
+                    let verdict = Self.verdict(title: title, artist: artist, readText: readText, hit: hit)
+                    if verdict == .found, !guessed { return Judged(verdict: .found, hit: hit, title: title, artist: artist) }
+                    if verdict == .found || verdict == .review, review == nil {
+                        review = Judged(verdict: .review, hit: hit, title: title, artist: artist)
+                    }
                 }
+                return nil
+            }
+            if let found = sure(try await searched([title, artist].compactMap { $0 }.joined(separator: " "), depth)) { return found }
+            if let artist {
+                if let found = sure(try await searched(title, Self.titleDepth)) { return found }
+                // A swappable name's other order searches its artist alone already.
+                if !candidate.swappable, review == nil, let found = sure(try await searched(artist, Self.titleDepth)) { return found }
+            }
+            // A title with characters a reader mixes up, searched as it likely was: a guess, so to check at best.
+            let mended = OcrConfusables.shared.fold(text: title)
+            if mended != title, review == nil {
+                _ = sure(try await searched([mended, artist].compactMap { $0 }.joined(separator: " "), depth), guessed: true)
             }
         }
-        return review ?? (.notFound, nil, candidate.title, candidate.artist)
+        return review ?? Judged(verdict: .notFound, title: candidate.title, artist: candidate.artist)
+    }
+
+    /// The words a listener picked (or typed) for one song (Android ImageSongJudge.judgeWords): a title, or a title and who
+    /// sings it, in either order and with nothing to say where the one ends. They are searched as they are, each hit weighed
+    /// against every way to read them; when none is it for sure, the likeliest readings are looked for as a name read off
+    /// the picture is. [lineBreaks]: how many words each picked line holds.
+    private func judgeWords(_ words: String, lineBreaks: [Int], readText: String, in account: InboxAccount) async throws -> Judged {
+        let asked = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let readings = Self.readings(asked, lineBreaks: lineBreaks)
+        let searched = Searched { [search] in try await search(account, $0) }
+        // Who sings it may be among the words themselves: they needn't be the picture's.
+        let text = asked + "\n" + readText
+        for hit in try await searched(asked, Self.searchDepth) {
+            for (title, artist) in readings where Self.verdict(title: title, artist: artist, readText: text, hit: hit) == .found {
+                return Judged(verdict: .found, hit: hit, title: title, artist: artist)
+            }
+        }
+        var review: Judged?
+        for (title, artist) in readings.prefix(Self.maxReadings) {
+            let judged = try await judge(InboxImageCandidate(title: title, artist: artist, key: asked), readText: text, searched)
+            if judged.verdict == .found { return judged }
+            if judged.verdict == .review, review == nil { review = judged }
+        }
+        return review ?? Judged(verdict: .notFound, title: asked)
+    }
+
+    /// How [words] can be read, likeliest first: a title and its artist where a line ends, the same the other way round, all
+    /// of it one title, then every other place to part them.
+    nonisolated static func readings(_ words: String, lineBreaks: [Int]) -> [(String, String?)] {
+        let parts = words.split(whereSeparator: \.isWhitespace).map(String.init)
+        let all = parts.count > 1 ? Array(1..<parts.count) : []
+        var end = 0
+        let byLine = lineBreaks.dropLast().map { end += $0; return end }.filter(all.contains)
+        let likely = !byLine.isEmpty ? byLine : parts.count == 2 ? all : []
+        func parted(_ at: Int) -> [(String, String?)] {
+            let a = parts.prefix(at).joined(separator: " "), b = parts.dropFirst(at).joined(separator: " ")
+            return [(a, b), (b, a)]
+        }
+        return likely.flatMap(parted) + [(words, nil)] + all.filter { !likely.contains($0) }.flatMap(parted)
     }
 
     static func verdict(title: String, artist: String?, readText: String, hit: ImageSearchHit) -> ImageSong.State {
         let code = YoinInboxPictures.shared.verdict(title: title, artist: artist, readText: readText,
                                                     trackTitle: hit.title, trackArtist: hit.artist)
         return ImageSong.State(rawValue: code) ?? .notFound
-    }
-
-    /// The search results for [query] in each account, the one in use first: the 改 picker's and the search field's
-    /// list. An account that can't be reached gives none; nothing found while one couldn't be is that failure, not
-    /// "nothing found".
-    func choices(_ query: String, perAccount: Int = 5) async throws -> [ImageSearchHit] {
-        var out: [ImageSearchHit] = []
-        var failure: Error?
-        for account in accounts() {
-            do {
-                out.append(contentsOf: try await search(account, query).prefix(perAccount))
-            } catch {
-                failure = error
-            }
-        }
-        if out.isEmpty, let failure { throw failure }
-        return out
     }
 
     /// One account's songs for [query] through its Memories catalog (the doors a transfer uses, so an account not in

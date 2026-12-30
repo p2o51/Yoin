@@ -3,57 +3,156 @@ import Foundation
 // Pictures kept in the Inbox (YOI-97; Android InboxRepository's images half): kept beside their entries in the same
 // book, so every change is still one write of the whole Inbox.
 
-/// What keeping a picture did: the add, and whether the copy kept before was used again (Android InboxImageKept).
+/// A picture to keep: the [hash] of its bytes, and its row in the entry it goes into.
+struct InboxNewPicture {
+    var hash: String
+    var row: (_ entryId: String) -> InboxImage
+}
+
+/// What keeping pictures did: the add, and each picture as the entry has it, by its hash (Android InboxImageKept).
 struct InboxImageKept: Hashable, Sendable {
     var result: InboxAddResult
-    var reusedCopy: Bool
+    var pictures: [String: InboxImage]
+}
+
+/// Pictures added to an entry: each as it has it, and which weren't there before (Android InboxImagesAdded).
+struct InboxImagesAdded: Hashable, Sendable {
+    var pictures: [String: InboxImage]
+    var fresh: Set<String>
 }
 
 extension InboxBook {
-    /// The key a picture is kept under: the same bytes again are the same entry.
-    static func imageKey(_ hash: String) -> String { "\(InboxKind.image.rawValue)|\(hash)" }
+    /// What the same pictures are found by, in whatever order they come.
+    static func imageKey(_ hashes: [String]) -> String { "\(InboxKind.image.rawValue)|\(hashes.sorted().joined(separator: "+"))" }
 
-    /// Keeps a picture whose bytes hash to [hash] as an image entry on top of the list. The same picture again is the
-    /// same entry brought to the top; when its copy is still there ([copyExists]) that copy and what was read off it
-    /// stay and [image] isn't used. The cap applies as for any add.
-    mutating func keepImage(hash: String, origin: InboxOrigin, appName: String?, image: (String) -> InboxImage,
-                            copyExists: (InboxImage) -> Bool, limit: Int?, now: Int64,
-                            newId: () -> String) -> InboxImageKept {
-        let key = Self.imageKey(hash)
-        let existing = entries.values.first { $0.dedupeKey == key }
+    /// [entryId]'s pictures in their order, those taken out among them.
+    func imageRows(_ entryId: String) -> [InboxImage] {
+        InboxPictures.ordered(images.values.filter { $0.entryId == entryId })
+    }
+
+    private func shownImages(_ entryId: String) -> [InboxImage] { imageRows(entryId).filter { $0.takenOutAt == nil } }
+
+    private static func byHash(_ rows: [InboxImage]) -> [String: InboxImage] {
+        Dictionary(rows.map { ($0.contentHash, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Keeps [pictures], shared or picked together, as one image entry on top of the list, in their order, each of them
+    /// once. The same ones again are the same entry brought to the top, and so are some of one that is listed: it holds
+    /// them all already. When a copy is still there ([copyExists]) that copy and what was read off it stay and the new row
+    /// isn't used. Otherwise it is a new entry, whatever others hold of them: those stay as they are, and what they have
+    /// read isn't read again. The cap applies as for any add.
+    mutating func keepImages(_ pictures: [InboxNewPicture], origin: InboxOrigin, appName: String?,
+                             copyExists: (InboxImage) -> Bool, limit: Int?, now: Int64, newId: () -> String) -> InboxImageKept {
+        let hashes = pictures.map(\.hash).uniqued()
+        let key = Self.imageKey(hashes)
+        let existing = entries.values.first { $0.dedupeKey == key } ?? listed(with: hashes)
         let id = existing?.id ?? newId()
         entries[id] = InboxEntry(
             id: id, kind: .image, title: "", artist: "", album: nil, artworkUrl: nil, coverKey: nil,
             coverProfileId: nil, isrc: nil, upc: nil, durationSec: nil, origin: origin, originService: appName,
-            originProvider: nil, originId: nil, linkUrl: nil, dedupeKey: key, state: .inbox,
+            originProvider: nil, originId: nil, linkUrl: nil, dedupeKey: existing?.dedupeKey ?? key, state: .inbox,
             addedAt: existing?.addedAt ?? now, listedAt: now, updatedAt: now)
-        let reused = images[id].map(copyExists) ?? false
-        if !reused { images[id] = image(id) }
-        let result = InboxAddResult(entryId: id, created: existing == nil, previous: existing,
-                                    evicted: evictOverflow(limit: limit, now: now))
-        return InboxImageKept(result: result, reusedCopy: reused)
+        putImages(id, pictures, copyExists: copyExists, newId: newId)
+        return InboxImageKept(result: InboxAddResult(entryId: id, created: existing == nil, previous: existing,
+                                                     evicted: evictOverflow(limit: limit, now: now)),
+                              pictures: Self.byHash(shownImages(id)))
     }
 
-    /// The listed entries' pictures, by entry id.
-    var listedImages: [String: InboxImage] { images.filter { entries[$0.key]?.state == .inbox } }
+    /// 添加图片: [pictures] after the ones [entryId] has; one it has already isn't there twice. Nil when it isn't listed.
+    mutating func addImages(_ entryId: String, _ pictures: [InboxNewPicture], copyExists: (InboxImage) -> Bool, now: Int64,
+                            newId: () -> String) -> InboxImagesAdded? {
+        guard entries[entryId]?.state == .inbox else { return nil }
+        let fresh = putImages(entryId, pictures, copyExists: copyExists, newId: newId)
+        rekeyImages(entryId, now: now)
+        return InboxImagesAdded(pictures: Self.byHash(shownImages(entryId)), fresh: fresh)
+    }
+
+    /// The hashes of the ones that weren't there.
+    @discardableResult
+    private mutating func putImages(_ entryId: String, _ pictures: [InboxNewPicture], copyExists: (InboxImage) -> Bool,
+                                    newId: () -> String) -> Set<String> {
+        let before = imageRows(entryId)
+        var end = before.map(\.position).max() ?? -1
+        var fresh = Set<String>()
+        var seen = Set<String>()
+        for new in pictures where seen.insert(new.hash).inserted {
+            var row = new.row(entryId)
+            if let there = before.first(where: { $0.contentHash == new.hash }) {
+                if !copyExists(there) {
+                    row.id = there.id
+                    row.position = there.position
+                    images[there.id] = row
+                } else if there.takenOutAt != nil {
+                    images[there.id]?.takenOutAt = nil
+                    fresh.insert(new.hash)
+                }
+            } else {
+                end += 1
+                row.id = images[entryId] == nil ? entryId : "\(entryId)+\(newId())"
+                row.position = end
+                images[row.id] = row.readAs(images.values.filter { $0.contentHash == new.hash && $0.readAt != nil }.min { $0.id < $1.id })
+                fresh.insert(new.hash)
+            }
+        }
+        return fresh
+    }
+
+    /// The listed entry that holds every one of [hashes], the newest of several.
+    private func listed(with hashes: [String]) -> InboxEntry? {
+        guard let first = hashes.first else { return nil }
+        func holding(_ hash: String) -> Set<String> { Set(images.values.filter { $0.contentHash == hash }.map(\.entryId)) }
+        return hashes.dropFirst().reduce(holding(first)) { $0.intersection(holding($1)) }
+            .compactMap { entries[$0] }.filter { $0.state == .inbox }.max { ($0.listedAt, $0.id) < ($1.listedAt, $1.id) }
+    }
+
+    /// The entry's pictures are others now: it is found by these. Another entry with just the same ones keeps its key.
+    private mutating func rekeyImages(_ entryId: String, now: Int64) {
+        let hashes = shownImages(entryId).map(\.contentHash)
+        guard entries[entryId] != nil, !hashes.isEmpty else { return }
+        let key = Self.imageKey(hashes)
+        let taken = entries.values.contains { $0.dedupeKey == key && $0.id != entryId }
+        entries[entryId]?.dedupeKey = taken ? "\(key)|\(entryId)" : key
+        entries[entryId]?.updatedAt = now
+    }
+
+    /// The picture [id] taken out of its entry, or [back] in its place. Until its row goes nothing of it is lost: only it
+    /// doesn't show, and neither do its songs, but for those put on the list by hand.
+    @discardableResult
+    mutating func takeOutImage(_ id: String, back: Bool, now: Int64) -> Bool {
+        guard let image = images[id], (image.takenOutAt == nil) != back else { return false }
+        images[id]?.takenOutAt = back ? nil : now
+        rekeyImages(image.entryId, now: now)
+        return true
+    }
+
+    /// The songs of the pictures that change; a look-up of all of them still to come stays to come.
+    mutating func editSongs(_ edits: SongEdits) {
+        for (id, songs) in edits { images[id]?.songs = songs }
+    }
+
+    mutating func deleteImages(of entryId: String) { images = images.filter { $0.value.entryId != entryId } }
+
+    /// The listed entries' pictures, those taken out left out.
+    var listedImages: [InboxImage] { images.values.filter { $0.takenOutAt == nil && entries[$0.entryId]?.state == .inbox } }
 
     /// Listed pictures not read yet, or read and their names not looked for yet, oldest listed first.
     var imagesToWork: [InboxImage] {
-        listedImages.values
+        func place(_ image: InboxImage) -> (Int64, String, Int) { (entries[image.entryId]?.listedAt ?? 0, image.entryId, image.position) }
+        return listedImages
             .filter { $0.textState == .pending || ($0.textState == .read && $0.songsState == .pending) }
-            .sorted { (entries[$0.entryId]?.listedAt ?? 0, $0.entryId) < (entries[$1.entryId]?.listedAt ?? 0, $1.entryId) }
+            .sorted { place($0) < place($1) }
     }
 
-    /// What was read off [id]'s picture ([state]); its songs are looked for again.
+    /// What was read off the picture [id] ([state]); its songs are looked for again, but for the listener's own ([songs]).
     mutating func setImageText(_ id: String, state: InboxImageTextState, text: String?, lines: [InboxImageLine],
-                               now: Int64) {
+                               songs: [ImageSong] = [], now: Int64) {
         guard var image = images[id] else { return }
         image.textState = state
         image.text = text
         image.lines = lines
         image.readAt = now
         image.songsState = .pending
-        image.songs = []
+        image.songs = songs
         image.names = nil
         image.checkedAt = nil
         image.namesBy = nil
@@ -61,7 +160,7 @@ extension InboxBook {
         images[id] = image
     }
 
-    /// Marks that [id]'s text is being sent (or was sent) to a configured Cloud AI service.
+    /// Marks that the picture [id]'s text is being sent (or was sent) to a configured Cloud AI service.
     mutating func markImageTextSent(_ id: String) {
         guard var image = images[id] else { return }
         image.textSentToCloud = true
@@ -98,30 +197,31 @@ extension InboxBook {
         images[id] = image
     }
 
-    /// The look-ups no account answered are tried again; [id] nil: every picture's.
+    /// The look-ups no account answered are tried again; [entryId] nil: every picture's.
     @discardableResult
-    mutating func retryUnreached(_ id: String? = nil) -> Bool {
-        let waiting = images.values.filter { $0.songsState == .unreached && (id == nil || $0.entryId == id) }.map(\.entryId)
-        for entry in waiting { images[entry]?.songsState = .pending }
+    mutating func retryUnreached(_ entryId: String? = nil) -> Bool {
+        let waiting = images.values.filter { $0.songsState == .unreached && (entryId == nil || $0.entryId == entryId) }.map(\.id)
+        for id in waiting { images[id]?.songsState = .pending }
         return !waiting.isEmpty
     }
 
-    /// Looks [id]'s names up again: back to pending, what the listener did by hand kept for the next look.
-    mutating func recheckImage(_ id: String) {
-        guard var image = images[id], image.textState == .read else { return }
-        image.songsState = .pending
-        images[id] = image
+    /// Looks the names on [entryId]'s pictures up again: what the listener did by hand is kept for the next look.
+    @discardableResult
+    mutating func recheckImages(_ entryId: String) -> Bool {
+        let read = images.values.filter { $0.entryId == entryId && $0.textState == .read }.map(\.id)
+        for id in read { images[id]?.songsState = .pending }
+        return !read.isEmpty
     }
 
-    /// 清除识别结果 ([state] cleared: read again only when asked) or 重新识别 ([state] pending: read again now).
-    mutating func clearImageReading(_ id: String, state: InboxImageTextState) {
+    /// 清除识别结果 ([state] cleared: read again only when asked) or 重新识别 ([state] pending: read again now); [songs] stay.
+    mutating func clearImageReading(_ id: String, state: InboxImageTextState, songs: [ImageSong] = []) {
         guard var image = images[id] else { return }
         image.textState = state
         image.text = nil
         image.lines = []
         image.readAt = nil
         image.songsState = .pending
-        image.songs = []
+        image.songs = songs
         image.names = nil
         image.checkedAt = nil
         image.namesBy = nil
@@ -129,50 +229,57 @@ extension InboxBook {
         images[id] = image
     }
 
-    /// A read that failed is tried again (its page opened, or the app came back).
+    /// [entryId]'s reads that failed are tried again (its page opened, or the app came back).
     @discardableResult
-    mutating func retryImage(_ id: String) -> Bool {
-        guard var image = images[id], image.textState == .failed else { return false }
-        image.textState = .pending
-        images[id] = image
-        return true
-    }
-
-    /// Changes one song of [id]'s list ([change] on the one with [key]); a new one when [key] isn't there; nil drops it.
-    mutating func updateImageSong(_ id: String, key: String, _ change: (ImageSong?) -> ImageSong?) {
-        guard var image = images[id] else { return }
-        if let at = image.songs.firstIndex(where: { $0.key == key }) {
-            if let next = change(image.songs[at]) { image.songs[at] = next } else { image.songs.remove(at: at) }
-        } else if let next = change(nil) {
-            image.songs.append(next)
-        }
-        images[id] = image
+    mutating func retryImages(_ entryId: String) -> Bool {
+        let failed = images.values.filter { $0.entryId == entryId && $0.textState == .failed }.map(\.id)
+        for id in failed { images[id]?.textState = .pending }
+        return !failed.isEmpty
     }
 
     mutating func deleteImage(_ id: String) { images[id] = nil }
 }
 
 extension InboxStore {
-    func image(_ entryId: String) -> InboxImage? { book.images[entryId] }
+    /// The first of [entryId]'s pictures.
+    func image(_ entryId: String) -> InboxImage? { pictures(entryId).shown.first }
 
-    /// The listed entries' pictures, by entry id.
-    var images: [String: InboxImage] { book.listedImages }
+    /// The picture [id].
+    func picture(_ id: String) -> InboxImage? { book.images[id] }
+
+    /// [entryId]'s pictures; none when it has none.
+    func pictures(_ entryId: String) -> InboxPictures { lists.of(entryId, book.imageRows(entryId)) }
 
     var imagesToWork: [InboxImage] { book.imagesToWork }
 
-    @discardableResult
-    func keepImage(hash: String, origin: InboxOrigin, appName: String?, image: (String) -> InboxImage,
-                   copyExists: (InboxImage) -> Bool) -> InboxImageKept {
+    func keepImages(_ pictures: [InboxNewPicture], origin: InboxOrigin, appName: String?,
+                    copyExists: (InboxImage) -> Bool) -> InboxImageKept {
         let (limit, now) = (limit, clock())
         return mutate {
-            $0.keepImage(hash: hash, origin: origin, appName: appName, image: image, copyExists: copyExists,
-                         limit: limit, now: now, newId: newId)
+            $0.keepImages(pictures, origin: origin, appName: appName, copyExists: copyExists, limit: limit, now: now, newId: newId)
         }
     }
 
-    func setImageText(_ id: String, state: InboxImageTextState, text: String?, lines: [InboxImageLine]) {
+    func addImages(_ entryId: String, _ pictures: [InboxNewPicture], copyExists: (InboxImage) -> Bool) -> InboxImagesAdded? {
         let now = clock()
-        mutate { $0.setImageText(id, state: state, text: text, lines: lines, now: now) }
+        return mutate { $0.addImages(entryId, pictures, copyExists: copyExists, now: now, newId: newId) }
+    }
+
+    func takeOutImage(_ id: String, back: Bool = false) -> Bool {
+        let now = clock()
+        return mutate { $0.takeOutImage(id, back: back, now: now) }
+    }
+
+    /// What [change] makes of [entryId]'s list, written to its pictures; nothing when nothing changes.
+    func editSongs(_ entryId: String, _ change: (InboxPictures) -> SongEdits) {
+        let pictures = pictures(entryId)
+        let edits = change(pictures).filter { id, songs in pictures[id]?.songs != songs }
+        if !edits.isEmpty { mutate { $0.editSongs(edits) } }
+    }
+
+    func setImageText(_ id: String, state: InboxImageTextState, text: String?, lines: [InboxImageLine], songs: [ImageSong] = []) {
+        let now = clock()
+        mutate { $0.setImageText(id, state: state, text: text, lines: lines, songs: songs, now: now) }
     }
 
     func markImageTextSent(_ id: String) { mutate { $0.markImageTextSent(id) } }
@@ -193,26 +300,37 @@ extension InboxStore {
 
     /// Nothing is written when none waits.
     @discardableResult
-    func retryUnreached(_ id: String? = nil) -> Bool {
-        guard book.images.values.contains(where: { $0.songsState == .unreached && (id == nil || $0.entryId == id) }) else { return false }
-        return mutate { $0.retryUnreached(id) }
+    func retryUnreached(_ entryId: String? = nil) -> Bool {
+        guard book.images.values.contains(where: { $0.songsState == .unreached && (entryId == nil || $0.entryId == entryId) }) else { return false }
+        return mutate { $0.retryUnreached(entryId) }
     }
 
-    func recheckImage(_ id: String) { mutate { $0.recheckImage(id) } }
+    func recheckImages(_ entryId: String) -> Bool { mutate { $0.recheckImages(entryId) } }
 
-    func clearImageReading(_ id: String, state: InboxImageTextState) { mutate { $0.clearImageReading(id, state: state) } }
+    func clearImageReading(_ id: String, state: InboxImageTextState, songs: [ImageSong] = []) {
+        mutate { $0.clearImageReading(id, state: state, songs: songs) }
+    }
 
     @discardableResult
-    func retryImage(_ id: String) -> Bool { mutate { $0.retryImage(id) } }
-
-    func updateImageSong(_ id: String, key: String, _ change: (ImageSong?) -> ImageSong?) {
-        mutate { $0.updateImageSong(id, key: key, change) }
-    }
+    func retryImages(_ entryId: String) -> Bool { mutate { $0.retryImages(entryId) } }
 
     func deleteImage(_ id: String) { mutate { $0.deleteImage(id) } }
 
     /// Every picture with its entry as it is now (nil: the entry is gone), for the file sweep.
     var imagesWithEntries: [(InboxImage, InboxEntry?)] {
         book.images.values.map { ($0, book.entries[$0.entryId]) }
+    }
+}
+
+/// The entries' lists as they were last made out of their pictures: a wall redrawn doesn't make them again.
+@MainActor
+final class InboxPictureLists {
+    private var made: [String: InboxPictures] = [:]
+
+    func of(_ entryId: String, _ rows: [InboxImage]) -> InboxPictures {
+        if let known = made[entryId], known.rows == rows { return known }
+        let pictures = InboxPictures(rows)
+        made[entryId] = rows.isEmpty ? nil : pictures
+        return pictures
     }
 }

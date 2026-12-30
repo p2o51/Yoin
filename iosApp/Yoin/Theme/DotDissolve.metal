@@ -376,6 +376,7 @@ static float2 smartCardDot(float2 pos, float2 size, float pitch, float2 offset, 
 // inboxEdgeDissolve): the same grid of dots, given a direction and a ragged
 // front, so it reads as leaving from one side. `amount` brings the front in
 // from the start edge, `phase` (radians) breathes it, `mirrored` = right to left.
+// What is drawn reaches `room` out of `size` on every side.
 // -----------------------------------------------------------------------------
 
 static float inboxCellSeed(int x, int y) {
@@ -384,12 +385,13 @@ static float inboxCellSeed(int x, int y) {
     return float((h ^ int(uint(h) >> 16)) & 0xFFFF) / 65535.0;
 }
 
-[[ stitchable ]] half4 yoinInboxEdgeDissolve(float2 position, half4 color, float2 size, float amount, float phase, float mirrored) {
+[[ stitchable ]] half4 yoinInboxEdgeDissolve(float2 position, half4 color, float2 size, float room, float amount, float phase, float mirrored) {
     if (amount <= 0.001 || size.x <= 0.0 || size.y <= 0.0) return color;
+    position -= room;
     const float tau = 2.0 * M_PI_F;
     float2 count = max(ceil(size / 4.0), 1.0);
     float2 cell = size / count;
-    float2 index = clamp(floor(position / cell), 0.0, count - 1.0);
+    float2 index = floor(position / cell);
     float2 center = (index + 0.5) * cell;
     float u = center.x / size.x;
     if (mirrored > 0.5) u = 1.0 - u;

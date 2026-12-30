@@ -243,11 +243,7 @@ final class InboxWallUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5), "its page")
         sleep(1)
         shot("picture-page")
-        app.buttons["More"].firstMatch.tap()
-        sleep(1)
-        shot("picture-menu")
-        // The menu's items have no names for XCUITest (their labels hold the app's own icons): Archive is the last.
-        app.collectionViews.cells.element(boundBy: 3).tap()
+        app.buttons["inboxImageArchive"].tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 6), "Undo on the wall")
         XCTAssertFalse(app.buttons[id].exists)
         undo.tap()

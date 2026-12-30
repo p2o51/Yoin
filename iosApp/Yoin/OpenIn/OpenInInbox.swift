@@ -81,16 +81,23 @@ enum OpenInInbox {
         var copy: String
         var name: String
         var at: TimeInterval
+        /// Which share it came with: its pictures are one entry (YOI-226). Nil: alone.
+        var share: String?
     }
 
     /// A file waiting, where it is now.
     struct IncomingFile: Equatable {
         var url: URL
         var name: String
+        var share: String?
+
+        var isImage: Bool { url.lastPathComponent.hasPrefix(OpenInInbox.imagePrefix) }
     }
 
     /// A picture's copy is named with this (YOI-97): the app takes it in as a picture, not as audio.
     static let imagePrefix = "image-"
+    /// The most pictures one share keeps (Android InboxImages.MAX_PER_SHARE).
+    static let maxImages = 30
 
     /// The audio formats the Inbox keeps and iOS plays, by extension (Android's set without Ogg and Opus).
     static let audioFormats: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "alac", "aif", "aiff", "caf"]
@@ -104,13 +111,16 @@ enum OpenInInbox {
             .appendingPathComponent(incomingFolder, isDirectory: true)
     }
 
-    /// The extension: keeps [copy] (already in [incomingDirectory]) for the Inbox, shared as [name].
-    static func enqueueFile(copy: String, name: String, now: Date = Date(),
+    /// The extension: keeps [copy] (already in [incomingDirectory]) for the Inbox, shared as [name] with the others of
+    /// [share]. The files of the last [queueLimit] shares wait.
+    static func enqueueFile(copy: String, name: String, share: String? = nil, now: Date = Date(),
                             into defaults: UserDefaults? = OpenInInbox.defaults) {
         guard let defaults else { return }
         var queue = queuedFiles(defaults)
-        queue.append(QueuedFile(copy: copy, name: name, at: now.timeIntervalSince1970))
-        defaults.set(try? JSONEncoder().encode(Array(queue.suffix(queueLimit))), forKey: filesKey)
+        queue.append(QueuedFile(copy: copy, name: name, at: now.timeIntervalSince1970, share: share))
+        var shares = Set<String>()
+        let waiting = queue.reversed().prefix { shares.insert($0.share ?? $0.copy).inserted ? shares.count <= queueLimit : true }
+        defaults.set(try? JSONEncoder().encode(Array(waiting.reversed())), forKey: filesKey)
     }
 
     /// The app: every waiting file, oldest first, removed from the queue as it is read (the copies stay where they
@@ -127,7 +137,7 @@ enum OpenInInbox {
                 try? FileManager.default.removeItem(at: url)
                 return nil
             }
-            return IncomingFile(url: url, name: file.name)
+            return IncomingFile(url: url, name: file.name, share: file.share)
         }
     }
 

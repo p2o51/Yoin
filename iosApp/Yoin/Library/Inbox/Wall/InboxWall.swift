@@ -254,8 +254,8 @@ struct InboxWallPieceView: View {
             VStack(alignment: .leading, spacing: 0) {
                 InboxPictureView(piece: piece, side: k, scheme: scheme, shape: { node.shape.value },
                                  playing: node.playing, peeks: node.near && !node.awaited, landed: !node.awaited)
-                    .modifier(InboxRollOff(on: rollsOff, size: CGSize(width: k, height: k)))
-                    .modifier(PageSource(piece: piece))
+                    .modifier(InboxRollOff(on: rollsOff, size: CGSize(width: k, height: k), room: piece.isPrint ? k * 0.2 : 0))
+                    .modifier(PageSource(piece: piece, room: piece.isPrint ? k * 0.2 : 0))
                     .opacity(elsewhere ? 0 : 1)
                 if !piece.isPrint {
                     InboxPieceWords(title: piece.title, byline: piece.byline, progress: piece.row.progress,
@@ -360,6 +360,8 @@ struct InboxWallPieceView: View {
     /// (A playlist's and an artist's are pushed plainly: their page's own sideways pan and the zoom's don't agree.)
     private struct PageSource: ViewModifier {
         var piece: InboxPiece
+        /// While the page goes back into it the system cuts it at its edges, and a print leans over its own.
+        var room: CGFloat
         @Environment(\.zoomNamespace) private var shell
         @Environment(\.inboxZoom) private var own
 
@@ -368,7 +370,7 @@ struct InboxWallPieceView: View {
                 let album = InboxPane.album(piece.row.entry, provider: provider, rawId: rawId, palette: piece.palette)
                 content.zoomSource(album.id, shell, tile: InboxZoom.source(piece.id))
             } else if let own, piece.page == .picture || piece.page == .songs {
-                content.matchedTransitionSource(id: InboxZoom.source(piece.id), in: own)
+                content.padding(room).matchedTransitionSource(id: InboxZoom.source(piece.id), in: own).padding(-room)
             } else {
                 content
             }

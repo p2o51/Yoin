@@ -2,7 +2,7 @@ import Foundation
 
 /*
  * A screenshot or photo kept in the Inbox (YOI-97; Android data/local/InboxImageRow.kt + data/inbox/image/ImageSongs.kt):
- * one per image entry (`InboxKind.image`). The picture itself is a copy in the app's own Inbox image folder
+ * one or more per image entry (`InboxKind.image`; YOI-226). The picture itself is a copy in the app's own Inbox image folder
  * (`InboxImages.directory`); the text read off it on the device and the songs that text named and Yoin found are kept
  * beside the entry in the same book, so neither is worked out twice. Local to this device, like the rest of the
  * Inbox: nothing in cloud sync or the backup export reads it.
@@ -15,6 +15,8 @@ struct InboxImageLine: Codable, Hashable, Sendable {
     var top: Int
     var right: Int
     var bottom: Int
+    /// How far the line leans, in degrees clockwise (a photo taken at an angle); nil: not known.
+    var angle: Float? = nil
 }
 
 /// How far reading a picture got (Android InboxImageRow.TEXT_*).
@@ -48,8 +50,12 @@ enum InboxNamesBy: String, Codable, Sendable {
 /// A name read off a picture and what Yoin's search made of it (Android ImageSong). Every candidate keeps a state the
 /// listener can see: found (a sticker on the wall), review (a likely song, not sure enough) and not found. The song
 /// is the one in [profileId]'s account ([provider], [mediaId]); [artworkUrl] a public cover, [coverKey] a Subsonic cover
-/// id only that account draws. [saved]: put in that library from here; [dismissed]: torn off (✕); [fixed]: picked by
-/// hand (改, 就是这首).
+/// id only that account draws. [saved]: put in that library from here; [dismissed]: torn off; [fixed]: picked by
+/// hand (换一首, 就是这首). What the other accounts have is in [matches].
+///
+/// [added]: put on the list by the listener out of the picture's [words] ([spans]: where they stand; [wordsPerLine]: how
+/// many of them each of its lines gave), not a name the app read by itself: it outlives a new reading. [addedAt]: when,
+/// the newest on top. [also]: where else on the picture it is named.
 struct ImageSong: Codable, Hashable, Sendable, Identifiable {
     enum State: String, Codable, Sendable {
         case found, review
@@ -80,13 +86,39 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
     var saved = false
     var dismissed = false
     var fixed = false
+    var matches: [String: ImageMatch] = [:]
+    var added = false
+    var words: String? = nil
+    var spans: [ImageSpan] = []
+    var wordsPerLine: [Int] = []
+    var also: [ImagePlace] = []
+    var addedAt: Int64? = nil
 
     var id: String { key }
     var found: Bool { state == .found && mediaId != nil }
-    /// What to search for it again (改): the words read.
-    var query: String { [candidateTitle, candidateArtist].compactMap { $0 }.joined(separator: " ") }
-    /// Hand-made since it was found: a new look leaves it as it is.
-    var touched: Bool { saved || dismissed || fixed }
+    /// What to search for it again (换一首): the words read.
+    var query: String { words ?? [candidateTitle, candidateArtist].compactMap { $0 }.joined(separator: " ") }
+    /// Not a name the app read off the picture: the listener put it there.
+    var byHand: Bool { added || key.hasPrefix("hand:") }
+
+    /// What 换一首 opens searching for: the song a search turned up for it, not the misread name that finds nothing.
+    var fixQuery: String {
+        guard mediaId != nil, let title else { return query }
+        return [title, artist].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private static let addedKey = "add:"
+
+    /// A song put together from [words]: all of them are its key, so one title by two artists is two songs.
+    static func added(_ words: String, wordsPerLine: [Int] = [], spans: [ImageSpan] = []) -> ImageSong {
+        let said = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var song = ImageSong(key: addedKey + ImageNames.fold(said), candidateTitle: said, state: .unlooked, lines: spans.lines)
+        song.added = true
+        song.words = said
+        song.spans = spans
+        song.wordsPerLine = wordsPerLine
+        return song
+    }
 
     init(key: String, candidateTitle: String, candidateArtist: String? = nil, state: State, lines: [Int] = [],
          profileId: String? = nil, provider: String? = nil, mediaId: String? = nil, title: String? = nil,
@@ -131,11 +163,19 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
         saved = (try? c.decodeIfPresent(Bool.self, forKey: .saved)) ?? false
         dismissed = (try? c.decodeIfPresent(Bool.self, forKey: .dismissed)) ?? false
         fixed = (try? c.decodeIfPresent(Bool.self, forKey: .fixed)) ?? false
+        matches = (try? c.decodeIfPresent([String: ImageMatch].self, forKey: .matches)) ?? [:]
+        // An older build keeps the key and the words, not that the listener put them there.
+        added = (try? c.decodeIfPresent(Bool.self, forKey: .added)) ?? key.hasPrefix(Self.addedKey)
+        words = (try? c.decodeIfPresent(String.self, forKey: .words)) ?? (added ? candidateTitle : nil)
+        spans = (try? c.decodeIfPresent([ImageSpan].self, forKey: .spans)) ?? []
+        wordsPerLine = (try? c.decodeIfPresent([Int].self, forKey: .wordsPerLine)) ?? []
+        also = (try? c.decodeIfPresent([ImagePlace].self, forKey: .also)) ?? []
+        addedAt = try? c.decodeIfPresent(Int64.self, forKey: .addedAt)
     }
 }
 
 /// A picture kept in the Inbox, what was read off it and the songs found in it (Android InboxImageRow).
-struct InboxImage: Codable, Hashable, Sendable {
+struct InboxImage: Codable, Hashable, Sendable, Identifiable {
     enum SongsState: String, Codable, Sendable {
         /// Read, its names not looked for yet.
         case pending
@@ -150,7 +190,13 @@ struct InboxImage: Codable, Hashable, Sendable {
         }
     }
 
+    /// Its own: the entry's first picture goes by the entry's id, as the only one there was before (YOI-226).
+    var id: String
     var entryId: String
+    /// Its place among the entry's.
+    var position = 0
+    /// Taken out of its entry then, and kept until its Undo is over.
+    var takenOutAt: Int64?
     /// The copy's name in `InboxImages.directory` (a name, not a path: the app's container moves between installs).
     var fileName: String
     var mimeType: String?
@@ -178,11 +224,12 @@ struct InboxImage: Codable, Hashable, Sendable {
     /// to rules), so the privacy line never claims the text stayed on-device.
     var textSentToCloud: Bool = false
 
-    init(entryId: String, fileName: String, mimeType: String?, width: Int, height: Int, sizeBytes: Int64,
+    init(id: String? = nil, entryId: String, fileName: String, mimeType: String?, width: Int, height: Int, sizeBytes: Int64,
          contentHash: String, screenshot: Bool, appName: String?, textState: InboxImageTextState = .pending,
          text: String? = nil, lines: [InboxImageLine] = [], readAt: Int64? = nil, songsState: SongsState = .pending,
          songs: [ImageSong] = [], checkedAt: Int64? = nil, namesBy: InboxNamesBy? = nil,
          textSentToCloud: Bool = false) {
+        self.id = id ?? entryId
         self.entryId = entryId
         self.fileName = fileName
         self.mimeType = mimeType
@@ -206,6 +253,10 @@ struct InboxImage: Codable, Hashable, Sendable {
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         entryId = try c.decode(String.self, forKey: .entryId)
+        // A file an older build wrote says neither: [InboxPictureFile] tells them from the picture's key.
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
+        position = (try? c.decodeIfPresent(Int.self, forKey: .position)) ?? -1
+        takenOutAt = try? c.decodeIfPresent(Int64.self, forKey: .takenOutAt)
         fileName = try c.decode(String.self, forKey: .fileName)
         mimeType = try c.decodeIfPresent(String.self, forKey: .mimeType)
         width = (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
@@ -231,10 +282,6 @@ struct InboxImage: Codable, Hashable, Sendable {
 
     /// The songs not torn off.
     var shownSongs: [ImageSong] { songs.filter { !$0.dismissed } }
-    var foundSongs: [ImageSong] { shownSongs.filter { $0.state == .found && $0.mediaId != nil } }
-    /// The lines under songs found, faintly underlined on the picture (Android InboxImageUiState.matchedLines).
-    var matchedLines: Set<Int> { Set(foundSongs.flatMap(\.lines)) }
-    var reviewSongs: [ImageSong] { shownSongs.filter { $0.state == .review && $0.mediaId != nil } }
 
     /// Where reading it got, as its piece and page say it.
     var reading: InboxImageReading {
@@ -253,8 +300,6 @@ struct InboxImage: Codable, Hashable, Sendable {
 
     /// The text went to the AI service set up in Settings (including an in-flight or failed cloud call).
     var textSent: Bool { namesBy == .cloud || textSentToCloud }
-    /// A model named the songs: the songs lead the page; else picking words does.
-    var modelRead: Bool { namesBy == .device || namesBy == .cloud }
 }
 
 /// Where reading a picture got (Android InboxImageReading).
