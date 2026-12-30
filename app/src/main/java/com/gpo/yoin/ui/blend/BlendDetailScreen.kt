@@ -261,7 +261,7 @@ internal fun BlendDetailScreen(
         listTop = { BlendReorderBar(visible = reordering, onDone = onToggleReorderMode) },
         listAtWork = reordering,
         onListClosed = { if (reordering) onToggleReorderMode() },
-        empty = { BlendEmpty(onAddClick = { menu.adding = true }) },
+        empty = { align -> BlendEmpty(align, onAddClick = { menu.adding = true }) },
         menuRows = { dismissMenu ->
             BlendMenuRows(
                 content = content,
@@ -310,10 +310,8 @@ internal fun BlendDetailScreen(
     }
 
     if (menu.renaming && content != null) {
-        BlendTitleDialog(
-            title = stringResource(R.string.blend_rename_title),
-            confirmLabel = stringResource(R.string.blend_rename_confirm),
-            initialValue = content.detail.title,
+        BlendRenameDialog(
+            name = content.detail.title,
             onConfirm = { newTitle ->
                 menu.renaming = false
                 onRename(newTitle)
@@ -539,16 +537,7 @@ private fun BlendRowSheet(
             cover = row.block.shownCover,
             profileId = row.block.resolvedProfileId,
             coverResolver = coverResolver,
-            groups = listOf(
-                listOf(
-                    TrackMenuRow(stringResource(R.string.blend_block_unlink), YoinSymbols.Link) { onUnlink(row.block.id) },
-                ),
-                listOf(
-                    TrackMenuRow(stringResource(R.string.blend_block_remove_playlist), YoinSymbols.Delete) {
-                        onRemoveBlock(row.block.id)
-                    },
-                ),
-            ),
+            groups = blendPlaylistMenu(row.block.id, onUnlink, onRemoveBlock),
             onDismiss = onDismiss,
         )
 
@@ -583,6 +572,17 @@ private fun BlendRowSheet(
         }
     }
 }
+
+/** A linked playlist's own actions. */
+@Composable
+internal fun blendPlaylistMenu(
+    blockId: String,
+    onUnlink: (blockId: String) -> Unit,
+    onRemoveBlock: (blockId: String) -> Unit,
+): List<List<TrackMenuRow>> = listOf(
+    listOf(TrackMenuRow(stringResource(R.string.blend_block_unlink), YoinSymbols.Link) { onUnlink(blockId) }),
+    listOf(TrackMenuRow(stringResource(R.string.blend_block_remove_track), YoinSymbols.Delete) { onRemoveBlock(blockId) }),
+)
 
 /** What the bar gives a button of its own where it has room; a ▾ row elsewhere. */
 @Composable

@@ -11,10 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.blend.BlendBlockDetail
 import com.gpo.yoin.ui.component.seamFade
@@ -56,14 +57,14 @@ internal fun rememberBlendSources(blocks: List<BlendBlockDetail>): List<BlendSou
 internal fun List<BlendSource>.markFor(block: BlendBlockDetail): BlendSource? =
     if (size < 2) null else firstOrNull { it.key == block.sourceKey }
 
-/** The account's service, as small as the line it leads and in its colour: a note, not a badge. */
+/** The account's service, as small as the line it leads (it grows with the text) and in its colour: a note, not a badge. */
 @Composable
 internal fun BlendSourceMark(source: BlendSource, modifier: Modifier = Modifier) {
     Icon(
         imageVector = providerGlyph(source.provider),
         contentDescription = source.label,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.size(12.dp).seamFade(),
+        modifier = modifier.size(with(LocalDensity.current) { 12.sp.toDp() }).seamFade(),
     )
 }
 

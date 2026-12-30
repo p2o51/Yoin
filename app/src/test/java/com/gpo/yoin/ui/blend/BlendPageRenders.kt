@@ -10,21 +10,33 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.ui.NavDisplay
@@ -70,6 +82,7 @@ import com.gpo.yoin.ui.navigation.YoinSection
 import com.gpo.yoin.ui.navigation.back.rememberDetailBackEnteringModifier
 import com.gpo.yoin.ui.navigation.back.rememberShellBarChromeMorph
 import com.gpo.yoin.ui.navigation.nav3SlideEdgeShadow
+import com.gpo.yoin.ui.navigation.pane.DetailPaneDisplay
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -142,6 +155,221 @@ class BlendPageRenders {
         save("playlist-phone-$theme-2-list")
         scroll(-520f)
         save("playlist-phone-$theme-3-scrolled")
+    }
+
+    // ── what else the page can be ───────────────────────────────────────────────────────────────────────
+
+    /** The skipped songs open, and reordering with a row in hand. */
+    @Test fun atWork() {
+        state = blend()
+        show { BlendPage() }
+        pullUp()
+        state = blend(expanded = setOf("night"))
+        settle()
+        save("states/skipped-open")
+        state = blend(reordering = true)
+        settle()
+        save("states/reorder")
+        val handle = { rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)[1] }
+        handle().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 40f))
+        }
+        repeat(8) {
+            frame()
+            handle().performTouchInput { moveBy(Offset(0f, 16f)) }
+        }
+        repeat(10) { frame() }
+        save("states/reorder-in-hand")
+        handle().performTouchInput { up() }
+        settle()
+    }
+
+    @Test fun edgesEnglish() = edges("en", 1f)
+
+    @Test fun edgesEnglishLarge() = edges("en-large", 1.5f)
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
+    @Test fun edgesChinese() = edges("zh", 1f)
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
+    @Test fun edgesChineseLarge() = edges("zh-large", 1.5f)
+
+    private fun edges(frame: String, fontScale: Float) {
+        val long = Account(MediaId.PROVIDER_SUBSONIC, "Grandparents' basement Navidrome on the old laptop")
+        val pages = mapOf(
+            "long-names" to blend(
+                title = "Everything for the long way home through the rain, volume two",
+                blocks = listOf(song(4, long), playlist("night", "Night ferry and every other boat we ever missed", long, 4, 2..4), song(7, Home), song(8, Gone, BlendUnavailableReason.PROFILE_MISSING)),
+            ),
+            "200-songs" to blend(blocks = List(200) { song(it, if (it % 3 == 0) Apple else Home) }),
+            "one-source" to blend(blocks = listOf(song(0, Home), song(1, Home), playlist("night", "Night ferry", Home, 4, 2..6), song(7, Home))),
+            "empty" to blend(blocks = emptyList()),
+            "all-unavailable" to blend(
+                blocks = listOf(
+                    song(0, Gone, BlendUnavailableReason.PROFILE_MISSING),
+                    song(8, Gone, BlendUnavailableReason.PROFILE_MISSING),
+                    playlist("night", "Night ferry", Gone, 4, 2..5, unavailable = BlendUnavailableReason.PROFILE_MISSING),
+                ),
+            ),
+            "not-found" to BlendDetailUiState.NotFound,
+        )
+        var shown by mutableStateOf(pages.keys.first())
+        state = pages.getValue(shown)
+        show {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) { key(shown) { BlendPage() } }
+        }
+        for ((name, page) in pages) {
+            state = page
+            shown = name
+            settle()
+            save("edges/$frame-$name-1-open")
+            if (page is BlendDetailUiState.Content && page.detail.blocks.isNotEmpty()) {
+                pullUp()
+                save("edges/$frame-$name-2-list")
+                if (name == "200-songs") {
+                    rule.onNode(hasScrollToIndexAction()).performScrollToIndex(200)
+                    settle()
+                    save("edges/$frame-$name-3-end")
+                }
+            }
+        }
+    }
+
+    // ── wide windows, and the detail column beside the shell ────────────────────────────────────────────
+
+    @Config(qualifiers = "en-rUS-w1280dp-h800dp-land-notnight-hdpi")
+    @Test fun wide() = wideWindow("wide-light", 1280, 800)
+
+    @Config(qualifiers = "en-rUS-w1280dp-h800dp-land-night-hdpi")
+    @Test fun wideDark() = wideWindow("wide-dark", 1280, 800)
+
+    @Config(qualifiers = "en-rUS-w800dp-h1280dp-port-notnight-hdpi")
+    @Test fun medium() = wideWindow("medium-light", 800, 1280)
+
+    @Config(qualifiers = "en-rUS-w915dp-h412dp-land-notnight-xhdpi")
+    @Test fun phoneOnItsSide() = wideWindow("phone-side-light", 915, 412)
+
+    /** The narrowest window with the hero row. */
+    @Config(qualifiers = "en-rUS-w600dp-h960dp-port-notnight-hdpi")
+    @Test fun mediumNarrow() = wideWindow("medium-narrow", 600, 960)
+
+    @Config(qualifiers = "en-rUS-w600dp-h960dp-port-notnight-hdpi")
+    @Test fun mediumNarrowLarge() = wideWindow("medium-narrow-large", 600, 960, fontScale = 1.5f)
+
+    private fun wideWindow(name: String, width: Int, height: Int, fontScale: Float = 1f) {
+        state = blend()
+        var playlist by mutableStateOf(true)
+        show(width, height) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                if (playlist) PlaylistPage() else BlendPage()
+            }
+        }
+        save("wide/$name-playlist")
+        playlist = false
+        settle()
+        save("wide/$name-blend")
+        state = blend(reordering = true)
+        settle()
+        save("wide/$name-blend-reorder")
+        state = blend(blocks = emptyList())
+        settle()
+        save("wide/$name-blend-empty")
+    }
+
+    /** The column's own display ([DetailPaneDisplay]): a page pushed onto another, left again, and one put in another's place. */
+    @Config(qualifiers = "en-rUS-w560dp-h800dp-notnight-hdpi")
+    @Test fun columnBlend() = column("pane/blend") { BlendPage() }
+
+    @Config(qualifiers = "en-rUS-w560dp-h800dp-notnight-hdpi")
+    @Test fun columnPlaylist() = column("pane/playlist") { PlaylistPage() }
+
+    private fun column(name: String, page: @Composable () -> Unit) {
+        val beneath = YoinRoute.Blend(blendId = "beneath", instanceId = 1)
+        val onTop = YoinRoute.Blend(blendId = "top", instanceId = 2)
+        val stack = mutableStateListOf<NavKey>(beneath)
+        state = blend()
+        show(560, 800) {
+            CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Pane) {
+                DetailPaneDisplay(
+                    backStack = stack,
+                    onBack = { stack.removeAt(stack.lastIndex) },
+                    modifier = Modifier.fillMaxSize().clipToBounds().background(MaterialTheme.colorScheme.background),
+                ) { key -> NavEntry(key) { if (key == onTop) page() else PlaylistPage() } }
+            }
+        }
+        film("$name-push", 20) { stack.add(onTop) }
+        settle()
+        film("$name-pop", 20) { stack.removeAt(stack.lastIndex) }
+        settle()
+        film("$name-swap", 20) {
+            stack.clear()
+            stack.add(onTop)
+        }
+        settle()
+        save("$name-rest")
+    }
+
+    // ── the sheets ──────────────────────────────────────────────────────────────────────────────────────
+
+    @Test fun sheetsEnglish() = sheets("en-light")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xhdpi")
+    @Test fun sheetsChinese() = sheets("zh-dark")
+
+    private fun sheets(frame: String) {
+        val summaries = listOf(
+            summary("b1", "Harbour lights", 11, 0..3),
+            summary("b2", "Sunday slow", 8, 5..8),
+            summary("b3", "Everything for the long way home through the rain, volume two", 23, 7..10),
+        )
+        val playlists = listOf("Paper boats", "Night ferry", "Warm static", "Salt air").mapIndexed { i, name ->
+            BlendPickerPlaylistItem(Playlist(MediaId.subsonic("pl$i"), name, "Mika", CoverRef.Url(coverUrl(i + 4)), 12 + i * 5, 3_000), coverUrl(i + 4))
+        }
+        val songs = (0..8).map { BlendPickerTrackItem(track(it, Home), coverUrl(it)) }
+        val songsState = BlendPickerUiState(
+            selectedProfileId = "home",
+            selectedTab = BlendPickerTab.SONGS,
+            songs = songs,
+            addedKeys = setOf(trackPickerKey("home", songs[1].track.id)),
+            addingKeys = setOf(trackPickerKey("home", songs[3].track.id)),
+        )
+        val sheets = listOf<Pair<String, @Composable () -> Unit>>(
+            "add-to-blend" to { AddToBlendContent(summaries, null, resolver, {}, {}) },
+            "add-to-blend-empty" to { AddToBlendContent(emptyList(), null, resolver, {}, {}) },
+            "linked-playlist" to {
+                BlendEntryMenu(
+                    title = "Night ferry",
+                    subtitle = Home.name,
+                    cover = CoverRef.Url(coverUrl(4)),
+                    profileId = null,
+                    coverResolver = resolver,
+                    groups = blendPlaylistMenu("night", {}, {}),
+                    onPicked = {},
+                )
+            },
+            "picker-playlists" to {
+                BlendPickerSheetBody(BlendPickerUiState(selectedProfileId = "home", playlists = playlists), emptyList(), {}, {}, {}, {}, {}, {}, {})
+            },
+            "picker-songs" to { BlendPickerSheetBody(songsState, emptyList(), {}, {}, {}, {}, {}, {}, {}) },
+            "picker-no-accounts" to { BlendPickerSheetBody(BlendPickerUiState(), emptyList(), {}, {}, {}, {}, {}, {}, {}) },
+        )
+        var shown by mutableStateOf(sheets.first())
+        show {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)), contentAlignment = Alignment.BottomCenter) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Box(Modifier.padding(top = 24.dp)) { key(shown.first) { shown.second() } } }
+            }
+        }
+        for (sheet in sheets) {
+            shown = sheet
+            settle()
+            save("sheets/$frame-${sheet.first}")
+        }
     }
 
     // ── opening, frame by frame ─────────────────────────────────────────────────────────────────────────
@@ -255,7 +483,9 @@ class BlendPageRenders {
     // ── the pages ───────────────────────────────────────────────────────────────────────────────────────
 
     @Composable
-    private fun BlendPage(window: BlendPageWindow = BlendPageWindow(onLeavePage = {})) = BlendDetailScreen(
+    private fun BlendPage(
+        window: BlendPageWindow = BlendPageWindow(onLeavePage = {}),
+    ) = BlendDetailScreen(
         uiState = state,
         coverResolver = resolver,
         currentTrackId = "subsonic:s2",
@@ -392,8 +622,9 @@ class BlendPageRenders {
         reordering: Boolean = false,
         blocks: List<BlendBlockDetail> = blocks(),
         expanded: Set<String> = emptySet(),
+        title: String = "Harbour lights",
     ): BlendDetailUiState.Content {
-        val detail = BlendDetail("blend", "Harbour lights", blocks, 0L, 0L, Now - 3 * 3_600_000L)
+        val detail = BlendDetail("blend", title, blocks, 0L, 0L, Now - 3 * 3_600_000L)
         return BlendDetailUiState.Content(
             detail = detail,
             playableEntries = emptyList(),
@@ -440,7 +671,7 @@ class BlendPageRenders {
         )
     }
 
-    private fun playlist(id: String, title: String, account: Account, cover: Int, songs: IntRange, hidden: Set<Int> = emptySet()) =
+    private fun playlist(id: String, title: String, account: Account, cover: Int, songs: IntRange, hidden: Set<Int> = emptySet(), unavailable: BlendUnavailableReason? = null) =
         BlendBlockDetail(
             id = id,
             blendId = "blend",
@@ -449,7 +680,7 @@ class BlendPageRenders {
             provider = account.provider,
             accountKey = null,
             localProfileId = account.name,
-            resolvedProfileId = account.name,
+            resolvedProfileId = account.name.takeIf { unavailable == null },
             accountDisplayName = account.name,
             sourceId = id,
             title = title,
@@ -464,18 +695,18 @@ class BlendPageRenders {
                     position = i,
                     track = track(i, account),
                     isHidden = i in hidden,
-                    resolvedProfileId = account.name,
+                    resolvedProfileId = account.name.takeIf { unavailable == null },
                     provider = account.provider,
                     accountDisplayName = account.name,
-                    unavailableReason = null,
+                    unavailableReason = unavailable,
                 )
             },
             lastSyncedAt = 0L,
-            unavailableReason = null,
+            unavailableReason = unavailable,
         )
 
     private fun track(i: Int, account: Account): Track {
-        val (title, artist, album) = Songs[i]
+        val (title, artist, album) = Songs[i % Songs.size]
         return Track(
             id = MediaId(account.provider, "s$i"),
             title = title,
@@ -483,8 +714,8 @@ class BlendPageRenders {
             artistId = null,
             album = album,
             albumId = null,
-            coverArt = CoverRef.Url(coverUrl(i)),
-            durationSec = 180 + i * 7,
+            coverArt = CoverRef.Url(coverUrl(i % 42)),
+            durationSec = 180 + i % 13 * 7,
             trackNumber = null,
             year = null,
             genre = null,

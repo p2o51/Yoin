@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import com.gpo.yoin.ui.component.BarExtraAction
@@ -33,8 +34,8 @@ class PlaylistPageParts(
     /** The list is being worked on (reordering): Compact opens it, and closing it tells [onListClosed]. */
     val listAtWork: Boolean,
     val onListClosed: () -> Unit,
-    /** Under the blank cassette, in place of the empty playlist's line. */
-    val empty: @Composable ColumnScope.() -> Unit,
+    /** Under the blank cassette, in place of the empty playlist's line: centred on the hero, at the list's start edge. */
+    val empty: @Composable ColumnScope.(Alignment.Horizontal) -> Unit,
     /** The ▾ menu's rows after Shuffle play. */
     val menuRows: @Composable ColumnScope.(dismissMenu: () -> Unit) -> Unit,
     /** Actions with their own button where the bar has room. */

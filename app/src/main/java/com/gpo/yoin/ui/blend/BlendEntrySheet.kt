@@ -52,26 +52,50 @@ internal fun BlendEntrySheet(
             BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
     ) {
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        EntityMenuColumn(
+        BlendEntryMenu(
             title = title,
             subtitle = subtitle,
-            groups = groups.map { rows -> rows.map { EntityRow(it.label, it.icon, onClick = it.onClick) } },
-            onRowClick = { row ->
+            cover = cover,
+            profileId = profileId,
+            coverResolver = coverResolver,
+            groups = groups,
+            onPicked = {
                 haptics.performContextClick()
-                row.onClick()
                 scope.launch { sheetState.hidePaced() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
             },
-            modifier = Modifier.padding(bottom = 16.dp + navBottom),
-        ) {
-            ExpressiveMediaArtwork(
-                model = rememberBlendCoverUrl(coverResolver, profileId, cover, CoverSizes.rowPx),
-                contentDescription = null,
-                modifier = Modifier.size(56.dp),
-                shape = YoinArtworkShapes.Thumb,
-                fallbackIcon = YoinSymbols.Playlist,
-                tonalElevation = 0.dp,
-            )
-        }
+        )
+    }
+}
+
+/** What the sheet holds: the app's long-press menu, about a Blend's row. */
+@Composable
+internal fun BlendEntryMenu(
+    title: String,
+    subtitle: String,
+    cover: CoverRef?,
+    profileId: String?,
+    coverResolver: BlendCoverResolver,
+    groups: List<List<TrackMenuRow>>,
+    onPicked: () -> Unit,
+) {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    EntityMenuColumn(
+        title = title,
+        subtitle = subtitle,
+        groups = groups.map { rows -> rows.map { EntityRow(it.label, it.icon, onClick = it.onClick) } },
+        onRowClick = { row ->
+            row.onClick()
+            onPicked()
+        },
+        modifier = Modifier.padding(bottom = 16.dp + navBottom),
+    ) {
+        ExpressiveMediaArtwork(
+            model = rememberBlendCoverUrl(coverResolver, profileId, cover, CoverSizes.rowPx),
+            contentDescription = null,
+            modifier = Modifier.size(56.dp),
+            shape = YoinArtworkShapes.Thumb,
+            fallbackIcon = YoinSymbols.Playlist,
+            tonalElevation = 0.dp,
+        )
     }
 }

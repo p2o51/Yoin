@@ -3,11 +3,8 @@
     <string name="blend_tab">Blend</string>
 
     <string name="blend_create_title">New Blend</string>
-    <string name="blend_rename_title">Rename Blend</string>
-    <string name="blend_title_placeholder">Blend name</string>
     <string name="blend_create_confirm">Create</string>
-    <string name="blend_rename_confirm">Save</string>
-    <string name="blend_cancel">Cancel</string>
+    <string name="blend_rename_title">Rename Blend</string>
     <string name="blend_delete_title">Delete Blend?</string>
     <string name="blend_delete_body">This removes \"%1$s\" from Yoin. Your original playlists and songs stay untouched.</string>
     <string name="blend_delete_confirm">Delete</string>
@@ -38,13 +35,9 @@
 
     <string name="blend_detail_not_found">This Blend is no longer available.</string>
     <string name="blend_detail_empty_title">Nothing in this Blend yet</string>
-    <string name="blend_detail_empty_body">Add playlists or individual songs from any connected Apple Music or Navidrome account.</string>
     <string name="blend_detail_sources">Sources</string>
     <string name="blend_detail_add_music">Add music</string>
-    <string name="blend_detail_play">Play</string>
-    <string name="blend_detail_shuffle">Shuffle</string>
-    <string name="blend_detail_add">Add</string>
-    <string name="blend_detail_reorder">Reorder blocks</string>
+    <string name="blend_detail_reorder">Reorder</string>
     <string name="blend_detail_reorder_done">Done</string>
     <string name="blend_detail_reorder_hint">Drag the handles to change the order.</string>
     <string name="blend_detail_move_up">Move up</string>
@@ -52,7 +45,6 @@
     <string name="blend_detail_drag_handle">Drag to reorder</string>
 
     <string name="blend_block_unlink">Split into standalone songs</string>
-    <string name="blend_block_remove_playlist">Remove this playlist block</string>
     <string name="blend_block_remove_track">Remove from Blend</string>
     <string name="blend_block_skip_track">Skip in this Blend</string>
     <string name="blend_block_restore_track">Restore</string>
@@ -73,6 +65,7 @@
     <string name="blend_msg_add_failed">Couldn\'t add to Blend</string>
     <string name="blend_msg_no_playable">No playable songs in this Blend</string>
 
+    <string name="blend_picker_close">Close</string>
     <string name="blend_picker_title">Add to Blend</string>
     <string name="blend_picker_search_playlists">Filter playlists</string>
     <string name="blend_picker_search_songs">Search songs in this account</string>

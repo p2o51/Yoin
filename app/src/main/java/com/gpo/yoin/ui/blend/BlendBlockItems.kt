@@ -11,10 +11,10 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -44,7 +44,9 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,6 +109,7 @@ internal fun BlendSongRow(
         coverUrl = rememberBlendCoverUrl(coverResolver, song.profileId, song.cover, CoverSizes.rowPx),
         onClick = onClick.takeIf { moves == null },
         onLongClick = onLongClick,
+        onLongClickLabel = stringResource(R.string.blend_menu_more),
         modifier = modifier.blendMoves(moves, lifted).then(if (moves == null) Modifier.onSecondaryClick(onLongClick) else Modifier),
         faceModifier = if (song.playable) Modifier else Modifier.alpha(UnavailableTrackAlpha),
         title = {
@@ -122,13 +125,16 @@ internal fun BlendSongRow(
             }
         },
         credit = {
-            val reason = song.unavailableReason
-            BlendCredit(source = sources.markFor(song.block), named = reason == null) {
+            // A linked playlist without its account says so once, on its own row.
+            val reason = song.unavailableReason.takeIf { song.item == null || song.block.unavailableReason == null }
+            val source = sources.markFor(song.block)
+            BlendCredit(source = source, named = reason == null) {
                 if (reason != null) {
                     add(MetaGroup.Plain(blendUnavailableNote(reason)))
                 } else {
                     add(MetaGroup.Plain(song.artist.ifBlank { stringResource(R.string.blend_unknown_artist) }))
-                    if (song.album.isNotBlank()) add(MetaGroup.Plain(song.album, muted = true))
+                    // An account's name takes the album's room.
+                    if (song.album.isNotBlank() && source?.sharesMark != true) add(MetaGroup.Plain(song.album, muted = true))
                 }
             }
         },
@@ -165,6 +171,7 @@ internal fun BlendPlaylistRow(
         fallbackIcon = YoinSymbols.Playlist,
         onClick = onOpenMenu.takeIf { moves == null },
         onLongClick = onOpenMenu,
+        onLongClickLabel = stringResource(R.string.blend_menu_more),
         modifier = modifier.blendMoves(moves, lifted).then(if (moves == null) Modifier.onSecondaryClick(onOpenMenu) else Modifier),
         faceModifier = if (block.isAvailable) Modifier else Modifier.alpha(UnavailableTrackAlpha),
         title = { PlaylistRowTitle(block.title) },
@@ -323,7 +330,7 @@ private fun Modifier.blendMoves(moves: BlendRowMoves?, lifted: Boolean): Modifie
 /** A linked playlist's own rows: a step in from its row, so it shows where the playlist ends. */
 internal fun Modifier.blendInPlaylist(): Modifier = padding(start = 24.dp)
 
-/** The songs skipped in a linked playlist, folded away under it. */
+/** The songs skipped in a linked playlist, folded away under it: a note on the songs' own text edge, not a row like theirs. */
 @Composable
 internal fun BlendSkippedToggleRow(
     count: Int,
@@ -343,8 +350,11 @@ internal fun BlendSkippedToggleRow(
                 haptics.performTick()
                 onToggle()
             }
+            .semantics {
+                if (expanded) collapse { onToggle(); true } else expand { onToggle(); true }
+            }
             .padding(horizontal = 8.dp)
-            .height(48.dp)
+            .heightIn(min = 40.dp)
             .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -355,12 +365,12 @@ internal fun BlendSkippedToggleRow(
                 painter = rememberExpandSymbolPainter(expanded, symbolMotion),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
         Text(
             text = pluralStringResource(R.plurals.blend_skipped_count, count, count),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -466,11 +476,10 @@ internal fun BlendReorderBar(visible: Boolean, onDone: () -> Unit) {
 
 /** An empty Blend's line and its one action, under the playlist page's blank cassette. */
 @Composable
-internal fun ColumnScope.BlendEmpty(onAddClick: () -> Unit) {
+internal fun BlendEmpty(align: Alignment.Horizontal, onAddClick: () -> Unit) {
     val haptics = rememberYoinHaptics()
     Column(
-        modifier = Modifier.align(Alignment.CenterHorizontally),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = align,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(

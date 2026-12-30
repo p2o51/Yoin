@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import com.gpo.yoin.data.blend.BlendUnavailableReason
 import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
@@ -43,6 +45,8 @@ class BlendDetailMotionTest {
     private var state by mutableStateOf<BlendDetailUiState>(BlendDetailUiState.Loading)
     private val removed = mutableListOf<String>()
     private val unlinked = mutableListOf<String>()
+    private val skipped = mutableListOf<Pair<String, Boolean>>()
+    private val folded = mutableListOf<String>()
     private val moves = mutableListOf<Pair<String, Int>>()
 
     @Test
@@ -202,6 +206,39 @@ class BlendDetailMotionTest {
         assertEquals(listOf("p"), unlinked)
     }
 
+    /** The rows have no ⋮: what it held is behind their long press, which a screen reader offers by name. */
+    @Test
+    fun every_row_offers_its_actions_to_a_screen_reader() {
+        val gone = blendSong("gone").copy(resolvedProfileId = null, unavailableReason = BlendUnavailableReason.PROFILE_MISSING)
+        open(
+            blendContent(
+                blendSong("a"),
+                blendPlaylist("p", blendItem("one"), blendItem("two", hidden = true)),
+                gone,
+                expanded = setOf("p"),
+            ),
+        )
+        fun hold(title: String, row: String) {
+            val held = rule.onNodeWithText(title)
+            assertEquals("More options", held.fetchSemanticsNode().config[SemanticsActions.OnLongClick].label)
+            held.performSemanticsAction(SemanticsActions.OnLongClick)
+            rule.waitForIdle()
+            rule.onNodeWithText(row).performClick()
+            rule.waitForIdle()
+        }
+        hold("a", "Remove from Blend")
+        hold("p", "Remove from Blend")
+        hold("gone", "Remove from Blend")
+        assertEquals(listOf("a", "p", "gone"), removed)
+        hold("p", "Split into standalone songs")
+        assertEquals(listOf("p"), unlinked)
+        hold("one", "Skip in this Blend")
+        rule.onNodeWithText("Restore").performClick()
+        assertEquals(listOf("one" to true, "two" to false), skipped)
+        rule.onNodeWithText("1 skipped").performSemanticsAction(SemanticsActions.Collapse)
+        assertEquals(listOf("p"), folded)
+    }
+
     @Test
     fun a_row_moves_by_its_actions_for_a_screen_reader() {
         open(blendContent(blendSong("a"), blendSong("b"), blendSong("c"), reordering = true))
@@ -275,7 +312,7 @@ class BlendDetailMotionTest {
         onUnavailableClick = {},
         onRemoveBlock = { removed += it },
         onUnlinkPlaylistBlock = { unlinked += it },
-        onSetPlaylistTrackHidden = { _, _ -> },
-        onToggleHiddenTracksVisible = {},
+        onSetPlaylistTrackHidden = { id, hidden -> skipped += id to hidden },
+        onToggleHiddenTracksVisible = { folded += it },
     )
 }

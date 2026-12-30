@@ -869,16 +869,18 @@ private val PlaylistHeroRise = 20.dp
 private const val PlaylistHeroScaleFrom = 0.94f
 
 
+/** Names a playlist anew, or a Blend ([title] says which). */
 @Composable
-private fun RenamePlaylistDialog(
+internal fun RenamePlaylistDialog(
     initialName: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    title: String = stringResource(R.string.detail_playlist_rename_title),
 ) {
     var name by remember { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.detail_playlist_rename_title)) },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = name,
@@ -1312,7 +1314,7 @@ private fun PlaylistLandscapeLayers(
                                 .wrapContentHeight(align = Alignment.Top, unbounded = true),
                         )
                     } else if (parts != null) {
-                        parts.empty(this)
+                        parts.empty(this, Alignment.Start)
                     }
                 }
             }
@@ -1361,7 +1363,7 @@ private fun PlaylistHeroDetails(
                 Spacer(modifier = Modifier.height(12.dp))
             }
             if (parts != null) {
-                parts.empty(this)
+                parts.empty(this, Alignment.CenterHorizontally)
             } else {
                 Text(
                     text = stringResource(
@@ -1476,7 +1478,7 @@ private fun PlaylistTrackRows(
                         Spacer(modifier = Modifier.height(12.dp))
                     }
                     if (parts != null) {
-                        parts.empty(this)
+                        parts.empty(this, Alignment.Start)
                     } else {
                         Text(
                             text = stringResource(
@@ -1715,11 +1717,13 @@ private fun PlaylistMediumOverview(
     // Room beside the cover for its sleeves: the list clips its sides, so the
     // cover steps in from the list's start and away from the meta. Only with
     // sleeves; a refresh that adds or drops them moves the cover on a spring.
-    val sleeveRoom by animateDpAsState(
+    val sleeveRoomNow by animateDpAsState(
         targetValue = if (content.sleeveCoverUrls.isNotEmpty()) PlaylistMediumSleeveRoom else 0.dp,
         animationSpec = YoinMotion.spatialSpring(),
         label = "playlistMediumSleeveRoom",
     )
+    // The spring swings past its end: no padding below nothing.
+    val sleeveRoom = sleeveRoomNow.coerceAtLeast(0.dp)
     PlaylistTrackList(
         content = content,
         listState = listState,
@@ -1812,7 +1816,14 @@ private fun PlaylistHeroMeta(
                     )
                 }
             }
-            parts?.metaAside?.let { aside -> Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = aside) }
+            // Its lines can be long (an account's name): kept off Length.
+            parts?.metaAside?.let { aside ->
+                Column(
+                    modifier = Modifier.padding(start = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    content = aside,
+                )
+            }
             if (content.owner.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AlbumSectionLabel(text = stringResource(R.string.detail_playlist_owner))
