@@ -283,13 +283,24 @@ data class InboxLinkKept(
     val created: Boolean,
     val wasListed: Boolean,
     internal val evicted: List<InboxEntryRow>,
-)
+    /** The entry the link already was, as it stood before; null for a new one. */
+    internal val previous: InboxEntryRow? = null,
+) {
+    /** The keep as an add, for its Undo ([InboxRepository.undo]). */
+    internal val undo: InboxAddResult get() = InboxAddResult(entry.id, created, previous, evicted)
+}
 
 /**
  * What filling a kept link in did ([InboxRepository.fillLink], [InboxRepository.relinkLink]): the entry it is now
- * ([entryId], another one when [merged]) and whether that one was already in the list.
+ * ([entryId], another one when [merged]) and whether that one was already in the list. [joined]: when merged, what
+ * that did to the other entry, for the Undo of the keep.
  */
-data class InboxLinkFilled(val entryId: String, val merged: Boolean, val alreadyListed: Boolean)
+data class InboxLinkFilled(
+    val entryId: String,
+    val merged: Boolean,
+    val alreadyListed: Boolean,
+    internal val joined: InboxAddResult? = null,
+)
 
 /** What an archive did, for its Undo: the row as it was, and whether it is kept (the unlimited Inbox) or gone. */
 data class InboxArchiveResult(

@@ -1,8 +1,6 @@
 package com.gpo.yoin.data.highlight
 
 import com.gpo.yoin.shared.ondevice.HomeGreetingPrompt
-import java.time.DayOfWeek
-import java.time.Month
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -114,11 +112,8 @@ class HomeGreetingPromptTest {
                 afternoon = null,
                 evening = HomeGreetingPrompt.RecentPlay("草东没有派对", "丑奴儿"),
             ),
-            dayOfWeek = DayOfWeek.FRIDAY,
-            month = Month.NOVEMBER,
             localeTag = "zh-CN",
         )
-        assertTrue(prompt.contains("十一月 · 周五"))
         assertTrue(prompt.contains("早·刚听过：宇多田光《First Love》"))
         assertFalse(prompt.contains("午·"))
         assertTrue(prompt.contains("晚·好久没放：草东没有派对《丑奴儿》"))

@@ -84,7 +84,11 @@ class PlexSignInTest {
         val signIn = signIn()
 
         signIn.start()
-        withTimeout(20_000) { signIn.state.first { it == State.InBrowser } }
+        withTimeout(20_000) {
+            signIn.state.first { it == State.InBrowser }
+            // The state is there a moment before the page is.
+            while (pages.isEmpty()) delay(10)
+        }
         signIn.openAgain()
         assertEquals(2, pages.size)
         assertNotNull(pending.pin())

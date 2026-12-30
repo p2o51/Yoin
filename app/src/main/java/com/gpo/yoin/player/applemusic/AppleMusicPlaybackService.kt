@@ -39,12 +39,14 @@ class AppleMusicPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(yoinNotificationProvider())
         // System UI keeps this service bound, so PlaybackManager's stopService alone leaves the
         // session alive as the media-button target: a headset "play" after an account switch
-        // would resume Apple Music under another profile. The session dies with its source —
-        // already when a switch starts, since onSwitchPrepare tears playback down either way.
+        // would resume Apple Music under another profile. The session dies with its source, and
+        // already while a switch ends playback; not while the other account is only being asked
+        // (YOI-234): if it turns the switch down, this one plays on.
         val profiles = (application as YoinApplication).container.profileManager
         scope.launch {
             combine(profiles.activeSource, profiles.switchingState, ::Pair).collect { (active, switching) ->
-                if (source != null && (active !== source || switching is SwitchState.Switching)) {
+                val playing = source ?: return@collect
+                if (active !== playing || switching.endsPlayback()) {
                     releaseSession()
                     stopSelf()
                 }
@@ -54,7 +56,7 @@ class AppleMusicPlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         val profiles = (application as YoinApplication).container.profileManager
-        if (profiles.switchingState.value is SwitchState.Switching) return null
+        if (profiles.switchingState.value.endsPlayback()) return null
         val active = profiles.activeSource.value as? AppleMusicSource ?: return null
         // PlaybackManager fetches the token before binding. No network or secrets in an Intent.
         if (active.playbackDeveloperToken.isBlank()) return null
@@ -98,6 +100,10 @@ class AppleMusicPlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 }
+
+/** The switch has got its answer and is ending the outgoing account's playback. */
+internal fun SwitchState.endsPlayback(): Boolean =
+    this is SwitchState.Switching && stage == SwitchState.Stage.Preparing
 
 /**
  * MusicKit items carry a catalog id instead of a URI. Media3's default

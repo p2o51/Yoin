@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
@@ -207,6 +209,8 @@ internal class LibrarySortPipeline(
             var previous: LibrarySortPass? = null
             var prepared = false
             listInputs.collectLatest { inputs ->
+                // Another account's visits and pins would order these lists only to shuffle them a moment later.
+                if (!inputs.orderedFor(currentProfileId())) delay(ORDER_WAIT_MS)
                 val last = previous
                 val pass = withContext(sortDispatcher) { sortLists(inputs, last) }
                 previous = pass
@@ -231,8 +235,8 @@ internal class LibrarySortPipeline(
         scope.launch {
             currentProfileIdFlow
                 .distinctUntilChanged()
-                .flatMapLatest(pinStore::observe)
-                .collect { pins -> listInputs.update { it.copy(pins = pins) } }
+                .flatMapLatest { profileId -> pinStore.observe(profileId).map { profileId to it } }
+                .collect { (profileId, pins) -> listInputs.update { it.copy(pins = pins, pinsOf = profileId) } }
         }
     }
 
@@ -249,7 +253,7 @@ internal class LibrarySortPipeline(
                 .distinctUntilChanged()
                 .flatMapLatest { (profileId, providerId) ->
                     if (profileId.isNullOrBlank() || providerId == null) {
-                        flowOf(LibraryRecents.None)
+                        flowOf<Pair<String?, LibraryRecents?>>(profileId to LibraryRecents.None)
                     } else {
                         libraryShows
                             .debounce(RECENTS_SHOW_DEBOUNCE_MS)
@@ -260,14 +264,16 @@ internal class LibrarySortPipeline(
                                         .latestWith(openStore.observe(profileId, providerId).first())
                                 }.getOrElse { error ->
                                     Log.w(TAG, "Library recents couldn't be read", error)
-                                    return@transformLatest
+                                    null
                                 }
-                                emit(recents)
+                                emit(profileId to recents)
                             }
                     }
                 }
                 .distinctUntilChanged()
-                .collect { recents -> listInputs.update { it.copy(recents = recents) } }
+                .collect { (profileId, recents) ->
+                    listInputs.update { it.copy(recents = recents ?: it.recents, recentsOf = profileId) }
+                }
         }
     }
 
@@ -422,6 +428,9 @@ internal class LibrarySortPipeline(
 
         /** Coalesces rapid back-to-back visibility signals (composition + resume) into one read. */
         internal const val RECENTS_SHOW_DEBOUNCE_MS = 150L
+
+        /** How long lists wait at most for their own account's visits and pins before they are sorted without. */
+        private const val ORDER_WAIT_MS = 300L
     }
 }
 
@@ -440,7 +449,14 @@ internal data class LibraryListInputs(
     val ignoredArticles: List<String> = emptyList(),
     /** Local epoch day when Library last became visible, used to cut Recents sections. */
     val day: Long = 0L,
-)
+    /** Whose [recents] and [pins] these are. */
+    val recentsOf: String? = null,
+    val pinsOf: String? = null,
+) {
+    /** Whether what is listed, if anything is, can be put in the order it will keep. */
+    fun orderedFor(profileId: String?): Boolean =
+        (artists == null && albums == null && playlists == null) || (recentsOf == profileId && pinsOf == profileId)
+}
 
 /** Memoization key for a single view in [LibrarySortPipeline.sortLists]. */
 internal data class LibraryViewSortKey(

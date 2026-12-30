@@ -253,6 +253,7 @@ class InboxRepository(
             created = existing == null,
             wasListed = existing?.state == InboxEntryRow.STATE_INBOX,
             evicted = evictOverflow(now),
+            previous = existing,
         )
     }
 
@@ -346,8 +347,13 @@ class InboxRepository(
                 updatedAt = now,
             ),
         )
-        if (listed) evictOverflow(now)
-        return InboxLinkFilled(other.id, merged = true, alreadyListed = otherListed)
+        val evicted = if (listed) evictOverflow(now) else emptyList()
+        return InboxLinkFilled(
+            entryId = other.id,
+            merged = true,
+            alreadyListed = otherListed,
+            joined = InboxAddResult(entryId = other.id, created = false, previous = other, evicted = evicted),
+        )
     }
 
     /**
@@ -828,10 +834,21 @@ class InboxRepository(
             dao.deletePlaylistMatches(result.entryId)
             dao.delete(result.entryId)
         } else {
-            result.previous?.let { dao.upsert(it) }
+            result.previous?.let { dao.upsert(it.keepingWhatWasRead(dao.byId(it.id))) }
         }
         result.evicted.forEach { dao.upsert(it) }
     }
+
+    /**
+     * This row, put back by an Undo. A link not read yet when it was kept again and read since ([now]) keeps what it
+     * names: only its place, and how it came in, go back.
+     */
+    private fun InboxEntryRow.keepingWhatWasRead(now: InboxEntryRow?): InboxEntryRow =
+        if (title.isNotBlank() || now == null || now.title.isBlank()) {
+            this
+        } else {
+            now.copy(state = state, origin = origin, originService = originService, listedAt = listedAt, updatedAt = updatedAt)
+        }
 
     suspend fun markInLibrary(id: String) = dao.setState(id, InboxEntryRow.STATE_LIBRARY, clock())
 

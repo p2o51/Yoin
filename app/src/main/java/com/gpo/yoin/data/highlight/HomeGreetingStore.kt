@@ -4,11 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.gpo.yoin.data.local.PlayHistoryDao
+import com.gpo.yoin.shared.ondevice.HomeGreetingCalendar
 import com.gpo.yoin.shared.ondevice.HomeGreetingPrompt
 import com.gpo.yoin.shared.ondevice.HomeGreetingSchedule
 import com.gpo.yoin.util.runSuspendCatching
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +32,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - **7-day rolling phrase dedup**: tracks phrases shown over the last 7 days per language to keep copy fresh.
  * - **The next day's lines** (YOI-156): an evening visit also writes the next day's three ([generateNextDay]), kept
  *   beside today's and used once that day is today, so its first opening already has a line.
+ *
+ * - **The day** (YOI-227): at most one of the three lines knows it is Friday or the start of spring; :shared's
+ *   [HomeGreetingCalendar] works out which, from the date the lines are for and the device's zone. New Year's Eve and
+ *   the other holidays show a line of their own ([HomeGreetingSchedule.occasionText]), whatever the model wrote.
  *
  * The decisions (slots, when to generate, the merge, the history, the cue picks) are :shared's
  * [HomeGreetingSchedule] since parity p5 (2026-11-27), so iOS's store decides the same; this class keeps the
@@ -60,16 +64,25 @@ class HomeGreetingStore(
     /**
      * Returns today's cached greeting for [slot] and [profileId], or null when absent/stale/mismatched.
      * When [isNoon] is true (11:00–13:00), drops any middle-slot greeting containing "下午"/"afternoon" so Home
-     * falls back cleanly to static "中午好".
+     * falls back cleanly to static "中午好". Between midnight and five the evening's line is the new day's
+     * ([HomeGreetingSchedule.textAt]). A holiday's own line comes before any of it.
      */
     fun cachedFor(
         slot: HomeGreetingSlot,
         profileId: String?,
         isNoon: Boolean = false,
     ): String? {
-        val today = dayOf(clock())
+        val now = clock()
+        val today = dayOf(now)
         val lang = lang()
-        return HomeGreetingSchedule.cachedText(setFor(profileId.orEmpty(), today, lang), slot, today, lang, isNoon)
+        val set = setFor(profileId.orEmpty(), today, lang)
+        val hour = hourOf(now)
+        if (currentSlotAt(now) == slot) HomeGreetingSchedule.occasionText(today, lang, hour)?.let { return it }
+        return if (slot == HomeGreetingSlot.EVENING && currentSlotAt(now) == slot) {
+            HomeGreetingSchedule.textAt(set, today, lang, hour)
+        } else {
+            HomeGreetingSchedule.cachedText(set, slot, today, lang, isNoon)
+        }
     }
 
     private fun lang(): String = HomeGreetingPrompt.normalizeLocale(localeProvider().toLanguageTag())
@@ -102,6 +115,10 @@ class HomeGreetingStore(
 
     /** For the diagnostics log: AICore's error code when the last ask failed. */
     var lastErrorCode: Int? = null
+        private set
+
+    /** For the diagnostics log: the occasion on the day the last answer was written for (an id, "newyear"), null on other days. */
+    var lastOccasion: String? = null
         private set
 
     /** The time of day Home shows now. */
@@ -140,6 +157,7 @@ class HomeGreetingStore(
     ): GenerationOutcome {
         lastPassed = null
         lastErrorCode = null
+        lastOccasion = null
         val now = clock()
         val today = dayOf(now)
         val lang = lang()
@@ -162,7 +180,8 @@ class HomeGreetingStore(
         )
         if (!generate) return GenerationOutcome.ALREADY_READY
 
-        val answer = ask(model, profileId, today, lang, cues, loadRecentHistory(lang, today))
+        val day = dayFor(today, lang).at(currentSlot, existing)
+        val answer = ask(model, profileId, today, lang, cues.on(day), loadRecentHistory(lang, today))
         answer.refusal?.let { return it }
 
         // The slot on screen as the answer lands: the hour may have turned while the model wrote.
@@ -199,13 +218,16 @@ class HomeGreetingStore(
     ): GenerationOutcome {
         lastPassed = null
         lastErrorCode = null
+        lastOccasion = null
         val now = clock()
         val today = dayOf(now)
         val lang = lang()
         val nextDay = HomeGreetingSchedule.nextDayAt(today, hourOf(now))
         if (nextDay == null || nextDaySkip(profileId) != null) return GenerationOutcome.ALREADY_READY
 
-        val cues = loadSlotCues(profileId, provider, playHistoryDao, now + HomeGreetingSchedule.DAY_MS).forNextDay()
+        val cues = loadSlotCues(profileId, provider, playHistoryDao, now + HomeGreetingSchedule.DAY_MS)
+            .forNextDay()
+            .on(dayFor(nextDay, lang))
         val avoidRecent = HomeGreetingSchedule.nextDayAvoid(prefs.getString(historyKey(lang), null).orEmpty(), today)
         val answer = ask(model, profileId, nextDay, lang, cues, avoidRecent)
         answer.refusal?.let { return it }
@@ -228,7 +250,10 @@ class HomeGreetingStore(
     /** What the model said: [refusal] when it didn't answer, else [lines] (null when they weren't usable). */
     private class Answer(val refusal: GenerationOutcome? = null, val lines: DailyHomeGreetings? = null)
 
-    /** One ask for the lines of [day] (its weekday and month go with it), checked. */
+    /** What the lines of [day] may know about it, where this device is. */
+    private fun dayFor(day: Long, lang: String) = HomeGreetingCalendar.on(day, lang, zoneId().id)
+
+    /** One ask for the lines of [day] ([HomeGreetingPrompt.SlotCues.day] says what is special about it), checked. */
     private suspend fun ask(
         model: LyricHighlightModel,
         profileId: String,
@@ -237,16 +262,11 @@ class HomeGreetingStore(
         cues: HomeGreetingPrompt.SlotCues,
         avoidRecent: List<String>,
     ): Answer {
-        val date = LocalDate.ofEpochDay(day)
-        val dayOfWeek = date.dayOfWeek
-        val month = date.month
-
+        lastOccasion = cues.day?.occasion?.id
         val typed = model.answerTyped(
             schema = HomeGreetingSchema::class,
             userPrompt = HomeGreetingPrompt.userPrompt(
                 cues = cues,
-                dayOfWeek = dayOfWeek,
-                month = month,
                 localeTag = lang,
                 avoidRecent = avoidRecent,
             ),
@@ -278,8 +298,6 @@ class HomeGreetingStore(
             NanoTypedAnswer.Unsupported -> {
                 val prompt = HomeGreetingPrompt.buildPrompt(
                     cues = cues,
-                    dayOfWeek = dayOfWeek,
-                    month = month,
                     localeTag = lang,
                     avoidRecent = avoidRecent,
                 )

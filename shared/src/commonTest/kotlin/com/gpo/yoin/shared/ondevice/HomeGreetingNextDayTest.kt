@@ -133,7 +133,7 @@ class HomeGreetingNextDayTest {
         val raw = "${today - 6}\t六天前\n${today - 1}\t昨日句\n$today\t今早\n$today\t今午\n$today\t今晚"
         val avoid = schedule.nextDayAvoid(raw, today)
         assertEquals(listOf("今晚", "今午", "今早", "昨日句"), avoid)
-        val prompt = HomeGreetingPrompt.userPrompt(HomeGreetingPrompt.SlotCues(), 3, 12, "zh", avoid)
+        val prompt = HomeGreetingPrompt.userPrompt(HomeGreetingPrompt.SlotCues(), "zh", avoid)
         assertTrue("今晚 / 今午 / 今早" in prompt, prompt)
     }
 
@@ -142,7 +142,7 @@ class HomeGreetingNextDayTest {
         val play = HomeGreetingPrompt.RecentPlay("Radiohead", "In Rainbows")
         val cues = HomeGreetingPrompt.SlotCues(play, play, play).forNextDay()
         for (lang in listOf("zh", "en")) {
-            val prompt = HomeGreetingPrompt.buildPrompt(cues, 3, 12, lang)
+            val prompt = HomeGreetingPrompt.buildPrompt(cues, lang)
             for (wrong in listOf("刚听过", "昨晚", "这周", "just played", "Still spinning", "all week")) {
                 assertFalse(wrong in prompt, "$lang: $wrong")
             }
