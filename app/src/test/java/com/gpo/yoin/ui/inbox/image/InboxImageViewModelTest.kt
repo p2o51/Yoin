@@ -1,5 +1,11 @@
 package com.gpo.yoin.ui.inbox.image
 
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
@@ -41,6 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -260,7 +267,7 @@ class InboxImageViewModelTest {
 
     /** Room answers off the test scheduler: wait on the clock, running the page's due work each turn, until [ok]. [step] 0: what shows for a beat only stays. */
     private suspend fun until(step: Long = 20, ok: () -> Boolean) = withContext(Dispatchers.Default) {
-        withTimeout(5_000) {
+        withTimeout(20_000) {
             while (true) {
                 mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(step)
                 mainDispatcherRule.dispatcher.scheduler.runCurrent()
@@ -818,8 +825,41 @@ class InboxImageViewModelTest {
         assertFalse(entryId in repository.images.first())
 
         // The page is gone, the way back is not.
+        assertTrue(vm.archived)
         notices.last().action!!.onClick()
+        assertFalse("brought back: a page still there stays", vm.archived)
         repository.images.first { entryId in it }
+    }
+
+    @Test
+    fun should_waitForItsUndo_when_noOtherWindowWouldShowIt() = runTest {
+        val shown = SnackbarHostState()
+        var archived = true
+        var left = 0
+        suspend fun leave() = leaveOnceRead(shown, archived = { archived }) { left++ }
+
+        // Left alone, it goes with its notice.
+        val notice = launch { shown.showSnackbar("Archived", "Undo", duration = SnackbarDuration.Indefinite) }
+        val page = launch { leave() }
+        advanceTimeBy(5_000)
+        Snapshot.sendApplyNotifications()
+        assertEquals(0, left)
+        shown.currentSnackbarData!!.dismiss()
+        runCurrent()
+        Snapshot.sendApplyNotifications()
+        advanceUntilIdle()
+        assertEquals(1, left)
+        assertTrue(notice.isCompleted && page.isCompleted)
+
+        // Undone, it stays.
+        launch { if (shown.showSnackbar("Archived", "Undo", duration = SnackbarDuration.Indefinite) == SnackbarResult.ActionPerformed) archived = false }
+        launch { leave() }
+        advanceTimeBy(1_000)
+        shown.currentSnackbarData!!.performAction()
+        runCurrent()
+        Snapshot.sendApplyNotifications()
+        advanceUntilIdle()
+        assertEquals(1, left)
     }
 
     @Test

@@ -208,6 +208,10 @@ internal class InboxImageViewModel(
     /** The page goes: archived here. */
     val leave: SharedFlow<Unit> = _leave.asSharedFlow()
 
+    /** Archived here, and not brought back since. */
+    var archived = false
+        private set
+
     private val covers = InboxAccountCovers(viewModelScope, askCovers)
 
     private data class Accounts(
@@ -827,7 +831,9 @@ internal class InboxImageViewModel(
         }
         viewModelScope.launch {
             val bringBack = archiveEntry() ?: return@launch
+            archived = true
             val undo = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
+                archived = false
                 scope.launch {
                     // The notice may have waited for a window longer than the picture is kept.
                     if (repository.image(entryId) != null) bringBack() else say(UiText.Res(R.string.inbox_image_gone))

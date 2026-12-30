@@ -68,8 +68,22 @@ import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
 import com.gpo.yoin.ui.settings.service.SetupService
 import java.io.File
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Leaves once the notice [shown] holds is gone, unless what was [archived] was brought back by it. */
+internal suspend fun leaveOnceRead(shown: SnackbarHostState, archived: () -> Boolean, leave: () -> Unit) {
+    withTimeoutOrNull(NOTICE_COMES_MS) { snapshotFlow { shown.currentSnackbarData }.first { it != null } }
+    snapshotFlow { shown.currentSnackbarData }.first { it == null }
+    // Its Undo runs right after it has gone.
+    delay(NOTICE_DONE_MS)
+    if (archived()) leave()
+}
+
+private const val NOTICE_COMES_MS = 2_000L
+private const val NOTICE_DONE_MS = 150L
 
 /**
  * An Inbox picture, opened (YOI-97): its songs, the words on it, Google Lens and the picture itself ([InboxImageScreen]). Its own window over
@@ -103,7 +117,12 @@ open class InboxImageActivity : ComponentActivity() {
                     val state by viewModel.state.collectAsState()
                     val snackbar = remember { SnackbarHostState() }
                     ShowAppNotices(container.appNotices, snackbar)
-                    LaunchedEffect(viewModel) { viewModel.leave.collect { onBack() } }
+                    LaunchedEffect(viewModel) {
+                        viewModel.leave.collect {
+                            // Opened from another app's share: under it there is no window of Yoin's to show the Undo.
+                            if (!overWall && isTaskRoot) leaveOnceRead(snackbar, viewModel::archived, onBack) else onBack()
+                        }
+                    }
                     // Reconnect that didn't fix the account in use: its own page, as Home's Reconnect opens it. Back here,
                     // the names are looked for again (a renewed sign-in tries the look-ups no account answered).
                     LaunchedEffect(viewModel) {
