@@ -110,7 +110,7 @@ data class InboxMatchRow(
     }
 }
 
-/** A picture the Inbox's search found by its words, and those words. */
+/** An entry the Inbox's search found by the words in its pictures, and those words. */
 data class InboxImageText(val entryId: String, val text: String?)
 
 @Dao
@@ -261,25 +261,43 @@ interface InboxDao {
     @Query("UPDATE inbox_originals SET expiredAt = :at WHERE entryId = :entryId")
     suspend fun setOriginalExpired(entryId: String, at: Long?)
 
-    // ── Screenshots and photos kept in the Inbox (YOI-97) ─────────────────────────────────────────────
+    // ── Screenshots and photos kept in the Inbox (YOI-97): an entry's pictures, one or several (YOI-226) ──
 
-    @Query("SELECT * FROM inbox_images WHERE entryId = :entryId")
-    suspend fun image(entryId: String): InboxImageRow?
+    /** The picture [id]. */
+    @Query("SELECT * FROM inbox_images WHERE id = :id")
+    suspend fun image(id: String): InboxImageRow?
 
-    @Query("SELECT * FROM inbox_images WHERE entryId = :entryId")
-    fun observeImage(entryId: String): Flow<InboxImageRow?>
+    /** Every picture of [entryId] in its order, the ones just taken out too ([InboxImageRow.takenOutAt]). */
+    @Query("SELECT * FROM inbox_images WHERE entryId = :entryId ORDER BY position ASC, id ASC")
+    suspend fun imagesOf(entryId: String): List<InboxImageRow>
+
+    @Query("SELECT * FROM inbox_images WHERE entryId = :entryId ORDER BY position ASC, id ASC")
+    fun observeImagesOf(entryId: String): Flow<List<InboxImageRow>>
 
     /** The images of the listed entries. */
-    @Query("SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'inbox'")
+    @Query(
+        "SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'inbox' " +
+            "ORDER BY i.entryId ASC, i.position ASC, i.id ASC",
+    )
     fun observeListedImages(): Flow<List<InboxImageRow>>
+
+    /** The images of the archived entries. */
+    @Query(
+        "SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'archived' " +
+            "ORDER BY i.entryId ASC, i.position ASC, i.id ASC",
+    )
+    fun observeArchivedImages(): Flow<List<InboxImageRow>>
 
     @Query("SELECT * FROM inbox_images")
     suspend fun images(): List<InboxImageRow>
 
-    /** Listed images whose text isn't read yet, or whose names haven't been looked for yet, oldest first. */
+    /**
+     * Pictures of listed entries whose text isn't read yet, or whose names haven't been looked for yet: the oldest
+     * entry's first, in their order.
+     */
     @Query(
-        "SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'inbox' " +
-            "AND (i.textState = 'pending' OR (i.textState = 'read' AND i.songsState = 'pending')) ORDER BY e.listedAt ASC",
+        "SELECT i.* FROM inbox_images i JOIN inbox_entries e ON e.id = i.entryId WHERE e.state = 'inbox' AND i.takenOutAt IS NULL " +
+            "AND (i.textState = 'pending' OR (i.textState = 'read' AND i.songsState = 'pending')) ORDER BY e.listedAt ASC, i.position ASC",
     )
     suspend fun listedImagesToWork(): List<InboxImageRow>
 
@@ -289,78 +307,102 @@ interface InboxDao {
     @Query("UPDATE inbox_images SET textState = 'pending' WHERE textState = 'waiting'")
     suspend fun retryWaitingImages()
 
-    /** One image read again if its last read failed or waited for the recognizers; true when it was. */
+    /** An entry's pictures read again if their last read failed or waited for the recognizers; how many were. */
     @Query("UPDATE inbox_images SET textState = 'pending' WHERE entryId = :entryId AND (textState = 'failed' OR textState = 'waiting')")
-    suspend fun retryImage(entryId: String): Int
+    suspend fun retryImages(entryId: String): Int
 
     /** The look-ups no account answered, tried again (with the names already picked out). */
     @Query("UPDATE inbox_images SET songsState = 'pending' WHERE songsState = 'unreached'")
     suspend fun retryUnreachedImages(): Int
 
     @Query("UPDATE inbox_images SET songsState = 'pending' WHERE entryId = :entryId AND songsState = 'unreached'")
-    suspend fun retryUnreachedImage(entryId: String): Int
+    suspend fun retryUnreachedImages(entryId: String): Int
 
-    /** One picture's names looked for again (what was found and done by hand stays until the new answer). */
+    /** The names of an entry's pictures looked for again (what was found and done by hand stays until the new answer). */
     @Query("UPDATE inbox_images SET songsState = 'pending' WHERE entryId = :entryId AND textState = 'read'")
-    suspend fun lookAgainImage(entryId: String): Int
+    suspend fun lookAgainImages(entryId: String): Int
 
-    @Query("SELECT * FROM inbox_images WHERE contentHash = :hash LIMIT 1")
-    suspend fun imageByHash(hash: String): InboxImageRow?
+    /** The pictures with the bytes [hash], wherever they are kept. */
+    @Query("SELECT * FROM inbox_images WHERE contentHash = :hash AND takenOutAt IS NULL")
+    suspend fun imagesByHash(hash: String): List<InboxImageRow>
 
     @Upsert
     suspend fun upsertImageRow(row: InboxImageRow)
 
-    /** A picture's row, its words in the search's index ([InboxImageWordsRow]) kept in step. */
+    /** A picture's row, its entry's words in the search's index ([InboxImageWordsRow]) kept in step. */
     @Transaction
     suspend fun upsertImage(row: InboxImageRow) {
         upsertImageRow(row)
-        indexImageWords(row.entryId, row.text)
+        indexImageWords(row.entryId)
+    }
+
+    @Query("DELETE FROM inbox_images WHERE id = :id")
+    suspend fun deleteImageRow(id: String)
+
+    @Transaction
+    suspend fun deleteImage(id: String) {
+        val entryId = image(id)?.entryId ?: return
+        deleteImageRow(id)
+        indexImageWords(entryId)
     }
 
     @Query("DELETE FROM inbox_images WHERE entryId = :entryId")
-    suspend fun deleteImageRow(entryId: String)
+    suspend fun deleteImageRowsOf(entryId: String)
 
     @Transaction
-    suspend fun deleteImage(entryId: String) {
-        deleteImageRow(entryId)
+    suspend fun deleteImagesOf(entryId: String) {
+        deleteImageRowsOf(entryId)
         deleteImageWords(entryId)
+    }
+
+    @Query("UPDATE inbox_images SET takenOutAt = :at WHERE id = :id")
+    suspend fun setImageTakenOutRow(id: String, at: Long?)
+
+    /** The picture [id] taken out of its entry ([at]), or put back (null). */
+    @Transaction
+    suspend fun setImageTakenOut(id: String, at: Long?) {
+        val entryId = image(id)?.entryId ?: return
+        setImageTakenOutRow(id, at)
+        indexImageWords(entryId)
     }
 
     @Query(
         "UPDATE inbox_images SET textState = :state, text = :text, linesJson = :linesJson, readAt = :at, " +
-            "songsState = 'pending', songsJson = :songsJson, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = :songsJson, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE id = :id",
     )
-    suspend fun setImageTextRow(entryId: String, state: String, text: String?, linesJson: String?, at: Long, songsJson: String?)
+    suspend fun setImageTextRow(id: String, state: String, text: String?, linesJson: String?, at: Long, songsJson: String?)
 
     /** [songsJson]: the songs that outlive a new reading (the listener's own). */
     @Transaction
-    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long, songsJson: String? = null) {
-        setImageTextRow(entryId, state, text, linesJson, at, songsJson)
-        indexImageWords(entryId, text)
+    suspend fun setImageText(id: String, state: String, text: String?, linesJson: String?, at: Long, songsJson: String? = null) {
+        val entryId = image(id)?.entryId ?: return
+        setImageTextRow(id, state, text, linesJson, at, songsJson)
+        indexImageWords(entryId)
     }
 
-    @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE entryId = :entryId")
-    suspend fun setImageSongs(entryId: String, state: String, songsJson: String?, at: Long)
+    @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE id = :id")
+    suspend fun setImageSongs(id: String, state: String, songsJson: String?, at: Long)
 
     /** The songs alone: whether the names still have to be looked for doesn't change. */
-    @Query("UPDATE inbox_images SET songsJson = :songsJson WHERE entryId = :entryId")
-    suspend fun setImageSongsOnly(entryId: String, songsJson: String?)
+    @Query("UPDATE inbox_images SET songsJson = :songsJson WHERE id = :id")
+    suspend fun setImageSongsOnly(id: String, songsJson: String?)
 
-    @Query("UPDATE inbox_images SET namesBy = :namesBy, namesJson = :namesJson WHERE entryId = :entryId")
-    suspend fun setImageNames(entryId: String, namesBy: String?, namesJson: String?)
+    @Query("UPDATE inbox_images SET namesBy = :namesBy, namesJson = :namesJson WHERE id = :id")
+    suspend fun setImageNames(id: String, namesBy: String?, namesJson: String?)
 
     /** 清除识别结果: back to not read, so it is read again (or left, if the listener only wanted it gone). */
     @Query(
         "UPDATE inbox_images SET textState = :state, text = NULL, linesJson = NULL, readAt = NULL, " +
-            "songsState = 'pending', songsJson = :songsJson, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = :songsJson, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE id = :id",
     )
-    suspend fun clearImageReadingRow(entryId: String, state: String, songsJson: String?)
+    suspend fun clearImageReadingRow(id: String, state: String, songsJson: String?)
 
     /** [songsJson]: the songs that stay (the listener's own). */
     @Transaction
-    suspend fun clearImageReading(entryId: String, state: String, songsJson: String? = null) {
-        clearImageReadingRow(entryId, state, songsJson)
-        deleteImageWords(entryId)
+    suspend fun clearImageReading(id: String, state: String, songsJson: String? = null) {
+        val entryId = image(id)?.entryId ?: return
+        clearImageReadingRow(id, state, songsJson)
+        indexImageWords(entryId)
     }
 
     // ── The words in the pictures, as the Inbox's search finds them (YOI-97) ─────────────────────────────
@@ -371,15 +413,27 @@ interface InboxDao {
     @Query("DELETE FROM inbox_image_words WHERE entryId = :entryId")
     suspend fun deleteImageWords(entryId: String)
 
-    /** [entryId]'s words in the index: the ones in [text], or none. */
-    suspend fun indexImageWords(entryId: String, text: String?) {
+    /** [entryId]'s words in the index: the ones read off its pictures now, or none. */
+    suspend fun indexImageWords(entryId: String) {
         deleteImageWords(entryId)
-        val words = InboxWords.document(text)
+        val words = InboxWords.document(imageText(entryId))
         if (words.isNotEmpty()) insertImageWords(InboxImageWordsRow(entryId, words))
     }
 
-    @Query("SELECT entryId, text FROM inbox_images WHERE text IS NOT NULL AND text != ''")
+    @Query(
+        "SELECT entryId, text FROM inbox_images WHERE text IS NOT NULL AND text != '' AND takenOutAt IS NULL " +
+            "ORDER BY entryId ASC, position ASC, id ASC",
+    )
     suspend fun imageTexts(): List<InboxImageText>
+
+    @Query(
+        "SELECT text FROM inbox_images WHERE entryId = :entryId AND text IS NOT NULL AND text != '' AND takenOutAt IS NULL " +
+            "ORDER BY position ASC, id ASC",
+    )
+    suspend fun imageTextsOf(entryId: String): List<String>
+
+    /** What was read off [entryId]'s pictures, one after the other; null when nothing was. */
+    suspend fun imageText(entryId: String): String? = imageTextsOf(entryId).takeIf { it.isNotEmpty() }?.joinToString("\n")
 
     @Query("SELECT entryId, words FROM inbox_image_words")
     suspend fun imageWords(): List<InboxImageWordsRow>
@@ -391,20 +445,21 @@ interface InboxDao {
     @Transaction
     suspend fun refreshImageWords() {
         val stored = imageWords().associate { it.entryId to it.words }
-        imageTexts().forEach { image ->
-            if (stored[image.entryId].orEmpty() != InboxWords.document(image.text)) indexImageWords(image.entryId, image.text)
+        imageTexts().groupBy({ it.entryId }, { it.text }).forEach { (entryId, texts) ->
+            if (stored[entryId].orEmpty() != InboxWords.document(texts.joinToString("\n"))) indexImageWords(entryId)
         }
     }
 
+    @Query("SELECT entryId FROM inbox_image_words WHERE inbox_image_words MATCH :match")
+    suspend fun entriesWithImageWords(match: String): List<String>
+
     /**
-     * The pictures whose words hold [match] (`InboxWords.ftsMatch`), with what was read off them; listed and
+     * The entries whose pictures' words hold [match] (`InboxWords.ftsMatch`), with what was read off them; listed and
      * archived ones (the search narrows the archive too).
      */
-    @Query(
-        "SELECT i.entryId AS entryId, i.text AS text FROM inbox_image_words w " +
-            "JOIN inbox_images i ON i.entryId = w.entryId WHERE inbox_image_words MATCH :match",
-    )
-    suspend fun searchImageWords(match: String): List<InboxImageText>
+    @Transaction
+    suspend fun searchImageWords(match: String): List<InboxImageText> =
+        entriesWithImageWords(match).map { InboxImageText(it, imageText(it)) }
 
     /** Changes whenever any entry does (Room re-runs it on each write). */
     @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")

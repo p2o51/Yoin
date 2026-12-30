@@ -58,7 +58,7 @@ sealed interface ShareToInboxState {
         val alreadyListed: Boolean = false,
         /** Where it came from when that isn't a music service Yoin knows ("Navidrome", "微信文件"). */
         val serviceLabel: String? = null,
-        /** How many were kept from one share (pictures, YOI-97); the receipt shows the last. */
+        /** How many pictures of one share the entry holds (YOI-226); the receipt shows the first. */
         val count: Int = 1,
     ) : ShareToInboxState {
         val service: YoinMusicLinkService? get() = link?.service
@@ -164,9 +164,9 @@ class ShareToInbox(
     }
 
     /**
-     * Pictures shared in from [appName] (YOI-97): each copied in and kept as an image entry, its text read and its
-     * songs looked for afterwards ([InboxImages]). At most [InboxImages.MAX_PER_SHARE]; the receipt shows the last
-     * one kept, or why none was.
+     * Pictures shared in from [appName] (YOI-97): copied in and kept as one image entry in their order (YOI-226), the
+     * text of each read and its songs looked for afterwards ([InboxImages]). At most [InboxImages.MAX_PER_SHARE]; the
+     * receipt shows the first one and how many there are, or why none was kept.
      */
     fun shareImages(shared: List<InboxImages.SharedImage>, appName: String?, label: String?): StateFlow<ShareToInboxState> {
         val state = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
@@ -175,19 +175,19 @@ class ShareToInbox(
             val results = if (importer == null) {
                 emptyList()
             } else {
-                shared.take(InboxImages.MAX_PER_SHARE).map { importer.import(it, InboxOrigin.Shared, appName) }
+                importer.importTogether(shared.take(InboxImages.MAX_PER_SHARE), InboxOrigin.Shared, appName)
             }
-            val kept = results.filterIsInstance<InboxImages.Imported.Kept>()
+            val kept = results.filterIsInstance<InboxImages.Imported.Kept>().distinctBy { it.picture }
             state.value = if (kept.isNotEmpty()) {
-                val last = kept.last()
+                val first = kept.first()
                 ShareToInboxState.Kept(
-                    entryId = last.entryId,
+                    entryId = first.entryId,
                     link = null,
                     kind = InboxKind.Image,
                     title = null,
-                    artworkUrl = java.io.File(last.filePath).toURI().toString(),
+                    artworkUrl = java.io.File(first.filePath).toURI().toString(),
                     resolving = false,
-                    alreadyListed = kept.all { it.wasListed },
+                    alreadyListed = first.wasListed,
                     serviceLabel = label,
                     count = kept.size,
                 )
