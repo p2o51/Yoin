@@ -45,6 +45,8 @@ data class OpenInPrompt(
     val resolved: Boolean = !link.needsRedirectResolution,
     val accounts: List<OpenInAccountChoice> = emptyList(),
     val fromShare: Boolean = false,
+    /** What was typed into Library search that is this link: the card answers it there, and nowhere else. */
+    val pastedQuery: String? = null,
 ) {
     /** Listen for a song, Open for anything else (and for a short link whose target isn't known yet). */
     val listens: Boolean get() = link.kind == YoinMusicLinkKind.Track
@@ -129,10 +131,21 @@ class OpenInCoordinator(
         // A service turned off in Settings › Smart assist › Magic links: its links are left alone.
         serviceEnabled(link.service) && showPrompt(link, fromShare = false)
 
-    private suspend fun showPrompt(link: YoinMusicLink, fromShare: Boolean): Boolean {
+    /**
+     * The same prompt for [link] typed or pasted into Library search as [query], on the account searched
+     * ([profileId]; null: the one in use). False as in [offerClipboard]: search looks for it itself then.
+     */
+    suspend fun offerPasted(link: YoinMusicLink, query: String, profileId: String?): Boolean =
+        serviceEnabled(link.service) && showPrompt(link, fromShare = false, profileId, pastedQuery = query)
+
+    private suspend fun showPrompt(
+        link: YoinMusicLink,
+        fromShare: Boolean,
+        profileId: String? = null,
+        pastedQuery: String? = null,
+    ): Boolean {
         val accounts = profiles()
-        val activeId = activeProfileId()
-        val target = OpenInRouting.route(link, accounts, activeId) ?: return false
+        val target = OpenInRouting.route(link, accounts, profileId ?: activeProfileId()) ?: return false
         val prompt = OpenInPrompt(
             serial = ++serial,
             link = link,
@@ -140,6 +153,7 @@ class OpenInCoordinator(
             way = wayOf(link, accounts, target.profileId),
             accounts = buildAccountChoices(link, accounts, target.profileId),
             fromShare = fromShare,
+            pastedQuery = pastedQuery,
         )
         _prompt.value = prompt
         promptJob?.cancel()

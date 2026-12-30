@@ -33,6 +33,7 @@ import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.aiProviderName
 import com.gpo.yoin.ui.component.aiString
+import com.gpo.yoin.ui.component.chatGptStateRes
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -196,6 +197,11 @@ internal fun SmartAssistPageBody(
         actions.open(it)
     }
     val provider = providerName(state.ai.provider)
+    val notReady = if (state.ai.provider == AiProvider.ChatGpt) {
+        stringResource(chatGptStateRes(state.aiPrefs.chatGpt.state))
+    } else {
+        stringResource(R.string.assist_ai_no_key)
+    }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(28.dp)) {
         SmartAssistHeader()
         SettingsGroup(title = stringResource(R.string.settings_assist_group_listening)) {
@@ -206,7 +212,7 @@ internal fun SmartAssistPageBody(
                     lead = if (state.ai.isReady) {
                         YoinAlbumAbout.tightenCjkSpaces(stringResource(R.string.assist_translation_by, provider))
                     } else {
-                        stringResource(R.string.assist_ai_no_key)
+                        notReady
                     },
                     detail = state.singModel?.let {
                         stringResource(if (it.isReady) R.string.assist_sing_ready else R.string.assist_sing_not_ready)
@@ -221,7 +227,7 @@ internal fun SmartAssistPageBody(
                     lead = if (state.ai.isReady) {
                         aiString(R.string.ai_ask_provider, state.ai.provider)
                     } else {
-                        stringResource(R.string.assist_ai_no_key)
+                        notReady
                     },
                     detail = nanoSwitchSummary(state, R.string.labs_about_followups_title, state.followUpsOn),
                     onClick = { open(SettingsFeature.AssistAbout) },
@@ -262,6 +268,7 @@ internal fun SmartAssistPageBody(
                 // "Gemini (Good)": the tier named beside the service, not as a word of its own (Rebecca).
                 val withDetail = when {
                     ai.provider == AiProvider.Custom -> ai.modelId
+                    ai.provider == AiProvider.ChatGpt -> state.aiPrefs.chatGpt.modelInUse?.name
                     ai.provider.tiers.size > 1 -> tierName(state.aiPrefs.activeTier)
                     else -> null
                 }
@@ -269,7 +276,7 @@ internal fun SmartAssistPageBody(
                     icon = YoinSymbols.Sparkle,
                     title = stringResource(R.string.assist_ai_service_title),
                     lead = when {
-                        !ai.isReady -> stringResource(R.string.assist_ai_no_key)
+                        !ai.isReady -> notReady
                         withDetail == null -> provider
                         else -> stringResource(R.string.assist_service_with_tier, provider, withDetail)
                     },

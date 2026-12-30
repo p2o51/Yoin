@@ -243,7 +243,7 @@ internal class LyricsRepository(
         synchronized(releaseNamesByTrack) {
             if (trackId in releaseNamesByTrack) return releaseNamesByTrack[trackId]
         }
-        val ai = aiSettings.readyAi() ?: return null
+        val ai = aiSettings.readyAi(byItself = true) ?: return null
         val answer = runSuspendCatching {
             geminiService.resolveReleaseNames(
                 ai = ai,
@@ -440,7 +440,9 @@ internal class LyricsRepository(
             ?.let { return YoinRepository.LyricsTranslationResult.Success(it) }
 
         val ai = resolvedAi.takeIf { it.isReady }
-            ?: return YoinRepository.LyricsTranslationResult.ApiKeyMissing
+            ?: return aiSettings.notReady(YoinRepository.LyricsTranslationResult.ApiKeyMissing) {
+                YoinRepository.LyricsTranslationResult.Error("ChatGPT: $it", it)
+            }
         return runSuspendCatching {
             val translations = geminiService.translateLyricLines(
                 ai = ai,
@@ -469,7 +471,7 @@ internal class LyricsRepository(
             )
             YoinRepository.LyricsTranslationResult.Success(cleanedTranslations)
         }.getOrElse { error ->
-            YoinRepository.LyricsTranslationResult.Error(error.message ?: "Failed to translate lyrics")
+            YoinRepository.LyricsTranslationResult.Error(error.message ?: "Failed to translate lyrics", error.chatGptProblem())
         }
     }
 

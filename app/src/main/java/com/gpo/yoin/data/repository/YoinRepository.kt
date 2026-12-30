@@ -40,6 +40,7 @@ import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.remote.AskContext
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.ai.AiProvider
+import com.gpo.yoin.data.remote.chatgpt.ChatGptProblem
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzIsrcClient
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
@@ -205,36 +206,38 @@ class YoinRepository(
 
     data class PlaylistRename(val profileId: String?, val id: MediaId, val name: String)
 
+    // What the AI can answer with. `Error.chatGpt` is set when it was ChatGPT that couldn't, or wasn't asked:
+    // that one is told in words, as its message is for developers.
     sealed interface AboutLoadResult {
         data object Success : AboutLoadResult
         data object ApiKeyMissing : AboutLoadResult
-        data class Error(val message: String) : AboutLoadResult
+        data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : AboutLoadResult
     }
 
     sealed interface AskAboutResult {
         data class Success(val answer: String) : AskAboutResult
         data object ApiKeyMissing : AskAboutResult
-        data class Error(val message: String) : AskAboutResult
+        data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : AskAboutResult
     }
 
     sealed interface AskTitleResult {
         data class Success(val title: String) : AskTitleResult
         data object ApiKeyMissing : AskTitleResult
-        data class Error(val message: String) : AskTitleResult
+        data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : AskTitleResult
     }
 
     sealed interface AboutRegenerateResult {
         data class Success(val beforeTitle: String?, val beforeAnswer: String) : AboutRegenerateResult
         data object NothingNew : AboutRegenerateResult
         data object ApiKeyMissing : AboutRegenerateResult
-        data class Error(val message: String) : AboutRegenerateResult
+        data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : AboutRegenerateResult
     }
 
     sealed interface AlbumAboutRegenerateResult {
         data class Success(val before: List<AlbumAboutEntry>) : AlbumAboutRegenerateResult
         data object NothingNew : AlbumAboutRegenerateResult
         data object ApiKeyMissing : AlbumAboutRegenerateResult
-        data class Error(val message: String) : AlbumAboutRegenerateResult
+        data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : AlbumAboutRegenerateResult
     }
 
     sealed interface LyricsTranslationResult {
@@ -251,7 +254,7 @@ class YoinRepository(
         data object NothingToTranslate : LyricsTranslationResult
 
         /** The AI didn't answer; [message] is for developers, not for the screen. */
-        data class Error(val message: String) : LyricsTranslationResult
+        data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : LyricsTranslationResult
     }
 
     data class LyricsTranslationProviderSwitchOffer(
@@ -536,6 +539,9 @@ class YoinRepository(
     }
 
     fun observeAlbumSaved(albumId: MediaId): Flow<AlbumSavedState> = favoritesAndRatings.observeAlbumSaved(albumId)
+
+    /** Asks what the library has of [album] now, past anything known (Apple Music); see [ConfirmedAlbumSaves]. */
+    suspend fun refreshAlbumInLibrary(album: Album) = favoritesAndRatings.refreshAlbumInLibrary(album)
     suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> =
         favoritesAndRatings.setAlbumSaved(album, saved)
 
@@ -773,7 +779,7 @@ class YoinRepository(
     ): AskAboutResult = aboutRepository.askAboutSong(title, artist, album, question, context)
 
     fun activeAiProvider(): AiProvider = aiSettings.activeAiProvider()
-    suspend fun isAiReady(): Boolean = aiSettings.isAiReady()
+    suspend fun isAiReady(byItself: Boolean = false): Boolean = aiSettings.isAiReady(byItself)
     fun observeAlbumAbout(albumId: MediaId): Flow<List<AlbumAboutEntry>> = aboutRepository.observeAlbumAbout(albumId)
     suspend fun ensureAlbumAbout(album: Album, retry: Boolean = false): AboutLoadResult =
         aboutRepository.ensureAlbumAbout(album, retry)

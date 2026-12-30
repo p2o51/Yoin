@@ -59,7 +59,7 @@ class GeminiMemoryNarrationSource(
             }
         }
 
-        val ai = aiProviderStore.aiSettings().takeIf { it.isReady } ?: return null
+        val ai = aiProviderStore.aiSettings().takeIf { it.isReadyByItself() } ?: return null
 
         val generated = try {
             geminiService.generateAlbumMemoryNarration(

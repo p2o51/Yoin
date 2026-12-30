@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,9 +72,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.integration.chatgpt.ChatGptSignInActivity
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.remote.ai.AiApiFormat
 import com.gpo.yoin.data.remote.ai.AiProvider
@@ -80,6 +84,8 @@ import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSearchService
 import com.gpo.yoin.data.remote.ai.AiThinking
 import com.gpo.yoin.data.remote.ai.AiTier
+import com.gpo.yoin.data.remote.chatgpt.ChatGptPrefs
+import com.gpo.yoin.data.remote.chatgpt.ChatGptState
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveTextField
 import com.gpo.yoin.ui.component.YoinButton
@@ -108,180 +114,234 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 
 /**
- * Settings › Smart assist › Online AI (owner 2026-11-12, prototype v2; under Smart assist since 2026-12-02):
- * a service row, the tradeoff chart with 「换个角度」, two tier cards and the key, the answer language and
- * Try a song. The on-device features moved to their own Smart assist pages.
+ * Settings › Smart assist › Online AI (YOI-236): the service in use on top, leading to all of them; the tradeoff
+ * chart with 「换个角度」, the tiers of a service that has two, the answer language and Try a song.
  */
 @Composable
 internal fun AiSettingsPageContent() {
-    val context = LocalContext.current
-    val app = context.applicationContext as YoinApplication
-    val viewModel: AiSettingsViewModel = viewModel(factory = AiSettingsViewModel.Factory(app.container))
+    val viewModel = aiSettingsViewModel()
     val state by viewModel.state.collectAsState()
-    val uriHandler = LocalUriHandler.current
-    AiSettingsPageBody(
-        state = state,
-        actions = viewModel,
-        onOpenTiers = { context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.AiTiers)) },
-        onOpenTry = { context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.AiTry)) },
-        // No app to open a link with (no browser on the device) must not take the page down.
-        onOpenLink = { url -> runCatching { uriHandler.openUri(url) } },
-    )
+    AiSettingsPageBody(state = state, actions = viewModel, links = aiSettingsLinks())
+    ChatGptWelcomeOnce(state, viewModel)
 }
 
+/** Settings › Online AI › AI services. */
+@Composable
+internal fun AiServicesPageContent() {
+    val viewModel = aiSettingsViewModel()
+    val state by viewModel.state.collectAsState()
+    AiServicesPageBody(state = state, actions = viewModel, links = aiSettingsLinks())
+}
+
+/** One [service]'s page. */
+@Composable
+internal fun AiServicePageContent(service: AiProvider) {
+    val viewModel = aiSettingsViewModel()
+    val state by viewModel.state.collectAsState()
+    AiServicePageBody(service = service, state = state, actions = viewModel, links = aiSettingsLinks())
+    ChatGptWelcomeOnce(state, viewModel)
+}
+
+@Composable
+private fun aiSettingsViewModel(): AiSettingsViewModel {
+    val app = LocalContext.current.applicationContext as YoinApplication
+    val viewModel: AiSettingsViewModel = viewModel(factory = AiSettingsViewModel.Factory(app.container))
+    LifecycleStartEffect(viewModel) {
+        viewModel.onVisible()
+        onStopOrDispose { viewModel.onHidden() }
+    }
+    return viewModel
+}
+
+@Composable
+private fun aiSettingsLinks(): AiSettingsLinks {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    return remember(context, uriHandler) {
+        val open = { feature: SettingsFeature ->
+            context.startActivity(SettingsFeatureActivity.intent(context, feature))
+        }
+        AiSettingsLinks(
+            openServices = { open(SettingsFeature.AiServices) },
+            openService = { context.startActivity(SettingsFeatureActivity.serviceIntent(context, it)) },
+            openTiers = { open(SettingsFeature.AiTiers) },
+            openTry = { open(SettingsFeature.AiTry) },
+            // No app to open a link with (no browser on the device) must not take the page down.
+            openUrl = { url -> runCatching { uriHandler.openUri(url) } },
+            signIn = { context.startActivity(ChatGptSignInActivity.intent(context, it)) },
+        )
+    }
+}
+
+@Composable
+private fun ChatGptWelcomeOnce(state: AiSettingsState, actions: AiSettingsActions) {
+    val account = state.prefs.chatGpt
+    if (account.state == ChatGptState.SignedIn && !account.welcomed) {
+        ChatGptWelcome(onDone = actions::dismissChatGptWelcome)
+    }
+}
+
+/** From this width the services stand beside the page of one of them. */
+private val TwoPaneMinWidth = 680.dp
+private val ServiceListWidth = 300.dp
+
+/** From this width the chart stands beside the open service instead of under it. */
+private val ChartBesideMinWidth = 760.dp
+
 /**
- * The AI page's controls over plain state: what [AiSettingsPageContent] shows,
- * and what the Tips demo and the preview show with state of their own.
- * [providerModifier], [tierModifier] and [tryModifier] name the parts the demo touches.
+ * The page over plain state: what [AiSettingsPageContent] shows, and what the Tips demo and the preview show with
+ * state of their own. The modifiers name the parts the demo touches.
  */
 @Composable
 internal fun AiSettingsPageBody(
     state: AiSettingsState,
     actions: AiSettingsActions,
-    onOpenTiers: () -> Unit,
-    onOpenTry: () -> Unit,
-    onOpenLink: (String) -> Unit,
+    links: AiSettingsLinks,
     modifier: Modifier = Modifier,
-    providerModifier: (AiProvider) -> Modifier = { Modifier },
+    changeModifier: Modifier = Modifier,
     tierModifier: (AiTier) -> Modifier = { Modifier },
     tryModifier: Modifier = Modifier,
 ) {
-    val prefs = state.prefs
-    val haptics = rememberYoinHaptics()
-
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        ProviderRow(
-            selected = prefs.provider,
-            onSelect = {
-                haptics.performSegmentTick()
-                actions.setProvider(it)
-            },
-            chipModifier = providerModifier,
-        )
-        TradeoffChart(provider = prefs.provider, tier = prefs.activeTier, searchService = prefs.searchService)
-
-        // Tiers ⇄ Custom is the page's one body swap: one goes, then the other comes (their fields lie over
-        // each other), and the page takes its new height on the spatial spring. The other services share a
-        // body, so picking among them swaps nothing; the tier choice folds away for a service with one tier (Qwen).
-        val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-        val body = rememberOpeningRoom()
-        AnimatedContent(
-            targetState = prefs.provider,
-            transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
-            contentKey = { it == AiProvider.Custom },
-            label = "aiServiceBody",
-            // A body taller than its room ends softly there: the edge went straight through a row's letters.
-            modifier = Modifier.fillMaxWidth().measuresRoom(body),
-        ) { provider ->
-            val leaves = (prefs.provider == AiProvider.Custom) != (provider == AiProvider.Custom)
-            if (provider != AiProvider.Custom) {
-                // Everything here reads [provider], not the choice: on its way out for Custom this
-                // body still shows the service it was for.
-                Column(Modifier.leaving(leaves).endsSoftly(body)) {
-                    val room = rememberOpeningRoom()
-                    AnimatedVisibility(
-                        visible = provider.tiers.size > 1,
-                        modifier = Modifier.measuresRoom(room),
-                        enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
-                            YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-                        exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
-                            YoinMotion.fadeOut(role = YoinMotionRole.Standard),
-                    ) {
-                        // The gap to the key field folds away with the choice; the cards go out softly at the
-                        // closing edge, not cut straight above the key's label.
-                        Column(
-                            modifier = Modifier.endsSoftly(room).padding(bottom = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                SectionLabel(stringResource(R.string.ai_tiers_label), Modifier.weight(1f))
-                                IconButton(onClick = {
-                                    haptics.performClick()
-                                    onOpenTiers()
-                                }, modifier = Modifier.handPointer().seamFade()) {
-                                    Icon(
-                                        YoinSymbols.Info,
-                                        contentDescription = stringResource(R.string.ai_cd_tier_details),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // Both, whatever [provider] offers: this is only seen for a service
-                                // with two, and while it folds away it must not change.
-                                AiTier.entries.forEach { tier ->
-                                    TierCard(
-                                        tier = tier,
-                                        selected = prefs.tier == tier,
-                                        onClick = {
-                                            haptics.performSegmentTick()
-                                            actions.setTier(tier)
-                                        },
-                                        modifier = Modifier.weight(1f).then(tierModifier(tier)),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SecretTextField(
-                            value = state.keyFor(provider),
-                            onValueChange = { actions.setKey(provider, it) },
-                            label = stringResource(R.string.ai_key_label),
-                            placeholder = if (provider == AiProvider.Gemini) "AIza…" else "sk-…",
-                            modifier = Modifier.fillMaxWidth().keepInViewAboveKeyboard(),
-                        )
-                        // Whole buttons, each its own width: nothing cuts the longer name as it goes.
-                        AnimatedContent(
-                            targetState = provider,
-                            transitionSpec = {
-                                if (reduced) YoinMotion.fillInPlace(reduced = true) else YoinMotion.outThenIn(YoinMotion.FILL_IN_PLACE_MS)
-                            },
-                            label = "aiKeyLink",
-                        ) { of ->
-                            val (linkText, url) = keyLink(of)
-                            TextButton(
-                                onClick = { onOpenLink(url) },
-                                modifier = Modifier.leaving(of != provider).handPointer().seamFade(),
-                            ) {
-                                Text(linkText)
-                                Spacer(Modifier.width(4.dp))
-                                Icon(YoinSymbols.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            } else {
-                Box(Modifier.leaving(leaves).endsSoftly(body)) { CustomSection(state = state, actions = actions, onOpenLink = onOpenLink) }
-            }
-        }
-
-        LanguageRow(language = state.targetLanguage, onPick = actions::setTargetLanguage)
-
-        YoinButton(
-            onClick = {
-                haptics.performClick()
-                onOpenTry()
-            },
-            modifier = Modifier.fillMaxWidth().height(52.dp).then(tryModifier).seamDissolve().handPointer(),
-        ) {
-            Icon(YoinSymbols.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp).seamFade())
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.ai_try), modifier = Modifier.seamFade())
+    BoxWithConstraints(modifier = modifier) {
+        if (maxWidth >= TwoPaneMinWidth) {
+            AiSettingsPanes(state, actions, links, tryModifier)
+        } else {
+            AiSettingsColumn(state, actions, links, changeModifier, tierModifier, tryModifier)
         }
     }
 }
 
 @Composable
-private fun keyLink(provider: AiProvider): Pair<String, String> = when (provider) {
+private fun AiSettingsColumn(
+    state: AiSettingsState,
+    actions: AiSettingsActions,
+    links: AiSettingsLinks,
+    changeModifier: Modifier,
+    tierModifier: (AiTier) -> Modifier,
+    tryModifier: Modifier,
+) {
+    val prefs = state.prefs
+    Column {
+        ServiceInUse(state, actions, links, changeModifier)
+        Spacer(Modifier.height(20.dp))
+        TradeoffChart(provider = prefs.provider, tier = prefs.activeTier, searchService = prefs.searchService)
+        // The service changes on another page, but the demo changes it here: its tiers open and close.
+        val room = rememberOpeningRoom()
+        AnimatedVisibility(
+            visible = prefs.provider.tiers.size > 1,
+            modifier = Modifier.measuresRoom(room),
+            enter = expandVertically(YoinMotion.spatialSpring(), expandFrom = Alignment.Top) +
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = shrinkVertically(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Top) +
+                YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        ) {
+            // The gap above folds away with the tiers.
+            TierGroup(state, actions, links, Modifier.endsSoftly(room).padding(top = 20.dp), tierModifier)
+        }
+        Spacer(Modifier.height(20.dp))
+        LanguageRow(language = state.targetLanguage, onPick = actions::setTargetLanguage)
+        Spacer(Modifier.height(20.dp))
+        TryButton(links.openTry, tryModifier)
+    }
+}
+
+/** A tablet: every service on the left, on the right the page of the one tapped (at first the one in use). */
+@Composable
+private fun AiSettingsPanes(
+    state: AiSettingsState,
+    actions: AiSettingsActions,
+    links: AiSettingsLinks,
+    tryModifier: Modifier,
+) {
+    val prefs = state.prefs
+    var open by rememberSaveable { mutableStateOf(prefs.provider) }
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(modifier = Modifier.width(ServiceListWidth), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            SettingsSegments {
+                aiServices(
+                    services = AiProvider.entries,
+                    state = state,
+                    onUse = {
+                        open = it
+                        actions.setProvider(it)
+                    },
+                    onOpen = { open = it },
+                    open = open,
+                )
+            }
+            LanguageRow(language = state.targetLanguage, onPick = actions::setTargetLanguage)
+            TryButton(links.openTry, tryModifier)
+        }
+        val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+        AnimatedContent(
+            targetState = open,
+            transitionSpec = { YoinMotion.stateSwap(heightAtOnce = reduced) },
+            label = "openAiService",
+            modifier = Modifier.weight(1f),
+        ) { service ->
+            BoxWithConstraints(Modifier.leaving(service != open)) {
+                val page = @Composable { modifier: Modifier ->
+                    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(
+                            providerName(service),
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp).seamFade().semantics { heading() },
+                        )
+                        AiServicePageBody(service, state, actions, links, besideList = true)
+                    }
+                }
+                val chart = @Composable { modifier: Modifier ->
+                    Box(modifier) {
+                        TradeoffChart(
+                            provider = service,
+                            tier = prefs.copy(provider = service).activeTier,
+                            searchService = prefs.searchService,
+                        )
+                    }
+                }
+                if (maxWidth >= ChartBesideMinWidth) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        page(Modifier.weight(1.18f))
+                        chart(Modifier.weight(0.82f))
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        page(Modifier)
+                        chart(Modifier)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TryButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberYoinHaptics()
+    YoinButton(
+        onClick = {
+            haptics.performClick()
+            onClick()
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).then(modifier).seamDissolve().handPointer(),
+    ) {
+        Icon(YoinSymbols.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp).seamFade())
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.ai_try), modifier = Modifier.seamFade())
+    }
+}
+
+@Composable
+internal fun keyLink(provider: AiProvider): Pair<String, String> = when (provider) {
     AiProvider.Gemini -> stringResource(R.string.ai_get_key_gemini) to "https://aistudio.google.com/apikey"
     AiProvider.DeepSeek -> stringResource(R.string.ai_get_key_deepseek) to "https://platform.deepseek.com/api_keys"
     AiProvider.Qwen -> stringResource(R.string.ai_get_key_qwen) to "https://bailian.console.aliyun.com/?tab=model#/api-key"
-    AiProvider.Custom -> "" to ""
+    AiProvider.Custom, AiProvider.ChatGpt -> "" to ""
 }
 
 @Composable
 internal fun providerName(provider: AiProvider): String = when (provider) {
+    AiProvider.ChatGpt -> stringResource(R.string.ai_provider_chatgpt)
     AiProvider.Gemini -> stringResource(R.string.ai_provider_gemini)
     AiProvider.DeepSeek -> stringResource(R.string.ai_provider_deepseek)
     AiProvider.Qwen -> stringResource(R.string.ai_provider_qwen)
@@ -295,7 +355,7 @@ internal fun tierName(tier: AiTier): String = when (tier) {
 }
 
 @Composable
-private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
@@ -314,7 +374,7 @@ private fun onChoice(container: Color): Color {
 
 /** A choice that rounds into a pill and fills when picked (the services, formats, thinking, models). */
 @Composable
-private fun ChoiceChip(
+internal fun ChoiceChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -342,39 +402,23 @@ private fun ChoiceChip(
         color = container,
         contentColor = onChoice(container),
         modifier = modifier
-            .height(height.dp)
+            .heightIn(min = height.dp)
             .seamDissolve()
             .semantics { this.selected = selected; role = Role.RadioButton }
             .handPointer(),
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = horizontalPadding.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.heightIn(min = height.dp).padding(horizontal = horizontalPadding.dp),
+        ) {
             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.seamFade())
-        }
-    }
-}
-
-@Composable
-private fun ProviderRow(
-    selected: AiProvider,
-    onSelect: (AiProvider) -> Unit,
-    chipModifier: (AiProvider) -> Modifier = { Modifier },
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        AiProvider.entries.forEach { provider ->
-            ChoiceChip(
-                text = providerName(provider),
-                selected = selected == provider,
-                onClick = { onSelect(provider) },
-                modifier = Modifier.weight(1f).then(chipModifier(provider)),
-                horizontalPadding = 4,
-            )
         }
     }
 }
 
 /** 「好」/「最佳」: just the word; filled when picked, never outlined (owner 2026-11-12). */
 @Composable
-private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val corner by animateDpAsState(
         if (selected) 32.dp else 22.dp,
@@ -392,12 +436,15 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
         color = container,
         contentColor = onChoice(container),
         modifier = modifier
-            .height(84.dp)
+            .heightIn(min = 84.dp)
             .seamDissolve()
             .semantics { this.selected = selected; role = Role.RadioButton }
             .handPointer(),
     ) {
-        Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(horizontal = 18.dp)) {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier.heightIn(min = 84.dp).padding(horizontal = 18.dp),
+        ) {
             val style = MaterialTheme.typography.headlineMedium
             Text(tierName(tier), style = style, fontWeight = FontWeight.Bold, modifier = Modifier.seamFade(style.fontSize))
         }
@@ -405,6 +452,8 @@ private fun TierCard(tier: AiTier, selected: Boolean, onClick: () -> Unit, modif
 }
 
 private fun providerColor(provider: AiProvider, dark: Boolean): Color = when (provider) {
+    // No dot yet: ChatGPT hasn't been run on the 500 songs.
+    AiProvider.ChatGpt -> Color.Unspecified
     AiProvider.Gemini -> if (dark) Color(0xFF7FA9FF) else Color(0xFF2F6FE4)
     AiProvider.DeepSeek -> if (dark) Color(0xFF5FD3AC) else Color(0xFF1F9A74)
     AiProvider.Qwen -> if (dark) Color(0xFFF2A463) else Color(0xFFC4661B)
@@ -434,6 +483,8 @@ private class ChartDot(
     val chosen: Boolean,
     /** Drawn at full strength and named (a search dot only once chosen); another service's tiers are faded. */
     val mine: Boolean,
+    /** [mine] shows its name; not while ChatGPT, which has no dot, puts every service's forward as its equals. */
+    val named: Boolean,
     val bold: Boolean,
 )
 
@@ -458,7 +509,9 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     val haptics = rememberYoinHaptics()
-    var view by rememberSaveable { mutableIntStateOf(0) }
+    // It opens on cost, but ChatGPT's plan has no price per song to weigh: there it opens on speed and accuracy.
+    val withPlan = provider == AiProvider.ChatGpt
+    var view by rememberSaveable(withPlan) { mutableIntStateOf(if (withPlan) 1 else 0) }
     var turns by rememberSaveable { mutableIntStateOf(0) }
     val (xAxis, yAxis) = AiChartViews[view % AiChartViews.size]
     val set = AiChartSet.forProvider(provider)
@@ -482,7 +535,8 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                 else -> tierName(point.tier)
             },
             chosen = point == chosen,
-            mine = point.provider == provider,
+            mine = withPlan || point.provider == provider,
+            named = !withPlan,
             bold = point.tier == tier,
         )
     }
@@ -495,6 +549,7 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
             label = if (point.estimated) stringResource(R.string.ai_tier_estimated, name) else name,
             chosen = point == chosen,
             mine = true,
+            named = true,
             bold = true,
         )
     }
@@ -521,6 +576,13 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
     // A dot of the picked service comes forward; its name with it, in the second half, once the last names are gone.
     val mineShown = dots.map { dot ->
         animateFloatAsState(if (dot.mine) 1f else 0f, YoinMotion.defaultEffectsSpec(), label = "dotMine")
+    }
+    val nameShown = dots.map { dot ->
+        animateFloatAsState(
+            if (dot.mine && dot.named) 1f else 0f,
+            YoinMotion.defaultEffectsSpec(),
+            label = "dotName",
+        )
     }
     val axisLabel = mapOf(
         AiAxis.Speed to stringResource(R.string.ai_axis_speed),
@@ -655,7 +717,11 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
                     val name = labelLayouts[i]
                     if (name != null) {
                         // A search dot's name shows only on the chosen one, fading in as it is picked.
-                        val nameAlpha = if (dot.set == AiChartSet.Search) glow else (2f * mine - 1f).coerceAtLeast(0f)
+                        val nameAlpha = if (dot.set == AiChartSet.Search) {
+                            glow
+                        } else {
+                            (2f * nameShown[i].value - 1f).coerceIn(0f, 1f)
+                        }
                         if (nameAlpha * shown > 0.001f) {
                             drawText(name, topLeft = c + labelOffsets[i].value, alpha = nameAlpha * shown)
                         }
@@ -724,8 +790,11 @@ private fun TradeoffChart(provider: AiProvider, tier: AiTier, searchService: AiS
 }
 
 /** The chart's plot in a canvas of [size]: room for the y values on the left and the x axis below. */
-private fun Density.chartPlot(size: Size): Rect =
-    Rect(left = 52.dp.toPx(), top = 8.dp.toPx(), right = size.width - 8.dp.toPx(), bottom = size.height - 34.dp.toPx())
+private fun Density.chartPlot(size: Size): Rect {
+    // Large type needs the axis's name and its values side by side.
+    val left = if (fontScale >= 1.5f) 80.dp else 52.dp
+    return Rect(left.toPx(), top = 8.dp.toPx(), size.width - 8.dp.toPx(), size.height - 34.dp.toPx())
+}
 
 private fun DrawScope.drawEnd(
     measurer: androidx.compose.ui.text.TextMeasurer,
@@ -785,7 +854,7 @@ private fun Legend(set: AiChartSet, dark: Boolean, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CustomSection(state: AiSettingsState, actions: AiSettingsActions, onOpenLink: (String) -> Unit) {
+internal fun CustomSection(state: AiSettingsState, actions: AiSettingsActions, onOpenLink: (String) -> Unit) {
     val prefs = state.prefs
     val haptics = rememberYoinHaptics()
     // Drafts so a half-typed address or model isn't trimmed under the cursor.
@@ -977,7 +1046,7 @@ internal fun modelChips(ids: List<String>, typed: String): List<String> {
 }
 
 @Composable
-private fun searchServiceName(service: AiSearchService): String = when (service) {
+internal fun searchServiceName(service: AiSearchService): String = when (service) {
     AiSearchService.DeepSeek -> stringResource(R.string.ai_provider_deepseek)
     AiSearchService.Exa -> "Exa"
     AiSearchService.Tavily -> "Tavily"
@@ -1055,14 +1124,18 @@ private fun LanguageRow(language: String, onPick: (String) -> Unit) {
                 SettingsItem(
                     icon = YoinSymbols.Translate,
                     title = stringResource(R.string.ai_answer_language),
+                    // Side by side, large type would leave the title a letter a line.
+                    summary = answerLanguageName(language).takeIf { hasLargeType() },
                     onClick = { open = true },
                     trailing = {
-                        Text(
-                            text = answerLanguageName(language),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
+                        if (!hasLargeType()) {
+                            Text(
+                                text = answerLanguageName(language),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     },
                 )
                 YoinDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -1097,6 +1170,7 @@ internal class AiSettingsStateActions(private val state: MutableState<AiSettings
 
     override fun setKey(provider: AiProvider, key: String) {
         when (provider) {
+            AiProvider.ChatGpt -> Unit
             AiProvider.Gemini -> state.value = state.value.copy(geminiKey = key)
             AiProvider.DeepSeek -> prefs { it.copy(deepSeekKey = key) }
             AiProvider.Qwen -> prefs { it.copy(qwenKey = key) }
@@ -1121,6 +1195,16 @@ internal class AiSettingsStateActions(private val state: MutableState<AiSettings
     }
 
     override fun pullModels() = Unit
+
+    override fun cancelSignIn() = Unit
+
+    override fun signOutOfChatGpt() = prefs { it.copy(chatGpt = ChatGptPrefs(welcomed = it.chatGpt.welcomed)) }
+
+    override fun selectChatGptModel(slug: String) = prefs { it.copy(chatGpt = it.chatGpt.copy(model = slug)) }
+
+    override fun reloadChatGptModels() = Unit
+
+    override fun dismissChatGptWelcome() = prefs { it.copy(chatGpt = it.chatGpt.copy(welcomed = true)) }
 }
 
 @Preview(showBackground = true, widthDp = 360)
@@ -1133,9 +1217,7 @@ private fun AiSettingsPageBodyPreview() {
         AiSettingsPageBody(
             state = state.value,
             actions = remember { AiSettingsStateActions(state) },
-            onOpenTiers = {},
-            onOpenTry = {},
-            onOpenLink = {},
+            links = AiSettingsLinks(),
             modifier = Modifier.padding(16.dp),
         )
     }

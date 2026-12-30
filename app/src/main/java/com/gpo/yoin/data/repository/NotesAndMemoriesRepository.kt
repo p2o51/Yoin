@@ -556,7 +556,7 @@ internal class NotesAndMemoriesRepository(
         )
         if (cached != null && cached.promptHash == hash) return cached.copy
 
-        val ai = aiSettings.readyAi() ?: return cached?.copy
+        val ai = aiSettings.readyAi(byItself = true) ?: return cached?.copy
 
         return runSuspendCatching {
             val generated = geminiService.generateAlbumMemoryCopy(
@@ -613,7 +613,7 @@ internal class NotesAndMemoriesRepository(
         val hash = signal.hashCode().toString()
         if (cached?.title != null && cached.titlePromptHash == hash) return cached.title
 
-        val ai = aiSettings.readyAi() ?: return cached?.title
+        val ai = aiSettings.readyAi(byItself = true) ?: return cached?.title
 
         return runSuspendCatching {
             val generated = geminiService.generateAlbumMemoryTitle(

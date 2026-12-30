@@ -45,6 +45,18 @@ class OpenInCardInboxCountdownTest {
     private var dismissed = 0
 
     @Test
+    fun should_stayUp_when_itAnswersALinkTypedIntoSearch() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                OpenInCard(prompt = prompt.copy(pastedQuery = prompt.link.url), onAccept = {}, onDismiss = { dismissed++ })
+            }
+        }
+        rule.mainClock.advanceTimeBy(60_000)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
     fun should_restartTheCountdown_when_theCardTurnsIntoTheReceipt() {
         rule.mainClock.autoAdvance = false
         rule.setContent {

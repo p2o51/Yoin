@@ -16,7 +16,6 @@ import com.gpo.yoin.data.inbox.InboxLibraryRoute
 import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxRepository
-import com.gpo.yoin.data.inbox.addEveryTrack
 import com.gpo.yoin.data.inbox.addInboxEntry
 import com.gpo.yoin.data.inbox.asInboxWrite
 import com.gpo.yoin.data.inbox.inboxLibraryRoute
@@ -455,8 +454,6 @@ internal class FeatureGraph(
                         repository.getAlbum(id) ?: Album(id, "", null, null, null, null, null, null, null),
                         true,
                     )
-                    InboxLibraryRoute.AddAlbumTracks ->
-                        addEveryTrack(repository.getAlbum(id)?.tracks.orEmpty()) { repository.addToLibrary(it) }
                     InboxLibraryRoute.Unsupported -> active.addInboxEntry(kind, id)
                 }
             },
@@ -567,7 +564,7 @@ internal class FeatureGraph(
                     }
                 },
                 cloud = {
-                    storage.aiProviderStore.aiSettings().takeIf { it.isReady }?.let { ai ->
+                    storage.aiProviderStore.aiSettings().takeIf { it.isReadyByItself() }?.let { ai ->
                         com.gpo.yoin.data.inbox.image.CloudSongNameModel { prompt ->
                             network.geminiService.complete(ai, prompt, timeoutSeconds = INBOX_NAMES_TIMEOUT_SECONDS)
                         }

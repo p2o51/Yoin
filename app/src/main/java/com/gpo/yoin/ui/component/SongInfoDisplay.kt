@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
+import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.nowplaying.AboutGenerateButton
@@ -286,15 +287,21 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit, live: Boolean 
                 }
             }
             is AboutUiState.Error -> Row(verticalAlignment = Alignment.CenterVertically) {
+                val context = LocalContext.current
                 Text(
-                    text = shown.message,
+                    text = shown.chatGpt?.text()?.asString() ?: shown.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                TextButton(onClick = { if (answers) onRetry() }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_song_info_retry)) }
+                AiErrorAction(
+                    problem = shown.chatGpt,
+                    onRetry = onRetry,
+                    onOpenSettings = { context.startActivity(SettingsActivity.intent(context)) },
+                    enabled = { answers },
+                )
             }
             // Ready with nothing in it: say so rather than leave the page blank.
             is AboutUiState.Ready -> Text(

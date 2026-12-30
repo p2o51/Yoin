@@ -51,7 +51,8 @@ import org.robolectric.RobolectricTestRunner
  * until one of them says; a save or removal shows at once, lands in the
  * mirror, rolls back when it fails, and isn't asked about again while
  * Spotify's answer couldn't beat it; a service that can't save albums
- * (Subsonic, Apple Music) gets no row and sends nothing.
+ * (Subsonic) gets no row and sends nothing. Apple Music, which confirms a save
+ * later and removes nothing, is [ConfirmedAlbumSavesTest]'s.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -160,7 +161,6 @@ class YoinRepositoryAlbumSaveTest {
 
         // No row: a Save here could neither be known right nor get past the gate.
         assertEquals(AlbumSavedState.Unknown, state(album))
-        assertNull(state(album).savedOrNull)
         assertEquals(emptyList<FavoriteLookup>(), writeActions.favoriteLookups)
         assertEquals(emptyList<Pair<MediaId, Boolean>>(), writeActions.albumSaves)
     }
@@ -398,29 +398,13 @@ class YoinRepositoryAlbumSaveTest {
     }
 
     @Test
-    fun should_offerNoRowAndSendNothing_when_theServiceIsAppleMusic() = runTest {
-        val appleMusic = mockk<MusicSource>()
-        every { appleMusic.id } returns MediaId.PROVIDER_APPLE_MUSIC
-        every { appleMusic.capabilities } returns ServiceFeatureCatalog.appleMusic.capabilities
-        every { appleMusic.writeActions() } returns writeActions
-        activeSource.value = appleMusic
-        val appleAlbum = album(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "l.al1"))
+    fun should_declareAlbumRemovalOnlyForSpotify_when_readingTheServiceCatalog() {
+        fun declaring(capability: Capability) =
+            ServiceFeatureCatalog.entries.filter { capability in it.capabilities }.map { it.id }
 
-        assertEquals(AlbumSavedState.Unsupported, state(appleAlbum))
-        val error = repository.setAlbumSaved(appleAlbum, saved = true).exceptionOrNull()
-        repository.refreshFavoriteStates(appleAlbum.tracks, album = appleAlbum)
-
-        assertTrue(error is UnsupportedOperationException)
-        assertEquals(emptyList<Pair<MediaId, Boolean>>(), writeActions.albumSaves)
-        assertEquals(emptyList<FavoriteLookup>(), writeActions.favoriteLookups)
-    }
-
-    @Test
-    fun should_declareAlbumSaveOnlyForSpotify_when_readingTheServiceCatalog() {
-        // Only Spotify declares the capability the row is gated on.
-        val declaring = ServiceFeatureCatalog.entries.filter { Capability.ALBUM_SAVE in it.capabilities }.map { it.id }
-
-        assertEquals(listOf(MediaId.PROVIDER_SPOTIFY), declaring)
+        assertEquals(listOf(MediaId.PROVIDER_SPOTIFY, MediaId.PROVIDER_APPLE_MUSIC), declaring(Capability.ALBUM_SAVE))
+        // Apple's API only adds.
+        assertEquals(listOf(MediaId.PROVIDER_SPOTIFY), declaring(Capability.ALBUM_REMOVE))
     }
 
     @Test

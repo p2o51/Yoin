@@ -184,10 +184,11 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                     }
                 }
 
-                // ▾: Play next, Add to queue, Add to playlist, Save to / Remove from
-                // library (Spotify), Open in …; Share carries the link.
-                val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, albumId)
-                val shareAlbum = rememberDetailShare(app.container, WebLinkKind.Album, albumId, webLink)
+                // ▾: Play next, Add to queue, Add to playlist, the library row
+                // (Spotify, Apple Music), Open in …; Share carries the link.
+                val linkId = albumLinkId(albumId, uiState)
+                val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, linkId)
+                val shareAlbum = rememberDetailShare(app.container, WebLinkKind.Album, linkId, webLink)
                 // ▾ 链接到… / 取消链接, and the picker while it is open (album links).
                 val albumLink = rememberAlbumLinkHost(viewModel)
                 val menu = rememberDetailMenu(
@@ -197,7 +198,7 @@ class AlbumDetailActivity : PlaybackKeysActivity() {
                     tracks = { viewModel.getAlbumSongs() },
                     onMessage = nowPlayingViewModel::postMessage,
                     onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
-                    inLibrary = (uiState as? AlbumDetailUiState.Content)?.librarySaved,
+                    library = (uiState as? AlbumDetailUiState.Content)?.libraryRow,
                     onToggleLibrary = viewModel::toggleLibrarySaved,
                     queueAvailable = (uiState as? AlbumDetailUiState.Content)?.hasQueueableSongs() == true,
                     offline = rememberOfflineToggle(

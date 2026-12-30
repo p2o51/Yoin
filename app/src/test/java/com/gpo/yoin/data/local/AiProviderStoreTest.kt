@@ -6,6 +6,9 @@ import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSearchService
 import com.gpo.yoin.data.remote.ai.AiThinking
 import com.gpo.yoin.data.remote.ai.AiTier
+import com.gpo.yoin.data.remote.chatgpt.ChatGptModel
+import com.gpo.yoin.data.remote.chatgpt.ChatGptPrefs
+import com.gpo.yoin.data.remote.chatgpt.ChatGptState
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,5 +115,69 @@ class AiProviderStoreTest {
         assertEquals("kept-off-backup", org.json.JSONObject(file.readText()).getString("geminiKey"))
         assertEquals("kept-off-backup", FileAiProviderStore(context).prefs.value.geminiKey)
         file.delete()
+    }
+
+    @Test
+    fun should_readEverythingAsItWas_when_theFileIsFromBeforeChatGpt() {
+        // Written by the last release: no "chatGpt" in it.
+        val file = JSONObject()
+            .put("provider", "DeepSeek").put("tier", "Best")
+            .put("geminiKey", "g").put("deepSeekKey", "d").put("qwenKey", "q")
+            .put("customFormat", "Anthropic").put("customBaseUrl", "https://x").put("customKey", "c")
+            .put("customModel", "m").put("customThinking", "Low").put("searchService", "Exa").put("searchKeyExa", "se")
+
+        assertEquals(
+            AiProviderPrefs(
+                provider = AiProvider.DeepSeek,
+                tier = AiTier.Best,
+                geminiKey = "g",
+                deepSeekKey = "d",
+                qwenKey = "q",
+                customFormat = AiApiFormat.Anthropic,
+                customBaseUrl = "https://x",
+                customKey = "c",
+                customModel = "m",
+                customThinking = AiThinking.Low,
+                searchService = AiSearchService.Exa,
+                searchKeyExa = "se",
+            ),
+            FileAiProviderStore.decode(file),
+        )
+        // Gemini is still what a new install starts with, though ChatGPT stands first in the list.
+        assertEquals(AiProvider.Gemini, FileAiProviderStore.decode(JSONObject()).provider)
+    }
+
+    @Test
+    fun should_keepTheChatGptAccount_inEveryState() {
+        ChatGptState.entries.forEach { state ->
+            val prefs = AiProviderPrefs(
+                provider = AiProvider.ChatGpt,
+                chatGpt = ChatGptPrefs(
+                    state = state,
+                    email = "alex@example.com",
+                    model = "b",
+                    models = listOf(ChatGptModel("a", "A"), ChatGptModel("b", "B")),
+                    pausedUntil = 42,
+                    noSearch = setOf("a"),
+                    welcomed = true,
+                ),
+            )
+            val file = JSONObject(FileAiProviderStore.encode(prefs).toString())
+            assertEquals(prefs, FileAiProviderStore.decode(file))
+        }
+    }
+
+    @Test
+    fun should_useTheDocumentedModel_when_thePickedOneIsGone() {
+        val listed = listOf(ChatGptModel("a", "A"), ChatGptModel(ChatGptPrefs.DOCS_MODEL, "Sol"))
+
+        assertEquals("a", ChatGptPrefs(model = "a", models = listed).modelInUse?.slug)
+        assertEquals(ChatGptPrefs.DOCS_MODEL, ChatGptPrefs(model = "gone", models = listed).modelInUse?.slug)
+        // A light one before it: the plan is the person's.
+        val luna = ChatGptModel("gpt-6-luna", "Luna")
+        assertEquals("gpt-6-luna", ChatGptPrefs(models = listed + luna).modelInUse?.slug)
+        assertEquals("a", ChatGptPrefs(model = "a", models = listed + luna).modelInUse?.slug)
+        assertEquals("a", ChatGptPrefs(models = listed.take(1)).modelInUse?.slug)
+        assertEquals(null, ChatGptPrefs(model = "a").modelInUse)
     }
 }

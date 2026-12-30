@@ -120,7 +120,8 @@ internal class AboutRepository(
             ?: return YoinRepository.AboutRegenerateResult.NothingNew
         if (row.kind == SongAboutEntry.KIND_OWN) return YoinRepository.AboutRegenerateResult.NothingNew
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi() ?: return YoinRepository.AboutRegenerateResult.ApiKeyMissing
+        val ai = aiSettings.readyAi()
+            ?: return aiSettings.notReady(YoinRepository.AboutRegenerateResult.ApiKeyMissing) { YoinRepository.AboutRegenerateResult.Error("ChatGPT: $it", it) }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         return runSuspendCatching {
             val (title, answer) = if (row.kind == SongAboutEntry.KIND_ASK) {
@@ -147,7 +148,7 @@ internal class AboutRepository(
             songAboutEntryDao.upsert(row.copy(titleText = title, answerText = answer.trim(), updatedAt = clock()))
             YoinRepository.AboutRegenerateResult.Success(beforeTitle = row.titleText, beforeAnswer = row.answerText)
         }.getOrElse { error ->
-            YoinRepository.AboutRegenerateResult.Error(error.message ?: "Failed to ask Gemini")
+            YoinRepository.AboutRegenerateResult.Error(error.message ?: "Failed to ask Gemini", error.chatGptProblem())
         }
     }
 
@@ -178,12 +179,14 @@ internal class AboutRepository(
         }
 
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi()
+        val ai = aiSettings.readyAi(byItself = !retry)
         if (ai == null) {
             return if (existing.isNotEmpty()) {
                 YoinRepository.AboutLoadResult.Success
             } else {
-                YoinRepository.AboutLoadResult.ApiKeyMissing
+                aiSettings.notReady(YoinRepository.AboutLoadResult.ApiKeyMissing) {
+                    YoinRepository.AboutLoadResult.Error("ChatGPT: $it", it)
+                }
             }
         }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
@@ -218,7 +221,7 @@ internal class AboutRepository(
             songAboutEntryDao.upsertAll(rows)
             YoinRepository.AboutLoadResult.Success
         }.getOrElse { error ->
-            YoinRepository.AboutLoadResult.Error(error.message ?: "Failed to load song about info")
+            YoinRepository.AboutLoadResult.Error(error.message ?: "Failed to load song about info", error.chatGptProblem())
         }
     }
 
@@ -235,7 +238,8 @@ internal class AboutRepository(
         }
 
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi() ?: return YoinRepository.AskTitleResult.ApiKeyMissing
+        val ai = aiSettings.readyAi()
+            ?: return aiSettings.notReady(YoinRepository.AskTitleResult.ApiKeyMissing) { YoinRepository.AskTitleResult.Error("ChatGPT: $it", it) }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
 
         return runSuspendCatching {
@@ -249,7 +253,7 @@ internal class AboutRepository(
             )
             YoinRepository.AskTitleResult.Success(heading)
         }.getOrElse { error ->
-            YoinRepository.AskTitleResult.Error(error.message ?: "Failed to load Gemini title")
+            YoinRepository.AskTitleResult.Error(error.message ?: "Failed to load Gemini title", error.chatGptProblem())
         }
     }
 
@@ -270,7 +274,8 @@ internal class AboutRepository(
         }
 
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi() ?: return YoinRepository.AskAboutResult.ApiKeyMissing
+        val ai = aiSettings.readyAi()
+            ?: return aiSettings.notReady(YoinRepository.AskAboutResult.ApiKeyMissing) { YoinRepository.AskAboutResult.Error("ChatGPT: $it", it) }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
 
         val titleKey = SongAboutEntry.normalize(title)
@@ -308,7 +313,7 @@ internal class AboutRepository(
             songAboutEntryDao.upsert(row)
             YoinRepository.AskAboutResult.Success(reply.answer)
         }.getOrElse { error ->
-            YoinRepository.AskAboutResult.Error(error.message ?: "Failed to ask Gemini")
+            YoinRepository.AskAboutResult.Error(error.message ?: "Failed to ask Gemini", error.chatGptProblem())
         }
     }
 
@@ -321,11 +326,13 @@ internal class AboutRepository(
         val existing = albumAboutDao.getCanonical(album.id.provider, album.id.rawId)
         if (!retry && existing.isNotEmpty()) return YoinRepository.AboutLoadResult.Success
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi()
+        val ai = aiSettings.readyAi(byItself = !retry)
             ?: return if (existing.isNotEmpty()) {
                 YoinRepository.AboutLoadResult.Success
             } else {
-                YoinRepository.AboutLoadResult.ApiKeyMissing
+                aiSettings.notReady(YoinRepository.AboutLoadResult.ApiKeyMissing) {
+                    YoinRepository.AboutLoadResult.Error("ChatGPT: $it", it)
+                }
             }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         return runSuspendCatching {
@@ -333,7 +340,7 @@ internal class AboutRepository(
             writeAlbumAbout(album, run.credits, run.blurb)
             YoinRepository.AboutLoadResult.Success
         }.getOrElse { error ->
-            YoinRepository.AboutLoadResult.Error(error.message ?: "Failed to load album about info")
+            YoinRepository.AboutLoadResult.Error(error.message ?: "Failed to load album about info", error.chatGptProblem())
         }
     }
 
@@ -341,7 +348,8 @@ internal class AboutRepository(
     suspend fun regenerateAlbumAbout(album: Album): YoinRepository.AlbumAboutRegenerateResult {
         val before = albumAboutDao.getCanonical(album.id.provider, album.id.rawId)
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi() ?: return YoinRepository.AlbumAboutRegenerateResult.ApiKeyMissing
+        val ai = aiSettings.readyAi()
+            ?: return aiSettings.notReady(YoinRepository.AlbumAboutRegenerateResult.ApiKeyMissing) { YoinRepository.AlbumAboutRegenerateResult.Error("ChatGPT: $it", it) }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         return runSuspendCatching {
             val run = geminiService.runAlbumAbout(ai, album.toAboutGrounding(), targetLanguage)
@@ -351,7 +359,7 @@ internal class AboutRepository(
             writeAlbumAbout(album, run.credits, run.blurb, createdAt = before.minOfOrNull { it.createdAt })
             YoinRepository.AlbumAboutRegenerateResult.Success(before)
         }.getOrElse { error ->
-            YoinRepository.AlbumAboutRegenerateResult.Error(error.message ?: "Failed to ask Gemini")
+            YoinRepository.AlbumAboutRegenerateResult.Error(error.message ?: "Failed to ask Gemini", error.chatGptProblem())
         }
     }
 
@@ -395,7 +403,8 @@ internal class AboutRepository(
         val trimmed = question.trim()
         if (trimmed.isEmpty()) return YoinRepository.AskAboutResult.Error("Question is empty")
         val config = aiSettings.currentConfig()
-        val ai = aiSettings.readyAi() ?: return YoinRepository.AskAboutResult.ApiKeyMissing
+        val ai = aiSettings.readyAi()
+            ?: return aiSettings.notReady(YoinRepository.AskAboutResult.ApiKeyMissing) { YoinRepository.AskAboutResult.Error("ChatGPT: $it", it) }
         val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
         val key = YoinAlbumAbout.questionKey(trimmed)
         return runSuspendCatching {
@@ -419,7 +428,7 @@ internal class AboutRepository(
             )
             YoinRepository.AskAboutResult.Success(reply.answer)
         }.getOrElse { error ->
-            YoinRepository.AskAboutResult.Error(error.message ?: "Failed to ask Gemini")
+            YoinRepository.AskAboutResult.Error(error.message ?: "Failed to ask Gemini", error.chatGptProblem())
         }
     }
 }

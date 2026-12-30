@@ -23,6 +23,7 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.AppleMusicSong
 import com.gpo.yoin.data.remote.applemusic.AppleMusicStorefront
+import com.gpo.yoin.data.source.AlbumInLibrary
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MadeForYouSource
 import com.gpo.yoin.data.source.MusicLibrary
@@ -99,6 +100,18 @@ class AppleMusicSource(
         api = api,
         storefront = ::storefront,
         libraryLists = playlistReader::libraryLists,
+        catalogAlbum = { catalogId ->
+            orNullWhenGone { page(path("albums", MediaId(id, catalogId))).resources().firstOrNull() }
+        },
+        libraryAlbumSongs = { libraryId ->
+            orNullWhenGone {
+                all(
+                    path("albums", MediaId(id, "library:$libraryId")) + "tracks",
+                    PageLimitQuery + ("include" to "catalog"),
+                    fallback = PageLimitQuery,
+                )
+            }.orEmpty().songTracks()
+        },
     )
 
     private val metadataCache = AppleMusicMetadataCache(
@@ -127,6 +140,13 @@ class AppleMusicSource(
 
     private suspend fun storefrontDetails(): AppleMusicStorefront = storefront ?: storefrontMutex.withLock {
         storefront ?: api.storefrontDetails().also { storefront = it }
+    }
+
+    private suspend fun <T> orNullWhenGone(read: suspend () -> T?): T? = try {
+        read()
+    } catch (error: AppleMusicApiException) {
+        if (error.failure != AppleMusicApiFailure.Http(404)) throw error
+        null
     }
 
     private suspend fun storefrontOrNull(): String? = runSuspendCatching { storefront() }.getOrNull()
@@ -463,6 +483,10 @@ class AppleMusicSource(
 
     override suspend fun addToLibrary(trackId: MediaId): Result<LibraryMembership> =
         writeCoordinator.addToLibrary(trackId)
+
+    override suspend fun albumInLibrary(id: MediaId): Result<AlbumInLibrary> = writeCoordinator.albumInLibrary(id)
+
+    override suspend fun saveAlbum(album: Album): Result<LibraryMembership> = writeCoordinator.saveAlbum(album.id)
 
     override suspend fun savePlaylist(id: MediaId): Result<LibraryMembership> = writeCoordinator.savePlaylist(id)
 

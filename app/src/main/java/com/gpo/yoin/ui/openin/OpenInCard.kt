@@ -121,7 +121,8 @@ fun rememberOpenInCardInbox(inbox: com.gpo.yoin.data.inbox.OpenInInbox): OpenInC
  * menu shows the default account and any other configured profiles so the user can directly open or search across
  * accounts. A playlist or an artist is never searched: its menu has only the accounts on its own service, and with
  * none the button has no menu. Until the link's title is read the card says "<service> link in clipboard" (or "Shared
- * <service> link"). Auto-dismisses after a short timeout while its menu is closed (longer under TalkBack).
+ * <service> link"). Auto-dismisses after a short timeout while its menu is closed (longer under TalkBack); one that
+ * answers a link typed into search ([OpenInPrompt.pastedQuery]) stays, until its receipt has had its time.
  */
 @Composable
 fun OpenInCard(
@@ -145,7 +146,7 @@ fun OpenInCard(
     // A tap on 加入收件箱 turns the card into its receipt: the countdown starts again for its Undo.
     val receiptShown = inbox?.added?.serial?.let { it == prompt?.serial } == true
     LaunchedEffect(prompt?.serial, menuOpen, receiptShown) {
-        if (prompt == null || menuOpen) return@LaunchedEffect
+        if (prompt == null || menuOpen || (prompt.pastedQuery != null && !receiptShown)) return@LaunchedEffect
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             AUTO_DISMISS_MS,
             containsIcons = true,

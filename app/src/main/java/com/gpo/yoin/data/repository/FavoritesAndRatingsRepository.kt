@@ -92,6 +92,16 @@ internal class FavoritesAndRatingsRepository(
 
     private val libraryAlbumsRevisions = MutableStateFlow<Map<String, Long>>(emptyMap())
 
+    private val confirmedAlbumSaves = ConfirmedAlbumSaves(
+        activeSource = activeSource,
+        activeProfileId = activeProfileId,
+        scope = repositoryScope,
+        clock = clock,
+        songStates = libraryStates,
+        libraryRevisions = libraryRevisions,
+        onInvalidateAlbumDetail = onInvalidateAlbumDetail,
+    )
+
     /** Increments per profile whenever [setAlbumSaved] lands so Library re-reads its albums mirror. */
     val libraryAlbumsRevision: Flow<Long> = combine(activeProfileId, libraryAlbumsRevisions) { profileId, revisions ->
         revisions[profileId] ?: 0L
@@ -474,6 +484,7 @@ internal class FavoritesAndRatingsRepository(
                 if (!savesAlbums || profileId.isNullOrBlank()) {
                     return@flatMapLatest flowOf(AlbumSavedState.Unsupported)
                 }
+                if (source.confirmsAlbumSaves()) return@flatMapLatest confirmedAlbumSaves.observe(profileId, albumId)
                 val mirror = spotifyLibrarySyncCoordinator
                     ?.takeIf { albumId.provider == MediaId.PROVIDER_SPOTIFY }
                     ?.observeAlbum(profileId, albumId.rawId)
@@ -495,19 +506,24 @@ internal class FavoritesAndRatingsRepository(
             }
             .distinctUntilChanged()
 
+    /** See [ConfirmedAlbumSaves.refresh]; nothing for a service whose answers come with [refreshFavoriteStates]. */
+    suspend fun refreshAlbumInLibrary(album: Album) = confirmedAlbumSaves.refresh(album)
+
     suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> {
         val source = activeSource.value
             ?: return Result.failure(IllegalStateException("No active source"))
         val profileId = activeProfileId.value
             ?: return Result.failure(IllegalStateException("No active profile"))
-        if (Capability.ALBUM_SAVE !in source.capabilities || album.id.provider != source.id) {
-            return Result.failure(UnsupportedOperationException("Saving albums is unavailable"))
+        val needed = if (saved) Capability.ALBUM_SAVE else Capability.ALBUM_REMOVE
+        if (needed !in source.capabilities || album.id.provider != source.id) {
+            return Result.failure(UnsupportedOperationException("Saving or removing albums is unavailable"))
         }
+        if (source.confirmsAlbumSaves()) return confirmedAlbumSaves.add(source, profileId, album)
         return albumSaveMutex.withLock {
             albumSavesInFlight.update { it + (album.id to saved) }
             try {
                 val result = runSuspendCatching {
-                    source.writeActions().setAlbumSaved(album, saved)
+                    if (saved) source.writeActions().saveAlbum(album).map { } else source.writeActions().removeAlbum(album)
                 }.fold(
                     onSuccess = { it },
                     onFailure = { Result.failure(it) },

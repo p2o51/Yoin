@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,5 +41,20 @@ class MarkdownTextTest {
 
         assertEquals("This **never closes", text.text)
         assertTrue(text.spanStyles.isEmpty())
+    }
+
+    @Test
+    fun should_turnSourcesIntoLinks_when_theyAreCitedInline() {
+        val rendered = markdownBoldAnnotatedString(
+            "Written in 2018 ([Wiki](https://en.wikipedia.org/x))[Two](http://b.example/y) [no](javascript:x) [L]",
+        )
+
+        assertEquals("Written in 2018 (Wiki)Two [no](javascript:x) [L]", rendered.text)
+        val links = rendered.getLinkAnnotations(0, rendered.length)
+        assertEquals(
+            listOf("https://en.wikipedia.org/x", "http://b.example/y"),
+            links.map { (it.item as LinkAnnotation.Url).url },
+        )
+        assertEquals(listOf("Wiki", "Two"), links.map { rendered.text.substring(it.start, it.end) })
     }
 }

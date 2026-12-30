@@ -59,7 +59,7 @@ class SpotifyAlbumSaveTest {
 
     @Test
     fun should_putTheAlbumUri_when_savingAnAlbum() = runTest {
-        val result = source().writeActions().setAlbumSaved(album("a1"), saved = true)
+        val result = source().writeActions().saveAlbum(album("a1"))
 
         assertTrue(result.isSuccess)
         val write = requests.single { it.requestUrl?.encodedPath == "/v1/me/library" }
@@ -69,7 +69,7 @@ class SpotifyAlbumSaveTest {
 
     @Test
     fun should_deleteTheAlbumUri_when_removingAnAlbum() = runTest {
-        val result = source().writeActions().setAlbumSaved(album("a2"), saved = false)
+        val result = source().writeActions().removeAlbum(album("a2"))
 
         assertTrue(result.isSuccess)
         val write = requests.single { it.requestUrl?.encodedPath == "/v1/me/library" }
@@ -81,7 +81,7 @@ class SpotifyAlbumSaveTest {
     fun should_sendNoWrite_when_theRateLimitGateIsClosed() = runTest {
         val gate = SpotifyRateLimitGate().apply { recordBackoff(PROFILE, retryAfterSeconds = 60) }
 
-        val error = source(gate).writeActions().setAlbumSaved(album("a1"), saved = true).exceptionOrNull()
+        val error = source(gate).writeActions().saveAlbum(album("a1")).exceptionOrNull()
 
         assertTrue(error is SpotifyRateLimitException)
         assertEquals(0, server.requestCount)
@@ -128,7 +128,7 @@ class SpotifyAlbumSaveTest {
         val source = source()
         assertEquals(listOf("a2"), savedAlbumIds(source))
 
-        source.writeActions().setAlbumSaved(album("a2"), saved = false)
+        source.writeActions().removeAlbum(album("a2"))
         assertTrue(source.hasUnsettledFavoriteWrites())
 
         // Spotify hasn't applied the removal yet when the list is read again.

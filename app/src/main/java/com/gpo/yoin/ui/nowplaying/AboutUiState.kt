@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.data.local.SongAboutEntry
+import com.gpo.yoin.data.remote.chatgpt.ChatGptProblem
 
 /**
  * Projection of the `song_about_entries` rows for the current song. Used
@@ -31,5 +32,6 @@ sealed interface AboutUiState {
      */
     data class Ready(val entries: List<SongAboutEntry>) : AboutUiState
 
-    data class Error(val message: String) : AboutUiState
+    /** [chatGpt] says why when ChatGPT is the service in use; [message] is then not for the person. */
+    data class Error(val message: String, val chatGpt: ChatGptProblem? = null) : AboutUiState
 }

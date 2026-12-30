@@ -17,6 +17,7 @@ import com.gpo.yoin.data.highlight.HomeGreetingStore
 import com.gpo.yoin.data.highlight.LyricHighlightProcessor
 import com.gpo.yoin.data.home.HomeLayoutStore
 import com.gpo.yoin.data.home.HomeSnapshotStore
+import com.gpo.yoin.data.integration.chatgpt.chatGptConnection
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
 import com.gpo.yoin.data.integration.neodb.NeoDbTokenStore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesService
@@ -47,6 +48,7 @@ import com.gpo.yoin.data.profile.SpotifyProviderStatusMonitor
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokens
 import com.gpo.yoin.data.remote.applemusic.AppleMusicValidationStore
+import com.gpo.yoin.data.remote.chatgpt.ChatGptConnection
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.LyricsLoadCoordinator
 import com.gpo.yoin.data.repository.YoinRepository
@@ -134,6 +136,7 @@ class AppContainer(private val context: Context) {
         context = context,
         activeSource = { profileManager.activeSource.value },
         appleMusicDeveloperTokenStore = { storageGraph.appleMusicDeveloperTokenStore },
+        chatGpt = { chatGpt },
     )
 
     private val startupCoordinator = AppStartupCoordinator(
@@ -231,6 +234,9 @@ class AppContainer(private val context: Context) {
 
     // Network clients (NetworkGraph)
     val geminiService: GeminiService get() = networkGraph.geminiService
+
+    /** The person's ChatGPT account (Settings › Online AI); reads nothing until something asks for it. */
+    val chatGpt: ChatGptConnection by lazy { chatGptConnection(context, applicationScope, aiProviderStore) }
     val musicLinkLookup: MusicLinkLookup get() = networkGraph.musicLinkLookup
     val appleMusicDeveloperTokens: AppleMusicDeveloperTokens get() = networkGraph.appleMusicDeveloperTokens
     private val spotifyHttpClient: OkHttpClient get() = networkGraph.spotifyHttpClient

@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.ReleaseDate
+import com.gpo.yoin.data.repository.AlbumSavedState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.data.model.ReleaseType
 
@@ -62,12 +63,11 @@ sealed interface AlbumDetailUiState {
         /** review 脏位：编辑后 vs Room 持久化的内容不一致。 */
         val reviewHasUnsavedEdits: Boolean = false,
         /**
-         * Whether the album is in the account's library: the ▾ menu's
-         * Save to library / Remove from library row. Null — no row — where the
-         * service can't save an album (Capability.ALBUM_SAVE — only Spotify),
-         * and while it isn't known yet whether this one is saved.
+         * The ▾ menu's library row. Null — no row — where the service can't
+         * save an album (Capability.ALBUM_SAVE), and while it isn't known yet
+         * whether this one is saved.
          */
-        val librarySaved: Boolean? = null,
+        val libraryRow: AlbumLibraryRow? = null,
         /**
          * The release date as precisely as the service gives it: the header's
          * "22.6.12" in place of [year], the date under the last track, and the
@@ -92,6 +92,31 @@ sealed interface AlbumDetailUiState {
     }
 
     data class Error(val message: UiText, val diagnostics: String? = null) : AlbumDetailUiState
+}
+
+/** What the album page's library row says, and does when tapped. */
+enum class AlbumLibraryRow {
+    /** Not in the library, or not all of it: a tap saves it. */
+    Save,
+
+    /** On its way in; the row only says so. */
+    Saving,
+
+    /** In the library of a service that takes albums out again: a tap removes it. */
+    Remove,
+
+    /** In the library of one that doesn't (Apple Music): the row only says so, as a song's check does there. */
+    InLibrary;
+
+    val acts: Boolean get() = this == Save || this == Remove
+}
+
+/** The row for [state]; [removable]: the service has Capability.ALBUM_REMOVE. */
+internal fun albumLibraryRow(state: AlbumSavedState, removable: Boolean): AlbumLibraryRow? = when (state) {
+    AlbumSavedState.NotSaved -> AlbumLibraryRow.Save
+    AlbumSavedState.Saving -> AlbumLibraryRow.Saving
+    AlbumSavedState.Saved -> if (removable) AlbumLibraryRow.Remove else AlbumLibraryRow.InLibrary
+    AlbumSavedState.Unsupported, AlbumSavedState.Unknown -> null
 }
 
 /** Bun 评分卡要显示的三态。 */

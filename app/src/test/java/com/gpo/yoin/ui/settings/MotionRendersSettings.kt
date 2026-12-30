@@ -49,6 +49,7 @@ import com.gpo.yoin.ui.home.HomeBubbleTip
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.memories.MemorySwitchGate
 import com.gpo.yoin.ui.memories.MemorySwitchNotice
+import com.gpo.yoin.ui.settings.ai.AiSettingsLinks
 import com.gpo.yoin.ui.settings.ai.AiSettingsPageBody
 import com.gpo.yoin.ui.settings.ai.AiSettingsState
 import com.gpo.yoin.ui.settings.ai.AiSettingsStateActions
@@ -294,7 +295,7 @@ class MotionRendersSettings {
 
     @Composable
     private fun AiPage(state: AiSettingsState, actions: AiSettingsStateActions) =
-        AiSettingsPageBody(state = state, actions = actions, onOpenTiers = {}, onOpenTry = {}, onOpenLink = {})
+        AiSettingsPageBody(state = state, actions = actions, links = AiSettingsLinks())
 
     @Composable
     private fun Downloads() {

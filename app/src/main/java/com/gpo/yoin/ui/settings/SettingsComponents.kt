@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -329,13 +330,14 @@ internal fun SettingsRowIcon(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     tone: SettingsTone? = null,
+    tint: Color = Color.Unspecified,
 ) {
     if (tone == null) {
         Box(modifier = modifier.size(40.dp), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = tint.takeOrElse { MaterialTheme.colorScheme.onSurfaceVariant },
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -374,6 +376,8 @@ internal fun SettingsItem(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     // In place of [icon]'s column: a 40dp badge of the row's own (a music service's mark or monogram).
     leading: (@Composable () -> Unit)? = null,
+    // The row's ink where it isn't the usual one: a row on a tinted card, or one that signs the person out.
+    contentColor: Color = Color.Unspecified,
 ) {
     val haptics = rememberYoinHaptics()
     val rows = LocalSettingsRows.current ?: rememberSettingsRows()
@@ -396,7 +400,7 @@ internal fun SettingsItem(
             horizontalArrangement = Arrangement.spacedBy(SettingsRowIconGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (leading != null) leading() else SettingsRowIcon(icon, tone = iconTone)
+            if (leading != null) leading() else SettingsRowIcon(icon, tone = iconTone, tint = contentColor)
             Column(
                 modifier = Modifier.weight(1f).reportHeight { height.text = it }.seamFade(),
                 // A summary line carries its own gap, so the two come and go as one.
@@ -405,7 +409,7 @@ internal fun SettingsItem(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = contentColor.takeOrElse { MaterialTheme.colorScheme.onSurface },
                     modifier = Modifier.glideHeight(height, height.title, heightSpec, clip = hadSummary[0] || hadDetail[0], animates),
                 )
                 if (summaryContent != null) {

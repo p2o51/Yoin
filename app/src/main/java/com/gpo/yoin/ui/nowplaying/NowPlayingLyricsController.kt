@@ -14,6 +14,7 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.aiProviderNameText
+import com.gpo.yoin.ui.component.text
 import com.gpo.yoin.ui.library.LibrarySearchCoordinator
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
@@ -506,7 +507,7 @@ internal class NowPlayingLyricsController(
                 YoinRepository.LyricsTranslationResult.ApiKeyMissing ->
                     onMessage(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                 is YoinRepository.LyricsTranslationResult.Error ->
-                    onMessage(UiText.Res(R.string.ai_failed, listOf(aiName())))
+                    onMessage(result.chatGpt?.text() ?: UiText.Res(R.string.ai_failed, listOf(aiName())))
                 YoinRepository.LyricsTranslationResult.NothingToTranslate ->
                     onMessage(UiText.Res(R.string.np_lyrics_none))
                 is YoinRepository.LyricsTranslationResult.Success -> {

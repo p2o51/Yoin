@@ -57,7 +57,6 @@
 
 
     <string name="np_about_open_settings">Settings</string>
-    <string name="np_about_retry">Retry</string>
     <string name="np_about_creation_time">Creation Time</string>
     <string name="np_about_creation_location">Creation Location</string>
     <string name="np_about_lyricist">Lyricist</string>

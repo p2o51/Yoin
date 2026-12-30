@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.library
 
+import android.os.Looper
 import android.app.Application
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -42,6 +43,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -124,7 +127,11 @@ class LibraryPageBeforeListsTest {
     @Test
     fun should_listTheAlbums_when_theArtistsAreStillBeingRead() {
         show(repository(artists = { CompletableDeferred<List<ArtistIndex>>().await() }, albums = { listOf(album("Kind of Blue")) }))
+        rule.onNodeWithText("Kind of Blue").assertDoesNotExist()
 
+        // All waits for them only so long.
+        shadowOf(Looper.getMainLooper()).idleFor(LibraryTabDataLoader.ALL_WAIT_MS, TimeUnit.MILLISECONDS)
+        settle()
         rule.onNodeWithText("Kind of Blue").assertIsDisplayed()
     }
 

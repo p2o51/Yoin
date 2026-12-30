@@ -1,8 +1,10 @@
 package com.gpo.yoin.ui.settings.ai
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,43 +48,40 @@ class AiSettingsPageBodyTest {
     private val opened = mutableListOf<String>()
 
     @Test
-    fun should_switchServiceAndTier_when_theirChoicesAreTapped() {
+    fun should_leadToTheListAndTheKey_when_theServiceTakesAKey() {
         showPage()
 
-        // The legend under the chart names the services too: the choice is the one that can be tapped.
-        rule.onNode(hasText("DeepSeek") and hasClickAction()).performClick()
+        rule.onNode(hasText("Gemini") and hasText("Change") and hasClickAction()).performClick()
+        rule.onNode(hasText("API key") and hasClickAction()).performClick()
+
+        rule.runOnIdle { assertEquals(listOf("services", "Gemini"), opened) }
+    }
+
+    @Test
+    fun should_changeTheTier_when_itsCardIsTapped() {
+        showPage()
+
         rule.onNodeWithText("Best").performScrollTo().performClick()
 
-        rule.runOnIdle {
-            assertEquals(AiProvider.DeepSeek, state.value.prefs.provider)
-            assertEquals(AiTier.Best, state.value.prefs.tier)
-        }
-        rule.onNode(hasText("DeepSeek") and hasClickAction()).assertIsSelected()
-        rule.onNodeWithText("Best").assertIsSelected()
+        rule.runOnIdle { assertEquals(AiTier.Best, state.value.prefs.tier) }
+        rule.onNode(hasText("Best") and hasClickAction() and isSelectable()).assertIsSelected()
     }
 
     @Test
     fun should_offerNoTierChoice_when_theServiceHasOneTier() {
-        state.value = AiSettingsState(AiProviderPrefs(tier = AiTier.Best))
+        state.value = AiSettingsState(AiProviderPrefs(provider = AiProvider.Qwen, tier = AiTier.Best))
         showPage()
-        rule.onNodeWithText("Best").performScrollTo().assertIsSelected()
-
-        rule.onNode(hasText("Qwen") and hasClickAction()).performClick()
 
         rule.onNodeWithText("Good").assertDoesNotExist()
         rule.onNodeWithText("Best").assertDoesNotExist()
-        rule.onNodeWithText("Get a key in Alibaba Cloud Model Studio").performScrollTo().assertIsDisplayed()
         // The choice made on Gemini is kept for when the user goes back.
-        rule.runOnIdle { assertEquals(AiTier.Best, state.value.prefs.tier) }
-        rule.onNode(hasText("Gemini") and hasClickAction()).performClick()
+        rule.runOnIdle { state.value = state.value.copy(prefs = state.value.prefs.copy(provider = AiProvider.Gemini)) }
         rule.onNodeWithText("Best").performScrollTo().assertIsSelected()
     }
 
     @Test
-    fun should_swapTiersForTheEndpoint_when_customIsChosen() {
-        showPage()
-
-        rule.onNodeWithText("Custom").performClick()
+    fun should_giveTheEndpointItsModelAndThinking_when_customIsOpen() {
+        showService(AiProvider.Custom)
 
         rule.onNodeWithText("Good").assertDoesNotExist()
         rule.onNodeWithText("Address").performScrollTo().assertIsDisplayed()
@@ -93,6 +93,19 @@ class AiSettingsPageBodyTest {
     }
 
     @Test
+    fun should_offerToUseAService_when_itHasAKeyAndIsNotInUse() {
+        showService(AiProvider.DeepSeek)
+        rule.onNodeWithText("Use this service").assertDoesNotExist()
+
+        rule.onNode(hasSetTextAction()).performTextInput("sk-test")
+        rule.onNodeWithText("Use this service").performScrollTo().performClick()
+
+        rule.runOnIdle { assertEquals(AiProvider.DeepSeek, state.value.prefs.provider) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Use this service").assertDoesNotExist()
+    }
+
+    @Test
     fun should_giveEachSearchServiceItsOwnKeyField_when_theSearchChoiceChanges() {
         state.value = AiSettingsState(
             AiProviderPrefs(
@@ -101,7 +114,7 @@ class AiSettingsPageBodyTest {
                 searchKeyDeepSeek = "ds-key",
             ),
         )
-        showPage()
+        showService(AiProvider.Custom)
 
         pickSearch("Exa")
         // The DeepSeek key must not turn up under Exa's label.
@@ -123,7 +136,7 @@ class AiSettingsPageBodyTest {
     @Test
     fun should_listEverySearchServiceInTheMenu_andShowTheChoiceOnTheRow() {
         state.value = AiSettingsState(AiProviderPrefs(provider = AiProvider.Custom))
-        showPage()
+        showService(AiProvider.Custom)
 
         // The row shows the current service on its right.
         rule.onNode(hasText("Search") and hasClickAction()).performScrollTo().assertIsDisplayed()
@@ -163,16 +176,16 @@ class AiSettingsPageBodyTest {
         rule.onNodeWithText(note).assertDoesNotExist()
         rule.onNodeWithText("Exa").assertDoesNotExist()
 
-        rule.onNode(hasText("Custom") and hasClickAction()).performClick()
+        rule.runOnIdle { state.value = AiSettingsState(AiProviderPrefs(provider = AiProvider.Custom)) }
         rule.waitForIdle()
 
-        rule.onNodeWithText(note).assertIsDisplayed()
+        rule.onNodeWithText(note).performScrollTo().assertIsDisplayed()
         // The legend lists every search service while the menu is closed.
         listOf("Exa", "Tavily", "Brave", "Doubao", "No search").forEach { name ->
             rule.onNodeWithText(name).assertIsDisplayed()
         }
 
-        rule.onNode(hasText("Gemini") and hasClickAction()).performClick()
+        rule.runOnIdle { state.value = AiSettingsState(AiProviderPrefs()) }
         rule.waitForIdle()
         rule.onNodeWithText(note).assertDoesNotExist()
         rule.onNodeWithText("Tavily").assertDoesNotExist()
@@ -196,7 +209,7 @@ class AiSettingsPageBodyTest {
     @Test
     fun should_openTheServicesKeyPage_when_theKeyLinkIsTapped() {
         state.value = AiSettingsState(AiProviderPrefs(provider = AiProvider.DeepSeek))
-        showPage()
+        showService(AiProvider.DeepSeek)
 
         rule.onNodeWithText("Get a key on the DeepSeek platform").performScrollTo().performClick()
 
@@ -206,9 +219,11 @@ class AiSettingsPageBodyTest {
     @Config(qualifiers = "zh-rCN")
     @Test
     fun should_showTheChineseLabels_when_theAppUsesSimplifiedChinese() {
+        state.value = AiSettingsState(AiProviderPrefs(), geminiKey = "k")
         showPage()
 
-        rule.onNode(hasText("千问") and hasClickAction()).assertIsDisplayed()
+        rule.onNode(hasText("更换") and hasClickAction()).assertIsDisplayed()
+        rule.onNodeWithText("已填").assertIsDisplayed()
         rule.onNodeWithText("最佳").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("拿一首歌试试").performScrollTo().assertIsDisplayed()
     }
@@ -227,7 +242,7 @@ class AiSettingsPageBodyTest {
     @Test
     fun should_nameDoubaoInChinese_when_theAppUsesSimplifiedChinese() {
         state.value = AiSettingsState(AiProviderPrefs(provider = AiProvider.Custom, searchService = AiSearchService.Doubao))
-        showPage()
+        showService(AiProvider.Custom)
 
         // The chart's legend names 豆包 too: the search row is the one that can be tapped.
         rule.onNode(hasText("豆包") and hasClickAction()).performScrollTo().assertIsDisplayed()
@@ -238,17 +253,22 @@ class AiSettingsPageBodyTest {
     private fun searchKeyField(service: String) =
         rule.onNode(hasSetTextAction() and hasAnyDescendant(hasContentDescription("Show $service key")))
 
-    private fun showPage() {
+    private val links = AiSettingsLinks(
+        openServices = { opened += "services" },
+        openService = { opened += it.name },
+        openUrl = { opened += it },
+        signIn = { opened += it.name },
+    )
+
+    private fun showPage() = show { AiSettingsPageBody(state.value, AiSettingsStateActions(state), links) }
+
+    private fun showService(service: AiProvider) =
+        show { AiServicePageBody(service, state.value, AiSettingsStateActions(state), links) }
+
+    private fun show(content: @Composable () -> Unit) {
         rule.setContent {
             YoinTheme {
-                AiSettingsPageBody(
-                    state = state.value,
-                    actions = AiSettingsStateActions(state),
-                    onOpenTiers = {},
-                    onOpenTry = {},
-                    onOpenLink = { opened += it },
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                )
+                Box(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) { content() }
             }
         }
     }

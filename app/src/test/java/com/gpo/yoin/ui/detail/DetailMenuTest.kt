@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.AlbumSavedState
 import com.gpo.yoin.player.queueableSongs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,6 +18,37 @@ class DetailMenuTest {
         assertEquals("Open in Apple Music", openInLabel("https://music.apple.com/jp/album/123"))
         assertNull(openInLabel("https://example.com/album/1"))
         assertNull(openInLabel(null))
+    }
+
+    @Test
+    fun should_linkTheAlbumThePageShows_when_itWasOpenedFromTheListenersOwnLibrary() {
+        val own = "applemusic:library:l.copy"
+        assertEquals(own, albumLinkId(own, AlbumDetailUiState.Loading))
+        val page = AlbumDetailUiState.Content(
+            albumId = "applemusic:1440857781",
+            albumName = "Blue Rev",
+            artistName = "Alvvays",
+            artistId = null,
+            coverArtId = null,
+            coverArtUrl = null,
+            year = null,
+            songCount = null,
+            totalDuration = null,
+            songs = emptyList(),
+        )
+        assertEquals("applemusic:1440857781", albumLinkId(own, page))
+    }
+
+    @Test
+    fun should_sayWhatTheServiceCanDo_when_theLibraryRowIsBuilt() {
+        assertEquals(AlbumLibraryRow.Remove, albumLibraryRow(AlbumSavedState.Saved, removable = true))
+        assertEquals(AlbumLibraryRow.InLibrary, albumLibraryRow(AlbumSavedState.Saved, removable = false))
+        assertEquals(AlbumLibraryRow.Save, albumLibraryRow(AlbumSavedState.NotSaved, removable = false))
+        assertEquals(AlbumLibraryRow.Saving, albumLibraryRow(AlbumSavedState.Saving, removable = false))
+        assertNull(albumLibraryRow(AlbumSavedState.Unknown, removable = false))
+        assertNull(albumLibraryRow(AlbumSavedState.Unsupported, removable = false))
+        // Only these two act.
+        assertEquals(listOf(AlbumLibraryRow.Save, AlbumLibraryRow.Remove), AlbumLibraryRow.entries.filter { it.acts })
     }
 
     @Test

@@ -252,6 +252,7 @@ internal fun shareTime(ms: Long): String = YoinShareCards.time(ms)
  */
 @StringRes
 internal fun shareAiProviderName(provider: AiProvider): Int = when (provider) {
+    AiProvider.ChatGpt -> R.string.ai_provider_chatgpt
     AiProvider.Gemini -> R.string.ai_provider_gemini
     AiProvider.DeepSeek -> R.string.ai_provider_deepseek
     AiProvider.Qwen -> R.string.ai_provider_qwen
