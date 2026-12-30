@@ -238,6 +238,7 @@ final class InboxAddTests: XCTestCase {
     @MainActor private final class Kept {
         var drafts: [InboxDraft] = []
         var pictures: [(InboxOrigin, InboxLook?)] = []
+        var together: [Int] = []
         var notices: [String] = []
         var barcodes: [String] = []
         func asked(_ code: String) { barcodes.append(code) }
@@ -259,6 +260,7 @@ final class InboxAddTests: XCTestCase {
         doors.codeIn = { _ in nil }
         doors.lookAtPicture = { _ in look }
         doors.lookAtWords = { _ in look }
+        doors.keepTogether = { kept.together.append($0.count); return true }
         doors.keepPicture = { _, origin, look in kept.pictures.append((origin, look)); return "p\(kept.pictures.count)" }
         doors.notice = { kept.notices.append($0) }
         doors.songPalette = { AppleMusicMapping.palette(nil, key: $0.key) }
@@ -550,14 +552,14 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(model.camera, .unavailable)
     }
 
-    func test_should_keepSeveralPictures_andReadOneForACode() async throws {
+    func test_should_keepSeveralPicturesAsOneEntry_andReadOneForACode() async throws {
         let kept = Kept()
         let model = make(kept)
         let data = photo.data
         model.open()
         model.takePictures([data, data])
         await settle()
-        XCTAssertEqual(kept.pictures.count, 2)
+        XCTAssertEqual(kept.together, [2])
         XCTAssertFalse(model.open)
 
         model.closed()
@@ -568,7 +570,8 @@ final class InboxAddTests: XCTestCase {
         await settle()
         guard case .found = model.barcode else { return XCTFail("\(model.barcode)") }
         XCTAssertNotNil(model.shot, "the picture stays over what its code names, and can still be kept")
-        XCTAssertEqual(kept.pictures.count, 2)
+        XCTAssertEqual(kept.together, [2])
+        XCTAssertTrue(kept.pictures.isEmpty)
     }
 
     func test_should_startAfresh_whenAskedForAnotherWay_whileUp() async {
