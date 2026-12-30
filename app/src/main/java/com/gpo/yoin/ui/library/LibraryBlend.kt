@@ -26,7 +26,7 @@ import com.gpo.yoin.ui.blend.BlendCoverResolver
 import com.gpo.yoin.ui.blend.BlendDeleteDialog
 import com.gpo.yoin.ui.blend.BlendListUiState
 import com.gpo.yoin.ui.blend.BlendListViewModel
-import com.gpo.yoin.ui.blend.BlendTitleDialog
+import com.gpo.yoin.ui.blend.BlendRenameDialog
 import com.gpo.yoin.ui.blend.rememberBlendCoverUrl
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.MetaGroup
@@ -80,10 +80,8 @@ internal fun rememberLibraryBlendSlot(
     var renaming by remember { mutableStateOf<BlendSummary?>(null) }
     var deleting by remember { mutableStateOf<BlendSummary?>(null) }
     renaming?.let { target ->
-        BlendTitleDialog(
-            title = stringResource(R.string.blend_rename_title),
-            confirmLabel = stringResource(R.string.blend_rename_confirm),
-            initialValue = target.title,
+        BlendRenameDialog(
+            name = target.title,
             onConfirm = { title ->
                 renaming = null
                 viewModel.renameBlend(target.id, title)

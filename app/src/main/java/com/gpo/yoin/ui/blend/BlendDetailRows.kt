@@ -25,30 +25,22 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 /**
- * The Blend page's list under its header, as one flat list. A block keeps its [key] between the list and reorder
+ * The Blend page's rows under its count, as one flat list. A block keeps its [key] between the list and reorder
  * mode, so it moves to its new place instead of being dropped and made again. A song skipped or restored is another
  * row: its two places have other rows between them, which it would be drawn across on its way.
  */
 internal sealed interface BlendDetailRow {
     val key: String
 
-    data object ReorderHint : BlendDetailRow {
-        override val key = "blend-reorder-hint"
-    }
-
-    data object Empty : BlendDetailRow {
-        override val key = "blend-empty"
-    }
-
     data class Block(val block: BlendBlockDetail) : BlendDetailRow {
         override val key = blendBlockKey(block.id)
     }
 
-    data class PlaylistTrack(val blockId: String, val item: BlendTrackItem) : BlendDetailRow {
+    data class PlaylistTrack(val block: BlendBlockDetail, val item: BlendTrackItem) : BlendDetailRow {
         override val key = "playlist-track:${item.id}"
     }
 
-    data class SkippedTrack(val item: BlendTrackItem) : BlendDetailRow {
+    data class SkippedTrack(val block: BlendBlockDetail, val item: BlendTrackItem) : BlendDetailRow {
         override val key = "playlist-skipped-track:${item.id}"
     }
 
@@ -65,33 +57,17 @@ internal fun blendDetailRows(
     reordering: Boolean,
     expandedSkipped: Set<String>,
 ): List<BlendDetailRow> = buildList {
-    if (reordering) add(BlendDetailRow.ReorderHint)
-    if (blocks.isEmpty()) add(BlendDetailRow.Empty)
     blocks.forEach { block ->
         add(BlendDetailRow.Block(block))
         if (reordering || block.kind != BlendBlockKind.PLAYLIST) return@forEach
         val (skipped, visible) = block.tracks.partition { it.isHidden }
-        visible.forEach { add(BlendDetailRow.PlaylistTrack(block.id, it)) }
+        visible.forEach { add(BlendDetailRow.PlaylistTrack(block, it)) }
         if (skipped.isNotEmpty()) {
             val expanded = block.id in expandedSkipped
             add(BlendDetailRow.SkippedToggle(block.id, skipped.size, expanded))
-            if (expanded) skipped.forEach { add(BlendDetailRow.SkippedTrack(it)) }
+            if (expanded) skipped.forEach { add(BlendDetailRow.SkippedTrack(block, it)) }
         }
     }
-}
-
-/**
- * What the page shows once its Blend is being deleted ([deleting]: the page as it was then): the same page until
- * it has left, not the "not found" line or a list emptied on the way out.
- */
-internal fun blendShownWhileDeleting(
-    state: BlendDetailUiState,
-    deleting: BlendDetailUiState.Content?,
-): BlendDetailUiState = when {
-    deleting == null -> state
-    state is BlendDetailUiState.NotFound -> deleting
-    state is BlendDetailUiState.Content && state.detail.blocks.isEmpty() -> deleting
-    else -> state
 }
 
 /** A card in reorder mode: how far it is from its slot, and whether it is above the others (held, or landing). */
@@ -130,7 +106,7 @@ internal class BlendReorderState(
     private var heldFrom = 0
     private val cards = HashMap<String, BlendHeldCard>()
 
-    /** The card last moved by its arrows: it is the one that moves, so it passes in front of its neighbour. */
+    /** The row last moved by its action: it is the one that moves, so it passes in front of its neighbour. */
     private var inFront by mutableStateOf<String?>(null)
 
     fun card(blockId: String): BlendHeldCard = cards.getOrPut(blockId) { BlendHeldCard() }
@@ -139,7 +115,7 @@ internal class BlendReorderState(
         inFront = blockId
     }
 
-    /** The card in hand (or landing) over the one moved by an arrow, over the rest. */
+    /** The card in hand (or landing) over the one moved by its action, over the rest. */
     fun zIndex(blockId: String): Float = when {
         card(blockId).raised -> 2f
         blockId == inFront -> 1f

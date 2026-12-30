@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.highlight.HomeGreetingSlot
+import com.gpo.yoin.data.highlight.HomeGreetingStore
 import com.gpo.yoin.ui.component.YoinArmTransform
 import com.gpo.yoin.ui.component.YoinMark
 import com.gpo.yoin.ui.experience.LocalMotionProfile
@@ -67,6 +68,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
@@ -90,24 +93,30 @@ internal fun homeDayPartAt(hour: Int): HomeDayPart = when (hour) {
     else -> HomeDayPart.Evening
 }
 
+/** The day part of a date: past midnight it is evening still, but another day's line ([HomeGreetingStore.cachedFor]). */
+private data class HomeDayMoment(val part: HomeDayPart, val date: LocalDate)
+
+private fun homeDayMomentNow(): HomeDayMoment =
+    LocalDateTime.now().let { HomeDayMoment(homeDayPartAt(it.hour), it.toLocalDate()) }
+
 /**
  * The day part now, moving on by itself at the top of each hour — and read again as the app comes back to
  * the foreground: the wait below runs on uptime, which stands still while the device sleeps.
  */
 @Composable
-private fun rememberHomeDayPart(): HomeDayPart {
-    var part by remember { mutableStateOf(homeDayPartAt(LocalTime.now().hour)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { part = homeDayPartAt(LocalTime.now().hour) }
+private fun rememberHomeDayMoment(): HomeDayMoment {
+    var moment by remember { mutableStateOf(homeDayMomentNow()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { moment = homeDayMomentNow() }
     LaunchedEffect(Unit) {
         while (true) {
             val now = LocalTime.now()
             val nextHour = now.truncatedTo(ChronoUnit.HOURS).plusHours(1)
             val wait = ChronoUnit.MILLIS.between(now, nextHour).let { if (it <= 0) it + 86_400_000 else it }
             delay(wait + 500)
-            part = homeDayPartAt(LocalTime.now().hour)
+            moment = homeDayMomentNow()
         }
     }
-    return part
+    return moment
 }
 
 /** Plays once per process: a cold start, not a return to Home or a rotation. */
@@ -266,7 +275,8 @@ internal class HomeGreeting internal constructor(
 @Composable
 internal fun rememberHomeGreeting(): HomeGreeting {
     val intro = rememberHomeIntro()
-    val dayPart = rememberHomeDayPart()
+    val moment = rememberHomeDayMoment()
+    val dayPart = moment.part
     val staticGreeting = when (dayPart) {
         HomeDayPart.Morning -> stringResource(R.string.home_greeting_morning)
         HomeDayPart.Noon -> stringResource(R.string.home_greeting_noon)

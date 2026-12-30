@@ -60,6 +60,18 @@ sealed interface OpenInWay {
     data class External(val url: String) : OpenInWay
 }
 
+/** What the clipboard card's button does, in the one word it says ([OpenInPrompt.action]). */
+enum class OpenInAction {
+    /** Opens in Yoin: on an account on the link's service, or as the Inbox's page of songs. */
+    Open,
+
+    /** Searches for it on the account in use, which is on another service. */
+    Search,
+
+    /** Leaves Yoin: the link in its service's app, or else the browser. */
+    Outside,
+}
+
 object OpenInRouting {
 
     /** The Yoin provider token ([MediaId.provider]) of [service], or null for cross-service-only link sources. */
@@ -115,6 +127,12 @@ object OpenInRouting {
                 else -> OpenInWay.External(link.canonicalUrl)
             }
         }
+    }
+
+    /** Whether [profile] can be asked for [link]: any account for a song or album, only its own service's otherwise ([way]). */
+    fun takes(link: YoinMusicLink, profile: Profile): Boolean = when (link.kind) {
+        YoinMusicLinkKind.Playlist, YoinMusicLinkKind.Artist -> providerOf(link.service) == profile.provider
+        YoinMusicLinkKind.Track, YoinMusicLinkKind.Album, YoinMusicLinkKind.ShortLink -> true
     }
 
     /** The account on [service] that opens its links: [activeProfileId] when it is one, else the oldest added. */

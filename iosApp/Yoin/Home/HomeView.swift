@@ -20,6 +20,8 @@ struct HomeView: View {
     /// The time of day the greeting says (read again at the top of each hour and on coming back to the front):
     /// the greeting that slid away comes back when it moves on (HomeGreetingAwayLatch).
     @State private var dayPart = HomeDayPart.of(Date())
+    /// Its date: past midnight it is evening still, but another day's line (HomeGreetingStore.text(at:)).
+    @State private var greetingDate = Calendar.current.startOfDay(for: Date())
     /// Another Spotify account's playback, shown 5 s in the header (HomeSpotifyElsewhere.swift).
     @State private var spotifyElsewhere = SpotifyElsewhereWatch()
     @Environment(\.scenePhase) private var scenePhase
@@ -172,8 +174,7 @@ struct HomeView: View {
                 let now = Date()
                 try? await Task.sleep(for: .seconds(max(HomeDayPart.nextChange(after: now).timeIntervalSince(now), 1)))
                 guard !Task.isCancelled else { return }
-                let part = HomeDayPart.of(Date())
-                if part != dayPart { dayPart = part }
+                readDayPart()
             }
         }
         #if DEBUG
@@ -185,8 +186,7 @@ struct HomeView: View {
             // stops while the device sleeps), so a new time of day while away shows it again; the return itself never
             // does (Android #421).
             if phase == .active {
-                let part = HomeDayPart.of(Date())
-                if part != dayPart { dayPart = part }
+                readDayPart()
             }
             // Off to the background: a drag rolls back, then edit mode closes (design.md 退出).
             if phase == .background {
@@ -723,13 +723,19 @@ struct HomeView: View {
         // LocalHomeGreetingOverride).
         if let demo = UserDefaults.standard.string(forKey: "greetingDemo") { return demo }
         #endif
-        _ = dayPart
+        _ = (dayPart, greetingDate)
         let now = Date.now
         if LyricHighlightStore.shared.greetingsEnabled,
            let line = HomeGreetingStore.shared.text(at: now, profileId: model.profiles.active?.id) {
             return line
         }
         return Self.greeting(at: now)
+    }
+
+    private func readDayPart() {
+        let now = Date(), part = HomeDayPart.of(now), date = Calendar.current.startOfDay(for: now)
+        if part != dayPart { dayPart = part }
+        if date != greetingDate { greetingDate = date }
     }
 
     /// The header's static greeting at [date] (the tip page's demo Home says it too): 5–11 morning, 11–13 noon

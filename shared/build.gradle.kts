@@ -98,4 +98,6 @@ tasks.named<Test>("jvmTest") {
     providers.gradleProperty("yoin.tidecodeTrace").orNull?.let { systemProperty("tidecode.trace", it) }
     providers.gradleProperty("yoin.tidecodeOnly").orNull?.let { systemProperty("tidecode.only", it) }
     providers.gradleProperty("yoin.tidecodeResults").orNull?.let { systemProperty("tidecode.results", it) }
+    // The greetings' special days asked of a real model (YOI-227, HomeGreetingDaysReport).
+    providers.gradleProperty("yoin.greetingDays").orNull?.let { systemProperty("greeting.days", it) }
 }

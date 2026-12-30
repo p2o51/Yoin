@@ -32,12 +32,15 @@ data class OpenInAccountChoice(
  * The clipboard prompt's card (docs/open-in-yoin.md). [link] is the link as offered, then as followed once a
  * short link's target is known ([resolved]). [metadata] arrives a beat later, or never: the card shows its
  * plain line until then. A [OpenInTarget.Hit] is drawn rich (cover, title, artist); a [OpenInTarget.Found]
- * link is text only ("title · artist"). [accounts] lists the active account first, followed by other accounts.
+ * link is text only ("title · artist"). [way] is where its button takes it ([OpenInRouting.way]): what the button
+ * says ([action]) and what a tap does both come from it. [accounts] lists the active account first, followed by other
+ * accounts; for a playlist or an artist only those on its own service, so there may be none.
  */
 data class OpenInPrompt(
     val serial: Long,
     val link: YoinMusicLink,
     val target: OpenInTarget,
+    val way: OpenInWay,
     val metadata: MusicLinkMetadata? = null,
     val resolved: Boolean = !link.needsRedirectResolution,
     val accounts: List<OpenInAccountChoice> = emptyList(),
@@ -45,6 +48,14 @@ data class OpenInPrompt(
 ) {
     /** Listen for a song, Open for anything else (and for a short link whose target isn't known yet). */
     val listens: Boolean get() = link.kind == YoinMusicLinkKind.Track
+
+    /** What the button does, and so what it says. */
+    val action: OpenInAction
+        get() = when (way) {
+            is OpenInWay.Hit, OpenInWay.SharedPlaylist -> OpenInAction.Open
+            is OpenInWay.External -> OpenInAction.Outside
+            OpenInWay.Routed -> if (target is OpenInTarget.Hit) OpenInAction.Open else OpenInAction.Search
+        }
 }
 
 /** What the shell does next, from a share or a tapped prompt. */
@@ -126,6 +137,7 @@ class OpenInCoordinator(
             serial = ++serial,
             link = link,
             target = target,
+            way = wayOf(link, accounts, target.profileId),
             accounts = buildAccountChoices(link, accounts, target.profileId),
             fromShare = fromShare,
         )
@@ -157,6 +169,7 @@ class OpenInCoordinator(
                     link = effectiveLink,
                     resolved = true,
                     target = updatedTarget,
+                    way = wayOf(effectiveLink, activeProfiles, updatedTarget.profileId),
                     accounts = buildAccountChoices(effectiveLink, activeProfiles, updatedTarget.profileId),
                 )
             }
@@ -170,6 +183,9 @@ class OpenInCoordinator(
         }
     }
 
+    private fun wayOf(link: YoinMusicLink, profiles: List<Profile>, currentProfileId: String?): OpenInWay =
+        OpenInRouting.way(link, profiles, currentProfileId, SharedPlaylistReader.readsSongs(link))
+
     private fun buildAccountChoices(
         link: YoinMusicLink,
         profiles: List<Profile>,
@@ -179,7 +195,7 @@ class OpenInCoordinator(
             profiles.firstOrNull { it.id == currentProfileId }?.let(::add)
             profiles.filterNot { it.id == currentProfileId }.forEach(::add)
         }
-        return ordered.map { profile ->
+        return ordered.filter { OpenInRouting.takes(link, it) }.map { profile ->
             val routed = OpenInRouting.routeToProfile(link, profile)
             OpenInAccountChoice(
                 profileId = profile.id,
@@ -242,10 +258,15 @@ class OpenInCoordinator(
                 return@launch
             }
             val available = profiles()
-            // Open (no account picked): a playlist or artist on its own service's account, else its songs' page or
-            // its link outside Yoin; never searched by its name ([OpenInRouting.way]). A song or album: below.
-            if (expectedProfileId == null) {
-                when (val way = OpenInRouting.way(link, available, activeProfileId(), SharedPlaylistReader.readsSongs(link))) {
+            val picked = available.firstOrNull { it.id == expectedProfileId }
+            // Open (no account picked, or one picked while a short link hadn't yet turned out a playlist it can't
+            // open): a playlist or artist on its own service's account, else its songs' page or its link outside
+            // Yoin; never searched by its name. The way the card said, unless its account is gone or the link was
+            // only followed now. A song or album: below.
+            if (expectedProfileId == null || (picked != null && !OpenInRouting.takes(link, picked))) {
+                val said = prompt.way.takeIf { prompt.resolved }
+                    ?.takeUnless { way -> way is OpenInWay.Hit && available.none { it.id == way.target.profileId } }
+                when (val way = said ?: wayOf(link, available, activeProfileId())) {
                     OpenInWay.Routed -> Unit
                     is OpenInWay.Hit -> {
                         pending?.cancel()
@@ -265,7 +286,7 @@ class OpenInCoordinator(
                 }
             }
             val target = if (expectedProfileId != null) {
-                val chosen = available.firstOrNull { it.id == expectedProfileId } ?: run {
+                val chosen = picked ?: run {
                     pending?.cancel()
                     return@launch
                 }
@@ -327,6 +348,7 @@ class OpenInCoordinator(
                 serial = ++serial,
                 link = link,
                 target = target,
+                way = wayOf(link, accounts, target.profileId),
                 metadata = metadata,
                 fromShare = true,
             )
@@ -347,12 +369,7 @@ class OpenInCoordinator(
         } else {
             link
         }
-        val way = OpenInRouting.way(
-            link = followed,
-            profiles = profiles(),
-            activeProfileId = activeProfileId(),
-            readsSongs = SharedPlaylistReader.readsSongs(followed),
-        )
+        val way = wayOf(followed, profiles(), activeProfileId())
         when (way) {
             is OpenInWay.Hit -> requestChannel.send(OpenInRequest.OpenHit(followed, way.target))
             OpenInWay.Routed -> open(followed, metadata)

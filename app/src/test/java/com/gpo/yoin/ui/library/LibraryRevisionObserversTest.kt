@@ -60,7 +60,7 @@ class LibraryRevisionObserversTest {
         coEvery { repository.getArtists() } coAnswers { listOf(ArtistIndex("*", currentArtists)) }
 
         var profileChangeCallbacks = 0
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = buildHarness(
             repository = repository,
             uiState = uiState,
@@ -120,7 +120,7 @@ class LibraryRevisionObserversTest {
         )
 
         var applyCount = 0
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = buildHarness(
             repository = repository,
             uiState = uiState,
@@ -163,7 +163,7 @@ class LibraryRevisionObserversTest {
         val repository = mockRepository(favoriteOverrides = overrides)
         coEvery { repository.getStarred() } coAnswers { Starred(tracks = starredTracks) }
 
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = buildHarness(repository = repository, uiState = uiState)
         loader.loadInitialData()
         observers.start()
@@ -202,7 +202,7 @@ class LibraryRevisionObserversTest {
         coEvery { repository.getPlaylists() } coAnswers { currentPlaylists }
 
         var retried = 0
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = buildHarness(
             repository = repository,
             uiState = uiState,
@@ -237,7 +237,7 @@ class LibraryRevisionObserversTest {
         val repository = mockRepository()
         coEvery { repository.getPlaylists() } returns listOf(p1, p2)
 
-        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val uiState = MutableStateFlow<LibraryUiState>(libraryBeforeLists("p1"))
         val (loader, observers) = buildHarness(
             repository = repository,
             uiState = uiState,

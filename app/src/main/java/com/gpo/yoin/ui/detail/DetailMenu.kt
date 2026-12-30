@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -139,6 +140,10 @@ internal fun openInLabel(link: String?, resources: Resources? = null): String? =
             ?: "Open in Apple Music" // i18n-allow: DetailMenuTest asserts this English
     else -> null
 }
+
+/** [openInLabel] in the language in use. */
+@Composable
+internal fun openInLinkLabel(link: String?): String? = openInLabel(link, LocalResources.current)
 
 /** What Share sends: the page's [title], with its [link] on the next line when it has one. */
 internal fun detailShareText(title: String, link: String?): String = if (link == null) title else "$title\n$link"

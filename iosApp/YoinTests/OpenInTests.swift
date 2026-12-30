@@ -711,4 +711,75 @@ final class OpenInTests: XCTestCase {
         await settle()
         XCTAssertEqual(boxSp.requests, [.openExternal(try XCTUnwrap(URL(string: amArtist.canonicalUrl)))])
     }
+
+    // MARK: The card says what its tap does (YOI-233)
+
+    private let qqPlaylist = "https://i2.y.qq.com/n3/other/pages/share/personalized_playlist_v2/index.html?"
+        + "platform=11&hosteuin=oSynthetic0000**&id=7326220501"
+
+    func testCardNeverOffersToSearchAPlaylistOrArtist() async throws {
+        let nav = profile("nav", .subsonic, created: 1)
+        let sp = profile("sp", .spotify, created: 2, name: "51")
+        let am = profile("am", .appleMusic, created: 3, name: "AM")
+        let spPlaylist = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+        let amPlaylist = "https://music.apple.com/us/playlist/synthetic/pl.0000000000000000000000000000000a"
+        let amArtist = "https://music.apple.com/us/artist/synthetic/1000000001"
+        let cases: [(url: String, accounts: [Profile], action: OpenInAction, menu: [String])] = [
+            (qqPlaylist, [nav], .outside, []),
+            (qqPlaylist, [sp, nav, am], .outside, []),
+            ("https://music.163.com/playlist?id=1000000001", [nav, sp], .outside, []),
+            ("https://www.deezer.com/playlist/1111111111", [nav, sp], .outside, []),
+            (spPlaylist, [nav], .outside, []),
+            (spPlaylist, [nav, sp], .open, ["sp"]),
+            (spPlaylist, [sp, nav], .open, ["sp"]),
+            (amPlaylist, [nav, sp], .outside, []),
+            (amPlaylist, [nav, am], .open, ["am"]),
+            (amArtist, [sp], .outside, []),
+            (amArtist, [sp, am], .open, ["am"]),
+            // Songs and albums as before: searched on another service, every account in the menu.
+            (spotifyTrack, [nav, sp], .search, ["nav", "sp"]),
+            (spotifyTrack, [sp, nav], .open, ["sp", "nav"]),
+            (appleAlbumSong, [nav], .search, ["nav"]),
+        ]
+        for c in cases {
+            for fromShare in [false, true] {
+                let (openIn, box) = coordinator(c.accounts, active: c.accounts[0].id)
+                openIn.offer(try XCTUnwrap(OpenInLink.findFirst(c.url), c.url), fromShare: fromShare)
+                await settle()
+                let prompt = try XCTUnwrap(openIn.prompt)
+                let what = "\(c.url) on \(c.accounts.map(\.id))"
+                XCTAssertEqual(prompt.action, c.action, what)
+                XCTAssertEqual(prompt.accounts.map(\.profileId), c.menu, what)
+                // The tap does what the button says.
+                openIn.accept()
+                // A search waits for the title on another task.
+                for _ in 0..<200 where box.requests.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+                switch (c.action, box.requests.first) {
+                case (.open, .openHit), (.search, .searchTarget), (.outside, .openExternal): break
+                default: XCTFail("\(what): \(c.action) did \(String(describing: box.requests.first))")
+                }
+            }
+        }
+    }
+
+    func testAShortLinkThatIsAPlaylistChangesTheCardOnceFollowed() async throws {
+        let lookup = FakeLookup()
+        let short = try XCTUnwrap(OpenInLink.findFirst("https://spotify.link/AbCdEf1234"))
+        let followed = try XCTUnwrap(OpenInLink.parse("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
+        lookup.redirect = followed
+        let (c, box) = coordinator([profile("nav", .subsonic, created: 1)], active: "nav", lookup: lookup)
+        c.offer(short)
+        XCTAssertEqual(c.prompt?.action, .search)
+        let before = try XCTUnwrap(c.prompt)
+        XCTAssertFalse(OpenInToInbox.keepsLink(before), "not followed yet")
+        await settle()
+        let after = try XCTUnwrap(c.prompt)
+        XCTAssertEqual(after.serial, before.serial, "the same card")
+        XCTAssertEqual(after.action, .outside)
+        XCTAssertTrue(after.accounts.isEmpty)
+        XCTAssertTrue(OpenInToInbox.keepsLink(after))
+        c.accept()
+        await settle()
+        XCTAssertEqual(box.requests, [.openExternal(try XCTUnwrap(URL(string: followed.canonicalUrl)))])
+    }
 }

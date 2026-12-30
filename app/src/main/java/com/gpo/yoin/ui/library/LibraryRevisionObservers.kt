@@ -70,7 +70,7 @@ internal class LibraryRevisionObservers(
      */
     fun pullRefresh() {
         val current = uiState.value as? LibraryUiState.Content ?: return
-        if (pullRefreshJob?.isActive == true) return
+        if (!current.accountReady || pullRefreshJob?.isActive == true) return
         val view = current.selectedTab
         val generation = tabDataLoader.libraryDataGeneration
         val profileId = repository.currentProfileId()
@@ -249,7 +249,8 @@ internal class LibraryRevisionObservers(
     /** Absorbs background Spotify mirror sync updates in place; baselines per active profile. */
     private fun observeSpotifyLibrarySynced() = observeProfileRevision(repository.spotifyLibrarySynced) {
         val current = uiState.value as? LibraryUiState.Content ?: return@observeProfileRevision
-        rereadAfterSpotifySync(current)
+        // The first sync is what the load itself is waiting for: it reads the mirror next.
+        if (current.accountReady) rereadAfterSpotifySync(current)
     }
 
     /** Re-reads Spotify saved albums from the local mirror when album saves change; baselines per profile. */
@@ -315,7 +316,7 @@ internal class LibraryRevisionObservers(
     private fun rereadForLibraryRevision() {
         val current = uiState.value as? LibraryUiState.Content
         tabDataLoader.bumpDataGeneration()
-        if (current == null) {
+        if (current?.accountReady != true) {
             tabDataLoader.reloadFromColdState()
         } else {
             rereadAfterLibraryChange(current)

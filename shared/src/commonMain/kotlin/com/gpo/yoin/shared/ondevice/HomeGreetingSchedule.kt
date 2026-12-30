@@ -91,6 +91,28 @@ object HomeGreetingSchedule {
     }
 
     /**
+     * The line of [today]'s occasion at [hour], for an app in [lang], or null: written by hand and shown whatever the
+     * account holds, a night's in the evening, a day's from midnight until then (YOI-227).
+     */
+    fun occasionText(today: Long, lang: String, hour: Int): String? {
+        val occasion = HomeGreetingCalendar.occasionOn(today, lang) ?: return null
+        return occasion.line(lang).takeIf { occasion.night == (hour >= EVENING_FROM_HOUR) }
+    }
+
+    /**
+     * The line on screen at [hour]: the day's own ([occasionText]), else [cachedText]. From midnight to five the
+     * evening line of the new date is up, a day before its evening: one that talks about the day ("周日晚") waits.
+     */
+    fun textAt(cached: DailyHomeGreetings?, today: Long, lang: String, hour: Int): String? {
+        occasionText(today, lang, hour)?.let { return it }
+        val text = cachedText(cached, slotAtHour(hour), today, lang, isNoonHour(hour))
+        return if (hour < SMALL_HOURS_END) text?.takeUnless { HomeGreetingDayCheck.talksOfTheDay(it) } else text
+    }
+
+    private const val SMALL_HOURS_END = 5
+    private const val EVENING_FROM_HOUR = 18
+
+    /**
      * Whether a visit should look at the greetings at all (before reading the cues): nothing for today yet and
      * not tried today, or an upcoming slot may still be refreshed. [lastAttempt] is the stored attempt value.
      */
@@ -128,10 +150,17 @@ object HomeGreetingSchedule {
         return lastAttempt != attemptVal
     }
 
-    /** Whether the slot on screen or one still to come has no line today, so Home says (or will say) the static one. */
+    /**
+     * Whether the slot on screen or one still to come has no line today, so Home says (or will say) the static one.
+     * One that shows the day's own line ([occasionText]) lacks none.
+     */
     fun missesLine(cached: DailyHomeGreetings?, today: Long, lang: String, currentSlot: HomeGreetingSlot): Boolean {
-        val existing = todays(cached, today, lang) ?: return true
-        return HomeGreetingSlot.entries.any { it >= currentSlot && existing.textFor(it) == null }
+        val existing = todays(cached, today, lang)
+        val occasion = HomeGreetingCalendar.occasionOn(today, lang)
+        return HomeGreetingSlot.entries.any { slot ->
+            slot >= currentSlot && existing?.textFor(slot) == null &&
+                (occasion == null || occasion.night != (slot == HomeGreetingSlot.EVENING))
+        }
     }
 
     /**
@@ -259,13 +288,21 @@ object HomeGreetingSchedule {
 
     /**
      * A visit's one line in the exported diagnostics log (both apps' PlayTrace; an evening visit adds one for the
-     * next day): what came of the greetings, the time of day, the service and, when the model answered, how many of its 3 lines passed the checks. Never a
-     * name, an account id or a greeting's text.
+     * next day): what came of the greetings, the time of day, the service and, when the model answered, how many of its 3
+     * lines passed the checks and the day's [occasion] ([HomeGreetingOccasion.id]). Never a name, an account id or
+     * a greeting's text.
      */
-    fun traceLine(outcome: String, slot: HomeGreetingSlot, provider: String?, passed: Int?): String = buildString {
+    fun traceLine(
+        outcome: String,
+        slot: HomeGreetingSlot,
+        provider: String?,
+        passed: Int?,
+        occasion: String? = null,
+    ): String = buildString {
         append("greetings ").append(outcome).append(" · ").append(slot.name.lowercase())
         provider?.let { append(" · ").append(it) }
         passed?.let { append(" · ").append(it).append(" of 3 lines passed") }
+        occasion?.let { append(" · day=").append(it) }
     }
 
     /** (this time of day's, today's) misses in the stored value; zeros for another day or language. */

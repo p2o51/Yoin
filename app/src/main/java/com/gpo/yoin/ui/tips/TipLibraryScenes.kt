@@ -32,6 +32,7 @@ import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInAccountChoice
 import com.gpo.yoin.data.openin.OpenInPrompt
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
@@ -1295,6 +1296,7 @@ internal fun BoxScope.DemoOpenInScene(
             serial = 1L,
             link = link,
             target = OpenInTarget.Hit("demo-b", "Okto", MediaId.PROVIDER_SPOTIFY),
+            way = OpenInWay.Routed,
             metadata = MusicLinkMetadata(
                 kind = YoinMusicLinkKind.Album,
                 title = album.name,

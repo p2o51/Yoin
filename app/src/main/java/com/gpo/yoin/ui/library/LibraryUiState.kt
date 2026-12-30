@@ -18,9 +18,11 @@ import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.FastScrollSection
 
+/**
+ * Library's page. It is always there — header, search, chips, the Inbox — whatever its lists are doing (YOI-234):
+ * they load, and fail ([Content.listsFailure]), under it.
+ */
 sealed interface LibraryUiState {
-    data object Loading : LibraryUiState
-
     data class Content(
         /** The chip that is on, or [LibraryTab.All] when none is. */
         val selectedTab: LibraryTab,
@@ -156,10 +158,60 @@ sealed interface LibraryUiState {
          * the pull indicator stays down. The lists stay on screen meanwhile.
          */
         val isRefreshing: Boolean = false,
+        /** The account this library is; another one's starts at the top, its own sub-views unpicked. */
+        val accountId: String? = null,
+        /**
+         * The account in use has its source and its lists can be read. Until then the page offers only what needs no
+         * account, and what is typed or picked on it waits.
+         */
+        val accountReady: Boolean = true,
+        /** Moves on each time the lists are read from nothing: the view on screen asks for its own again. */
+        val listsLoad: Long = 0L,
+        /** None of the account's lists could be read: said in All, in their place. */
+        val listsFailure: LibraryListsFailure? = null,
     ) : LibraryUiState
-
-    data class Error(val message: UiText, val diagnostics: String? = null) : LibraryUiState
 }
+
+/** Why Library has nothing to list, and what Copy diagnostics copies. */
+data class LibraryListsFailure(val message: UiText, val diagnostics: String? = null)
+
+/** Library's page before anything of [accountId]'s is known but that it is in use. */
+internal fun libraryBeforeLists(accountId: String?, listsLoad: Long = 0L) = LibraryUiState.Content(
+    selectedTab = LibraryTab.All,
+    artists = null,
+    albums = null,
+    songs = null,
+    playlists = null,
+    favorites = null,
+    searchQuery = "",
+    searchResults = null,
+    isSearching = false,
+    availableTabs = emptyList(),
+    canCreatePlaylists = false,
+    accountId = accountId,
+    accountReady = false,
+    listsLoad = listsLoad,
+)
+
+/** This page with what [last] listed, in the view it was left in where that is one of the lists. */
+internal fun LibraryUiState.Content.withListsOf(last: LibraryUiState.Content): LibraryUiState.Content = copy(
+    selectedTab = when (last.selectedTab) {
+        LibraryTab.Artists, LibraryTab.Albums, LibraryTab.Playlists, LibraryTab.Blends -> last.selectedTab
+        LibraryTab.All, LibraryTab.Songs, LibraryTab.Favorites -> LibraryTab.All
+    },
+    artists = last.artists,
+    albums = last.albums,
+    playlists = last.playlists,
+    playlistItems = last.playlistItems,
+    blends = last.blends,
+    allItems = last.allItems,
+    scrollSections = last.scrollSections,
+    pins = last.pins,
+    playlistsByYou = last.playlistsByYou.copy(selected = false),
+    availableTabs = last.availableTabs,
+    sorts = last.sorts,
+    sortOptions = last.sortOptions,
+)
 
 /** Whether Library lists [target] now: what it shows can be pinned, whatever its service would say. */
 internal fun LibraryUiState.Content.lists(target: LibraryEntityMenuTarget): Boolean = when (target) {

@@ -20,6 +20,7 @@ import com.gpo.yoin.data.home.HomeSnapshotStore
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
 import com.gpo.yoin.data.integration.neodb.NeoDbTokenStore
 import com.gpo.yoin.data.integration.neodb.NeoDbVoicesService
+import com.gpo.yoin.data.library.LibrarySnapshotStore
 import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
@@ -223,6 +224,7 @@ class AppContainer(private val context: Context) {
     val libraryOpenStore: LibraryOpenStore get() = storageGraph.libraryOpenStore
     val libraryRecentsSource: LibraryRecentsSource get() = storageGraph.libraryRecentsSource
     val homeSnapshotStore: HomeSnapshotStore get() = storageGraph.homeSnapshotStore
+    val librarySnapshotStore: LibrarySnapshotStore get() = storageGraph.librarySnapshotStore
     val aiProviderStore: AiProviderStore get() = storageGraph.aiProviderStore
     private val legacyCredentialsCodec: ProfileCredentialsCodec get() = storageGraph.legacyCredentialsCodec
     private val credentialsStore: ProfileCredentialsStore get() = storageGraph.credentialsStore
@@ -429,7 +431,7 @@ class AppContainer(private val context: Context) {
                 // shows new-profile content.
                 notifyMusicConfigurationChanged()
             },
-            // A deleted profile's home layout row, feed snapshot, and Library
+            // A deleted profile's home layout row, feed and library snapshots, and Library
             // opens, sort choices and pins would otherwise be orphaned.
             onProfileDeleted = { profileId ->
                 // The developer token doesn't outlive a removed account; one still in use costs another fetch.
@@ -438,6 +440,7 @@ class AppContainer(private val context: Context) {
                 plexSessions.close(profileId)
                 homeLayoutStore.clearLayout(profileId)
                 homeSnapshotStore.delete(profileId)
+                librarySnapshotStore.delete(profileId)
                 libraryOpenStore.clear(profileId)
                 librarySortStore.clear(profileId)
                 libraryPinStore.clear(profileId)
@@ -447,6 +450,7 @@ class AppContainer(private val context: Context) {
                 // Where its Inbox entries were found goes with it.
                 database.inboxDao().deleteMatchesOfProfile(profileId)
             },
+            onSignInReplaced = { profileId -> librarySnapshotStore.forget(profileId) },
         ).also(startupCoordinator::runProfileStartupMigrations)
     }
 

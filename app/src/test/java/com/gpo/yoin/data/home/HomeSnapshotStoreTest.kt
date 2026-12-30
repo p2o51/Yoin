@@ -327,7 +327,11 @@ class HomeSnapshotStoreTest {
             "https://is1-ssl.mzstatic.com/image/thumb/a.jpg?w=300&h=300",
             credentialFreeCoverKey("https://is1-ssl.mzstatic.com/image/thumb/a.jpg?w=300&h=300")
         )
+        // A cover Apple draws for a playlist without one: `t` is its title.
+        val drawn = "https://is1-ssl.mzstatic.com/image/thumb/gen/600x600AM.PDCXS01.jpg?c1=D2B48C&signature=ab&t=TWl4&vkey=1"
+        assertEquals(drawn, credentialFreeCoverKey(drawn))
         assertNull(credentialFreeCoverKey("https://music.example/rest/getCoverArt?id=al-1&u=me&t=abc&s=salt"))
+        assertNull(credentialFreeCoverKey("https://music.example/.mzstatic.com?id=al-1&u=me&t=abc&s=salt"))
         assertNull(credentialFreeCoverKey("http://music.example/rest/getCoverArt?id=al-1&apiKey=k"))
         assertNull(credentialFreeCoverKey(""))
         assertNull(credentialFreeCoverKey(null))

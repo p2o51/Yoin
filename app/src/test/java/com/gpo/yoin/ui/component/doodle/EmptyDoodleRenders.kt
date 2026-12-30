@@ -61,6 +61,7 @@ import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.home.HomeContent
 import com.gpo.yoin.ui.home.HomeUiState
 import com.gpo.yoin.ui.library.LibraryContent
+import com.gpo.yoin.ui.library.LibraryListsFailure
 import com.gpo.yoin.ui.library.LibraryTab
 import com.gpo.yoin.ui.library.LibraryUiState
 import com.gpo.yoin.ui.memories.MemoriesEmptyState
@@ -350,7 +351,20 @@ class EmptyDoodleRenders {
                     allItems = emptyList(),
                 ),
             )
-            Page.OfflineLibrary -> Library(LibraryUiState.Error(unreachable))
+            Page.OfflineLibrary -> Library(
+                LibraryUiState.Content(
+                    selectedTab = LibraryTab.All,
+                    artists = null,
+                    albums = null,
+                    songs = null,
+                    playlists = null,
+                    favorites = null,
+                    searchQuery = "",
+                    searchResults = null,
+                    isSearching = false,
+                    listsFailure = LibraryListsFailure(unreachable),
+                ),
+            )
             Page.OfflineHome -> HomeContent(
                 uiState = HomeUiState.Error(message = "", messageText = unreachable),
                 isPlaying = false,

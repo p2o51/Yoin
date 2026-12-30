@@ -4,15 +4,21 @@ import com.gpo.yoin.data.local.Profile
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -20,6 +26,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -98,7 +105,168 @@ class ProfileManagerSwitchTest {
         scope.cancelChildren()
     }
 
-    private fun manager(scope: CoroutineScope, store: ProfileCredentialsStore): ProfileManager {
+    /** YOI-234: an account that turns the sign-in down leaves what plays alone (an expired Spotify paused Apple Music). */
+    @Test
+    fun should_leavePlaybackAndSourceAlone_when_theNewAccountIsRefused() = runTest {
+        server.dispatcher = answering(MockResponse().setBody(PING_REFUSED))
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val steps = mutableListOf<String>()
+        val manager = manager(scope, InMemoryProfileCredentialsStore(), steps)
+        scope.advanceUntilIdle()
+        val inUse = manager.activeSource.value
+
+        manager.switchInRealTime()
+
+        assertTrue("the switch says it failed", manager.switchingState.value is ProfileManager.SwitchState.Error)
+        assertEquals(emptyList<String>(), steps)
+        assertSame(inUse, manager.activeSource.value)
+        assertEquals(IN_USE, manager.activeProfileId.value)
+        scope.cancelChildren()
+    }
+
+    @Test
+    fun should_leavePlaybackAndSourceAlone_when_theNewAccountNeverAnswers() = runTest {
+        server.dispatcher = heldServer()
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val steps = mutableListOf<String>()
+        val manager = manager(scope, InMemoryProfileCredentialsStore(), steps)
+        scope.advanceUntilIdle()
+        val inUse = manager.activeSource.value
+
+        // The ping is held; the test's clock runs on to the timeout.
+        manager.switchTo(TARGET)
+
+        assertTrue("the switch says it failed", manager.switchingState.value is ProfileManager.SwitchState.Error)
+        assertEquals(emptyList<String>(), steps)
+        assertSame(inUse, manager.activeSource.value)
+        assertEquals(IN_USE, manager.activeProfileId.value)
+        scope.cancelChildren()
+    }
+
+    @Test
+    fun should_leavePlaybackAndSourceAlone_when_theSwitchIsCancelledWhileConnecting() = runTest {
+        server.dispatcher = heldServer()
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val steps = mutableListOf<String>()
+        val manager = manager(scope, InMemoryProfileCredentialsStore(), steps)
+        scope.advanceUntilIdle()
+        val inUse = manager.activeSource.value
+
+        val switch = async(caller.asCoroutineDispatcher()) { manager.switchTo(TARGET) }
+        assertTrue(pingAsked.await(WAIT_S, TimeUnit.SECONDS))
+        switch.cancelAndJoin()
+
+        assertEquals(ProfileManager.SwitchState.Idle, manager.switchingState.value)
+        assertEquals(emptyList<String>(), steps)
+        assertSame(inUse, manager.activeSource.value)
+        assertEquals(IN_USE, manager.activeProfileId.value)
+        scope.cancelChildren()
+    }
+
+    @Test
+    fun should_leavePlaybackAlone_when_theNewAccountsCredentialsCantBeRead() = runTest {
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val store = InMemoryProfileCredentialsStore()
+        val steps = mutableListOf<String>()
+        val manager = manager(scope, store, steps)
+        scope.advanceUntilIdle()
+        val inUse = manager.activeSource.value
+        store.delete(TARGET)
+
+        manager.switchTo(TARGET)
+
+        assertTrue(manager.switchingState.value is ProfileManager.SwitchState.Error)
+        assertEquals(emptyList<String>(), steps)
+        assertSame(inUse, manager.activeSource.value)
+        scope.cancelChildren()
+    }
+
+    @Test
+    fun should_endPlaybackOnlyOnceTheNewAccountHasAnswered_when_theSwitchGoesThrough() = runTest {
+        server.dispatcher = answering(MockResponse().setBody(PING_OK))
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val steps = mutableListOf<String>()
+        val manager = manager(scope, InMemoryProfileCredentialsStore(), steps)
+        scope.advanceUntilIdle()
+
+        manager.switchInRealTime()
+
+        // The outgoing account is still the one in use while its playback ends.
+        assertEquals(listOf("prepare: pings=1 active=$IN_USE stage=Preparing", "commit: active=$TARGET"), steps)
+        assertEquals(ProfileManager.SwitchState.Idle, manager.switchingState.value)
+        scope.cancelChildren()
+    }
+
+    /** Playback that can't be ended (a speaker that won't confirm it stopped) keeps the account it plays from. */
+    @Test
+    fun should_stayOnTheAccountInUse_when_itsPlaybackCantBeEnded() = runTest {
+        server.dispatcher = answering(MockResponse().setBody(PING_OK))
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val steps = mutableListOf<String>()
+        val manager = manager(
+            scope,
+            InMemoryProfileCredentialsStore(),
+            steps,
+            onPrepare = { withTimeout(50) { awaitCancellation() } },
+        )
+        scope.advanceUntilIdle()
+        val inUse = manager.activeSource.value
+
+        manager.switchInRealTime()
+
+        assertEquals("asked to end, never committed", 1, steps.size)
+        assertTrue("told as a failure", manager.switchingState.value is ProfileManager.SwitchState.Error)
+        assertSame(inUse, manager.activeSource.value)
+        assertEquals(IN_USE, manager.activeProfileId.value)
+        scope.cancelChildren()
+    }
+
+    /** Its playback is over by then: leaving the screen the switch began on must not strand it between two accounts. */
+    @Test
+    fun should_finishTheSwitch_when_cancelledOncePlaybackIsBeingEnded() = runTest {
+        server.dispatcher = answering(MockResponse().setBody(PING_OK))
+        server.start()
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val ending = CompletableDeferred<Unit>()
+        val ended = CompletableDeferred<Unit>()
+        val manager = manager(
+            scope,
+            InMemoryProfileCredentialsStore(),
+            onPrepare = {
+                ending.complete(Unit)
+                ended.await()
+            },
+        )
+        scope.advanceUntilIdle()
+
+        val switch = launch(caller.asCoroutineDispatcher()) { manager.switchTo(TARGET) }
+        ending.await()
+        switch.cancel()
+        ended.complete(Unit)
+        switch.join()
+
+        assertEquals(TARGET, manager.activeProfileId.value)
+        assertEquals(TARGET, manager.activeSource.value?.profileId)
+        assertEquals(ProfileManager.SwitchState.Idle, manager.switchingState.value)
+        scope.cancelChildren()
+    }
+
+    /** The ping is a real request: on the test's own clock its timeout would be over before the answer. */
+    private suspend fun ProfileManager.switchInRealTime() =
+        withContext(caller.asCoroutineDispatcher()) { switchTo(TARGET) }
+
+    private fun manager(
+        scope: CoroutineScope,
+        store: ProfileCredentialsStore,
+        steps: MutableList<String> = mutableListOf(),
+        onPrepare: suspend () -> Unit = {},
+    ): ProfileManager {
         val dao = InMemoryProfileDao()
         val url = server.url("/").toString().trimEnd('/')
         listOf(IN_USE, TARGET).forEachIndexed { index, id ->
@@ -111,13 +279,26 @@ class ProfileManagerSwitchTest {
                 createdAt = index.toLong()
             )
         }
-        return ProfileManager(
+        lateinit var manager: ProfileManager
+        manager = ProfileManager(
             profileDao = dao,
             activeIdStore = InMemoryActiveIdStore(IN_USE),
             credentialsStore = store,
             legacyCodec = PlaintextProfileCredentialsCodec(),
-            scope = scope
+            scope = scope,
+            onSwitchPrepare = {
+                val stage = (manager.switchingState.value as? ProfileManager.SwitchState.Switching)?.stage
+                steps += "prepare: pings=${server.requestCount} active=${manager.activeProfileId.value} stage=$stage"
+                onPrepare()
+            },
+            onSwitchCommit = { steps += "commit: active=${manager.activeProfileId.value}" },
         )
+        return manager
+    }
+
+    private fun answering(ping: MockResponse) = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse =
+            if (request.requestUrl?.encodedPath.orEmpty().endsWith("/ping.view")) ping else MockResponse().setResponseCode(404)
     }
 
     /** The ping waits for [answerPing]; the warm-up's first read for [answerWarmUp]. */
@@ -166,6 +347,8 @@ class ProfileManagerSwitchTest {
         const val TARGET = "target"
         const val CALLER = "caller"
         const val WAIT_S = 10L
+        const val PING_REFUSED = """{"subsonic-response":{"status":"failed","version":"1.16.1",""" +
+            """"error":{"code":40,"message":"Wrong username or password"}}}"""
         const val PING_OK = """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""
     }
 }

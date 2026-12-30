@@ -27,15 +27,17 @@ internal class AppleMusicPlaylistReader(
         path: List<String>,
         query: Map<String, String>,
     ) -> List<JsonObject>,
+    /** A whole library list, in the largest pages Apple gives. */
+    private val fetchLibrary: suspend (path: List<String>) -> List<JsonObject> = { path -> fetchAll(path, emptyMap()) },
 ) {
     private val catalogPlaylists = ConcurrentHashMap<String, CatalogPlaylist>()
 
     suspend fun getPlaylists(): List<Playlist> =
-        fetchAll(pathFor("playlists", null), emptyMap()).map(::listedPlaylist)
+        fetchLibrary(pathFor("playlists", null)).map(::listedPlaylist)
 
     /** Whether the library lists the catalog playlist [catalogId] as one of its own (`playParams.globalId`). */
     suspend fun libraryLists(catalogId: String): Boolean =
-        fetchAll(pathFor("playlists", null), emptyMap()).any { it.catalogId() == catalogId }
+        fetchLibrary(pathFor("playlists", null)).any { it.catalogId() == catalogId }
 
     /** Personal mixes (`pl.pm-...`) from `/v1/me/recommendations`, hydrating bare entries from the catalog. */
     suspend fun madeForYou(): List<MadeForYouPlaylist> {
