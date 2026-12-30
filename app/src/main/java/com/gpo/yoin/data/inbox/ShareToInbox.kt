@@ -60,6 +60,8 @@ sealed interface ShareToInboxState {
         val serviceLabel: String? = null,
         /** How many were kept from one share (pictures, YOI-97); the receipt shows the last. */
         val count: Int = 1,
+        /** How to take this keep back ([InboxCoordinator.undo]); null for what has no Undo (a file, a picture). */
+        internal val undo: InboxAddResult? = null,
     ) : ShareToInboxState {
         val service: YoinMusicLinkService? get() = link?.service
 
@@ -75,6 +77,8 @@ data class InboxLinkRead(
     val metadata: MusicLinkMetadata?,
     val merged: Boolean,
     val alreadyListed: Boolean,
+    /** When [merged]: what joining the other entry did to it ([InboxLinkFilled.joined]). */
+    internal val joined: InboxAddResult? = null,
 )
 
 /**
@@ -232,6 +236,7 @@ class ShareToInbox(
             artworkUrl = entry.artworkUrl,
             resolving = entry.pending,
             alreadyListed = kept.wasListed,
+            undo = kept.undo,
         )
         state.value = shown
         if (!entry.pending) {
@@ -266,6 +271,8 @@ class ShareToInbox(
             metadata = read?.metadata,
             resolving = false,
             alreadyListed = kept.wasListed || joinedListed,
+            // It joined another entry: that one goes back as it was, with whatever either step pushed off.
+            undo = read?.joined?.let { it.copy(evicted = it.evicted + kept.evicted + listOfNotNull(kept.previous)) } ?: kept.undo,
         )
     }
 
@@ -293,16 +300,18 @@ class ShareToInbox(
         var id = entryId
         var merged = false
         var alreadyListed = false
+        var joined: InboxAddResult? = null
         if (followed.canonicalUrl != url) {
             val relinked = repository.relinkLink(entryId, followed.canonicalUrl, kindOf(followed) ?: entry.kind) ?: return null
             id = relinked.entryId
             merged = relinked.merged
             alreadyListed = relinked.alreadyListed
+            joined = relinked.joined
             val other = repository.entry(id)
             if (merged && other != null && !other.pending) {
                 coordinator.matchMissing(id)
                 linkPlaylists?.request(id)
-                return InboxLinkRead(id, followed, other.toMetadata(followed.kind), merged = true, alreadyListed = alreadyListed)
+                return InboxLinkRead(id, followed, other.toMetadata(followed.kind), merged = true, alreadyListed = alreadyListed, joined = joined)
             }
         }
         // A NetEase / QQ Music playlist (or NetEase radio program) is read whole: one entry, its songs kept with it.
@@ -312,7 +321,7 @@ class ShareToInbox(
         val songs = whole ?: if (named == null) linkPlaylists?.read(id, followed)?.takeIf { it.title.isNotEmpty() } else null
         val metadata = named
             ?: songs?.toMetadata()
-            ?: return InboxLinkRead(id, followed, null, merged, alreadyListed)
+            ?: return InboxLinkRead(id, followed, null, merged, alreadyListed, joined)
         val filled = repository.fillLink(id, draftOf(metadata, kindOf(followed) ?: entry.kind, url = followed.canonicalUrl))
             ?: return null
         songs?.let {
@@ -327,6 +336,7 @@ class ShareToInbox(
             metadata = metadata,
             merged = merged || filled.merged,
             alreadyListed = alreadyListed || filled.alreadyListed,
+            joined = filled.joined ?: joined,
         )
     }
 

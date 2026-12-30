@@ -17,13 +17,17 @@ struct OpenInAccountChoice: Hashable, Sendable, Identifiable {
 /// pasted holds no supported music link; the card says so for a moment, then goes. Otherwise [link] as offered, then as followed
 /// once a short link's target is known ([resolved]); [metadata] arrives a beat later, or never (the card shows
 /// its plain line until then). A hit is drawn rich (cover, title, artist); a found link is text only ("title · artist").
-/// [accounts] lists the prompt's target account first, followed by other accounts.
+/// [way] is where its button takes the link (`OpenInRouting.way`): what the button says ([action]) and what a tap does
+/// both come from it. [accounts] lists the prompt's target account first, followed by other accounts; for a playlist or
+/// an artist only those on its own service, so there may be none.
 struct OpenInPrompt: Equatable, Sendable {
     var serial: Int
     var paste: Bool = false
     var noLink: Bool = false
     var link: OpenInLink?
     var target: OpenInTarget = .found(profileId: "", profileName: "", service: .subsonic)
+    /// nil while there is no link.
+    var way: OpenInWay?
     var metadata: MusicLinkMetadata?
     var resolved = true
     var accounts: [OpenInAccountChoice] = []
@@ -31,6 +35,15 @@ struct OpenInPrompt: Equatable, Sendable {
 
     /// Listen for a song, Open for anything else (and for a short link whose target isn't known yet).
     var listens: Bool { link?.kind == .track }
+
+    /// What the button does, and so what it says.
+    var action: OpenInAction {
+        switch way {
+        case .hit: .open
+        case .external: .outside
+        case .routed, nil: target.isHit ? .open : .search
+        }
+    }
 }
 
 /// What the shell does next, from a share or a tapped card.
@@ -123,8 +136,9 @@ final class OpenInCoordinator {
         guard let target = OpenInRouting.route(link, profiles: accounts, activeId: activeId()) else { return false }
         serial += 1
         let choices = Self.buildAccountChoices(link, profiles: accounts, currentProfileId: target.profileId)
-        let card = OpenInPrompt(serial: serial, link: link, target: target, resolved: !link.needsRedirectResolution,
-                                accounts: choices, fromShare: fromShare)
+        let card = OpenInPrompt(serial: serial, link: link, target: target,
+                                way: OpenInRouting.way(link, profiles: accounts, activeId: target.profileId),
+                                resolved: !link.needsRedirectResolution, accounts: choices, fromShare: fromShare)
         prompt = card
         fillTask?.cancel()
         activeFill = nil
@@ -140,6 +154,7 @@ final class OpenInCoordinator {
                 current.link = effective
                 current.resolved = true
                 current.target = updatedTarget
+                current.way = OpenInRouting.way(effective, profiles: liveProfiles, activeId: updatedTarget.profileId)
                 current.accounts = Self.buildAccountChoices(effective, profiles: liveProfiles, currentProfileId: updatedTarget.profileId)
             }
             return resolved
@@ -161,7 +176,7 @@ final class OpenInCoordinator {
 
     private static func buildAccountChoices(_ link: OpenInLink, profiles: [Profile], currentProfileId: String) -> [OpenInAccountChoice] {
         let ordered = profiles.filter { $0.id == currentProfileId } + profiles.filter { $0.id != currentProfileId }
-        return ordered.map { profile in
+        return ordered.filter { OpenInRouting.takes(link, profile: $0) }.map { profile in
             let routed = OpenInRouting.routeToProfile(link, profile: profile)
             let name = profile.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return OpenInAccountChoice(
@@ -197,6 +212,7 @@ final class OpenInCoordinator {
             serial: serial,
             link: link,
             target: target,
+            way: OpenInRouting.way(link, profiles: accounts, activeId: activeId()),
             metadata: metadata,
             resolved: !link.needsRedirectResolution,
             fromShare: true
@@ -285,10 +301,14 @@ final class OpenInCoordinator {
                 return
             }
             let available = profiles()
-            // Open (no explicit account chosen): playlists and artists open on their own service's account or
-            // externally by their URL, never by searching their name (Android OpenInRouting.way).
-            if expectedProfileId == nil {
-                switch OpenInRouting.way(link, profiles: available, activeId: activeId()) {
+            let picked = available.first { $0.id == expectedProfileId }
+            // Open (no account picked, or one picked while a short link hadn't yet turned out a playlist it can't open):
+            // playlists and artists open on their own service's account or externally by their URL, never by searching
+            // their name. The way the card said, unless its account is gone or the link was only followed now.
+            if expectedProfileId == nil || picked.map({ !OpenInRouting.takes(link, profile: $0) }) == true {
+                var said = card.resolved ? card.way : nil
+                if case .hit(let target) = said, !available.contains(where: { $0.id == target.profileId }) { said = nil }
+                switch said ?? OpenInRouting.way(link, profiles: available, activeId: activeId()) {
                 case .routed:
                     break
                 case .hit(let hitTarget):
@@ -309,8 +329,8 @@ final class OpenInCoordinator {
                     return
                 }
             }
-            let target: OpenInTarget? = if let expectedProfileId {
-                available.first { $0.id == expectedProfileId }.map { OpenInRouting.routeToProfile(link, profile: $0) }
+            let target: OpenInTarget? = if expectedProfileId != nil {
+                picked.map { OpenInRouting.routeToProfile(link, profile: $0) }
             } else {
                 OpenInRouting.route(link, profiles: available, activeId: card.target.profileId)
                     ?? OpenInRouting.route(link, profiles: available, activeId: activeId())

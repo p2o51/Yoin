@@ -54,6 +54,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInPrompt
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
@@ -285,6 +286,7 @@ private fun LinkCard(read: Boolean, width: Dp) {
                 url = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
             ),
             target = OpenInTarget.Hit("demo", "Spotify", MediaId.PROVIDER_SPOTIFY),
+            way = OpenInWay.Routed,
             metadata = if (read) MusicLinkMetadata(YoinMusicLinkKind.Track, "Slow Light", "Mira Sol") else null,
         )
     }

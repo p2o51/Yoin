@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.graphics.graphicsLayer
 import com.gpo.yoin.ui.brand.ServiceLogo
 import androidx.compose.material3.ButtonDefaults
@@ -28,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonShapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,13 +55,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInAccountChoice
+import com.gpo.yoin.data.openin.OpenInAction
 import com.gpo.yoin.data.openin.OpenInPrompt
 import com.gpo.yoin.data.openin.OpenInTarget
+import com.gpo.yoin.data.openin.OpenInWay
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
@@ -71,6 +76,7 @@ import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
+import com.gpo.yoin.ui.detail.openInLinkLabel
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -86,8 +92,8 @@ import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.delay
 
 /**
- * The card's 加入收件箱: whether [canAdd] a prompt (a song or album with a title), the receipt of the last add
- * ([added], shown in place of the card it came from), and the add and its Undo.
+ * The card's 加入收件箱: whether [canAdd] a prompt (a playlist or an artist, a song or album with a title), the receipt of
+ * the last add ([added], shown in place of the card it came from), and the add and its Undo.
  */
 @androidx.compose.runtime.Immutable
 class OpenInCardInbox(
@@ -111,10 +117,11 @@ fun rememberOpenInCardInbox(inbox: com.gpo.yoin.data.inbox.OpenInInbox): OpenInC
  * - a **hit** (default target profile is on the link's service): cover, title, artist, the service's name;
  * - a **found** link (default target profile is on another service): text only, "title · artist".
  *
- * Both carry an Expressive "Open in Yoin" Split Button whose menu shows the default account and any other
- * configured profiles so the user can directly open or search across accounts. Until the link's title is
- * read the card says "<service> link in clipboard" (or "Shared <service> link"). Auto-dismisses after a short
- * timeout while its menu is closed (longer under TalkBack).
+ * Both carry an Expressive "Open in Yoin" Split Button that says what its tap does ([OpenInPrompt.action]) and whose
+ * menu shows the default account and any other configured profiles so the user can directly open or search across
+ * accounts. A playlist or an artist is never searched: its menu has only the accounts on its own service, and with
+ * none the button has no menu. Until the link's title is read the card says "<service> link in clipboard" (or "Shared
+ * <service> link"). Auto-dismisses after a short timeout while its menu is closed (longer under TalkBack).
  */
 @Composable
 fun OpenInCard(
@@ -126,7 +133,7 @@ fun OpenInCard(
     onAcceptProfile: (String) -> Unit = { onAccept() },
     /** The account in use's provider: a found link's Search names it to TalkBack ("Search on Subsonic"). */
     currentProvider: String? = null,
-    /** 加入收件箱 on a song or album link (docs/design.md › Inbox); null draws the card without it. */
+    /** 加入收件箱 (docs/design.md › Inbox); null draws the card without it. */
     inbox: OpenInCardInbox? = null,
 ) {
     // The last card stays drawn while it leaves.
@@ -173,15 +180,16 @@ fun OpenInCard(
                     contentKey = { it != null },
                     label = "openInInbox",
                 ) { receipt ->
+                    val serviceName = stringResource(serviceNameRes(card.link.service))
                     if (receipt != null) {
                         InboxAddedCard(
-                            title = receipt.title,
+                            // A link kept before it could be read: "QQ Music link", as the Inbox lists it.
+                            title = receipt.title.ifEmpty { stringResource(R.string.inbox_source_link, serviceName) },
                             artist = receipt.artist,
                             onUndo = { inbox?.onUndo?.invoke(receipt.serial) },
                             modifier = cardModifier,
                         )
                     } else {
-                        val serviceName = stringResource(serviceNameRes(card.link.service))
                         OpenInCardBody(
                             prompt = card,
                             currentProvider = currentProvider,
@@ -221,19 +229,19 @@ internal fun OpenInCardBody(
     val haptics = rememberYoinHaptics()
     val page = MaterialTheme.colorScheme
     val cardScheme = remember(page) { continueOnCardScheme(page) }
-    val hit = prompt.target is OpenInTarget.Hit
     val serviceName = stringResource(serviceNameRes(prompt.link.service))
     val targetProvider = prompt.target.provider.ifEmpty { currentProvider }
     val searchLabel = targetProvider?.let { stringResource(R.string.open_in_search_on, serviceName(it)) }
+    // A playlist's or artist's menu is only the accounts on its own service: the one in use may not be among them.
     val currentChoice = prompt.accounts.firstOrNull { it.isCurrent }
         ?: OpenInAccountChoice(
             profileId = prompt.target.profileId,
             displayName = prompt.target.profileName,
             provider = targetProvider.orEmpty(),
             isCurrent = true,
-            directOpen = hit,
-        )
-    val otherChoices = prompt.accounts.filterNot { it.profileId == currentChoice.profileId }
+            directOpen = prompt.target is OpenInTarget.Hit,
+        ).takeIf { prompt.way == OpenInWay.Routed }
+    val otherChoices = prompt.accounts.filterNot { it.profileId == currentChoice?.profileId }
     val sourceLabel = stringResource(if (prompt.fromShare) R.string.open_in_from_share else R.string.open_in_from_clipboard)
     MaterialTheme(colorScheme = cardScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
         Surface(
@@ -311,11 +319,10 @@ internal fun OpenInCardBody(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         OpenInSplitButton(
-                            hit = hit,
-                            searchLabel = searchLabel,
+                            label = actionLabel(prompt),
+                            searchLabel = searchLabel.takeIf { prompt.action == OpenInAction.Search },
                             menuColorScheme = page,
                             menuOpen = menuOpen,
                             onMenuOpenChange = onMenuOpenChange,
@@ -332,7 +339,16 @@ internal fun OpenInCardBody(
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        secondaryAction?.invoke()
+                        // Comes in beside the button when a link turns out one that can be kept.
+                        AnimatedVisibility(
+                            visible = secondaryAction != null,
+                            enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                            exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                                YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                        ) {
+                            Box(Modifier.padding(start = 8.dp)) { secondaryAction?.invoke() }
+                        }
                     }
                 }
             }
@@ -340,15 +356,25 @@ internal fun OpenInCardBody(
     }
 }
 
+/** What the button says, from where its tap goes ([OpenInPrompt.action]). */
+@Composable
+private fun actionLabel(prompt: OpenInPrompt): String = when (prompt.action) {
+    OpenInAction.Open -> stringResource(R.string.open_in_open)
+    OpenInAction.Search -> stringResource(R.string.open_in_search)
+    OpenInAction.Outside -> openInLinkLabel((prompt.way as? OpenInWay.External)?.url)
+        ?: stringResource(R.string.open_in_open_in_browser)
+}
+
+/** The Split Button; a plain pill when there is no account to pick ([currentChoice] null and no [otherChoices]). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OpenInSplitButton(
-    hit: Boolean,
+    label: String,
     searchLabel: String?,
     menuColorScheme: androidx.compose.material3.ColorScheme,
     menuOpen: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
-    currentChoice: OpenInAccountChoice,
+    currentChoice: OpenInAccountChoice?,
     otherChoices: List<OpenInAccountChoice>,
     onOpenClick: () -> Unit,
     onSelectProfile: (String) -> Unit,
@@ -360,24 +386,28 @@ private fun OpenInSplitButton(
     )
     val openLabel = stringResource(R.string.open_in_open)
     val searchActionLabel = stringResource(R.string.open_in_search)
-    val leadText = if (hit) openLabel else searchActionLabel
+    val hasMenu = currentChoice != null || otherChoices.isNotEmpty()
     val currentAccountHeader = stringResource(R.string.open_in_current_account)
     val otherAccountsHeader = stringResource(R.string.open_in_other_accounts)
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SplitButtonDefaults.LeadingButton(
             onClick = onOpenClick,
             colors = buttonColors,
+            shapes = if (hasMenu) {
+                SplitButtonDefaults.leadingButtonShapesFor(SPLIT_BUTTON_HEIGHT)
+            } else {
+                SplitButtonShapes(shape = YoinShapeTokens.Full, pressedShape = YoinShapeTokens.Full, checkedShape = null)
+            },
             modifier = Modifier
                 .weight(1f)
                 .height(SPLIT_BUTTON_HEIGHT)
                 .demoTarget("openInOpen")
                 .handPointer()
                 .then(
-                    if (!hit && searchLabel != null) {
+                    if (searchLabel != null) {
                         Modifier.semantics { onClick(label = searchLabel, action = null) }
                     } else {
                         Modifier
@@ -392,59 +422,85 @@ private fun OpenInSplitButton(
                 modifier = Modifier.size(17.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text(
-                text = leadText,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box {
-            SplitButtonDefaults.TrailingButton(
-                checked = menuOpen,
-                onCheckedChange = onMenuOpenChange,
-                colors = buttonColors,
-                modifier = Modifier.height(SPLIT_BUTTON_HEIGHT).handPointer(),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                elevation = null,
-            ) {
-                Icon(
-                    painter = rememberExpandSymbolPainter(menuOpen),
-                    contentDescription = stringResource(R.string.open_in_cd_more_accounts),
-                    modifier = Modifier.size(18.dp),
+            // A short link followed changes the word in place.
+            AnimatedContent(
+                targetState = label,
+                transitionSpec = {
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                },
+                label = "openInAction",
+            ) { shown ->
+                Text(
+                    text = shown,
+                    // "Open in Apple Music" beside 加入收件箱 on a narrow phone: a little smaller rather than cut.
+                    autoSize = TextAutoSize.StepBased(
+                        minFontSize = 11.sp,
+                        maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
+                        stepSize = 0.5.sp,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            // DropdownMenu renders on the page's surface tokens rather than the card's inverted scheme.
-            MaterialTheme(
-                colorScheme = menuColorScheme,
-                typography = MaterialTheme.typography,
-                shapes = MaterialTheme.shapes,
-            ) {
-                YoinDropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { onMenuOpenChange(false) },
-                    shadowElevation = 0.dp,
+        }
+        AnimatedVisibility(
+            visible = hasMenu,
+            enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        ) {
+            Box(Modifier.padding(start = SplitButtonDefaults.Spacing)) {
+                SplitButtonDefaults.TrailingButton(
+                    checked = menuOpen,
+                    onCheckedChange = onMenuOpenChange,
+                    colors = buttonColors,
+                    modifier = Modifier.height(SPLIT_BUTTON_HEIGHT).handPointer(),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    elevation = null,
                 ) {
-                    MenuSectionHeader(text = currentAccountHeader)
-                    AccountChoiceMenuItem(
-                        account = currentChoice,
-                        serviceLabel = serviceName(currentChoice.provider),
-                        openLabel = openLabel,
-                        searchActionLabel = searchActionLabel,
-                        onClick = { onSelectProfile(currentChoice.profileId) },
+                    Icon(
+                        painter = rememberExpandSymbolPainter(menuOpen),
+                        contentDescription = stringResource(R.string.open_in_cd_more_accounts),
+                        modifier = Modifier.size(18.dp),
                     )
-                    if (otherChoices.isNotEmpty()) {
-                        HorizontalDivider()
-                        MenuSectionHeader(text = otherAccountsHeader)
-                        otherChoices.forEach { account ->
+                }
+                // DropdownMenu renders on the page's surface tokens rather than the card's inverted scheme.
+                MaterialTheme(
+                    colorScheme = menuColorScheme,
+                    typography = MaterialTheme.typography,
+                    shapes = MaterialTheme.shapes,
+                ) {
+                    YoinDropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { onMenuOpenChange(false) },
+                        shadowElevation = 0.dp,
+                    ) {
+                        if (currentChoice != null) {
+                            MenuSectionHeader(text = currentAccountHeader)
                             AccountChoiceMenuItem(
-                                account = account,
-                                serviceLabel = serviceName(account.provider),
+                                account = currentChoice,
+                                serviceLabel = serviceName(currentChoice.provider),
                                 openLabel = openLabel,
                                 searchActionLabel = searchActionLabel,
-                                onClick = { onSelectProfile(account.profileId) },
+                                onClick = { onSelectProfile(currentChoice.profileId) },
                             )
+                        }
+                        if (otherChoices.isNotEmpty()) {
+                            if (currentChoice != null) HorizontalDivider()
+                            MenuSectionHeader(text = otherAccountsHeader)
+                            otherChoices.forEach { account ->
+                                AccountChoiceMenuItem(
+                                    account = account,
+                                    serviceLabel = serviceName(account.provider),
+                                    openLabel = openLabel,
+                                    searchActionLabel = searchActionLabel,
+                                    onClick = { onSelectProfile(account.profileId) },
+                                )
+                            }
                         }
                     }
                 }
@@ -637,6 +693,7 @@ private fun samplePrompt(target: OpenInTarget, metadata: MusicLinkMetadata?) = O
         url = "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b",
     ),
     target = target,
+    way = OpenInWay.Routed,
     metadata = metadata,
     accounts = listOf(
         OpenInAccountChoice("p", "Spotify", MediaId.PROVIDER_SPOTIFY, isCurrent = target.profileId == "p", directOpen = true),

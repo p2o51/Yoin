@@ -229,6 +229,16 @@ enum OpenInWay: Equatable, Sendable {
     case external(String)
 }
 
+/// What the card's button does, in the one word it says (Android OpenInAction, `OpenInPrompt.action`).
+enum OpenInAction: Equatable, Sendable {
+    /// Opens in Yoin, on an account on the link's service.
+    case open
+    /// Searches for it on the account in use, which is on another service.
+    case search
+    /// Leaves Yoin: the link in its service's app, or else the browser.
+    case outside
+}
+
 enum OpenInRouting {
     /// Default target for [link] among [profiles]: the account in use ([activeId]) when present, else the
     /// oldest added (nil when no accounts are configured). When that profile is on the link's service it is a
@@ -267,6 +277,15 @@ enum OpenInRouting {
                 return .hit(.hit(profileId: own.id, profileName: own.title, service: own.service))
             }
             return .external(link.canonicalUrl)
+        }
+    }
+
+    /// Whether [profile] can be asked for [link]: any account for a song or album, only its own service's otherwise
+    /// (`way`, Android `OpenInRouting.takes`).
+    static func takes(_ link: OpenInLink, profile: Profile) -> Bool {
+        switch link.kind {
+        case .playlist, .artist: link.service.profileService == profile.service
+        case .track, .album, .shortLink: true
         }
     }
 

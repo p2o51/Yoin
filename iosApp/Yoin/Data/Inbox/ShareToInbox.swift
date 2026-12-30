@@ -39,6 +39,9 @@ final class ShareToInbox {
     /// Why a share read late wasn't kept (by the row's id while it was kept): the "+" sheet's paste says it.
     private(set) var refusals: [String: ShareRefusal] = [:]
 
+    /// The entry a kept link turned out to be (by the link's own id), as it stood before the link joined it.
+    private var joined: [String: InboxEntry] = [:]
+
     /// When each pending link was last read (by entry id), so the Inbox re-reads at most once a minute.
     private var lastRead: [String: Date] = [:]
     static let rereadInterval: TimeInterval = 60
@@ -101,6 +104,8 @@ final class ShareToInbox {
     struct Kept {
         var outcome: Outcome
         var link: OpenInLink?
+        /// How to take the keep back (`InboxStore.undo`); see [undoAfterRead] once it was read.
+        var result: InboxAddResult?
         var reading: Task<String?, Never>?
         /// A Navidrome public share (no music link Yoin opens: it plays as it is, Inbox phase 2).
         var navidrome = false
@@ -120,7 +125,15 @@ final class ShareToInbox {
         if result.created || coordinator.store.entry(entryId)?.pending == true {
             reading = Task { await read(entryId, link: link, evicted: result.evicted) }
         }
-        return Kept(outcome: .saved(entryId: entryId, again: !result.created), link: link, reading: reading)
+        return Kept(outcome: .saved(entryId: entryId, again: !result.created), link: link, result: result, reading: reading)
+    }
+
+    /// The Undo of the keep [result] once its link was read: when it joined another entry, that one goes back as it
+    /// was, with whatever the keep had moved.
+    func undoAfterRead(_ result: InboxAddResult) -> InboxAddResult {
+        guard let other = joined[result.entryId] else { return result }
+        return InboxAddResult(entryId: other.id, created: false, previous: other,
+                              evicted: result.evicted + [result.previous].compactMap { $0 })
     }
 
     /// Reads the links still waiting (the Inbox was shown), each at most once a [rereadInterval].
@@ -157,11 +170,13 @@ final class ShareToInbox {
         }
         guard let kind = Self.kind(meta.kind) ?? Self.kind(resolved.kind),
               coordinator.store.entry(entryId) != nil else { return nil }
+        let before = coordinator.store.book.entries
         let id = coordinator.store.fillLink(entryId, kind: kind, title: meta.title ?? "", artist: meta.artist ?? "",
                                             album: kind == .song ? meta.album : nil,
                                             artworkUrl: meta.artworkUrl?.absoluteString, isrc: meta.isrc,
                                             durationSec: meta.durationSec, evicted: evicted,
                                             resolvedUrl: link.needsRedirectResolution ? resolved.canonicalUrl : nil)
+        if id != entryId { joined[entryId] = before[id] }
         lastRead[entryId] = nil
         if let songs, coordinator.store.entry(id) != nil {
             coordinator.store.savePlaylist(id, InboxPlaylist.shared(songs, now: coordinator.store.clock()))
