@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.media3.common.Player
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.spotify.SpotifyConnectCommand
 import com.gpo.yoin.data.source.spotify.SpotifyContentPage
@@ -212,6 +213,7 @@ internal class SpotifyAppRemotePlayer(
         playMode: PlayMode? = null,
         queued: List<Track> = emptyList(),
         remoteContextStart: (suspend () -> SpotifyRemoteContextStart?)? = null,
+        positionMs: Long = 0L,
     ) {
         if (tracks.isEmpty() || startIndex !in tracks.indices) return
         Log.d(
@@ -222,7 +224,7 @@ internal class SpotifyAppRemotePlayer(
         queueSync.reset(tracks, startIndex, queued)
         val modeWrite = playMode?.let(::PlayModeWrite)
         playModeWrite = modeWrite
-        val start = SpotifyPendingStart(tracks[startIndex], startContextPlayback)
+        val start = SpotifyPendingStart(tracks[startIndex], startContextPlayback, positionMs)
         pendingStart = start
         val repeatMode = playMode?.repeatMode ?: lastSnapshot.repeatMode
         val shuffleEnabled = playMode?.shuffle ?: lastSnapshot.shuffleEnabled
@@ -232,7 +234,7 @@ internal class SpotifyAppRemotePlayer(
                 currentTrack = null,
                 pendingTrack = tracks[startIndex],
                 isPlaying = false,
-                positionMs = 0L,
+                positionMs = positionMs,
                 durationMs = 0L,
                 queue = view.queue,
                 currentIndex = view.currentIndex,
@@ -314,6 +316,15 @@ internal class SpotifyAppRemotePlayer(
             queueSync.syncWithSpotify()
         }
     }
+
+    /** Only in Yoin's copy: Spotify takes a changed list in with the next start ([SpotifyPlaybackBridge.replaceInQueue]). */
+    fun replaceInQueue(old: MediaId, track: Track): Boolean = queueSync.replace(old, track)
+
+    /** A start is on its way: Spotify hasn't been heard playing it. */
+    val starting: Boolean get() = pendingStart != null
+
+    /** What Spotify plays, or is asked to. */
+    val sounding: Track? get() = pendingStart?.track ?: lastSnapshot.currentTrack?.takeIf { lastSnapshot.isPlaying }
 
     fun followSpotifyQueue(takeOver: Boolean = false) = queueSync.followSpotifyQueue(takeOver)
 

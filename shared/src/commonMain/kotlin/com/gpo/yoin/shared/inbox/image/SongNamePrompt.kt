@@ -13,7 +13,7 @@ import kotlin.math.abs
  * (data/inbox/image/SongNameModels.kt), here so iOS asks Apple's on-device model, or the AI service set up in
  * Settings, the same question and reads the answer the same way. What a model names is only a candidate, looked for
  * in the accounts like any other ([ImageSongJudge]). Android asks and reads through this one too (YOI-142: the
- * picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs).
+ * picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs; the rows of a longer chart are the rules' to add, YOI-226).
  */
 
 /** One song a model says the text names. */
@@ -23,7 +23,13 @@ data class AiSongName(val title: String, val artist: String?, val album: String?
 object SongNamePrompt {
     /** Text past this is left out: a screenshot's song names are near its top, and a device model's window is small. */
     const val MAX_TEXT_CHARS = 2_500
-    const val MAX_SONGS = CombinedExtractor.MAX_CANDIDATES
+
+    /**
+     * No more songs than this are asked of a model: their JSON is what [MAX_OUTPUT_TOKENS] holds. A chart's other rows
+     * are added by the rules ([candidates]).
+     */
+    const val MAX_SONGS = 12
+
     /** Room for [MAX_SONGS] songs' JSON (about 40 tokens each with CJK titles). */
     const val MAX_OUTPUT_TOKENS = 640
     const val TEMPERATURE = 0.1f
@@ -147,33 +153,100 @@ object SongNamePrompt {
 
     /**
      * The candidates a model's [names] make in [text]: the model's and only the model's, even when it names none (the
-     * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), each marked with the lines it
-     * was read from, each title once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
+     * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), but for the rows of the list it
+     * names that it left out: a chart's, and any list's once it named as many as it may ([MAX_SONGS]). [read]: the
+     * same lines with a chart's places still there ([OcrText.forNames]). Each is marked with the lines it was read from, each song once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
      * even nearly: a misread letter or two, [writtenIn]) was made up, not read, and is left out. Weighed against the
      * picture's rows ([ModelRows]): a name that doesn't sit like a song is shown only if a search finds it, and a
      * row the model skipped is put back.
      */
-    fun candidates(text: OcrText, names: List<AiSongName>): List<SongCandidate> {
-        val byModel = names.filter { writtenIn(text.text, it.title) }.map { name ->
+    fun candidates(text: OcrText, names: List<AiSongName>, read: OcrText = text): List<SongCandidate> {
+        val byModel = names.filter { writtenIn(text.text, it.title) }.map { said ->
+            val (name, swappable) = parted(unbroken(text, said))
             SongCandidate(
                 title = name.title,
                 artist = name.artist,
                 rule = CandidateRule.Model,
                 lines = linesNaming(text, name),
+                swappable = swappable,
                 album = name.album,
             )
         }
-        return ModelRows.settle(text, byModel.distinctBy { it.key }, CombinedExtractor.MAX_CANDIDATES)
+        val rules = RuleSongExtractor.read(read)
+        return ModelRows.settle(
+            text = text,
+            names = byModel.distinctSongs(),
+            chart = rules.rows,
+            others = if (names.size >= MAX_SONGS) rules.names - rules.rows.toSet() else emptyList(),
+        )
     }
 
-    /** The lines the title (and the artist) were read from, for the opened picture's marks. */
+    /**
+     * The lines the title (and the artist) were read from, for the opened picture's marks; both lines of a title broken
+     * over two.
+     */
     fun linesNaming(text: OcrText, name: AiSongName): List<Int> {
-        val wanted = listOfNotNull(name.title, name.artist).map(ImageNoise::fold)
-        return text.lines.indices.filter { i ->
-            val line = ImageNoise.fold(text.lines[i].text)
-            wanted.any { it.isNotEmpty() && it in line }
-        }
+        val wanted = listOfNotNull(name.title, name.artist).map(ImageNoise::fold).filter(String::isNotEmpty)
+        val lines = text.lines.map { ImageNoise.fold(it.text) }
+        val title = ImageNoise.fold(name.title)
+        val broken = lines.zipWithNext().withIndex().filter { (_, pair) ->
+            val (a, b) = pair
+            title.isNotEmpty() && title !in a && title !in b && title in a + (if (spaced(a, b)) " " else "") + b
+        }.flatMap { listOf(it.index, it.index + 1) }
+        return lines.indices.filter { i -> i in broken || wanted.any { it in lines[i] } }
     }
+
+    /** Whether [before] and [after], one line's end and the next one's beginning, are two words: Latin ones are. */
+    internal fun spaced(before: String, after: String): Boolean =
+        before.lastOrNull()?.let(::isLatin) == true && after.firstOrNull()?.let(::isLatin) == true
+
+    /** A title the picture breaks over two lines of running text has no space there ("また明日の駅" / "で" is one word). */
+    private fun unbroken(text: OcrText, name: AiSongName): AiSongName {
+        var title = name.title
+        var at = title.indexOf(' ')
+        while (at > 0) {
+            val before = title.substring(0, at)
+            val after = title.substring(at + 1)
+            val broken = !spaced(before, after) && text.lines.none { "$before $after" in it.text } && text.lines.zipWithNext().any { (a, b) ->
+                a.text.trimEnd().endsWith(before.substringAfterLast(' ')) && b.text.trimStart().startsWith(after.substringBefore(' ')) &&
+                    // Not a title over its artist, each a line of its own.
+                    (a.text.trim() != before || b.text.trim() != after)
+            }
+            if (broken) title = before + after
+            at = title.indexOf(' ', if (broken) at else at + 1)
+        }
+        return if (title == name.title) name else name.copy(title = title)
+    }
+
+    private val BAR = Regex("""\s*[|｜]\s*""")
+    private val SLASH = Regex("""\s+/\s*|\s*/\s+|\s*/\s*""")
+
+    /**
+     * A model leaves what parts title and artist in the title ("Paper Moonrise |白瀬ナギ"): a bar always parts them; a
+     * slash when there is a space beside it or Chinese, Japanese or Korean ("AC/DC" is a name), and no artist was named or
+     * that very one stands there. The second is true when either may be the title.
+     */
+    private fun parted(name: AiSongName): Pair<AiSongName, Boolean> {
+        val bars = name.title.split(BAR).filter { it.any(Char::isLetterOrDigit) }
+        val parts = when {
+            bars.size >= 2 -> bars
+            BAR.containsMatchIn(name.title) -> return name.copy(title = bars.firstOrNull() ?: name.title) to false
+            else -> {
+                val at = SLASH.find(name.title) ?: return name to false
+                val sides = listOf(name.title.substring(0, at.range.first).trim(), name.title.substring(at.range.last + 1).trim())
+                val named = name.artist != null && sides.any { sameName(it, name.artist) }
+                val parts = at.value.length > 1 || !isLatin(sides[0].lastOrNull() ?: 'a') || !isLatin(sides[1].firstOrNull() ?: 'a')
+                if (sides.any { side -> side.none(Char::isLetter) } || !named && (!parts || name.artist != null)) return name to false
+                sides
+            }
+        }
+        val artist = name.artist ?: return name.copy(title = parts[0], artist = parts[1]) to true
+        return name.copy(title = parts.firstOrNull { !sameName(it, artist) } ?: parts[0]) to false
+    }
+
+    private fun sameName(a: String, b: String): Boolean = lettersOf(a) == lettersOf(b)
+
+    private fun isLatin(c: Char): Boolean = c.isLetterOrDigit() && c.code < 0x250
 
     private fun removeFence(text: String): String {
         if (!text.startsWith("```")) return text

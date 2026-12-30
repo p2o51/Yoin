@@ -13,7 +13,8 @@ import kotlinx.serialization.json.Json
 
 /**
  * One line of text in the picture: [left]..[right] × [top]..[bottom] in the kept copy's pixels. [confidence] is the
- * recognizer's own (0..1), used only while merging the recognizers' readings and never stored.
+ * recognizer's own (0..1), used only while merging the recognizers' readings and never stored. [angle]: how far the line
+ * leans, in degrees, clockwise; the box stands upright around it.
  */
 @Serializable
 data class OcrLine(
@@ -23,6 +24,7 @@ data class OcrLine(
     val right: Int,
     val bottom: Int,
     @Transient val confidence: Float = 1f,
+    val angle: Float = 0f,
 ) {
     val height: Int get() = (bottom - top).coerceAtLeast(1)
     val width: Int get() = (right - left).coerceAtLeast(1)
@@ -49,6 +51,15 @@ data class OcrText(val lines: List<OcrLine>) {
     fun dashesNormalized(): OcrText {
         val fixed = lines.map { line -> OcrDashes.normalize(line.text).let { if (it == line.text) line else line.copy(text = it) } }
         return if (fixed.indices.all { fixed[it] === lines[it] }) this else OcrText(fixed)
+    }
+
+    /**
+     * As names are looked for in it: misread dashes put right, a chart's places left out ([OcrRanks]). The same lines,
+     * in the same places. Once per reading: what is left of "3 3 Doors Up" is a name.
+     */
+    fun forNames(): OcrText = dashesNormalized().let { text ->
+        val names = OcrRanks.dropped(text.lines)
+        if (names === text.lines) text else OcrText(names)
     }
 
     companion object {

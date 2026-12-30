@@ -9,9 +9,9 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_image_add_all_count
 import com.gpo.yoin.desktop.res.inbox_image_add_all_left_out
 import com.gpo.yoin.desktop.res.inbox_image_add_all_none
+import com.gpo.yoin.shared.inbox.image.AccountAsking
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
-import kotlin.coroutines.cancellation.CancellationException
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
 
@@ -33,6 +33,7 @@ internal suspend fun pictureTracks(
     songs: List<InboxImageSongRecord>,
     readText: String,
     judge: ImageSongJudge = ImageSongJudge(),
+    asking: AccountAsking = AccountAsking(restOf = ::restMsOf),
 ): PictureTracks {
     val tracks = songs.mapNotNull { song ->
         if (song.accountId == activeAccount && song.source == lib.source) {
@@ -43,14 +44,11 @@ internal suspend fun pictureTracks(
         } else {
             val title = song.title.ifBlank { song.candidateTitle.orEmpty() }.takeIf(String::isNotBlank) ?: return@mapNotNull null
             val artist = song.artist.ifBlank { song.candidateArtist.orEmpty() }.takeIf(String::isNotBlank)
-            try {
+            val found = asking.ask(lib, ImageSongJudge.ACCOUNT_TIMEOUT_MS) {
                 lib.search(listOfNotNull(title, artist).joinToString(" ")).songs.take(ADD_ALL_SEARCH_DEPTH)
                     .firstOrNull { judge.verdict(title, artist, readText, it.track.title, it.track.artist) == ImageVerdict.Found }
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Exception) {
-                null
             }
+            (found as? AccountAsking.Answer.Given)?.value
         }
     }
     val distinct = tracks.distinctBy { it.track.id }

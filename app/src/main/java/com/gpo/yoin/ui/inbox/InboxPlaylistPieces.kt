@@ -451,7 +451,7 @@ internal fun PlaylistMissing(
     }
 }
 
-private val PrintWidth = 156.dp
+internal val MatchPrintWidth = 156.dp
 
 @Composable
 private fun MissingPrint(
@@ -460,16 +460,45 @@ private fun MissingPrint(
     onTake: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+) = MatchPrint(
+    title = row.title,
+    line = row.artist,
+    candidate = row.candidate,
+    seed = row.position,
+    state = stringResource(R.string.inbox_match_none),
+    searchLabel = stringResource(R.string.inbox_playlist_replace),
+    onSearch = onSearch,
+    onTake = onTake,
+    onRemove = onRemove,
+    modifier = modifier,
+)
+
+/**
+ * A song not found for sure, as a print pinned up ([seed]: how it leans): a tap looks for it, ✕ takes it away, and the
+ * song it may be ([candidate]) is taken by its name. A playlist's page and a picture's hang the same ones.
+ */
+@Composable
+internal fun MatchPrint(
+    title: String,
+    line: String,
+    candidate: InboxPlaylistCandidate?,
+    seed: Int,
+    /** What TalkBack says of it beyond its words; null: they say it. */
+    state: String?,
+    searchLabel: String,
+    onSearch: () -> Unit,
+    onTake: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    titleLines: Int = 1,
 ) {
     val haptics = rememberYoinHaptics()
     val press = remember { MutableInteractionSource() }
-    val lean = (1.4f + (row.position % 3) * 0.3f) * if (abs(row.position * 31 + row.title.length) % 2 == 0) 1f else -1f
-    val none = stringResource(R.string.inbox_match_none)
-    val searchLabel = stringResource(R.string.inbox_playlist_replace)
+    val lean = (1.4f + (seed % 3) * 0.3f) * if (abs(seed * 31 + title.length) % 2 == 0) 1f else -1f
     val ink = inboxInkOn(PrintPaper)
     Column(
         modifier
-            .width(PrintWidth)
+            .width(MatchPrintWidth)
             .graphicsLayer { rotationZ = lean }
             .pressSqueeze(press)
             .seamDissolve()
@@ -479,11 +508,10 @@ private fun MissingPrint(
                 haptics.performTick()
                 onSearch()
             }
-            .semantics { stateDescription = none }
+            .semantics { if (state != null) stateDescription = state }
             .padding(6.dp),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-            val candidate = row.candidate
             if (candidate == null) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -510,16 +538,16 @@ private fun MissingPrint(
             RemoveKey(onRemove, Modifier.align(Alignment.TopEnd))
         }
         Text(
-            text = row.title,
+            text = title,
             style = MaterialTheme.typography.titleSmall,
             color = ink,
-            maxLines = 1,
+            maxLines = titleLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp).seamFade(),
         )
         Text(
             // An empty line keeps the prints one height.
-            text = row.artist,
+            text = line,
             style = MaterialTheme.typography.bodySmall,
             color = lerp(ink, PrintPaper, 0.3f),
             maxLines = 1,

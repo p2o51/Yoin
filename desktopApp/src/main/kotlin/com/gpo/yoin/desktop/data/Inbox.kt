@@ -59,7 +59,7 @@ data class InboxImageSongRecord(
     val fixed: Boolean = false,
 ) {
     /** One per song and account; a name not found by the words read. */
-    val key: String get() = if (mediaId.isEmpty()) "read:${candidateTitle.orEmpty()}" else "$accountId:$mediaId"
+    val key: String get() = if (mediaId.isEmpty()) "read:${candidateTitle.orEmpty()}${candidateArtist?.let { "|$it" }.orEmpty()}" else "$accountId:$mediaId"
 
     val verdict: ImageVerdict get() = ImageVerdict.of(state) ?: ImageVerdict.Found
 

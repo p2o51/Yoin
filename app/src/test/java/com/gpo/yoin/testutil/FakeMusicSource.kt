@@ -102,13 +102,17 @@ open class FakeMusicLibrary : MusicLibrary {
     override suspend fun getRandomSongs(size: Int): List<Track> = randomSongs.take(size)
 
     /** Every query [search] was asked, in order. */
-    val searchQueries: MutableList<String> = mutableListOf()
+    val searchQueries: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 
     /** What [search] answers for a query; [searchResults] for any other. */
     var searchAnswers: Map<String, SearchResults> = emptyMap()
 
+    /** Answers instead of [searchAnswers], when set: slowly, or by throwing. */
+    var onSearch: (suspend (String) -> SearchResults)? = null
+
     override suspend fun search(query: String): SearchResults {
         searchQueries += query
+        onSearch?.let { return it(query) }
         return searchAnswers[query] ?: searchResults
     }
 

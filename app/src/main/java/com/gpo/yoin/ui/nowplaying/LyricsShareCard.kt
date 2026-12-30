@@ -137,6 +137,7 @@ import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -839,26 +840,28 @@ internal suspend fun shareImageFile(context: Context, image: ImageBitmap, captio
     false
 }
 
+/** Saves [image] as a PNG in Pictures/Yoin. False when anything fails. */
+internal suspend fun saveImageToGallery(context: Context, image: ImageBitmap, displayName: String): Boolean =
+    saveToGallery(context, displayName, "image/png") { out -> image.toSoftwareBitmap().compress(Bitmap.CompressFormat.PNG, 100, out) }
+
 /**
- * Saves [image] as a PNG in Pictures/Yoin through MediaStore — the app's own
- * contribution, so no storage permission. False when anything fails; a half-written
- * entry is removed.
+ * What [write] writes, as a picture in Pictures/Yoin through MediaStore — the app's own
+ * contribution, so no storage permission. False when anything fails (or [write] says so); a
+ * half-written entry is removed.
  */
-internal suspend fun saveImageToGallery(context: Context, image: ImageBitmap, displayName: String): Boolean = try {
+internal suspend fun saveToGallery(context: Context, displayName: String, mimeType: String, write: (OutputStream) -> Boolean): Boolean = try {
     withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$GalleryFolder")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values) ?: return@withContext false
         try {
-            val written = resolver.openOutputStream(uri)?.use { out ->
-                image.toSoftwareBitmap().compress(Bitmap.CompressFormat.PNG, 100, out)
-            } == true
+            val written = resolver.openOutputStream(uri)?.use(write) == true
             if (written) {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)

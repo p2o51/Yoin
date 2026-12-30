@@ -55,11 +55,45 @@ internal object AddPanelSymbols {
         )
     }
 
+    /** 分词: a word between the corners of what is being looked at. */
+    val Words: ImageVector by lazy {
+        line(
+            "Words",
+            Corners,
+            "M20 15.5 L20 17 C20 18.657 18.657 20 17 20 L15.5 20",
+            "M8.5 9 L15.5 9",
+            "M12 9 L12 15.5",
+        )
+    }
+
+    /** Google Lens: three of the corners, an eye in them. */
+    val Lens: ImageVector by lazy {
+        line(
+            "Lens",
+            Corners,
+            "M12 8.75 C13.795 8.75 15.25 10.205 15.25 12 C15.25 13.795 13.795 15.25 12 15.25 C10.205 15.25 8.75 13.795 8.75 12 C8.75 10.205 10.205 8.75 12 8.75 Z",
+            // The dot in the fourth corner.
+            "M18 17.25 C18.414 17.25 18.75 17.586 18.75 18 C18.75 18.414 18.414 18.75 18 18.75 C17.586 18.75 17.25 18.414 17.25 18 " +
+                "C17.25 17.586 17.586 17.25 18 17.25 Z",
+        )
+    }
+
+    private const val Corners = "M4 8.5 L4 7 C4 5.343 5.343 4 7 4 L8.5 4 M15.5 4 L17 4 C18.657 4 20 5.343 20 7 L20 8.5 " +
+        "M8.5 20 L7 20 C5.343 20 4 18.657 4 17 L4 15.5"
+
     /** On to the photo's results. */
     val Next: ImageVector by lazy { line("Next", "M4.5 12 L19.25 12", "M13.4 6.15 L19.25 12 L13.4 17.85", mirrored = true) }
 
     /** Hands the field's words on. */
     val Up: ImageVector by lazy { line("Up", "M12 19.5 L12 4.75", "M6.15 10.6 L12 4.75 L17.85 10.6") }
+
+    /** 分词's ↓: the words chosen go into the list under them. */
+    val Down: ImageVector by lazy { line("Down", "M12 4.5 L12 19.25", "M17.85 13.4 L12 19.25 L6.15 13.4") }
+
+    /** 换一首: one goes, another comes. */
+    val Swap: ImageVector by lazy {
+        line("Swap", "M4.75 8.25 L19.25 8.25", "M8.5 4.5 L4.75 8.25 L8.5 12", "M4.75 15.75 L19.25 15.75", "M15.5 12 L19.25 15.75 L15.5 19.5")
+    }
 
     private fun line(name: String, vararg paths: String, mirrored: Boolean = false): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirrored).apply {

@@ -53,7 +53,7 @@ struct InboxPasted: Equatable {
 /// What a picture's or typed words' names came to (Android InboxImages.Look).
 struct InboxLook: Sendable, Equatable {
     var songs: [ImageSong] = []
-    /// No account answered: the names wait to be looked for again.
+    /// Names no account answered for (not among [songs]) wait to be looked for again.
     var unreached = false
     /// The words went to the AI service in Settings, which picked the names out of them.
     var textSent = false
@@ -470,7 +470,7 @@ final class InboxAddModel {
             guard !Task.isCancelled, mode == .text else { return }
             let hits = Self.once(look.toShow.map { songHit($0, origin: .typed) })
             wordsSent = look.textSent
-            words = look.unreached ? .failed(text) : hits.isEmpty ? .none(text) : .found(text, hits)
+            words = look.unreached && hits.isEmpty ? .failed(text) : hits.isEmpty ? .none(text) : .found(text, hits)
         }
     }
 
@@ -908,9 +908,10 @@ struct InboxLooker {
         let read = await names.read(lines)
         let reading = InboxLook.Reading(lines: lines, width: width, height: height, names: read.candidates, by: read.by)
         guard !read.candidates.isEmpty, !Task.isCancelled else { return InboxLook(textSent: read.textSent, reading: reading) }
-        let songs = await finder.find(read.candidates, readText: lines.map(\.text).joined(separator: "\n"))
+        let looked = await finder.look(read.candidates, readText: lines.map(\.text).joined(separator: "\n"))
         // No account at all is no failure to reach one.
-        return InboxLook(songs: songs ?? [], unreached: songs == nil && !finder.accounts().isEmpty, textSent: read.textSent,
+        return InboxLook(songs: read.candidates.compactMap { looked.settled[$0] ?? nil },
+                         unreached: looked.settled.count < read.candidates.count && !finder.accounts().isEmpty, textSent: read.textSent,
                          reading: reading)
     }
 

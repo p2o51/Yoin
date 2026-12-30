@@ -5,31 +5,43 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
-import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.ImageSong
-import com.gpo.yoin.data.inbox.image.ImageSongChoice
+import com.gpo.yoin.data.inbox.image.ImageSpan
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.NamesBy
+import com.gpo.yoin.data.inbox.image.answers
+import com.gpo.yoin.data.inbox.image.changed
+import com.gpo.yoin.data.inbox.image.corrected
+import com.gpo.yoin.data.inbox.image.id
+import com.gpo.yoin.data.inbox.image.inAccount
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.playlist.PlaylistPickerBackend
 import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.shared.inbox.image.WordTiles
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.component.formatTrackDuration
+import com.gpo.yoin.ui.inbox.InboxAccountCovers
+import com.gpo.yoin.ui.inbox.InboxAccountFace
 import com.gpo.yoin.ui.inbox.InboxImageReading
+import com.gpo.yoin.ui.inbox.InboxNowPlaying
 import com.gpo.yoin.ui.inbox.InboxPlayback
 import com.gpo.yoin.ui.inbox.imageReadingOf
+import com.gpo.yoin.ui.inbox.inboxAccountFaces
+import com.gpo.yoin.ui.inbox.playlistAccountTab
 import com.gpo.yoin.ui.nowplaying.NowPlayingPlaylistPickerController
 import com.gpo.yoin.ui.nowplaying.PlaylistNotice
-import com.gpo.yoin.ui.nowplaying.PlaylistPickerActions
 import com.gpo.yoin.ui.nowplaying.PlaylistPickerUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -42,45 +54,112 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Everything the opened picture's page can ask for; each does nothing by default. */
+internal interface InboxImageActions {
+    /** The song's row: play the picture's songs from it, or pause and go on when it is what plays. */
+    fun play(key: String) = Unit
+
+    /** 聆听: all the songs found, from the first; or pause and go on. */
+    fun playAll() = Unit
+
+    /** The accounts are shown: each is asked for the songs it wasn't yet. */
+    fun openSources() = Unit
+
+    /** The songs as [profileId]'s account has them. */
+    fun chooseSource(profileId: String) = Unit
+    fun save(key: String) = Unit
+    fun saveAll() = Unit
+    fun confirm(key: String) = Unit
+
+    /** 从图片中移除, with Undo. */
+    fun remove(key: String) = Unit
+
+    /** 分词; or, for the song [target], its own words and what they turn up. */
+    fun openWords(target: String? = null) = Unit
+
+    /** The words [indices] taken, or let go. */
+    fun pickWords(indices: Set<Int>, on: Boolean) = Unit
+    fun setQuery(query: String) = Unit
+
+    /** 逐字选: a tile for each character, or the words again. */
+    fun byLetter(on: Boolean) = Unit
+
+    /** ↓: the words chosen are a song of the list; the next ones can be chosen. */
+    fun drop() = Unit
+
+    /** 完成: the words still chosen are the last song. */
+    fun done() = Unit
+
+    /** What was copied in Google Lens is a song of the list. */
+    fun takeClip() = Unit
+
+    /** This is the song. */
+    fun pickHit(hit: ImageHitUi) = Unit
+
+    /** Is this the song? Heard first, or paused. */
+    fun hear(hit: ImageHitUi) = Unit
+
+    /** The account's playlists in the songs' place, for all of them or for [key] alone. */
+    fun openPlaylists(key: String? = null) = Unit
+    fun addToPlaylist(key: String) = Unit
+    fun newPlaylist(name: String) = Unit
+
+    /** Back to the songs. */
+    fun showSongs() = Unit
+    fun clearReading() = Unit
+    fun reread() = Unit
+    fun lookAgain() = Unit
+    fun reconnect() = Unit
+    fun addAccount() = Unit
+    fun archive() = Unit
+}
+
 /**
- * An Inbox picture opened (YOI-97): the workbench. Its songs in three groups (found, to check, not found), each
- * with play, save, ✕ and 改; 选词搜索 over its words; Google Lens for what has none; a light search field. All
- * reading happened on the device ([InboxImages]). Its searches (the field, 选词's 「Yoin 搜索」, the words copied in
- * Lens) are Yoin's one search: the words go to Library search and the page goes ([searchElsewhere]); only 改 looks
- * in place, to pick the right song for one name.
+ * An Inbox picture opened (YOI-97; YOI-226): the songs on it, as one account has them, to listen to as one list, to keep
+ * and to put into a playlist; words chosen right on the picture for more songs, each looked for as soon as it is on the
+ * list; and any of them put right here. The reading itself is [InboxImages]'.
  */
-class InboxImageViewModel internal constructor(
+internal class InboxImageViewModel(
     private val entryId: String,
-    repository: InboxRepository,
+    private val repository: InboxRepository,
     private val images: InboxImages,
     profiles: Flow<List<Profile>>,
     private val activeProfileId: StateFlow<String?>,
     private val activeSource: StateFlow<MusicSource?>,
     private val addSong: suspend (profileId: String, id: MediaId) -> Result<Unit>,
-    private val playSong: suspend (profileId: String, id: MediaId, title: String) -> Boolean,
-    private val searchInYoin: (String) -> Unit,
-    private val archiveEntry: suspend () -> Boolean,
+    private val player: ImagePlayer,
+    /** Puts an account in use, as playing from it does; false: it didn't come up. */
+    private val useAccount: suspend (profileId: String) -> Boolean = { false },
+    /** Archives the entry; what brings it back, null when it wasn't listed. */
+    private val archiveEntry: suspend () -> (suspend () -> Unit)?,
     private val notices: AppNotices,
     /** The account in use needs signing in again (Home's Reconnect). */
     needsReconnect: StateFlow<Boolean> = MutableStateFlow(false),
     /** One more try at the account in use (Home's Reconnect); true when it works now. */
     private val retryAccount: suspend () -> Boolean = { false },
-    /** The account in use's playlists (全部收进歌单 opens the app's Add to playlist sheet); null: none here. */
+    /** The account in use's playlists; null: none here. */
     pickerBackend: PlaylistPickerBackend? = null,
-    /** Where the sheet's writes and Undo run: outlives this page (the app's scope). */
-    playlistWriteScope: CoroutineScope? = null,
+    /** Where writes, their Undo and the look-ups run: outlives this page (the app's scope). */
+    appScope: CoroutineScope? = null,
     onPlaylistMutated: () -> Unit = {},
-    /** Where the entry came from (YOI-146: a photo or a pick can lead with its one song); null when unknown. */
-    private val entryOrigin: suspend (entryId: String) -> com.gpo.yoin.data.inbox.InboxOrigin? = { id -> repository.entry(id)?.origin },
     /** 归档 left to the wall this page grew out of; null where there is none under it. */
     private val archiveOnWall: (() -> Unit)? = null,
+    faces: Flow<Map<String, InboxAccountFace>> = flowOf(emptyMap()),
+    /** The addresses of another account's covers. */
+    askCovers: suspend (profileId: String, covers: Map<String, CoverRef>) -> Map<String, String>? = { _, _ -> null },
+    private val online: () -> Boolean = { true },
 ) : ViewModel(), InboxImageActions {
 
-    internal constructor(container: AppContainer, entryId: String, overWall: Boolean = false) : this(
+    constructor(container: AppContainer, entryId: String, overWall: Boolean = false) : this(
         entryId = entryId,
         repository = container.inboxCoordinator.repository,
         images = container.inboxImages,
@@ -88,28 +167,37 @@ class InboxImageViewModel internal constructor(
         activeProfileId = container.profileManager.activeProfileId,
         activeSource = container.profileManager.activeSource,
         addSong = container.inboxCoordinator::addSong,
-        playSong = { profileId, id, title -> InboxPlayback.playMatch(container, profileId, InboxKind.Song, id, title) },
-        searchInYoin = container.openInCoordinator::searchLibrary,
-        archiveEntry = { container.inboxCoordinator.archive(entryId) != null },
+        player = AppImagePlayer(container, entryId),
+        useAccount = { InboxPlayback.use(container, it) != null },
+        archiveEntry = { container.inboxCoordinator.archive(entryId)?.let { gone -> { container.inboxCoordinator.undoArchive(gone) } } },
         notices = container.appNotices,
         needsReconnect = container.profileManager.activeNeedsReconnect,
         retryAccount = container.profileManager::retryActiveSource,
         pickerBackend = RepositoryPlaylistPickerBackend(container.repository),
-        playlistWriteScope = container.backgroundScope,
+        appScope = container.backgroundScope,
         onPlaylistMutated = container::notifyPlaylistMutation,
         archiveOnWall = if (overWall) ({ container.inboxCoordinator.archivedOnPage.value = entryId }) else null,
+        faces = inboxAccountFaces(container),
+        askCovers = { profileId, wanted ->
+            container.profileManager.withSourceFor(profileId) { source ->
+                wanted.mapValues { (_, ref) -> source.resolveCoverUrl(ref, COVER_PX).orEmpty() }
+            }
+        },
+        online = { container.appContext.hasNetwork() },
     )
 
+    private val scope = appScope ?: viewModelScope
+
     private data class Local(
-        val highlight: String? = null,
-        /** The light field's words. */
-        val query: String = "",
-        val bigBang: BigBangUi? = null,
-        val fix: ImageFixUi? = null,
-        val clipboardPrompt: String? = null,
-        val addingAll: Boolean = false,
-        /** Where the picture came from (a photo or a pick can be kept as its one song, YOI-146). */
-        val origin: com.gpo.yoin.data.inbox.InboxOrigin? = null,
+        /** The account chosen here; null: [pinned]. */
+        val source: String? = null,
+        val words: ImageWordsUi? = null,
+        val playlists: ImageListsUi? = null,
+        val listed: Boolean = false,
+        val clip: String? = null,
+        val landed: String? = null,
+        val dropped: ImageBeat? = null,
+        val nudged: ImageBeat? = null,
     )
 
     private val local = MutableStateFlow(Local())
@@ -117,50 +205,58 @@ class InboxImageViewModel internal constructor(
 
     private val _leave = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    /** The page goes: archived here, or handed to Yoin's search. */
+    /** The page goes: archived here. */
     val leave: SharedFlow<Unit> = _leave.asSharedFlow()
+
+    /** Archived here, and not brought back since. */
+    var archived = false
+        private set
+
+    private val covers = InboxAccountCovers(viewModelScope, askCovers)
+
+    private data class Accounts(
+        val all: List<Profile>,
+        val active: String?,
+        val source: MusicSource?,
+        val reconnect: Boolean,
+        val faces: Map<String, InboxAccountFace>,
+    )
+
+    private data class Asked(val now: Set<InboxImages.LookUp>, val unanswered: Set<InboxImages.LookUp>, val covers: Map<String, String>)
+
+    /** The account the songs were first looked at in: it stays, whatever else is found since. */
+    private var pinned: String? = null
 
     val state: StateFlow<InboxImageScreenState> = combine(
         repository.observeImage(entryId),
-        profiles,
-        activeProfileId,
-        combine(activeSource, needsReconnect, ::Pair),
+        combine(profiles, activeProfileId, activeSource, needsReconnect, faces.onStart { emit(emptyMap()) }, ::Accounts),
+        combine(images.looking, images.unanswered, covers.known, ::Asked),
+        player.now,
         local,
-    ) { image, accounts, active, (source, reconnect), l ->
+    ) { image, accounts, asked, now, l ->
         row = image
-        if (image == null) return@combine InboxImageScreenState(loaded = true, gone = true)
-        val names = accounts.associate { it.id to it.displayName }
-        val many = accounts.size > 1
-        val songs = ImageSong.decode(image.songsJson).filterNot { it.dismissed }.map { song ->
-            ImageSongUi(
-                key = song.key,
-                state = when (song.state) {
-                    ImageSong.FOUND -> ImageSongState.Found
-                    ImageSong.REVIEW -> ImageSongState.Review
-                    ImageSong.UNLOOKED -> ImageSongState.Unlooked
-                    else -> ImageSongState.NotFound
-                },
-                candidate = song.query,
-                title = song.title ?: song.candidateTitle,
-                artist = if (song.state == ImageSong.NOT_FOUND) song.candidateArtist else song.artist,
-                album = song.album,
-                coverUrl = coverOf(song.coverKey, song.profileId, active, source),
-                accountName = song.profileId?.takeIf { many }?.let(names::get),
-                saved = song.saved,
-                fixed = song.fixed,
-                lines = song.lines,
-            )
-        }
+        if (image == null) InboxImageScreenState(loaded = true, gone = true) else shown(image, accounts, asked, now, l)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
+
+    private fun shown(image: InboxImageRow, accounts: Accounts, asked: Asked, now: InboxNowPlaying?, l: Local): InboxImageScreenState {
+        val kept = ImageSong.decode(image.songsJson).filterNot { it.dismissed }
         val reading = imageReadingOf(image)
-        val songFirst = l.origin?.let { origin ->
-            com.gpo.yoin.ui.inbox.isSongFirst(
-                origin,
-                reading,
-                found = songs.count { it.state == ImageSongState.Found },
-                review = songs.count { it.state == ImageSongState.Review },
-            )
-        } == true
-        InboxImageScreenState(
+        val source = sourceOf(l.source, accounts, kept, asked.unanswered)
+        val here = kept.map { song -> source?.let(song::inAccount) ?: song }
+        fun ask(key: String, profileId: String) = InboxImages.LookUp(entryId, key, profileId)
+        val songs = here.map { song ->
+            val unasked = source == null || reading == InboxImageReading.Unreached && !song.byHand || ask(song.key, source) in asked.unanswered
+            val state = when {
+                source != null && ask(song.key, source) in asked.now -> ImageSongState.Looking
+                song.state == ImageSong.UNLOOKED -> if (unasked) ImageSongState.Unlooked else ImageSongState.Looking
+                else -> stateOf(song)
+            }
+            songUi(song, state, source, accounts, asked.covers)
+        }
+        // What plays is the account in use's: another one of the same service may have a song of its own under that id.
+        val playing = now?.takeIf { it.entryId == null && source == accounts.active }?.let { n -> here.firstOrNull { it.found && it.provider == n.provider && it.mediaId == n.rawId } }
+        val lost = reading == InboxImageReading.Unreached || songs.any { it.state == ImageSongState.Unlooked }
+        return InboxImageScreenState(
             loaded = true,
             filePath = image.filePath,
             mimeType = image.mimeType,
@@ -169,116 +265,430 @@ class InboxImageViewModel internal constructor(
             screenshot = image.screenshot,
             appName = image.appName,
             reading = reading,
-            cleared = image.textState == InboxImageRow.TEXT_CLEARED,
-            failed = image.textState == InboxImageRow.TEXT_FAILED,
             text = image.text,
             lines = OcrText.decode(image.linesJson),
             songs = songs,
-            highlight = l.highlight,
-            query = l.query,
-            bigBang = l.bigBang,
-            fix = l.fix,
-            clipboardPrompt = l.clipboardPrompt,
+            sources = accounts.all.sortedByDescending { it.id == accounts.active }.map { profile ->
+                ImageSourceUi(
+                    account = playlistAccountTab(profile, accounts.active, accounts.faces[profile.id]),
+                    songs = kept.count { it.answers[profile.id]?.found == true },
+                    asking = asked.now.any { it.entryId == entryId && it.profileId == profile.id },
+                )
+            },
+            source = source,
+            nowKey = playing?.key,
+            playing = playing != null && now.isPlaying,
+            fromHere = player.hasList(),
+            words = l.words?.let { words -> words.copy(hits = words.hits.map { it.copy(heard = now?.isPlaying == true && heard(it, now)) }) },
+            playlists = l.playlists,
+            listed = l.listed,
+            clip = l.clip,
+            landed = l.landed,
+            dropped = l.dropped,
+            nudged = l.nudged,
             namesBy = NamesBy.of(image.namesBy),
-            lookupTrouble = if (reading == InboxImageReading.Unreached) lookupTrouble(accounts.isEmpty(), reconnect) else null,
-            addingAll = l.addingAll,
-            canAddAll = canAddAll(pickerBackend != null, source),
-            songFirst = songFirst,
+            lookupTrouble = if (lost) {
+                lookupTrouble(accounts.all.isEmpty(), accounts.reconnect && (source == null || source == accounts.active), offline = !online())
+            } else {
+                null
+            },
+            canAddAll = accounts.all.firstOrNull { it.id == source }?.let { profile ->
+                if (profile.id == accounts.active) canAddAll(playlists != null, accounts.source) else playlists != null && canAddAll(profile.provider)
+            } == true,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
-
-    private fun coverOf(key: String?, profileId: String?, active: String?, source: MusicSource?): String? =
-        when (val ref = key?.let(CoverRef::fromStorageKey)) {
-            is CoverRef.Url -> ref.url
-            null -> null
-            else -> ref.takeIf { profileId == active }?.let { source?.resolveCoverUrl(it, COVER_PX) }
-        }
-
-    // ---- The songs ----
-
-    private fun song(key: String): ImageSong? = ImageSong.decode(row?.songsJson).firstOrNull { it.key == key }
-
-    private var highlightJob: Job? = null
-
-    /** A song tapped: its words glow on the picture for a moment. */
-    override fun highlight(key: String) {
-        highlightJob?.cancel()
-        local.update { it.copy(highlight = key) }
-        highlightJob = viewModelScope.launch {
-            delay(HIGHLIGHT_MS)
-            local.update { if (it.highlight == key) it.copy(highlight = null) else it }
-        }
     }
+
+    private fun songUi(song: ImageSong, state: ImageSongState, source: String?, accounts: Accounts, known: Map<String, String>) = ImageSongUi(
+        key = song.key,
+        state = state,
+        readTitle = song.candidateTitle,
+        readArtist = song.candidateArtist,
+        title = song.title ?: song.query,
+        artist = song.artist.takeIf { song.mediaId != null },
+        coverUrl = source?.let { coverOf(song.coverKey, it, accounts.active, accounts.source, known) },
+        saved = song.saved,
+        lines = song.lines,
+        words = song.query,
+        spans = song.spans.map { LineSpan(it.line, it.start, it.end) },
+        also = song.also,
+    )
+
+    /** The account chosen; else the one in use, unless it has none of the songs and another has. Not asked yet isn't none. */
+    private fun sourceOf(chosen: String?, accounts: Accounts, kept: List<ImageSong>, unanswered: Set<InboxImages.LookUp>): String? {
+        val ids = accounts.all.map { it.id }
+        (chosen ?: pinned)?.takeIf { it in ids }?.let { return it }
+        val has = ids.associateWith { id -> kept.count { it.answers[id]?.found == true } }
+        val active = accounts.active?.takeIf { it in ids }
+        val untold = active != null && has.getValue(active) == 0 &&
+            kept.any { it.answers[active] == null && InboxImages.LookUp(entryId, it.key, active) !in unanswered }
+        if (untold) return active
+        val best = active?.takeIf { has.getValue(it) > 0 } ?: has.filterValues { it > 0 }.maxByOrNull { it.value }?.key
+        if (best != null) pinned = best
+        return best ?: active ?: ids.firstOrNull()
+    }
+
+    private fun coverOf(key: String?, profileId: String, active: String?, source: MusicSource?, known: Map<String, String>): String? = when {
+        key == null -> null
+        profileId == active && source != null -> CoverRef.fromStorageKey(key)?.let { (it as? CoverRef.Url)?.url ?: source.resolveCoverUrl(it, COVER_PX) }
+        else -> covers.of(profileId, listOf(key), known)[key]
+    }
+
+    private var profilesNow: List<Profile> = emptyList()
+
+    /** The account the page looks at now. */
+    private val sourceId: String? get() = state.value.source
+
+    /** The songs as [profileId]'s account has them, as they are kept now. */
+    private suspend fun songsIn(profileId: String): List<ImageSong> =
+        ImageSong.decode(repository.image(entryId)?.songsJson).filterNot { it.dismissed }.map { it.inAccount(profileId) }
+
+    /** The song [key] as the account looked at has it, for its menu. */
+    fun trackOf(key: String): Track? = sourceId?.let { id ->
+        ImageSong.decode(row?.songsJson).firstOrNull { it.key == key }?.inAccount(id)?.takeIf { it.found }?.toTrack()
+    }
+
+    private fun say(text: UiText) = notices.post(AppNotice(text))
+
+    private var beats = 0
+
+    private fun nudge(key: String) = local.update { it.copy(nudged = ImageBeat(key, ++beats)) }
+
+    // ---- Listening ----
 
     override fun play(key: String) {
-        val song = song(key) ?: return
-        val profileId = song.profileId ?: return
-        val provider = song.provider ?: return
-        val id = song.mediaId ?: return
-        viewModelScope.launch {
-            if (!playSong(profileId, MediaId(provider, id), song.title ?: song.candidateTitle)) {
-                notices.post(AppNotice(UiText.Res(R.string.inbox_original_play_failed)))
-            }
+        when (state.value.songs.firstOrNull { it.key == key }?.state) {
+            ImageSongState.Found -> if (state.value.nowKey == key) player.togglePause() else startList(key)
+            ImageSongState.Unlooked -> sourceId?.let { id -> scope.launch { images.lookUp(entryId, key, id) } }
+            else -> Unit
         }
     }
 
-    /** 收进资料库: the song into its account's library; the picture stays in the Inbox (it may hold more). */
+    override fun playAll() {
+        val now = state.value
+        if (now.fromHere && now.nowKey != null) player.togglePause() else startList(null)
+    }
+
+    private fun startList(key: String?) {
+        viewModelScope.launch {
+            if (!list(key)) say(UiText.Res(R.string.inbox_original_play_failed))
+        }
+    }
+
+    /** What the page shows as found, as one list, from [key] on (null: from the first). */
+    private suspend fun list(key: String?, positionMs: Long = 0L, paused: Boolean = false): Boolean {
+        val profileId = sourceId ?: return false
+        val songs = songsIn(profileId).filter { it.found }
+        val from = if (key == null) 0 else songs.indexOfFirst { it.key == key }
+        if (from !in songs.indices) return false
+        return player.playList(profileId, songs.mapNotNull { it.toTrack() }, from, positionMs, paused)
+    }
+
+    /** The accounts, each with how many of the songs it has. */
+    override fun openSources() {
+        profilesNow.forEach { profile -> scope.launch { images.lookIn(entryId, profile.id) } }
+    }
+
+    override fun chooseSource(profileId: String) = local.update { it.copy(source = profileId) }
+
+    // ---- Keeping ----
+
+    /** 加入资料库: the song into its account's library; the picture stays in the Inbox (it may hold more). */
     override fun save(key: String) {
-        val song = song(key) ?: return
-        val profileId = song.profileId ?: return
-        val provider = song.provider ?: return
-        val id = song.mediaId ?: return
-        viewModelScope.launch {
-            val done = addSong(profileId, MediaId(provider, id))
-            if (done.isSuccess) {
-                // Saving a likely one says it's the one.
-                images.updateSong(entryId, key) { it?.copy(saved = true, state = ImageSong.FOUND) }
+        val profileId = sourceId ?: return
+        scope.launch { if (!keep(key, profileId)) say(UiText.Res(R.string.inbox_image_save_failed)) }
+    }
+
+    private var savingAll: Job? = null
+
+    /** 全部加入资料库: every song found for sure. Those to check wait until they are. */
+    override fun saveAll() {
+        if (savingAll?.isActive == true) return
+        val profileId = sourceId ?: return
+        savingAll = scope.launch {
+            val failed = songsIn(profileId).filter { it.found && !it.saved }.count { !keep(it.key, profileId) }
+            if (failed > 0) say(UiText.Res(R.string.inbox_image_save_failed))
+        }
+    }
+
+    private suspend fun keep(key: String, profileId: String): Boolean {
+        val id = songsIn(profileId).firstOrNull { it.key == key }?.id ?: return true
+        val done = addSong(profileId, id).isSuccess
+        // Only if it is still that song: it may have been put right meanwhile.
+        if (done) {
+            images.updateSong(entryId, key) { song ->
+                song.changed(profileId) { if (it.mediaId == id.rawId) it.copy(saved = true, state = ImageSong.FOUND, fixed = true) else it }
+            }
+        }
+        return done
+    }
+
+    /** 就是这首. */
+    override fun confirm(key: String) {
+        val profileId = sourceId ?: return
+        viewModelScope.launch { images.updateSong(entryId, key) { song -> song.changed(profileId) { it.copy(state = ImageSong.FOUND, fixed = true) } } }
+    }
+
+    override fun remove(key: String) {
+        scope.launch {
+            val song = images.remove(entryId, key) ?: return@launch
+            val back = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
+                scope.launch { images.putBack(entryId, song) }
+            }
+            notices.post(AppNotice(UiText.Res(R.string.inbox_image_removed), back))
+        }
+    }
+
+    // ---- 分词: words chosen on the picture, each time one more song ----
+
+    /**
+     * Words for more songs; or [target]'s own, taken already (its song's, when the picture doesn't spell it out), with what
+     * they turn up. The list pauses then: the ears are wanted.
+     */
+    override fun openWords(target: String?) {
+        val lines = OcrText.decode(row?.linesJson)
+        val tiles = tiles(letters = false)
+        val song = target?.let { key -> state.value.songs.firstOrNull { it.key == key } }
+        if (target != null && song == null) return
+        val picked = song?.let { tilesIn(lines, tiles, ownSpans(lines, it)) }.orEmpty()
+        val query = song?.words.orEmpty()
+        playlists?.commit()
+        listing?.cancel()
+        heard = null
+        place = null
+        paused = song != null && state.value.playing && state.value.fromHere
+        if (paused) player.togglePause()
+        hits.clear()
+        local.update { it.copy(words = ImageWordsUi(target = song?.key, given = picked.isNotEmpty(), tiles = tiles, picked = picked, query = query), playlists = null) }
+        if (song != null) look(query, at = 0L)
+    }
+
+    private fun tiles(letters: Boolean): List<WordTile> {
+        val lines = OcrText.decode(row?.linesJson)
+        return WordTiles.words(row?.text.orEmpty(), characters = letters).filter { it.line in lines.indices }
+    }
+
+    override fun byLetter(on: Boolean) {
+        val words = local.value.words?.takeIf { it.letters != on } ?: return
+        val tiles = tiles(on)
+        val before = words.tiles.filter { it.index in words.picked }
+        val picked = tiles.filter { t -> before.any { it.start < t.end && it.end > t.start } }.mapTo(LinkedHashSet()) { it.index }
+        local.update { it.copy(words = words.copy(letters = on, tiles = tiles, picked = picked)) }
+    }
+
+    override fun pickWords(indices: Set<Int>, on: Boolean) {
+        val words = local.value.words ?: return
+        val lines = words.tiles.filter { it.index in indices }.map { it.line }
+        val elsewhere = words.given && words.tiles.none { it.index in words.picked && it.line in lines }
+        val picked = if (on) (if (elsewhere) emptySet() else words.picked) + indices else words.picked - indices
+        if (picked == words.picked) return
+        asked(words.copy(given = false, picked = picked, query = partsOf(words.tiles, picked).joinToString(" ") { it.said }))
+    }
+
+    /** Typed, pasted or cleared: the words on the picture are no longer what is meant. */
+    override fun setQuery(query: String) {
+        val words = local.value.words?.takeIf { it.query != query } ?: return
+        asked(words.copy(given = false, picked = emptySet(), query = query))
+    }
+
+    private fun asked(words: ImageWordsUi) {
+        local.update { it.copy(words = words) }
+        if (words.target != null) look(words.query)
+    }
+
+    /** What was chosen in one line of the picture: a name may go on in the next line, or the next line be the artist. */
+    private class ChosenLine(val said: String, val spans: List<ImageSpan>)
+
+    private fun linesOf(tiles: List<WordTile>, picked: Set<Int>): List<ChosenLine> {
+        val text = row?.text.orEmpty()
+        val starts = text.split('\n').runningFold(0) { at, line -> at + line.length + 1 }
+        return tiles.filter { it.index in picked }.groupBy { it.line }.toSortedMap().map { (line, own) ->
+            val at = starts.getOrElse(line) { 0 }
+            ChosenLine(WordTiles.join(text, tiles, own.mapTo(HashSet()) { it.index }), runsOf(line, own, at))
+        }
+    }
+
+    /** [linesOf], with one name where running text only breaks it ("…「また明日の駅" / "で」…" is one word). */
+    private fun partsOf(tiles: List<WordTile>, picked: Set<Int>): List<ChosenLine> {
+        val lines = OcrText.decode(row?.linesJson)
+        val text = row?.text.orEmpty()
+        val on = tiles.filter { it.index in picked }.groupBy({ it.line }, { it.index }).toSortedMap().values.toList()
+        val parts = ArrayList<ChosenLine>()
+        linesOf(tiles, picked).forEachIndexed { i, line ->
+            if (i > 0 && WordTiles.goesOn(lines, text, tiles, on[i - 1].toSet(), on[i].toSet())) {
+                parts[parts.lastIndex] = parts.last().let { ChosenLine(it.said + line.said, it.spans + line.spans) }
             } else {
-                notices.post(AppNotice(UiText.Res(R.string.inbox_image_save_failed)))
+                parts += line
+            }
+        }
+        return parts
+    }
+
+    /** Words side by side are one place on the picture. */
+    private fun runsOf(line: Int, own: List<WordTile>, at: Int): List<ImageSpan> {
+        val runs = ArrayList<ImageSpan>()
+        var last = -2
+        own.sortedBy { it.start }.forEach { tile ->
+            if (tile.index == last + 1) {
+                runs[runs.lastIndex] = runs.last().copy(end = tile.end - at)
+            } else {
+                runs += ImageSpan(line, tile.start - at, tile.end - at)
+            }
+            last = tile.index
+        }
+        return runs
+    }
+
+    override fun drop() {
+        val words = local.value.words?.takeIf { it.target == null && it.query.isNotBlank() } ?: return
+        val lines = partsOf(words.tiles, words.picked)
+        local.update { it.copy(words = words.copy(picked = emptySet(), query = "")) }
+        put(ImageSong.added(words.query, lines.map { l -> l.said.split(' ').size }, lines.flatMap { it.spans }))
+    }
+
+    /** On top of the list, and looked for at once; what is there already stirs instead. */
+    private fun put(song: ImageSong) {
+        local.update { it.copy(dropped = ImageBeat(song.key, ++beats), landed = null) }
+        val profileId = sourceId
+        scope.launch {
+            val added = images.add(entryId, song)
+            if (added.isNew) profileId?.let { images.lookUp(entryId, added.key, it, justAdded = true) } else nudge(added.key)
+        }
+    }
+
+    override fun done() {
+        drop()
+        showSongs()
+    }
+
+    /** Back from Google Lens with [text] copied there: it waits on the list for its ↓. */
+    fun onClipboard(text: String?) {
+        val words = text?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_CLIP)?.takeIf(String::isNotEmpty) ?: return
+        if (local.value.words != null) setQuery(words) else local.update { it.copy(clip = words) }
+    }
+
+    override fun takeClip() {
+        val clip = local.value.clip ?: return
+        local.update { it.copy(clip = null) }
+        put(ImageSong.added(clip))
+    }
+
+    // ---- 换一首: one song put right ----
+
+    private val hits = HashMap<String, Track>()
+    private var looking: Job? = null
+
+    /** What [query] is, as soon as it stands still for a moment. */
+    private fun look(query: String, at: Long = SEARCH_PAUSE_MS) {
+        looking?.cancel()
+        val blank = query.isBlank()
+        local.update { it.copy(words = it.words?.copy(running = !blank, unreached = false, hits = if (blank) listOfNotNull(currentHit()) else it.words.hits)) }
+        if (blank) return
+        looking = viewModelScope.launch {
+            delay(at)
+            val found = search(query.trim())
+            local.update { l ->
+                val words = l.words?.takeIf { it.query == query } ?: return@update l
+                l.copy(words = words.copy(running = false, unreached = found == null, hits = listOfNotNull(currentHit()) + found.orEmpty()))
             }
         }
     }
 
-    /** 就是这首: a likely song confirmed; it goes on the wall. */
-    override fun confirm(key: String) {
-        viewModelScope.launch { images.updateSong(entryId, key) { it?.copy(state = ImageSong.FOUND, fixed = true) } }
+    /** What the song is now, or may be: it leads what else it could be. */
+    private fun currentHit(): ImageHitUi? {
+        val profileId = sourceId ?: return null
+        val song = ImageSong.decode(row?.songsJson).firstOrNull { it.key == local.value.words?.target }?.inAccount(profileId) ?: return null
+        return song.toTrack()?.let { hit(it, profileId, current = true) }
     }
 
-    /** ✕: the sticker torn off (kept, so it isn't looked for again), with Undo. */
-    override fun tearOff(key: String) {
+    /** Null: the account couldn't be asked. */
+    private suspend fun search(query: String): List<ImageHitUi>? {
+        val profileId = sourceId ?: return null
+        val now = currentHit()?.key
+        return images.choices(profileId, query)?.map { hit(it.track, profileId, current = false) }?.filter { it.key != now }?.distinctBy { it.key }
+    }
+
+    private fun hit(track: Track, profileId: String, current: Boolean): ImageHitUi {
+        val key = track.id.toString()
+        hits[key] = track
+        return ImageHitUi(
+            key = key,
+            title = track.title.orEmpty(),
+            line = listOfNotNull(track.artist, track.album).filter(String::isNotBlank).distinct().joinToString(" · "),
+            coverUrl = coverOf(CoverRef.toStorageKey(track.coverArt), profileId, activeProfileId.value, activeSource.value, covers.known.value),
+            length = track.durationSec?.takeIf { it > 0 }?.let { formatTrackDuration(it) },
+            current = current,
+        )
+    }
+
+    /** The list paused for [openWords]. */
+    private var paused = false
+
+    /** The song last listened to on its cover. */
+    private var heard: MediaId? = null
+
+    /** Where the list was when another song was listened to first; null: there was none. */
+    private var place: Pair<String, Long>? = null
+
+    private fun heard(hit: ImageHitUi, now: InboxNowPlaying): Boolean =
+        heard != null && hits[hit.key]?.id?.let { it == heard && it.provider == now.provider && it.rawId == now.rawId } == true
+
+    override fun hear(hit: ImageHitUi) {
+        val track = hits[hit.key] ?: return
+        val profileId = sourceId ?: return
+        if (heard == track.id) {
+            player.togglePause()
+            return
+        }
+        if (heard == null && state.value.fromHere) place = state.value.nowKey?.let { it to player.positionMs() }
+        heard = track.id
         viewModelScope.launch {
-            images.updateSong(entryId, key) { it?.copy(dismissed = true) }
-            notices.post(
-                AppNotice(
-                    message = UiText.Res(R.string.inbox_image_torn),
-                    action = AppNotice.Action(UiText.Res(R.string.inbox_card_undo)) {
-                        viewModelScope.launch { images.updateSong(entryId, key) { it?.copy(dismissed = false) } }
-                    },
-                ),
-            )
+            if (!player.hear(profileId, track)) say(UiText.Res(R.string.inbox_original_play_failed))
+        }
+    }
+
+    override fun pickHit(hit: ImageHitUi) {
+        val track = hits[hit.key] ?: return
+        val key = local.value.words?.target ?: return
+        val profileId = sourceId ?: return
+        looking?.cancel()
+        viewModelScope.launch {
+            val old = songsIn(profileId).firstOrNull { it.key == key }?.takeIf { it.found }?.id
+            images.updateSong(entryId, key) { it.corrected(profileId, track) }
+            if (heard == null && old != null && old != track.id && profileId == activeProfileId.value) player.replace(old, track)
+            local.update { it.copy(words = null, landed = key) }
+            backToList(key, track.id)
         }
     }
 
     /**
-     * Yoin's one search (YOI-97): [query] in Library search, searched at once, and the page goes. What the light
-     * field, 选词's 「Yoin 搜索」, the words copied in Lens and a name not found all hand over; nothing searches here
-     * but 改. Blank words do nothing.
+     * The list is what is heard again. [taken] was chosen for [key]: the list has it now, and goes on with it if it is what
+     * was being listened to. Else it goes on where it was.
      */
-    override fun searchElsewhere(query: String) {
-        val words = query.trim()
-        if (words.isEmpty()) return
-        local.update { it.copy(clipboardPrompt = null) }
-        searchInYoin(words)
-        _leave.tryEmit(Unit)
+    private suspend fun backToList(key: String?, taken: MediaId?) {
+        val was = place
+        val hearing = heard
+        val resume = paused
+        place = null
+        heard = null
+        paused = false
+        val on = hearing != null && hearing == lastPlaying
+        when {
+            hearing == null -> if (resume) player.togglePause()
+            taken != null && hearing == taken && on -> list(key, player.positionMs())
+            was != null -> list(was.first, if (was.first == key) 0L else was.second, paused = !resume)
+            on -> player.togglePause()
+        }
     }
 
-    // ---- 全部收进歌单 (YOI-97) ----
+    /** The song in the player while it plays. */
+    private var lastPlaying: MediaId? = null
 
-    /** The app's Add to playlist sheet, as every song menu opens it, here for the picture's songs. */
+    // ---- 全部添加到播放列表 ----
+
     private val playlists: NowPlayingPlaylistPickerController? = pickerBackend?.let { backend ->
         NowPlayingPlaylistPickerController(
             scope = viewModelScope,
-            writeScope = playlistWriteScope ?: viewModelScope,
+            writeScope = scope,
             currentSongId = MutableStateFlow(null),
             currentTrack = { null },
             backend = backend,
@@ -286,229 +696,126 @@ class InboxImageViewModel internal constructor(
         )
     }
 
-    val playlistPicker: StateFlow<PlaylistPickerUiState?> = playlists?.picker ?: MutableStateFlow(null)
-
-    /** Done's line (with Undo) and any playlist that couldn't be written. */
+    /** What went where (with Undo), and any playlist that couldn't be written. */
     val playlistNotices: SharedFlow<PlaylistNotice> = playlists?.playlistNotices ?: MutableSharedFlow()
 
-    val playlistPickerActions: PlaylistPickerActions? = playlists?.let { c ->
-        PlaylistPickerActions(
-            onToggle = c::toggle,
-            onToggleLiked = c::toggleLiked,
-            onNewPlaylist = c::stageNewPlaylist,
-            onUnstageNew = c::unstageNewPlaylist,
-            onQuery = c::setQuery,
-            onSort = c::setSort,
-            onDismiss = c::commit,
-        )
-    }
+    private var listing: Job? = null
 
     /**
-     * 全部收进歌单: every song found on the picture, into a playlist of the account in use (picked, or made, in the
-     * Add to playlist sheet). A song found in another account is looked for in this one; those it hasn't are left
-     * out, and the sheet says how many.
+     * Every song found on the picture (or [key] alone) into a playlist of the account looked at, which is put in use as playing from it
+     * does. How many it hasn't is said over the playlists.
      */
-    override fun addAllToPlaylist() {
+    override fun openPlaylists(key: String?) {
         val picker = playlists ?: return
-        if (local.value.addingAll || !canAddAll(true, activeSource.value)) return
-        val profileId = activeProfileId.value
-        if (profileId == null) {
-            notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
-            return
-        }
-        local.update { it.copy(addingAll = true) }
-        viewModelScope.launch {
-            try {
-                val found = images.foundIn(entryId, profileId)
-                if (found.ids.isEmpty()) {
-                    notices.post(AppNotice(UiText.Res(R.string.inbox_image_add_all_none)))
-                    return@launch
-                }
-                // What's left out is said in the sheet, under its title: a snackbar now would sit behind it.
-                picker.requestAddTracksToPlaylist(found.ids, note = leftOutNote(found.missing))
-            } finally {
-                local.update { it.copy(addingAll = false) }
+        val profileId = sourceId ?: return
+        if (!state.value.canAddAll) return
+        listing?.cancel()
+        local.update { it.copy(playlists = ImageListsUi(), words = null) }
+        listing = viewModelScope.launch {
+            if (activeProfileId.value != profileId && !useAccount(profileId)) {
+                local.update { l -> l.copy(playlists = l.playlists?.copy(loading = false, failed = true)) }
+                return@launch
             }
-        }
-    }
-
-    // ---- 改 ----
-
-    override fun openFix(key: String) {
-        val song = song(key) ?: return
-        local.update { it.copy(fix = ImageFixUi(key, ImageSearchUi(query = song.fixQuery))) }
-        runFix()
-    }
-
-    override fun fixQuery(query: String) = local.update { l -> l.copy(fix = l.fix?.copy(search = l.fix.search.copy(query = query))) }
-
-    override fun runFix() {
-        val fix = local.value.fix ?: return
-        val query = fix.search.query.trim()
-        if (query.isEmpty()) return
-        local.update { l -> l.copy(fix = l.fix?.copy(search = l.fix.search.copy(running = true))) }
-        viewModelScope.launch {
-            val found = search(query, FIX_HITS)
-            local.update { l ->
-                val current = l.fix?.takeIf { it.key == fix.key } ?: return@update l
-                l.copy(fix = current.copy(search = found.copy(query = current.search.query)))
+            val one = key?.let { k -> songsIn(profileId).firstOrNull { it.key == k }?.id }
+            if (one != null) {
+                picker.requestAddTracksToPlaylist(listOf(one))
+                collectLists(picker)
+                return@launch
             }
-        }
-    }
-
-    override fun closeFix() = local.update { it.copy(fix = null) }
-
-    /** The right song picked: the candidate becomes it, found by hand. */
-    override fun pickFix(hit: ImageHitUi) {
-        val key = local.value.fix?.key ?: return
-        val choice = choices[hit.key] ?: return
-        local.update { it.copy(fix = null) }
-        viewModelScope.launch {
-            images.updateSong(entryId, key) { song -> song?.let { choice.into(it) } }
-        }
-    }
-
-    // ---- 改's search (the rest go to Library search) ----
-
-    private val choices = HashMap<String, ImageSongChoice>()
-
-    private suspend fun search(query: String, limit: Int): ImageSearchUi {
-        val found = runCatching { images.choices(query) }.getOrDefault(emptyList())
-        if (found.isEmpty() && noAccounts()) return ImageSearchUi(query = query, searched = true, noAccount = true)
-        val active = activeProfileId.value
-        val source = activeSource.value
-        val names = profilesNow.associate { it.id to it.displayName }
-        val many = profilesNow.size > 1
-        val hits = found
-            .sortedBy { it.profileId != active }
-            .take(limit)
-            .map { choice ->
-                val key = "${choice.profileId}|${choice.track.id}"
-                choices[key] = choice
-                ImageHitUi(
-                    key = key,
-                    profileId = choice.profileId,
-                    title = choice.track.title.orEmpty(),
-                    artist = choice.track.artist,
-                    album = choice.track.album,
-                    coverUrl = coverOf(CoverRef.toStorageKey(choice.track.coverArt), choice.profileId, active, source),
-                    accountName = names[choice.profileId]?.takeIf { many },
-                    tags = tagsOf(choice.versionTags),
-                )
+            val found = images.foundIn(entryId, profileId)
+            if (found.ids.isEmpty()) {
+                say(UiText.Res(R.string.inbox_image_add_all_none))
+                showSongs()
+                return@launch
             }
-        return ImageSearchUi(query = query, searched = true, hits = hits)
-    }
-
-    private var profilesNow: List<Profile> = emptyList()
-
-    init {
-        viewModelScope.launch { profiles.collect { profilesNow = it } }
-        // A read that failed or waited for the text reader is tried again as the page opens.
-        viewModelScope.launch { images.opened(entryId) }
-        viewModelScope.launch { entryOrigin(entryId)?.let { origin -> local.update { it.copy(origin = origin) } } }
-    }
-
-    private fun noAccounts(): Boolean = profilesNow.isEmpty()
-
-    override fun setQuery(query: String) = local.update { it.copy(query = query) }
-
-    override fun playHit(hit: ImageHitUi) {
-        val choice = choices[hit.key] ?: return
-        viewModelScope.launch {
-            if (!playSong(choice.profileId, choice.track.id, choice.track.title.orEmpty())) {
-                notices.post(AppNotice(UiText.Res(R.string.inbox_original_play_failed)))
-            }
+            picker.requestAddTracksToPlaylist(found.ids, note = leftOutNote(found.missing))
+            collectLists(picker)
         }
     }
 
-    private fun ImageSongChoice.into(song: ImageSong): ImageSong = song.copy(
-        state = ImageSong.FOUND,
-        profileId = profileId,
-        provider = track.id.provider,
-        mediaId = track.id.rawId,
-        title = track.title,
-        artist = track.artist,
-        album = track.album,
-        coverKey = CoverRef.toStorageKey(track.coverArt),
-        durationSec = track.durationSec,
-        fixed = true,
-        dismissed = false,
-    )
-
-    // ---- 选词搜索 (大爆炸) ----
-
-    override fun openBigBang() {
-        val text = row?.text.orEmpty()
-        local.update { it.copy(bigBang = BigBangUi(characters = false, tiles = WordTiles.words(text), picked = emptySet(), query = "")) }
+    private suspend fun collectLists(picker: NowPlayingPlaylistPickerController) {
+        picker.picker.collect { sheet ->
+            if (sheet != null) local.update { l -> if (l.playlists == null) l else l.copy(playlists = listsOf(sheet)) }
+        }
     }
 
-    override fun closeBigBang() = local.update { it.copy(bigBang = null) }
+    override fun addToPlaylist(key: String) {
+        val picker = playlists ?: return
+        val list = local.value.playlists?.lists?.firstOrNull { it.key == key } ?: return
+        if (writing) return
+        // It holds the one song already: there is nothing to write.
+        write(key) { if (!list.on) picker.toggle(key) }
+    }
 
-    /** 逐字: every character its own tile (kana split too finely, a name run together), or words again. */
-    override fun setCharacters(characters: Boolean) {
-        val text = row?.text.orEmpty()
+    override fun newPlaylist(name: String) {
+        val picker = playlists ?: return
+        val called = name.trim()
+        if (called.isEmpty() || writing || local.value.playlists?.canCreate != true) return
+        local.update { l -> l.copy(playlists = l.playlists?.let { it.copy(lists = listOf(ImageListUi(NEW_LIST, called, null)) + it.lists) }) }
+        write(NEW_LIST) { picker.stageNewPlaylist(called) }
+    }
+
+    private var writing = false
+
+    /** Written at once (its notice has Undo); the row says so for a beat, and the songs are back. */
+    private fun write(key: String, stage: () -> Unit) {
+        val picker = playlists ?: return
+        writing = true
+        listing?.cancel()
+        stage()
+        picker.commit()
         local.update { l ->
-            l.copy(bigBang = l.bigBang?.copy(characters = characters, tiles = WordTiles.words(text, characters), picked = emptySet(), query = ""))
+            l.copy(listed = true, playlists = l.playlists?.let { p -> p.copy(lists = p.lists.map { if (it.key == key) it.copy(on = true) else it }) })
+        }
+        viewModelScope.launch {
+            delay(LISTED_ROW_MS)
+            writing = false
+            if (local.value.playlists != null) showSongs()
+            delay(LISTED_KEY_MS)
+            local.update { it.copy(listed = false) }
         }
     }
 
-    override fun toggleTile(index: Int) = pick { picked -> if (index in picked) picked - index else picked + index }
-
-    /** A slide across tiles [from]..[to]: all picked ([adding]) or all let go. */
-    override fun pickRange(from: Int, to: Int, adding: Boolean) =
-        pick { picked -> if (adding) picked + WordTiles.range(from, to) else picked - WordTiles.range(from, to).toSet() }
-
-    override fun pickAll() = pick { picked ->
-        val all = local.value.bigBang?.tiles?.map { it.index }?.toSet().orEmpty()
-        if (picked.containsAll(all)) emptySet() else all
+    override fun showSongs() {
+        looking?.cancel()
+        listing?.cancel()
+        playlists?.commit()
+        local.update { it.copy(words = null, playlists = null, landed = null) }
+        viewModelScope.launch { backToList(null, null) }
     }
-
-    private fun pick(change: (Set<Int>) -> Set<Int>) {
-        val text = row?.text.orEmpty()
-        local.update { l ->
-            val bang = l.bigBang ?: return@update l
-            val picked = change(bang.picked)
-            l.copy(bigBang = bang.copy(picked = picked, query = WordTiles.join(text, bang.tiles, picked)))
-        }
-    }
-
-    override fun setBigBangQuery(query: String) = local.update { l -> l.copy(bigBang = l.bigBang?.copy(query = query)) }
-
-    // ---- Google Lens, and back ----
-
-    /** Back from Lens with [text] on the clipboard: offered as a search (Library search's), once. */
-    fun onClipboard(text: String?) {
-        val words = text?.trim()?.replace(Regex("\\s+"), " ")?.take(MAX_CLIP)?.takeIf(String::isNotEmpty) ?: return
-        local.update { it.copy(clipboardPrompt = words) }
-    }
-
-    override fun dismissClipboard() = local.update { it.copy(clipboardPrompt = null) }
 
     // ---- The picture ----
 
-    /** 清除识别结果: the words read and the songs found go (the picture stays); read again only when asked. */
+    /** 清除结果: the words read and the songs found go (the picture stays); read again only when asked. */
     override fun clearReading() {
+        showSongs()
         viewModelScope.launch { images.clear(entryId) }
-        local.update { it.copy(bigBang = null, fix = null, highlight = null) }
     }
 
     override fun reread() {
+        showSongs()
         viewModelScope.launch { images.reread(entryId) }
     }
 
     override fun lookAgain() {
-        viewModelScope.launch { images.recheck(entryId) }
+        val profileId = sourceId
+        if (state.value.reading == InboxImageReading.Unreached) scope.launch { images.recheck(entryId) }
+        if (profileId != null) scope.launch { images.lookIn(entryId, profileId) }
     }
 
-    private val _openAccount = MutableSharedFlow<Profile>(extraBufferCapacity = 1)
+    private val _openAccount = MutableSharedFlow<Profile?>(extraBufferCapacity = 1)
 
-    /** Reconnect didn't fix the account in use: its own page opens (as Home's Reconnect does). */
-    val openAccount: SharedFlow<Profile> = _openAccount.asSharedFlow()
+    /** Reconnect didn't fix the account in use: its own page opens (as Home's Reconnect does). Null: there is none yet. */
+    val openAccount: SharedFlow<Profile?> = _openAccount.asSharedFlow()
+
+    override fun addAccount() {
+        _openAccount.tryEmit(null)
+    }
 
     override fun reconnect() {
         viewModelScope.launch {
             if (retryAccount()) {
-                images.recheck(entryId)
+                lookAgain()
             } else {
                 val active = activeProfileId.value
                 profilesNow.firstOrNull { it.id == active }?.let(_openAccount::tryEmit)
@@ -523,10 +830,40 @@ class InboxImageViewModel internal constructor(
             return
         }
         viewModelScope.launch {
-            if (archiveEntry()) {
-                notices.post(AppNotice(UiText.Res(R.string.inbox_archived)))
-                _leave.tryEmit(Unit)
+            val bringBack = archiveEntry() ?: return@launch
+            archived = true
+            val undo = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
+                archived = false
+                scope.launch {
+                    // The notice may have waited for a window longer than the picture is kept.
+                    if (repository.image(entryId) != null) bringBack() else say(UiText.Res(R.string.inbox_image_gone))
+                }
             }
+            notices.post(AppNotice(UiText.Res(R.string.inbox_archived), undo))
+            _leave.tryEmit(Unit)
+        }
+    }
+
+    // Last: what these start reads everything above.
+    init {
+        viewModelScope.launch {
+            player.now.collect { now ->
+                val provider = now?.provider
+                val rawId = now?.rawId
+                lastPlaying = if (provider != null && rawId != null && now.isPlaying && now.entryId == null) MediaId(provider, rawId) else null
+            }
+        }
+        viewModelScope.launch { profiles.collect { profilesNow = it } }
+        // A read that failed or waited for the text reader is tried again as the page opens.
+        viewModelScope.launch { images.opened(entryId) }
+        // The account looked at is asked for every song it hasn't answered for: chosen just now, or the names just read.
+        viewModelScope.launch {
+            state.map { s -> s.source?.takeIf { s.loaded && !s.gone && !s.busy } }.distinctUntilChanged().filterNotNull().collect { id ->
+                scope.launch { images.lookIn(entryId, id) }
+            }
+        }
+        viewModelScope.launch {
+            images.same.collect { if (it.entryId == entryId) nudge(it.key) }
         }
     }
 
@@ -537,33 +874,50 @@ class InboxImageViewModel internal constructor(
 
     internal companion object {
         const val COVER_PX = 256
-        const val HIGHLIGHT_MS = 1_800L
-        const val FIX_HITS = 8
         const val MAX_CLIP = 60
+        const val NEW_LIST = "new"
 
-        /**
-         * 全部收进歌单 shows only where the account in use writes playlists — the rule every Add to playlist uses
-         * (DetailMenu, the song sheet, the player bar): Apple Music here reads playlists but can't add to them.
-         */
-        /** Why the names couldn't be looked for: no account here, the one in use needs signing in again, or else. */
-        fun lookupTrouble(noAccount: Boolean, needsReconnect: Boolean): ImageLookupTrouble = when {
+        /** A word picked or typed, before it is looked for: the next one may be on its way. */
+        const val SEARCH_PAUSE_MS = 250L
+
+        /** The check in its row, then on the bar's key. */
+        const val LISTED_ROW_MS = 620L
+        const val LISTED_KEY_MS = 2_000L
+
+        private fun stateOf(song: ImageSong): ImageSongState = when (song.state) {
+            ImageSong.FOUND -> ImageSongState.Found
+            ImageSong.REVIEW -> ImageSongState.Review
+            else -> ImageSongState.NotFound
+        }
+
+        fun listsOf(sheet: PlaylistPickerUiState): ImageListsUi = ImageListsUi(
+            loading = sheet.list == PlaylistPickerUiState.ListState.Loading,
+            failed = sheet.list == PlaylistPickerUiState.ListState.Failed,
+            lists = sheet.order.mapNotNull { key -> sheet.rows[key]?.let { ImageListUi(key, it.name, it.coverUrl, on = sheet.picks.isOn(key)) } },
+            canCreate = sheet.canCreate,
+            note = sheet.note,
+        )
+
+        /** Why songs couldn't be looked for: no account here, the one in use needs signing in again, no network, or else. */
+        fun lookupTrouble(noAccount: Boolean, needsReconnect: Boolean, offline: Boolean = false): ImageLookupTrouble = when {
             noAccount -> ImageLookupTrouble.NoAccount
+            offline -> ImageLookupTrouble.Offline
             needsReconnect -> ImageLookupTrouble.Reconnect
             else -> ImageLookupTrouble.Unreachable
         }
 
+        /**
+         * Shown only where the account in use writes playlists — the rule every Add to playlist uses (DetailMenu, the
+         * song sheet, the player bar): Apple Music here reads playlists but can't add to them.
+         */
         fun canAddAll(hasPicker: Boolean, source: MusicSource?): Boolean =
             hasPicker && source != null && Capability.PLAYLISTS_WRITE in source.capabilities
 
-        /** The sheet's line under its title when [missing] songs aren't in the account in use. */
+        /** The same rule for an account that isn't in use yet: what its service can do. */
+        private fun canAddAll(provider: String): Boolean = Capability.PLAYLISTS_WRITE in ServiceFeatureCatalog.forProvider(provider).capabilities
+
+        /** The line over the playlists when [missing] songs aren't in the account in use. */
         fun leftOutNote(missing: Int): UiText? =
             missing.takeIf { it > 0 }?.let { UiText.Plural(R.plurals.inbox_image_add_all_left_out, it, listOf(it)) }
-
-        // Version words as catalogues spell them, matched, never shown.
-        fun tagsOf(tags: Set<String>): List<ImageVersionTag> = buildList {
-            if (tags.any { "live" in it || "现场" in it || "ライブ" in it }) add(ImageVersionTag.Live) // i18n-allow
-            if (tags.any { "cover" in it || "翻唱" in it || "カバー" in it }) add(ImageVersionTag.Cover) // i18n-allow
-            if (tags.any { "remix" in it || "mix" in it }) add(ImageVersionTag.Remix)
-        }
     }
 }

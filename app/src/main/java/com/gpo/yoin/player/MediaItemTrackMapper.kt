@@ -135,6 +135,12 @@ internal fun Bundle.trackExtras(): Map<String, String> {
 internal fun MediaItem.isUserQueued(): Boolean =
     mediaMetadata.extras?.getBoolean(EXTRA_USER_QUEUED, false) == true
 
+/** The same song as another entry of the queue: an entry's id is its own. */
+internal fun MediaItem.asNewQueueEntry(): MediaItem {
+    val extras = Bundle(mediaMetadata.extras ?: Bundle.EMPTY).apply { putString(EXTRA_QUEUE_ENTRY, UUID.randomUUID().toString()) }
+    return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
 internal fun MediaItem.queueEntryId(index: Int): String =
     mediaMetadata.extras?.getString(EXTRA_QUEUE_ENTRY) ?: "i$index"
 

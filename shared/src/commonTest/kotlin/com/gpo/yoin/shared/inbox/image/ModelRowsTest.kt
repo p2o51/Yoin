@@ -101,9 +101,9 @@ class ModelRowsTest {
     fun should_dropAMisreadGlyph_forTheNextRow_inAPlaylist() {
         val named = rows16.take(3) + ("凶" to "阿良良木健,洛天依") + rows16.subList(4, 12)
         val read = songs(playlist, *named.toTypedArray())
-        // INTRO shares its title with row 3's Intro (each title once), so the twelve are rows 1–3 and 5–13.
-        assertEquals((rows16.take(3) + rows16.subList(4, 13)).map { it.first }, read.map { it.title })
-        assertTrue(read.none { it.doubtful })
+        // All sixteen (INTRO is another song than row 3's Intro); the glyph shows only once a search finds it.
+        assertEquals(rows16, read.filterNot { it.doubtful }.map { it.title to it.artist })
+        assertEquals(listOf("凶"), read.filter { it.doubtful }.map { it.title })
         // The one-character title in a row of its own stays: 撞 is a song.
         assertFalse(read.first().weak)
     }
@@ -112,8 +112,7 @@ class ModelRowsTest {
     fun should_putBackRowsNanoSkipped_inTheirPlace() {
         val named = rows16.take(5) + rows16.subList(6, 12)
         val read = songs(playlist, *named.toTypedArray())
-        assertEquals(rows16.take(13).map { it.first }.filterNot { it == "INTRO" }, read.map { it.title })
-        assertEquals("周杰伦", read.single { it.title == "晴天" }.artist)
+        assertEquals(rows16, read.map { it.title to it.artist })
     }
 
     @Test

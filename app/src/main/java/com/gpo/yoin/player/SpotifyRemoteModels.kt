@@ -43,6 +43,9 @@ internal data class SpotifyRemoteSnapshot(
     val yoinQueue: List<Track>
         get() = if (foreignIndex in queue.indices) queue.filterIndexed { i, _ -> i != foreignIndex } else queue
 
+    val view: SpotifyQueueView
+        get() = SpotifyQueueView(queue, currentIndex, userQueued, upcoming, foreignIndex)
+
     internal fun withView(view: SpotifyQueueView) = copy(
         queue = view.queue,
         currentIndex = view.currentIndex,
@@ -168,6 +171,8 @@ internal class SpotifyPendingStart(
     val track: Track,
     /** Web API start targeting a device id (null for this phone); null when unavailable. */
     val webStart: (suspend (deviceId: String?) -> Unit)? = null,
+    /** How far into [track] it starts ([webStart] does so by itself). */
+    val positionMs: Long = 0L,
 ) {
     val heard = CompletableDeferred<Unit>()
     var commandSent = false
