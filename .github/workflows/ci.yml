@@ -88,7 +88,8 @@ jobs:
     needs: musickit
     if: ${{ needs.musickit.outputs.available == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Ten thousand tests: 28 minutes and more on a slow runner.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: Check out Yoin Symbols
