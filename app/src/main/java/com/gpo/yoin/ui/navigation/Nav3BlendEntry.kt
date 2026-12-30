@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -19,24 +17,23 @@ import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.ui.blend.BlendDetailRoute
 import com.gpo.yoin.ui.blend.BlendViewModel
+import com.gpo.yoin.ui.blend.rememberBlendSongMenu
 import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.DetailNowPlayingWindow
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.detail.prefetchAlbumDetail
 import com.gpo.yoin.ui.detail.prefetchArtistDetail
 import com.gpo.yoin.ui.detail.prefetchPlaylistDetail
+import com.gpo.yoin.ui.detail.rememberDetailCurrentTrackId
+import com.gpo.yoin.ui.detail.rememberDetailIsPlaying
 import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerProgress
 import com.gpo.yoin.ui.detail.rememberDetailMiniPlayerState
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.rememberNowPlayingFrame
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
-/**
- * Full-screen Blend detail entry hosted directly inside `YoinNavHost`'s Navigation 3 `NavDisplay`.
- */
+/** A Blend's page on the shell's own stack, for the Nav3 detail pages' flag; otherwise it is BlendDetailActivity. */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun Nav3BlendDetailEntry(
@@ -54,14 +51,8 @@ internal fun Nav3BlendDetailEntry(
     val viewModel: BlendViewModel = viewModel(
         factory = BlendViewModel.Factory(blendId, app.container),
     )
-    val currentTrackIdSeed = remember(app) {
-        app.container.playbackManager.playbackState.value.currentTrack?.id?.toString()
-    }
-    val currentTrackId by remember(app) {
-        app.container.playbackManager.playbackState
-            .map { state -> state.currentTrack?.id?.toString() }
-            .distinctUntilChanged()
-    }.collectAsState(initial = currentTrackIdSeed)
+    val currentTrackId by rememberDetailCurrentTrackId(app.container)
+    val isPlaying by rememberDetailIsPlaying(app.container)
 
     var nowPlayingOpen by rememberSaveable { mutableStateOf(false) }
     if (isTop) {
@@ -72,6 +63,21 @@ internal fun Nav3BlendDetailEntry(
     val miniPlayerProgress by rememberDetailMiniPlayerProgress(app.container)
     val nowPlayingFrame = rememberNowPlayingFrame()
 
+    val songMenu = rememberBlendSongMenu(
+        container = app.container,
+        covers = viewModel.coverResolver,
+        onMessage = nowPlayingViewModel::postMessage,
+        onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
+        onGoToAlbum = { id ->
+            app.container.repository.prefetchAlbumDetail(id)
+            onPushAlbum(id)
+        },
+        onGoToArtist = { id ->
+            app.container.repository.prefetchArtistDetail(id)
+            onPushArtist(id)
+        },
+    )
+
     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
         Box(modifier = Modifier.fillMaxSize().nav3SlideEdgeShadow()) {
             DetailNowPlayingWindow(nowPlayingFrame, nowPlayingOpen) { nowPlayingMorph ->
@@ -79,6 +85,8 @@ internal fun Nav3BlendDetailEntry(
                     viewModel = viewModel,
                     profileManager = app.container.profileManager,
                     currentTrackId = currentTrackId,
+                    isPlaying = isPlaying,
+                    songMenu = songMenu,
                     onBackClick = onBack,
                     onMessage = nowPlayingViewModel::postMessage,
                     miniPlayerState = miniPlayerState,
