@@ -1,5 +1,7 @@
 package com.gpo.yoin.data.remote.chatgpt
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -8,6 +10,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
@@ -55,7 +58,7 @@ class FakeOpenAi : AutoCloseable {
             override fun dispatch(request: RecordedRequest): MockResponse = answer(request)
         }
         // By address: the app must never depend on the name localhost.
-        server.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
     }
 
     private fun answer(request: RecordedRequest): MockResponse {
@@ -192,6 +195,15 @@ class FakeOpenAi : AutoCloseable {
             val status = connection.responseCode
             val stream = if (status < 400) connection.inputStream else connection.errorStream
             return status to (stream?.readBytes()?.decodeToString().orEmpty())
+        }
+
+        /**
+         * The listener is gone. Not at once: a socket closed while a thread sits in its `accept` keeps the port until
+         * that thread has left.
+         */
+        suspend fun awaitPortFree(port: Int) = withTimeout(10_000) {
+            val local = InetAddress.getByName("127.0.0.1")
+            while (runCatching { ServerSocket(port, 1, local).close() }.isFailure) delay(10)
         }
 
         fun freePort(): Int = ServerSocket(0).use { it.localPort }

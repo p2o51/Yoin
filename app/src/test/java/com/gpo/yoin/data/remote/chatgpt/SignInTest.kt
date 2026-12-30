@@ -71,7 +71,7 @@ class SignInTest {
         assertEquals(FakeOpenAi.CLIENT, account.clientId)
         assertTrue(account.tokens!!.planEnabled)
         // Closed afterwards: the port is free again.
-        ServerSocket(app.config.loopbackPort, 1, InetAddress.getByName("127.0.0.1")).close()
+        FakeOpenAi.awaitPortFree(app.config.loopbackPort)
     }
 
     @Test
@@ -162,7 +162,7 @@ class SignInTest {
     fun `nobody comes back - the time limit closes the port`() = runBlocking {
         app.config = app.config.copy(signInTimeoutMs = 300)
         assertEquals("sign_in_timeout", codeOf { app.session.signIn(openBrowser = {}, page = { "" }) })
-        ServerSocket(app.config.loopbackPort, 1, InetAddress.getByName("127.0.0.1")).close()
+        FakeOpenAi.awaitPortFree(app.config.loopbackPort)
     }
 
     @Test

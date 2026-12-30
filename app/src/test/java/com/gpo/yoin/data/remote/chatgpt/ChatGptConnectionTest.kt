@@ -1,8 +1,6 @@
 package com.gpo.yoin.data.remote.chatgpt
 
 import java.io.File
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -323,7 +321,7 @@ class ChatGptConnectionTest {
         assertEquals(ChatGptProblem.Cancelled, connection.rest().problem)
         assertEquals(1, opened.get())
         assertFalse(alive)
-        ServerSocket(app.config.loopbackPort, 1, InetAddress.getByName("127.0.0.1")).close()
+        FakeOpenAi.awaitPortFree(app.config.loopbackPort)
         assertEquals(ChatGptState.SignedOut, prefs.value.state)
     }
 
