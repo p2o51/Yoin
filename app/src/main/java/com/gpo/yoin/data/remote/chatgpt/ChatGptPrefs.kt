@@ -23,8 +23,8 @@ data class ChatGptPrefs(
     val welcomed: Boolean = false
 ) {
     val modelInUse: ChatGptModel?
-        get() = models.firstOrNull { it.slug == model } ?: models.firstOrNull { it.slug == DOCS_MODEL }
-            ?: models.firstOrNull()
+        get() = models.firstOrNull { it.slug == model } ?: models.firstOrNull { it.slug.endsWith(LIGHT) }
+            ?: models.firstOrNull { it.slug == DOCS_MODEL } ?: models.firstOrNull()
 
     /** Requests can go out. A reached limit doesn't stop the person: only the server knows when it is over. */
     val usable: Boolean get() = state == ChatGptState.SignedIn || state == ChatGptState.LimitReached
@@ -44,7 +44,13 @@ data class ChatGptPrefs(
         }
 
     companion object {
-        /** The model of the docs' examples, taken while the person hasn't picked one and the account has it. */
+        /**
+         * The light models, taken while the person hasn't picked one: much of what Yoin asks it asks by itself, and
+         * the plan is the person's.
+         */
+        const val LIGHT = "-luna"
+
+        /** The model of the docs' examples, for an account without a light one. */
         const val DOCS_MODEL = "gpt-6.2-sol"
     }
 }

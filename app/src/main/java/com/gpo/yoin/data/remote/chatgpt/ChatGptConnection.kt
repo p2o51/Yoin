@@ -306,7 +306,7 @@ class ChatGptConnection(
             load()
             stoppable(mine) {
                 val model = prefs().modelInUse ?: listModels()
-                ask(model.slug, prompt, webSearch, thinkHard, timeout)
+                ask(model.slug, prompt, webSearch, if (thinkHard) "high" else "low", timeout)
             }.also { note(null) }
         } catch (e: SiwcException) {
             val problem = ChatGptProblem.of(e)
@@ -317,11 +317,11 @@ class ChatGptConnection(
     }
 
     /** "Remove the unsupported input … Do not retry the same invalid body." What Yoin added goes, one at a time. */
-    private suspend fun ask(model: String, prompt: String, search: Boolean, hard: Boolean, timeout: Long): String = try {
-        responses.ask(ChatGptRequest(model, prompt, search, hard, timeout))
+    private suspend fun ask(model: String, prompt: String, search: Boolean, effort: String?, timeout: Long): String = try {
+        responses.ask(ChatGptRequest(model, prompt, search, effort, timeout))
     } catch (e: SiwcException) {
         when {
-            hard && e.refuses("reasoning") -> ask(model, prompt, search, hard = false, timeout)
+            effort != null && e.refuses("reasoning") -> ask(model, prompt, search, effort = null, timeout)
 
             search && e.refuses("tool") -> {
                 updatePrefs { it.copy(noSearch = it.noSearch + model) }

@@ -24,7 +24,8 @@ class ChatGptRequest(
     private val model: String,
     private val prompt: String,
     private val webSearch: Boolean = false,
-    private val thinkHard: Boolean = false,
+    /** `reasoning.effort`; null leaves it to the model. */
+    private val effort: String? = null,
     val timeoutSeconds: Long = 120
 ) {
     internal fun body(): JsonObject = buildJsonObject {
@@ -36,7 +37,7 @@ class ChatGptRequest(
             }
         }
         if (webSearch) putJsonArray("tools") { addJsonObject { put("type", "web_search") } }
-        if (thinkHard) putJsonObject("reasoning") { put("effort", "high") }
+        if (effort != null) putJsonObject("reasoning") { put("effort", effort) }
         put("store", false)
         put("stream", true)
     }

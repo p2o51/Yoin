@@ -117,8 +117,10 @@ class ChatGptRequestsTest {
 
     private fun checked(body: String, search: Boolean): String {
         val sent: JsonObject = json.parseToJsonElement(body).jsonObject
-        val allowed = setOf("model", "input", "store", "stream") + if (search) setOf("tools") else emptySet()
+        val allowed = setOf("model", "input", "reasoning", "store", "stream") + if (search) setOf("tools") else emptySet()
         assertEquals(allowed, sent.keys)
+        // The plan is the person's: little thinking unless asked for more.
+        assertEquals("low", sent.getValue("reasoning").jsonObject.getValue("effort").jsonPrimitive.content)
         assertEquals("m-1", sent.getValue("model").jsonPrimitive.content)
         assertFalse(sent.getValue("store").jsonPrimitive.boolean)
         assertTrue(sent.getValue("stream").jsonPrimitive.boolean)

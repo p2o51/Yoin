@@ -129,7 +129,7 @@ class SessionTest {
     @Test
     fun `web search and hard thinking are the only extras`() = runBlocking {
         fake.bodies.clear()
-        app.responses.ask(ChatGptRequest("m", "q", webSearch = true, thinkHard = true))
+        app.responses.ask(ChatGptRequest("m", "q", webSearch = true, effort = "high"))
         assertEquals(
             """{"model":"m","input":[{"role":"user","content":"q"}],"tools":[{"type":"web_search"}],""" +
                 """"reasoning":{"effort":"high"},"store":false,"stream":true}""",

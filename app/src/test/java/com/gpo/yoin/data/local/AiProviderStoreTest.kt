@@ -173,6 +173,10 @@ class AiProviderStoreTest {
 
         assertEquals("a", ChatGptPrefs(model = "a", models = listed).modelInUse?.slug)
         assertEquals(ChatGptPrefs.DOCS_MODEL, ChatGptPrefs(model = "gone", models = listed).modelInUse?.slug)
+        // A light one before it: the plan is the person's.
+        val luna = ChatGptModel("gpt-6-luna", "Luna")
+        assertEquals("gpt-6-luna", ChatGptPrefs(models = listed + luna).modelInUse?.slug)
+        assertEquals("a", ChatGptPrefs(model = "a", models = listed + luna).modelInUse?.slug)
         assertEquals("a", ChatGptPrefs(models = listed.take(1)).modelInUse?.slug)
         assertEquals(null, ChatGptPrefs(model = "a").modelInUse)
     }
