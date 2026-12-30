@@ -129,52 +129,48 @@ private fun BoxScope.ImagePage(
     // Where the picture was tapped to be enlarged, a share of its height: that stays in sight.
     var looked by remember { mutableFloatStateOf(-1f) }
     LaunchedEffect(state.mode) { if (state.mode != ImageMode.Songs) big = false }
-    val rows = rowsOf(state)
+    val folds = state.mode == ImageMode.Words
     val rowHeight = addRowHeight()
     val tools = rememberToolsLook(narrow = !space.wide)
-    val pins = state.mode == ImageMode.Songs || state.mode == ImageMode.Words
-    val prints = if (pins) state.hanging else emptyList()
     val printsHeight = imagePrintsHeight()
-    val extra = if (prints.isEmpty()) 0f else printsHeight
-    val ratio = if (state.width > 0) state.height.toFloat() / state.width else 1f
+    val listed = rowsOf(state)
+    val hung = if (state.mode == ImageMode.Songs || folds) state.hanging else emptyList()
     val plan = placeImage(
         space = space,
-        ratio = ratio,
+        ratios = state.pictures.map { it.ratio },
         wants = ImageWants(
-            rows = rows.size,
+            rows = listed.size,
             rowHeight = rowHeight,
-            extra = extra,
+            extra = if (hung.isEmpty()) 0f else printsHeight,
             tools = if (state.busy || state.mode == ImageMode.Playlists) 0f else tools.height,
             bar = state.mode != ImageMode.Fix,
             big = big && state.mode == ImageMode.Songs,
+            words = folds,
+            dots = state.pictures.size > 1,
         ),
     )
-    val marks = rememberMarks(state)
-    val spots = remember(state.lines, state.words?.tiles) { state.words?.let { wordSpots(state.lines, it.tiles) }.orEmpty() }
-    val scale = if (state.width > 0) plan.pictureWidth / state.width else 1f
-    val seen: List<Float>? = when {
-        big && looked >= 0f -> listOf(looked * plan.imageHeight)
-        // Chosen by hand: the picture stays where the finger is.
-        state.mode == ImageMode.Words -> null
-        state.words != null -> marks.firstOrNull { it.key == state.words.target }?.boxes?.map { it.center.y * scale }
-        else -> marks.filter { (state.nowKey == null || !state.playing || it.key == state.nowKey) }
-            .flatMap { mark -> mark.boxes.map { it.center.y * scale } }
-            .ifEmpty { marks.flatMap { mark -> mark.boxes.map { it.center.y * scale } }.ifEmpty { null } }
-    }
-    val live = rememberLivePlan(plan, space, seen, zooms = state.words != null)
+    // Folded away the list goes, and comes back with what was put on it.
+    val rows = if (plan.folds) emptyList() else listed
+    val prints = if (plan.folds) emptyList() else hung
+    val extra = if (prints.isEmpty()) 0f else printsHeight
+    val live = rememberLivePlan(plan, space)
+    val pictures = remember { ImagePictureRow(state, plan) }
+    val dropping = rememberDropping(state, folds = plan.folds)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // Read as something falls, not as it is drawn: how wide the field under the picture is.
     val field = remember { floatArrayOf(0f) }
     val list = remember { ImageRowList() }
     val barKeys = remember { ImageBarKeys() }
     var landedFrom by remember { mutableFloatStateOf(0f) }
-    ImagePicture(
+    ImagePictures(
         state = state,
         plan = plan,
         live = live,
-        marks = marks,
-        spots = spots,
+        space = space,
+        row = pictures,
         big = big,
+        looked = looked,
+        onTurn = actions::turnTo,
         onSwap = actions::openWords,
         onBig = { at ->
             looked = at
@@ -187,7 +183,7 @@ private fun BoxScope.ImagePage(
             is ImageRow.Song -> ImageSongRow(row, shown, swipe, scope, actions, onSongMenu)
             is ImageRow.Clip -> ImageClipRow(row.words, shown, actions::takeClip)
             is ImageRow.Trouble -> TroubleRow(row.trouble, shown, actions)
-            ImageRow.Unread -> ImageWayOnRow(stringResource(R.string.inbox_image_not_read), stringResource(R.string.inbox_image_reread), shown, actions::reread)
+            ImageRow.Unread -> ImageWayOnRow(stringResource(R.string.inbox_image_not_read), stringResource(R.string.inbox_image_reread), shown, actions::readUnread)
             is ImageRow.Hit -> ImageHitRow(row.hit, shown, onHear = { actions.hear(row.hit) }) {
                 landedFrom = rows.indexOf(row).coerceAtLeast(0).toFloat()
                 actions.pickHit(row.hit)
@@ -206,6 +202,7 @@ private fun BoxScope.ImagePage(
         underHeight = printsHeight,
         landed = state.landed?.let(::songKey),
         landedFrom = { landedFrom },
+        added = state.added,
         dropped = state.dropped,
         nudged = state.nudged,
         under = { ImagePrints(prints, state.nudged, printsHeight, actions) },
@@ -230,7 +227,13 @@ private fun BoxScope.ImagePage(
         onMore = { onPanel(ImagePanel.More) },
         fieldWidth = { field[0] = it },
     )
-    ImageBar(state, live, barKeys, panel == ImagePanel.Sources, actions) {
+    ImageDropping(
+        dropping = dropping,
+        live = live,
+        fieldLeft = { live.toolsLeft.value + if (rtl) live.toolsWidth.value - field[0] else 0f },
+        fieldWidth = { field[0] },
+    )
+    ImageBar(state, live, barKeys, dropping, panel == ImagePanel.Sources, actions) {
         actions.openSources()
         onPanel(ImagePanel.Sources)
     }
@@ -276,8 +279,14 @@ private const val SAID_MS = 3_000L
 @Composable
 private fun Announced(state: InboxImageScreenState) {
     val missing = stringResource(R.string.inbox_image_not_found)
+    val there = stringResource(R.string.inbox_image_there)
     val unsure = stringResource(R.string.inbox_image_unsure_state)
     var said by remember { mutableStateOf("") }
+    // Sent to the list again while that is out of sight.
+    LaunchedEffect(state.nudged) {
+        val song = state.songs.firstOrNull { it.key == state.nudged?.key }
+        if (song != null && state.mode == ImageMode.Words) said = song.words + ", " + there
+    }
     val before = remember { HashMap<String, ImageSongState>() }
     LaunchedEffect(state.songs) {
         val now = state.songs.filter { before[it.key] == ImageSongState.Looking && it.state != ImageSongState.Looking }.mapNotNull { song ->
@@ -309,10 +318,11 @@ private fun Announced(state: InboxImageScreenState) {
 /** The page's parts on their way to where [ImagePlan] has them, dp. */
 @Stable
 internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
-    val left = Animatable(plan.pictureLeft)
+    /** The pictures' place: its middle, its top and how high it is; each has its own in it ([LivePicture]). */
+    val middle = Animatable(plan.middle)
     val top = Animatable(plan.pictureTop)
-    val width = Animatable(plan.pictureWidth)
     val height = Animatable(plan.pictureHeight)
+    val dotsY = Animatable(plan.dotsY)
     val columnLeft = Animatable(plan.columnLeft)
     val columnWidth = Animatable(plan.columnWidth)
     val rowsTop = Animatable(plan.rowsTop)
@@ -324,22 +334,12 @@ internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
     val toolsWidth = Animatable(plan.toolsWidth)
     val toolsHeight = Animatable(plan.toolsHeight)
 
-    /** How far the picture is moved up in its window, ≤ 0. */
-    val pan = Animatable(0f)
-
-    /** How much larger than its window two fingers have made it, and how far it is then moved to the left, ≤ 0. */
-    val zoom = Animatable(1f)
-    val shift = Animatable(0f)
-
-    /** The furthest [pan] can go. */
-    fun leastPan(plan: ImagePlan): Float = minOf(0f, plan.pictureHeight - plan.imageHeight * zoom.value)
-
     suspend fun go(plan: ImagePlan, spec: FiniteAnimationSpec<Float>?) = coroutineScope {
         fun Animatable<Float, *>.go(to: Float) = launch { if (spec == null) snapTo(to) else if (targetValue != to || value != to) animateTo(to, spec) }
-        left.go(plan.pictureLeft)
+        middle.go(plan.middle)
         top.go(plan.pictureTop)
-        width.go(plan.pictureWidth)
         height.go(plan.pictureHeight)
+        dotsY.go(plan.dotsY)
         columnLeft.go(plan.columnLeft)
         columnWidth.go(plan.columnWidth)
         rowsTop.go(plan.rowsTop)
@@ -354,7 +354,7 @@ internal class LivePlan(plan: ImagePlan, var space: ImageSpace) {
 }
 
 @Composable
-private fun rememberLivePlan(plan: ImagePlan, space: ImageSpace, seen: List<Float>?, zooms: Boolean): LivePlan {
+private fun rememberLivePlan(plan: ImagePlan, space: ImageSpace): LivePlan {
     val springs = rememberInboxSprings()
     val live = remember { LivePlan(plan, space) }
     LaunchedEffect(plan) {
@@ -362,17 +362,6 @@ private fun rememberLivePlan(plan: ImagePlan, space: ImageSpace, seen: List<Floa
         val moved = live.space.copy(bottom = 0f) != space.copy(bottom = 0f)
         live.space = space
         live.go(plan, if (moved) null else springs.place)
-    }
-    var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(zooms) {
-        if (zooms || live.zoom.value == 1f) return@LaunchedEffect
-        launch { live.shift.animateTo(0f, springs.place) }
-        live.zoom.animateTo(1f, springs.place)
-    }
-    LaunchedEffect(plan.pictureHeight, plan.imageHeight, seen, zooms) {
-        val to = panFor(plan, seen, live.pan.targetValue, if (zooms) live.zoom.value else 1f)
-        if (placed) live.pan.animateTo(to, springs.place) else live.pan.snapTo(to)
-        placed = true
     }
     return live
 }

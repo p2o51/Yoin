@@ -145,11 +145,12 @@ internal class ImageMenuDoes(
     val google: (String) -> Unit,
     val savePicture: () -> Unit,
     val sharePicture: () -> Unit,
+    val addPictures: () -> Unit = {},
 )
 
 /**
- * ⋯, the page's only menu. The picture itself: saved, shared; its words: copied, read again, cleared. While words are
- * chosen: what else can be done with those. Under it, where the text went when it went anywhere.
+ * ⋯, the page's only menu. The picture in view: saved, shared, taken out, and more put beside it; its words: copied, read
+ * again, cleared. While words are chosen: what else can be done with those. Under it, where the text went when it went anywhere.
  */
 @Composable
 internal fun BoxScope.ImageMenu(
@@ -200,6 +201,8 @@ internal fun BoxScope.ImageMenu(
             addAll(picture)
         } else {
             addAll(picture)
+            add(MenuItem(YoinSymbols.Add, stringResource(R.string.inbox_image_add_pictures), onClick = does.addPictures))
+            add(MenuItem(YoinSymbols.Close, stringResource(R.string.inbox_image_take_out), onClick = actions::takeOut))
             val text = said.text?.takeIf(String::isNotBlank)
             if (text != null) {
                 add(

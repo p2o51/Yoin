@@ -5,17 +5,19 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.ImageSpan
 import com.gpo.yoin.data.inbox.image.InboxImages
+import com.gpo.yoin.data.inbox.image.InboxPictures
+import com.gpo.yoin.data.inbox.image.ItemSong
 import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.inbox.image.answers
 import com.gpo.yoin.data.inbox.image.changed
 import com.gpo.yoin.data.inbox.image.corrected
 import com.gpo.yoin.data.inbox.image.id
 import com.gpo.yoin.data.inbox.image.inAccount
-import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
@@ -25,6 +27,7 @@ import com.gpo.yoin.data.playlist.RepositoryPlaylistPickerBackend
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.shared.inbox.image.WordTiles
@@ -80,6 +83,12 @@ internal interface InboxImageActions {
     fun saveAll() = Unit
     fun confirm(key: String) = Unit
 
+    /** The picture [index] is the one in view. */
+    fun turnTo(index: Int) = Unit
+
+    /** 移除这张图片: the one in view, its songs with it, with Undo. The only one: the entry is archived. */
+    fun takeOut() = Unit
+
     /** 从图片中移除, with Undo. */
     fun remove(key: String) = Unit
 
@@ -117,6 +126,9 @@ internal interface InboxImageActions {
     fun showSongs() = Unit
     fun clearReading() = Unit
     fun reread() = Unit
+
+    /** The pictures that weren't read (any more) are. */
+    fun readUnread() = Unit
     fun lookAgain() = Unit
     fun reconnect() = Unit
     fun addAccount() = Unit
@@ -192,6 +204,11 @@ internal class InboxImageViewModel(
         /** The account chosen here; null: [pinned]. */
         val source: String? = null,
         val words: ImageWordsUi? = null,
+        /** The words picked for [words], by picture, in the order they were first picked from: the state has them with its tiles. */
+        val picks: Map<String, Set<Int>> = emptyMap(),
+        val added: Set<String> = emptySet(),
+        /** The picture in view; null: the first. */
+        val at: String? = null,
         val playlists: ImageListsUi? = null,
         val listed: Boolean = false,
         val clip: String? = null,
@@ -201,7 +218,7 @@ internal class InboxImageViewModel(
     )
 
     private val local = MutableStateFlow(Local())
-    private var row: InboxImageRow? = null
+    private var pictures = InboxPictures(emptyList())
 
     private val _leave = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -228,45 +245,57 @@ internal class InboxImageViewModel(
     private var pinned: String? = null
 
     val state: StateFlow<InboxImageScreenState> = combine(
-        repository.observeImage(entryId),
+        repository.observePictures(entryId),
         combine(profiles, activeProfileId, activeSource, needsReconnect, faces.onStart { emit(emptyMap()) }, ::Accounts),
         combine(images.looking, images.unanswered, covers.known, ::Asked),
         player.now,
         local,
-    ) { image, accounts, asked, now, l ->
-        row = image
-        if (image == null) InboxImageScreenState(loaded = true, gone = true) else shown(image, accounts, asked, now, l)
+    ) { own, accounts, asked, now, l ->
+        pictures = own
+        if (own.shown.isEmpty()) InboxImageScreenState(loaded = true, gone = true) else shown(own, accounts, asked, now, l)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxImageScreenState())
 
-    private fun shown(image: InboxImageRow, accounts: Accounts, asked: Asked, now: InboxNowPlaying?, l: Local): InboxImageScreenState {
-        val kept = ImageSong.decode(image.songsJson).filterNot { it.dismissed }
-        val reading = imageReadingOf(image)
+    private fun shown(own: InboxPictures, accounts: Accounts, asked: Asked, now: InboxNowPlaying?, l: Local): InboxImageScreenState {
+        val rows = own.songs
+        val kept = rows.map { it.song }
+        val each = own.shown.map(::imageReadingOf)
+        val reading = imageReadingOf(each, kept.isNotEmpty())
+        val unreached = own.shown.filterIndexed { i, _ -> each[i] == InboxImageReading.Unreached }.mapTo(HashSet()) { it.id }
+        val at = placeOf(own, l.at)
         val source = sourceOf(l.source, accounts, kept, asked.unanswered)
         val here = kept.map { song -> source?.let(song::inAccount) ?: song }
         fun ask(key: String, profileId: String) = InboxImages.LookUp(entryId, key, profileId)
-        val songs = here.map { song ->
-            val unasked = source == null || reading == InboxImageReading.Unreached && !song.byHand || ask(song.key, source) in asked.unanswered
+        val songs = here.mapIndexed { i, song ->
+            val unasked = source == null || !song.byHand && rows[i].copies.any { it.picture in unreached } || ask(song.key, source) in asked.unanswered
             val state = when {
                 source != null && ask(song.key, source) in asked.now -> ImageSongState.Looking
                 song.state == ImageSong.UNLOOKED -> if (unasked) ImageSongState.Unlooked else ImageSongState.Looking
                 else -> stateOf(song)
             }
-            songUi(song, state, source, accounts, asked.covers)
+            songUi(rows[i], song, state, source, accounts, asked.covers)
         }
         // What plays is the account in use's: another one of the same service may have a song of its own under that id.
         val playing = now?.takeIf { it.entryId == null && source == accounts.active }?.let { n -> here.firstOrNull { it.found && it.provider == n.provider && it.mediaId == n.rawId } }
-        val lost = reading == InboxImageReading.Unreached || songs.any { it.state == ImageSongState.Unlooked }
+        val lost = unreached.isNotEmpty() || songs.any { it.state == ImageSongState.Unlooked }
         return InboxImageScreenState(
             loaded = true,
-            filePath = image.filePath,
-            mimeType = image.mimeType,
-            width = image.width,
-            height = image.height,
-            screenshot = image.screenshot,
-            appName = image.appName,
+            pictures = own.shown.mapIndexed { i, image ->
+                ImagePictureUi(
+                    id = image.id,
+                    filePath = image.filePath,
+                    width = image.width,
+                    height = image.height,
+                    mimeType = image.mimeType,
+                    screenshot = image.screenshot,
+                    appName = image.appName,
+                    reading = each[i],
+                    text = image.text,
+                    lines = linesOf(image.id, image.linesJson),
+                    namesBy = NamesBy.of(image.namesBy),
+                )
+            },
+            at = at,
             reading = reading,
-            text = image.text,
-            lines = OcrText.decode(image.linesJson),
             songs = songs,
             sources = accounts.all.sortedByDescending { it.id == accounts.active }.map { profile ->
                 ImageSourceUi(
@@ -279,14 +308,23 @@ internal class InboxImageViewModel(
             nowKey = playing?.key,
             playing = playing != null && now.isPlaying,
             fromHere = player.hasList(),
-            words = l.words?.let { words -> words.copy(hits = words.hits.map { it.copy(heard = now?.isPlaying == true && heard(it, now)) }) },
+            words = l.words?.let { words ->
+                val near = own.shown.filterIndexed { i, _ -> i in at - 1..at + 1 }.associate { it.id to ImagePicks(tiles(it.id, words.letters), l.picks[it.id].orEmpty()) }
+                val here = near.getValue(own.shown[at].id)
+                words.copy(
+                    tiles = here.tiles,
+                    picked = here.picked,
+                    beside = near - own.shown[at].id,
+                    hits = words.hits.map { it.copy(heard = now?.isPlaying == true && heard(it, now)) },
+                )
+            },
             playlists = l.playlists,
             listed = l.listed,
             clip = l.clip,
             landed = l.landed,
             dropped = l.dropped,
             nudged = l.nudged,
-            namesBy = NamesBy.of(image.namesBy),
+            added = l.added.filterTo(HashSet()) { key -> kept.any { it.key == key } },
             lookupTrouble = if (lost) {
                 lookupTrouble(accounts.all.isEmpty(), accounts.reconnect && (source == null || source == accounts.active), offline = !online())
             } else {
@@ -298,7 +336,7 @@ internal class InboxImageViewModel(
         )
     }
 
-    private fun songUi(song: ImageSong, state: ImageSongState, source: String?, accounts: Accounts, known: Map<String, String>) = ImageSongUi(
+    private fun songUi(row: ItemSong, song: ImageSong, state: ImageSongState, source: String?, accounts: Accounts, known: Map<String, String>) = ImageSongUi(
         key = song.key,
         state = state,
         readTitle = song.candidateTitle,
@@ -307,11 +345,70 @@ internal class InboxImageViewModel(
         artist = song.artist.takeIf { song.mediaId != null },
         coverUrl = source?.let { coverOf(song.coverKey, it, accounts.active, accounts.source, known) },
         saved = song.saved,
-        lines = song.lines,
+        places = row.copies.filter { it.shown }.map { it.picture }.distinct().associateWith(row::placesOn),
         words = song.query,
-        spans = song.spans.map { LineSpan(it.line, it.start, it.end) },
-        also = song.also,
     )
+
+    // ---- The pictures, side by side ----
+
+    /** Where the picture in view was last: another comes into its place when it goes. */
+    private var lastPlace = 0
+
+    private fun placeOf(own: InboxPictures, id: String?): Int {
+        val at = if (id == null) 0 else own.shown.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: lastPlace.coerceIn(own.shown.indices)
+        return at.also { lastPlace = it }
+    }
+
+    /** The id of the picture in view. */
+    private val here: String? get() = pictures.shown.getOrNull(placeOf(pictures, local.value.at))?.id
+
+    /** Read once: they change only when a picture is read again. */
+    private val read = HashMap<String, Pair<String?, List<OcrLine>>>()
+
+    private fun linesOf(id: String, json: String?): List<OcrLine> {
+        read[id]?.takeIf { it.first == json }?.let { return it.second }
+        return OcrText.decode(json).also { read[id] = json to it }
+    }
+
+    override fun turnTo(index: Int) {
+        val id = pictures.shown.getOrNull(index)?.id ?: return
+        local.update { it.copy(at = id) }
+    }
+
+    /** The picture in view, or the first one that names the song [key] when that one doesn't. */
+    private fun turnTo(key: String) {
+        val on = pictures.songs.firstOrNull { it.key == key }?.copies?.filter { it.shown }?.map { it.picture } ?: return
+        val first = pictures.shown.firstOrNull { it.id in on }?.id ?: return
+        if (here !in on) local.update { it.copy(at = first) }
+    }
+
+    /** 添加图片: [picked] after the ones that are there; the first new one comes in view. */
+    fun addPictures(picked: List<InboxImages.SharedImage>) {
+        if (picked.isEmpty()) return
+        scope.launch {
+            val kept = images.importTogether(picked.take(InboxImages.MAX_PER_SHARE), InboxOrigin.Picked, appName = null, into = entryId)
+                .filterIsInstance<InboxImages.Imported.Kept>()
+            val shows = kept.firstOrNull { it.isNew } ?: kept.firstOrNull()
+            if (shows == null) say(UiText.Res(R.string.inbox_drop_kept_failed)) else local.update { it.copy(at = shows.picture) }
+        }
+    }
+
+    override fun takeOut() {
+        val id = here ?: return
+        if (pictures.shown.size < 2) {
+            archive()
+            return
+        }
+        scope.launch {
+            if (!images.takePictureOut(id)) return@launch
+            val back = AppNotice.Action(UiText.Res(R.string.np_msg_playlist_undo)) {
+                scope.launch {
+                    if (images.putPictureBack(id)) local.update { it.copy(at = id) } else say(UiText.Res(R.string.inbox_image_gone))
+                }
+            }
+            notices.post(AppNotice(UiText.Res(R.string.inbox_image_taken_out), back))
+        }
+    }
 
     /** The account chosen; else the one in use, unless it has none of the songs and another has. Not asked yet isn't none. */
     private fun sourceOf(chosen: String?, accounts: Accounts, kept: List<ImageSong>, unanswered: Set<InboxImages.LookUp>): String? {
@@ -340,11 +437,13 @@ internal class InboxImageViewModel(
 
     /** The songs as [profileId]'s account has them, as they are kept now. */
     private suspend fun songsIn(profileId: String): List<ImageSong> =
-        ImageSong.decode(repository.image(entryId)?.songsJson).filterNot { it.dismissed }.map { it.inAccount(profileId) }
+        repository.pictures(entryId).songs.map { it.song.inAccount(profileId) }
+
+    private fun songOf(key: String?): ImageSong? = pictures.songs.firstOrNull { it.key == key }?.song
 
     /** The song [key] as the account looked at has it, for its menu. */
     fun trackOf(key: String): Track? = sourceId?.let { id ->
-        ImageSong.decode(row?.songsJson).firstOrNull { it.key == key }?.inAccount(id)?.takeIf { it.found }?.toTrack()
+        songOf(key)?.inAccount(id)?.takeIf { it.found }?.toTrack()
     }
 
     private fun say(text: UiText) = notices.post(AppNotice(text))
@@ -356,6 +455,7 @@ internal class InboxImageViewModel(
     // ---- Listening ----
 
     override fun play(key: String) {
+        turnTo(key)
         when (state.value.songs.firstOrNull { it.key == key }?.state) {
             ImageSongState.Found -> if (state.value.nowKey == key) player.togglePause() else startList(key)
             ImageSongState.Unlooked -> sourceId?.let { id -> scope.launch { images.lookUp(entryId, key, id) } }
@@ -445,11 +545,10 @@ internal class InboxImageViewModel(
      * they turn up. The list pauses then: the ears are wanted.
      */
     override fun openWords(target: String?) {
-        val lines = OcrText.decode(row?.linesJson)
-        val tiles = tiles(letters = false)
         val song = target?.let { key -> state.value.songs.firstOrNull { it.key == key } }
         if (target != null && song == null) return
-        val picked = song?.let { tilesIn(lines, tiles, ownSpans(lines, it)) }.orEmpty()
+        if (target != null) turnTo(target)
+        val picks = song?.let(::ownWords).orEmpty()
         val query = song?.words.orEmpty()
         playlists?.commit()
         listing?.cancel()
@@ -458,48 +557,79 @@ internal class InboxImageViewModel(
         paused = song != null && state.value.playing && state.value.fromHere
         if (paused) player.togglePause()
         hits.clear()
-        local.update { it.copy(words = ImageWordsUi(target = song?.key, given = picked.isNotEmpty(), tiles = tiles, picked = picked, query = query), playlists = null) }
+        local.update { it.copy(words = ImageWordsUi(target = song?.key, given = picks.isNotEmpty(), query = query), picks = picks, added = emptySet(), playlists = null) }
         if (song != null) look(query, at = 0L)
     }
 
-    private fun tiles(letters: Boolean): List<WordTile> {
-        val lines = OcrText.decode(row?.linesJson)
-        return WordTiles.words(row?.text.orEmpty(), characters = letters).filter { it.line in lines.indices }
+    /** The words of [song] on the picture in view; one put together from several pictures has them on each. */
+    private fun ownWords(song: ImageSongUi): Map<String, Set<Int>> {
+        val row = pictures.songs.firstOrNull { it.key == song.key } ?: return emptyMap()
+        val parts = row.copies.filter { it.shown && it.song.added && it.song.spans.isNotEmpty() }.map { it.picture }
+        val on = if (parts.size > 1) parts else listOfNotNull(here)
+        return on.associateWith { id ->
+            val lines = linesOf(id)
+            tilesIn(lines, tiles(id, letters = false), ownSpans(lines, song.places[id].orEmpty()))
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    private fun linesOf(id: String): List<OcrLine> = linesOf(id, pictures.shown.firstOrNull { it.id == id }?.linesJson)
+
+    private fun textOf(id: String): String = pictures.shown.firstOrNull { it.id == id }?.text.orEmpty()
+
+    private class Tiled(val text: String, val letters: Boolean, val tiles: List<WordTile>)
+
+    /** A picture's words, cut out once. */
+    private val tiled = HashMap<String, Tiled>()
+
+    private fun tiles(id: String, letters: Boolean): List<WordTile> {
+        val text = textOf(id)
+        tiled[id]?.takeIf { it.text == text && it.letters == letters }?.let { return it.tiles }
+        val lines = linesOf(id)
+        return WordTiles.words(text, characters = letters).filter { it.line in lines.indices }.also { tiled[id] = Tiled(text, letters, it) }
     }
 
     override fun byLetter(on: Boolean) {
         val words = local.value.words?.takeIf { it.letters != on } ?: return
-        val tiles = tiles(on)
-        val before = words.tiles.filter { it.index in words.picked }
-        val picked = tiles.filter { t -> before.any { it.start < t.end && it.end > t.start } }.mapTo(LinkedHashSet()) { it.index }
-        local.update { it.copy(words = words.copy(letters = on, tiles = tiles, picked = picked)) }
+        val picks = local.value.picks.mapValues { (id, picked) ->
+            val before = tiles(id, words.letters).filter { it.index in picked }
+            tiles(id, on).filter { t -> before.any { it.start < t.end && it.end > t.start } }.mapTo(LinkedHashSet()) { it.index }
+        }
+        local.update { it.copy(words = words.copy(letters = on), picks = picks) }
     }
 
     override fun pickWords(indices: Set<Int>, on: Boolean) {
         val words = local.value.words ?: return
-        val lines = words.tiles.filter { it.index in indices }.map { it.line }
-        val elsewhere = words.given && words.tiles.none { it.index in words.picked && it.line in lines }
-        val picked = if (on) (if (elsewhere) emptySet() else words.picked) + indices else words.picked - indices
-        if (picked == words.picked) return
-        asked(words.copy(given = false, picked = picked, query = partsOf(words.tiles, picked).joinToString(" ") { it.said }))
+        val id = here ?: return
+        val tiles = tiles(id, words.letters)
+        val before = local.value.picks[id].orEmpty()
+        val lines = tiles.filter { it.index in indices }.map { it.line }
+        val elsewhere = words.given && tiles.none { it.index in before && it.line in lines }
+        val picked = if (on) (if (elsewhere) emptySet() else before) + indices else before - indices
+        if (picked == before) return
+        // One picture's words after the other's, in the order they were begun on.
+        val picks = (if (on && elsewhere) emptyMap() else local.value.picks) + (id to picked)
+        chosen(words.copy(given = false), picks.filterValues { it.isNotEmpty() })
     }
+
+    /** What [picks] say together is what is meant. */
+    private fun chosen(words: ImageWordsUi, picks: Map<String, Set<Int>>) =
+        asked(words.copy(query = picks.flatMap { (id, picked) -> partsOf(id, words.letters, picked) }.joinToString(" ") { it.said }), picks)
 
     /** Typed, pasted or cleared: the words on the picture are no longer what is meant. */
     override fun setQuery(query: String) {
         val words = local.value.words?.takeIf { it.query != query } ?: return
-        asked(words.copy(given = false, picked = emptySet(), query = query))
+        asked(words.copy(given = false, query = query), emptyMap())
     }
 
-    private fun asked(words: ImageWordsUi) {
-        local.update { it.copy(words = words) }
+    private fun asked(words: ImageWordsUi, picks: Map<String, Set<Int>>) {
+        local.update { it.copy(words = words, picks = picks) }
         if (words.target != null) look(words.query)
     }
 
     /** What was chosen in one line of the picture: a name may go on in the next line, or the next line be the artist. */
     private class ChosenLine(val said: String, val spans: List<ImageSpan>)
 
-    private fun linesOf(tiles: List<WordTile>, picked: Set<Int>): List<ChosenLine> {
-        val text = row?.text.orEmpty()
+    private fun linesOf(text: String, tiles: List<WordTile>, picked: Set<Int>): List<ChosenLine> {
         val starts = text.split('\n').runningFold(0) { at, line -> at + line.length + 1 }
         return tiles.filter { it.index in picked }.groupBy { it.line }.toSortedMap().map { (line, own) ->
             val at = starts.getOrElse(line) { 0 }
@@ -508,12 +638,13 @@ internal class InboxImageViewModel(
     }
 
     /** [linesOf], with one name where running text only breaks it ("…「また明日の駅" / "で」…" is one word). */
-    private fun partsOf(tiles: List<WordTile>, picked: Set<Int>): List<ChosenLine> {
-        val lines = OcrText.decode(row?.linesJson)
-        val text = row?.text.orEmpty()
+    private fun partsOf(id: String, letters: Boolean, picked: Set<Int>): List<ChosenLine> {
+        val tiles = tiles(id, letters)
+        val lines = linesOf(id)
+        val text = textOf(id)
         val on = tiles.filter { it.index in picked }.groupBy({ it.line }, { it.index }).toSortedMap().values.toList()
         val parts = ArrayList<ChosenLine>()
-        linesOf(tiles, picked).forEachIndexed { i, line ->
+        linesOf(text, tiles, picked).forEachIndexed { i, line ->
             if (i > 0 && WordTiles.goesOn(lines, text, tiles, on[i - 1].toSet(), on[i].toSet())) {
                 parts[parts.lastIndex] = parts.last().let { ChosenLine(it.said + line.said, it.spans + line.spans) }
             } else {
@@ -540,18 +671,25 @@ internal class InboxImageViewModel(
 
     override fun drop() {
         val words = local.value.words?.takeIf { it.target == null && it.query.isNotBlank() } ?: return
-        val lines = partsOf(words.tiles, words.picked)
-        local.update { it.copy(words = words.copy(picked = emptySet(), query = "")) }
-        put(ImageSong.added(words.query, lines.map { l -> l.said.split(' ').size }, lines.flatMap { it.spans }))
+        val parts = local.value.picks.mapValues { (id, picked) -> partsOf(id, words.letters, picked) }
+        local.update { it.copy(words = words.copy(query = ""), picks = emptyMap()) }
+        // It is named on every picture its words are from; typed, it goes with the one in view.
+        val on = parts.mapValues { (_, lines) -> lines.flatMap { it.spans } }.ifEmpty { here?.let { mapOf(it to emptyList()) } }
+        put(ImageSong.added(words.query, parts.values.flatten().map { l -> l.said.split(' ').size }), on)
     }
 
     /** On top of the list, and looked for at once; what is there already stirs instead. */
-    private fun put(song: ImageSong) {
-        local.update { it.copy(dropped = ImageBeat(song.key, ++beats), landed = null) }
+    private fun put(song: ImageSong, on: Map<String, List<ImageSpan>>? = here?.let { mapOf(it to emptyList()) }) {
+        local.update { it.copy(dropped = ImageBeat(song.key, ++beats, song.query), landed = null) }
         val profileId = sourceId
         scope.launch {
-            val added = images.add(entryId, song)
-            if (added.isNew) profileId?.let { images.lookUp(entryId, added.key, it, justAdded = true) } else nudge(added.key)
+            val added = images.add(entryId, song, on)
+            if (added.isNew) {
+                local.update { it.copy(added = it.added + added.key) }
+                profileId?.let { images.lookUp(entryId, added.key, it, justAdded = true) }
+            } else {
+                nudge(added.key)
+            }
         }
     }
 
@@ -596,7 +734,7 @@ internal class InboxImageViewModel(
     /** What the song is now, or may be: it leads what else it could be. */
     private fun currentHit(): ImageHitUi? {
         val profileId = sourceId ?: return null
-        val song = ImageSong.decode(row?.songsJson).firstOrNull { it.key == local.value.words?.target }?.inAccount(profileId) ?: return null
+        val song = songOf(local.value.words?.target)?.inAccount(profileId) ?: return null
         return song.toTrack()?.let { hit(it, profileId, current = true) }
     }
 
@@ -655,7 +793,7 @@ internal class InboxImageViewModel(
             val old = songsIn(profileId).firstOrNull { it.key == key }?.takeIf { it.found }?.id
             images.updateSong(entryId, key) { it.corrected(profileId, track) }
             if (heard == null && old != null && old != track.id && profileId == activeProfileId.value) player.replace(old, track)
-            local.update { it.copy(words = null, landed = key) }
+            local.update { it.copy(words = null, picks = emptyMap(), landed = key) }
             backToList(key, track.id)
         }
     }
@@ -710,7 +848,7 @@ internal class InboxImageViewModel(
         val profileId = sourceId ?: return
         if (!state.value.canAddAll) return
         listing?.cancel()
-        local.update { it.copy(playlists = ImageListsUi(), words = null) }
+        local.update { it.copy(playlists = ImageListsUi(), words = null, picks = emptyMap()) }
         listing = viewModelScope.launch {
             if (activeProfileId.value != profileId && !useAccount(profileId)) {
                 local.update { l -> l.copy(playlists = l.playlists?.copy(loading = false, failed = true)) }
@@ -780,7 +918,7 @@ internal class InboxImageViewModel(
         looking?.cancel()
         listing?.cancel()
         playlists?.commit()
-        local.update { it.copy(words = null, playlists = null, landed = null) }
+        local.update { it.copy(words = null, picks = emptyMap(), playlists = null, landed = null) }
         viewModelScope.launch { backToList(null, null) }
     }
 
@@ -789,17 +927,24 @@ internal class InboxImageViewModel(
     /** 清除结果: the words read and the songs found go (the picture stays); read again only when asked. */
     override fun clearReading() {
         showSongs()
-        viewModelScope.launch { images.clear(entryId) }
+        val id = here ?: return
+        viewModelScope.launch { images.clear(id) }
     }
 
     override fun reread() {
         showSongs()
-        viewModelScope.launch { images.reread(entryId) }
+        val id = here ?: return
+        viewModelScope.launch { images.reread(id) }
+    }
+
+    override fun readUnread() {
+        val unread = state.value.pictures.filter { it.reading == InboxImageReading.NotRead }.map { it.id }
+        viewModelScope.launch { unread.forEach { images.reread(it) } }
     }
 
     override fun lookAgain() {
         val profileId = sourceId
-        if (state.value.reading == InboxImageReading.Unreached) scope.launch { images.recheck(entryId) }
+        if (state.value.pictures.any { it.reading == InboxImageReading.Unreached }) scope.launch { images.recheck(entryId) }
         if (profileId != null) scope.launch { images.lookIn(entryId, profileId) }
     }
 
@@ -836,7 +981,7 @@ internal class InboxImageViewModel(
                 archived = false
                 scope.launch {
                     // The notice may have waited for a window longer than the picture is kept.
-                    if (repository.image(entryId) != null) bringBack() else say(UiText.Res(R.string.inbox_image_gone))
+                    if (repository.pictures(entryId).rows.isNotEmpty()) bringBack() else say(UiText.Res(R.string.inbox_image_gone))
                 }
             }
             notices.post(AppNotice(UiText.Res(R.string.inbox_archived), undo))
@@ -856,11 +1001,11 @@ internal class InboxImageViewModel(
         viewModelScope.launch { profiles.collect { profilesNow = it } }
         // A read that failed or waited for the text reader is tried again as the page opens.
         viewModelScope.launch { images.opened(entryId) }
-        // The account looked at is asked for every song it hasn't answered for: chosen just now, or the names just read.
+        // The account looked at is asked for every song it hasn't answered for: chosen just now, or the names just read
+        // (of one more picture).
         viewModelScope.launch {
-            state.map { s -> s.source?.takeIf { s.loaded && !s.gone && !s.busy } }.distinctUntilChanged().filterNotNull().collect { id ->
-                scope.launch { images.lookIn(entryId, id) }
-            }
+            state.map { s -> s.source?.takeIf { s.loaded && !s.gone && !s.busy }?.let { id -> id to s.pictures.filterNot { it.reading.working }.map { it.id } } }
+                .distinctUntilChanged().filterNotNull().collect { (id, _) -> scope.launch { images.lookIn(entryId, id) } }
         }
         viewModelScope.launch {
             images.same.collect { if (it.entryId == entryId) nudge(it.key) }

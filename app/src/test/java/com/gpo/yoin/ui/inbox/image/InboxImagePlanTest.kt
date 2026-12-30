@@ -134,13 +134,84 @@ class InboxImagePlanTest {
     @Test
     fun should_moveThePicture_soTheNamesAreSeen() {
         val plan = at(phone)
-        val pan = panFor(plan, listOf(500f, 560f), now = 0f)
+        val pan = panFor(plan.frame(plan.ratio), listOf(500f, 560f), now = 0f)
         assertTrue(500f + pan > 0f)
         assertTrue(560f + pan < plan.pictureHeight)
-        assertEquals("never past its foot", plan.pictureHeight - plan.imageHeight, panFor(plan, listOf(plan.imageHeight), 0f))
-        assertEquals("nor over its top", 0f, panFor(plan, listOf(4f), -80f))
-        assertEquals("left as it is", -20f, panFor(plan, null, -20f))
+        assertEquals("never past its foot", plan.pictureHeight - plan.imageHeight, panFor(plan.frame(plan.ratio), listOf(plan.imageHeight), 0f))
+        assertEquals("nor over its top", 0f, panFor(plan.frame(plan.ratio), listOf(4f), -80f))
+        assertEquals("left as it is", -20f, panFor(plan.frame(plan.ratio), null, -20f))
         val far = -(plan.imageHeight * 2 - plan.pictureHeight)
-        assertEquals("made larger there is further to go, and nothing moves it by itself", far, panFor(plan, listOf(4f), -9_999f, zoom = 2f), .1f)
+        assertEquals("made larger there is further to go, and nothing moves it by itself", far, panFor(plan.frame(plan.ratio), listOf(4f), -9_999f, zoom = 2f), .1f)
+    }
+
+    // ---- Several pictures, and picking words (YOI-226) ----
+
+    private fun words(space: ImageSpace, vararg ratios: Float, rows: Int = 5) =
+        placeImage(space, ratios.toList(), ImageWants(rows, row, words = true, dots = ratios.size > 1))
+
+    private val tablet = ImageSpace(800f, 1280f, top = 28f, bottom = 16f)
+    private val lying = ImageSpace(1280f, 800f, top = 28f, bottom = 16f)
+
+    @Test
+    fun should_showAPictureWhole_withNoListUnderIt_when_wordsArePicked() {
+        for (space in listOf(phone, tablet)) {
+            val plan = words(space, 1.6f)
+            val frame = plan.frame(1.6f)
+            assertFalse("$space", frame.cropped)
+            assertEquals("its own ratio", 1.6f, frame.height / frame.width, .01f)
+            assertEquals(0f, plan.rowsHeight)
+            assertTrue(plan.folds)
+            assertEquals("its keys right over the bar", plan.barTop - 16f, plan.toolsTop + plan.toolsHeight, .5f)
+        }
+        assertTrue("larger than with the list", words(phone, 1.6f).frame(1.6f).height > at(phone, ratio = 1.6f).frame(1.6f).height)
+    }
+
+    @Test
+    fun should_letALongOneScroll_readable_when_wordsArePicked() {
+        for (space in listOf(phone, tablet, lying, ImageSpace(720f, 840f, hinge = 410f..430f))) {
+            val frame = words(space, 9f).frame(9f)
+            assertTrue("$space: ${frame.width}", frame.width >= 380f)
+            assertTrue(frame.cropped)
+        }
+    }
+
+    @Test
+    fun should_moveNothing_fromOnePictureToTheNext() {
+        val ratios = floatArrayOf(.5f, 2f, 9f)
+        for (space in listOf(phone, tablet, lying)) {
+            val plan = placeImage(space, ratios.toList(), ImageWants(5, row, dots = true))
+            // Each is whole in the one place, or as wide as it may be, and stays in it.
+            ratios.forEach { ratio ->
+                val frame = plan.frame(ratio)
+                assertTrue(frame.height <= plan.pictureHeight + .1f)
+                assertTrue("next to it is another", plan.step > frame.width)
+            }
+            assertTrue("dots between the picture and its keys", plan.dotsY > plan.pictureTop + plan.pictureHeight && plan.dotsY < plan.toolsTop)
+        }
+    }
+
+    @Test
+    fun should_keepTheListBesideIt_onlyWhereItTakesNothingFromThePicture() {
+        val tall = words(lying, 2.1f)
+        assertFalse(tall.folds)
+        assertTrue(tall.rowsHeight > 0f)
+        assertEquals("as large as alone", tall.pictureHeight, tall.frame(2.1f).height, .5f)
+
+        val wide = words(lying, .56f)
+        assertTrue(wide.folds)
+        assertEquals(0f, wide.rowsHeight)
+        assertTrue("${wide.frame(.56f).width}", wide.frame(.56f).width > 900f)
+        // Under it one line: the keys, then the bar's.
+        assertTrue(wide.toolsLeft + wide.toolsWidth < wide.columnLeft)
+        assertEquals(wide.barTop + 32f, wide.toolsTop + wide.toolsHeight / 2, .5f)
+        assertTrue(wide.pictureTop + wide.pictureHeight < wide.toolsTop)
+    }
+
+    @Test
+    fun should_keepTheListOnTheLowerHalf_when_halfFolded_andWordsArePicked() {
+        val plan = words(ImageSpace(720f, 840f, top = 28f, bottom = 16f, hinge = 410f..430f), 1.6f)
+        assertFalse(plan.folds)
+        assertTrue(plan.rowsHeight > 0f)
+        assertTrue(plan.pictureTop + plan.pictureHeight <= 410f)
     }
 }
