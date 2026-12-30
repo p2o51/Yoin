@@ -42,7 +42,6 @@ import com.gpo.yoin.data.remote.chatgpt.ChatGptState
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.YoinButton
-import com.gpo.yoin.ui.component.YoinFilledTonalButton
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.chatGptStateRes
 import com.gpo.yoin.ui.component.handPointer
@@ -199,7 +198,7 @@ private fun NextStepButton(step: NextStep, actions: AiSettingsActions, links: Ai
             modifier = modifier,
         ) { ButtonLabel(stringResource(R.string.chatgpt_allow_plan)) }
 
-        NextStep.OtherService -> YoinFilledTonalButton(
+        NextStep.OtherService -> YoinButton(
             onClick = {
                 haptics.performClick()
                 links.openServices()
