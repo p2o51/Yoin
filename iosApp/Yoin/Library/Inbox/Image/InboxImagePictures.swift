@@ -158,7 +158,7 @@ private struct InboxImagePicture: View {
         }
         .frame(width: frame.width, height: frame.imageHeight, alignment: .topLeading)
         .compositingGroup()
-        .modifier(Moved(live: live))
+        .modifier(Moved(live: live, room: frame.height, whole: frame.height, image: frame.imageHeight))
         .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         .background(looks.scheme.surfaceContainerHigh)
         .clipShape(.rect(cornerRadius: Self.corner, style: .continuous))
@@ -208,10 +208,22 @@ private struct InboxImagePicture: View {
         return all.isEmpty ? nil : all
     }
 
-    private struct Moved: ViewModifier {
+    private struct Moved: ViewModifier, Animatable {
         var live: LivePicture
+        /// The window's height, and the one it goes to: while it opens and folds the picture's end never comes above its
+        /// foot, though the two don't start in the same frame.
+        var room: CGFloat
+        var whole: CGFloat
+        var image: CGFloat
+
+        nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
+            get { .init(room, image) }
+            set { (room, image) = (newValue.first, newValue.second) }
+        }
+
         func body(content: Content) -> some View {
-            content.scaleEffect(live.zoom.value, anchor: .topLeading).offset(x: live.shift.value, y: live.pan.value)
+            let least = abs(room - whole) < 0.5 ? -.infinity : min(0, room - image * live.zoom.value)
+            content.scaleEffect(live.zoom.value, anchor: .topLeading).offset(x: live.shift.value, y: max(least, live.pan.value))
         }
     }
 
