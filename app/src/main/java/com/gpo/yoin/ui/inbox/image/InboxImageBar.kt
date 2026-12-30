@@ -2,9 +2,12 @@
 
 package com.gpo.yoin.ui.inbox.image
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,7 +51,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -73,6 +79,7 @@ import com.gpo.yoin.ui.inbox.isSubmitKey
 import com.gpo.yoin.ui.inbox.rememberArrival
 import com.gpo.yoin.ui.inbox.rememberInboxSprings
 import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,6 +115,7 @@ internal fun BoxScope.ImageBar(
     state: InboxImageScreenState,
     live: LivePlan,
     keys: ImageBarKeys,
+    dropping: ImageDropping,
     sourcesOpen: Boolean,
     actions: InboxImageActions,
     onSources: () -> Unit,
@@ -132,7 +140,7 @@ internal fun BoxScope.ImageBar(
                 },
             ) { AddLoader(size = 44.dp) }
         }
-        BarKeys(state, live, keys, sourcesOpen) { key ->
+        BarKeys(state, live, keys, dropping, sourcesOpen) { key ->
             when (key) {
                 ImageKey.Play -> actions.playAll()
                 ImageKey.Source -> onSources()
@@ -147,7 +155,7 @@ internal fun BoxScope.ImageBar(
 }
 
 @Composable
-private fun BarKeys(state: InboxImageScreenState, live: LivePlan, keys: ImageBarKeys, sourcesOpen: Boolean, onKey: (ImageKey) -> Unit) {
+private fun BarKeys(state: InboxImageScreenState, live: LivePlan, keys: ImageBarKeys, dropping: ImageDropping, sourcesOpen: Boolean, onKey: (ImageKey) -> Unit) {
     val now = imageKeys(state)
     val springs = rememberInboxSprings()
     val scope = rememberCoroutineScope()
@@ -204,6 +212,7 @@ private fun BarKeys(state: InboxImageScreenState, live: LivePlan, keys: ImageBar
                     BarKey(
                         state = held[0] as InboxImageScreenState,
                         key = slot.key,
+                        dropping = dropping,
                         first = held[1] as Boolean,
                         last = held[2] as Boolean,
                         source = sources.getValue(slot.key),
@@ -238,7 +247,7 @@ private fun BarKeys(state: InboxImageScreenState, live: LivePlan, keys: ImageBar
 private class KeyLook(val icon: ImageVector, val label: String, val word: String? = null, val said: String? = null, val live: Boolean = true)
 
 @Composable
-private fun lookOf(key: ImageKey, state: InboxImageScreenState): KeyLook = when (key) {
+private fun lookOf(key: ImageKey, state: InboxImageScreenState, added: Int): KeyLook = when (key) {
     ImageKey.Play -> if (state.playing && state.fromHere) {
         worded(YoinSymbols.PauseFilled, stringResource(R.string.inbox_pause))
     } else {
@@ -253,7 +262,10 @@ private fun lookOf(key: ImageKey, state: InboxImageScreenState): KeyLook = when 
         }
     }
     ImageKey.ToPlaylist -> KeyLook(if (state.listed) YoinSymbols.Check else YoinSymbols.Playlist, stringResource(R.string.inbox_image_add_all))
-    ImageKey.Done -> worded(YoinSymbols.Check, stringResource(R.string.inbox_image_done))
+    ImageKey.Done -> worded(
+        YoinSymbols.Check,
+        if (added > 0) pluralStringResource(R.plurals.inbox_image_done_with, added, added) else stringResource(R.string.inbox_image_done),
+    )
     ImageKey.Downloading -> worded(YoinSymbols.Download, stringResource(R.string.inbox_image_downloading))
 }
 
@@ -264,6 +276,7 @@ private fun worded(icon: ImageVector, label: String) = KeyLook(icon, label, word
 private fun BarKey(
     state: InboxImageScreenState,
     key: ImageKey,
+    dropping: ImageDropping,
     first: Boolean,
     last: Boolean,
     source: MutableInteractionSource,
@@ -276,7 +289,8 @@ private fun BarKey(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberYoinHaptics()
-    val look = lookOf(key, state)
+    val added = if (key == ImageKey.Done) dropping.count else 0
+    val look = lookOf(key, state, added)
     val waits = key == ImageKey.Downloading
     // While words are chosen it is ↓ that is wanted most; 完成 once there are none.
     val filled = key == ImageKey.Play || key == ImageKey.Done && state.words?.query.isNullOrBlank()
@@ -291,7 +305,7 @@ private fun BarKey(
         Modifier
             .graphicsLayer {
                 val v = shown()
-                val s = lerp(.6f, 1f, v)
+                val s = lerp(.6f, 1f, v) * if (key == ImageKey.Done) 1f - .04f * dropping.stir.value else 1f
                 scaleX = s
                 scaleY = s
                 alpha = step(.1f, .7f, v)
@@ -310,6 +324,8 @@ private fun BarKey(
                         }
                         .semantics {
                             contentDescription = look.label
+                            // Said as the number goes up.
+                            if (added > 0) liveRegion = LiveRegionMode.Polite
                             if (look.said != null) stateDescription = look.said
                         }
                 },
@@ -329,15 +345,39 @@ private fun BarKey(
             else -> PoppingIcon(look.icon, ink, size = 28.dp, ground = ground)
         }
         if (first && look.word != null) {
-            Text(
-                look.word,
-                style = MaterialTheme.typography.titleMedium,
-                color = ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).then(if (waits) Modifier else Modifier.clearAndSetSemantics {}),
-            )
+            CountedText(look.word, added, ink, Modifier.padding(start = 8.dp).then(if (waits) Modifier else Modifier.clearAndSetSemantics {}))
         }
+    }
+}
+
+/** [words], the number [count] in them stepping up where it stands. */
+@Composable
+private fun CountedText(words: String, count: Int, ink: Color, modifier: Modifier) {
+    val style = MaterialTheme.typography.titleMedium
+    val at = if (count > 0 && LocalDensity.current.fontScale <= OneLineTo) words.indexOf(count.toString()) else -1
+    if (at < 0) {
+        Text(words, style = style, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = modifier)
+        return
+    }
+    val reduced = rememberInboxSprings().reduced
+    Row(modifier) {
+        Text(words.substring(0, at), style = style, color = ink, maxLines = 1)
+        AnimatedContent(
+            targetState = count,
+            transitionSpec = {
+                val up = if (targetState > initialState) 1 else -1
+                val enter = YoinMotion.fadeIn(YoinMotionRole.Expressive)
+                val exit = YoinMotion.fadeOut(YoinMotionRole.Expressive)
+                if (reduced) {
+                    enter togetherWith exit
+                } else {
+                    enter + YoinMotion.slideInVertically(YoinMotionRole.Expressive) { up * it } togetherWith
+                        exit + YoinMotion.slideOutVertically(YoinMotionRole.Expressive) { -up * it }
+                } using SizeTransform(clip = false)
+            },
+            label = "inboxImageCount",
+        ) { Text(it.toString(), style = style, color = ink, maxLines = 1) }
+        Text(words.substring(at + count.toString().length), style = style, color = ink, maxLines = 1)
     }
 }
 
@@ -458,6 +498,9 @@ private fun FieldKey(icon: ImageVector, label: String, enabled: Boolean, modifie
 }
 
 private const val KeyGap = 4f
+
+/** Larger type may need two lines, and the number is among them then. */
+private const val OneLineTo = 1.3f
 private const val FirstKeyMs = 40L
 private const val NextKeyMs = 36L
 

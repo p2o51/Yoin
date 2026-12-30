@@ -88,4 +88,18 @@
     <string name="inbox_image_share_picture">分享图片</string>
     <string name="inbox_image_picture_saved">已保存到相册</string>
     <string name="inbox_image_picture_save_failed">无法保存图片。</string>
+    <!-- Several pictures in one item (YOI-226). -->
+    <plurals name="inbox_image_pictures">
+        <item quantity="other">%d 张图片</item>
+    </plurals>
+    <string name="inbox_image_add_pictures">添加图片</string>
+    <string name="inbox_image_take_out">移除这张图片</string>
+    <string name="inbox_image_taken_out">已移除图片</string>
+    <string name="inbox_image_place">第 %1$d 张，共 %2$d 张</string>
+    <string name="inbox_image_next">下一张图片</string>
+    <string name="inbox_image_previous">上一张图片</string>
+    <plurals name="inbox_image_done_with">
+        <item quantity="other">完成（%d 首）</item>
+    </plurals>
+    <string name="inbox_image_there">已在列表中</string>
 </resources>

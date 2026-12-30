@@ -144,10 +144,11 @@ class InboxImageWordsTest {
         fun words(spans: List<LineSpan>) = spans.map { twice[it.line].text.substring(it.start, it.end) }
         assertEquals(listOf("また明日の駅", "で", "また明日の駅で - 水野ハル"), words(nameSpans(twice, listOf(0, 1, 2), "また明日の駅で", "水野ハル")))
 
-        val song = ImageSongUi("k", ImageSongState.Found, "また明日の駅で", "水野ハル", "また明日の駅で", "水野ハル", null, false, listOf(2))
-        val both = song.copy(also = listOf(ImagePlace("また明日の駅 で", null, listOf(0, 1), listOf(ImageSpan(0, 8, 14), ImageSpan(1, 0, 1))), ImagePlace("また明日の駅で", null, listOf(2))))
+        val song = ImageSongUi("k", ImageSongState.Found, "また明日の駅で", "水野ハル", "また明日の駅で", "水野ハル", null, false).on(listOf(2))
+        fun spansOf(lines: List<OcrLine>, song: ImageSongUi) = spansOf(lines, song.places.getValue(OnePicture))
+        val both = song.on(listOf(2), listOf(ImagePlace("また明日の駅 で", null, listOf(0, 1), listOf(ImageSpan(0, 8, 14), ImageSpan(1, 0, 1))), ImagePlace("また明日の駅で", null, listOf(2))))
         assertEquals("each word once", listOf("また明日の駅で - 水野ハル", "また明日の駅", "で"), words(spansOf(twice, both)))
-        assertEquals("nothing to mark for typed words", 1, spansOf(twice, song.copy(also = listOf(ImagePlace("typed")))).size)
+        assertEquals("nothing to mark for typed words", 1, spansOf(twice, song.on(listOf(2), listOf(ImagePlace("typed")))).size)
     }
 
     @Test

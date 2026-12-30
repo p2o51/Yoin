@@ -299,7 +299,7 @@ internal fun InboxUndoPill(
         ) {
             val image = now.row.image
             if (image != null) {
-                PrintPicture(image, InboxCoverPx, Modifier.fillMaxSize().clip(RoundedCornerShape(InboxCoverCorner)))
+                PrintPicture(image.filePath, InboxCoverPx, Modifier.fillMaxSize().clip(RoundedCornerShape(InboxCoverCorner)))
             } else {
                 ExpressiveMediaArtwork(
                     model = now.row.coverUrl,

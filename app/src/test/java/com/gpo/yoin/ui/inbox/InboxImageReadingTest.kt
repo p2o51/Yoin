@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.inbox
 
 import com.gpo.yoin.data.inbox.image.ImageSong
+import com.gpo.yoin.data.inbox.image.InboxPictures
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.ui.inbox.image.ImageLookupTrouble
 import com.gpo.yoin.ui.inbox.image.InboxImageViewModel
@@ -31,17 +32,19 @@ class InboxImageReadingTest {
         checkedAt = null,
     )
 
+    private fun shown(vararg rows: InboxImageRow) = imageUi(InboxPictures(rows.toList())) { null }!!
+
     @Test
     fun should_sayLooking_when_theWordsAreReadAndNoSongIsFoundYet() {
         // The Fold: the card said 识别文字 (no songs yet) while the page said 查找歌曲 (the words were read).
         val looking = row(InboxImageRow.TEXT_READ)
         assertEquals(InboxImageReading.Looking, imageReadingOf(looking))
-        assertEquals(InboxImageReading.Looking, imageUi(looking) { null }.reading)
+        assertEquals(InboxImageReading.Looking, shown(looking).reading)
     }
 
     @Test
     fun should_sayReading_onlyWhile_theWordsAreNotReadYet() {
-        assertEquals(InboxImageReading.Reading, imageUi(row(InboxImageRow.TEXT_PENDING)) { null }.reading)
+        assertEquals(InboxImageReading.Reading, shown(row(InboxImageRow.TEXT_PENDING)).reading)
         assertTrue(InboxImageReading.Reading.working)
         assertTrue(InboxImageReading.Looking.working)
         assertFalse(InboxImageReading.Done.working)
@@ -52,7 +55,7 @@ class InboxImageReadingTest {
         val songs = ImageSong.encode(listOf(ImageSong("haikuo", "海阔天空", "Beyond", ImageSong.NOT_FOUND)))
         val done = row(InboxImageRow.TEXT_READ, InboxImageRow.SONGS_CHECKED, songs)
         assertEquals(InboxImageReading.Done, imageReadingOf(done))
-        assertEquals(InboxImageReading.Done, imageUi(done) { null }.reading)
+        assertEquals(InboxImageReading.Done, shown(done).reading)
     }
 
     @Test
@@ -64,7 +67,7 @@ class InboxImageReadingTest {
             ),
         )
         val unreached = row(InboxImageRow.TEXT_READ, InboxImageRow.SONGS_UNREACHED, names)
-        val ui = imageUi(unreached) { null }
+        val ui = shown(unreached)
         assertEquals(InboxImageReading.Unreached, ui.reading)
         assertFalse("no spinner: it waits for an account", ui.reading.working)
         assertEquals(listOf("海阔天空", "晴天"), ui.names)
