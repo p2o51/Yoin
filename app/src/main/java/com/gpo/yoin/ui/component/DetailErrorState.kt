@@ -40,7 +40,8 @@ import com.gpo.yoin.ui.theme.YoinTheme
 @Composable
 fun DetailErrorState(
     message: String,
-    onRetry: () -> Unit,
+    // Null: trying again can't help (the page's subject is gone).
+    onRetry: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     backPadding: PaddingValues = PaddingValues(start = 8.dp, top = 4.dp),
@@ -67,7 +68,9 @@ fun DetailErrorState(
                     textAlign = TextAlign.Center,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = onRetry, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_detail_retry)) }
+                    onRetry?.let { retry ->
+                        TextButton(onClick = retry, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_detail_retry)) }
+                    }
                     diagnostics?.let { CopyDiagnosticsButton(report = it) }
                 }
             }

@@ -3,7 +3,6 @@
 blend/AddToBlendSheet.kt
 blend/BlendDetailScreen.kt
 blend/BlendPickerSheet.kt
-blend/BlendQuickAddHost.kt
 blend/BlendSourceBadge.kt
 common/UiText.kt
 component/ArtworkRetry.kt

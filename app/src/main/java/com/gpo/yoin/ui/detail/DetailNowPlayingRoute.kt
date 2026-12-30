@@ -7,12 +7,14 @@ import android.content.Intent
 internal enum class DetailPageKind(val perfKind: String) {
     Album("album"),
     Artist("artist"),
-    Playlist("playlist");
+    Playlist("playlist"),
+    Blend("blend");
 
     fun intent(context: Context, id: String): Intent = when (this) {
         Album -> AlbumDetailActivity.intent(context, id)
         Artist -> ArtistDetailActivity.intent(context, id)
         Playlist -> PlaylistDetailActivity.intent(context, id)
+        Blend -> BlendDetailActivity.intent(context, id)
     }
 }
 

@@ -109,6 +109,17 @@ fun rememberDetailIsPlaying(container: AppContainer): State<Boolean> {
     }.collectAsState(initial = seed)
 }
 
+/** The playing song's id (a MediaId string), for the rows that mark it. */
+@Composable
+internal fun rememberDetailCurrentTrackId(container: AppContainer): State<String?> {
+    val seed = remember(container) { container.playbackManager.playbackState.value.currentTrack?.id?.toString() }
+    return remember(container) {
+        container.playbackManager.playbackState
+            .map { state -> state.currentTrack?.id?.toString() }
+            .distinctUntilChanged()
+    }.collectAsState(initial = seed)
+}
+
 private fun PlaybackState.toPlaybackProgress(): Float =
     if (duration <= 0L) 0f
     else (position.toFloat() / duration).coerceIn(0f, 1f)

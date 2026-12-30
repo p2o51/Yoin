@@ -90,7 +90,7 @@ class PaneBarRegistry {
 
 /** Publishes [actions] under [key] while composed; retired on dispose. */
 @Composable
-private fun PublishPaneBarActions(registry: PaneBarRegistry, key: NavKey, actions: BarPlaySplitActions) {
+internal fun PublishPaneBarActions(registry: PaneBarRegistry, key: NavKey, actions: BarPlaySplitActions) {
     SideEffect { registry.publish(key, actions) }
     DisposableEffect(registry, key) {
         onDispose { registry.retire(key) }
@@ -575,7 +575,7 @@ private fun rememberPlaylistTrackMenu(
  * frame — the colours are the palette's targets, never an animated value.
  */
 @Composable
-private fun rememberPaneBarActions(
+internal fun rememberPaneBarActions(
     playContainer: Color,
     playContent: Color,
     onPlay: () -> Unit,
