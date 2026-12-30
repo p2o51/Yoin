@@ -139,4 +139,19 @@ final class LandingGateTests: XCTestCase {
         XCTAssertEqual(landingBubble(.ready, noAccounts: true).title, loc("No account yet."))
         XCTAssertEqual(landingBubble(.ready, noAccounts: false).title, loc("All set."))
     }
+
+    /// The bubble asks what the Plex step is asking, and keeps the question while the answer is looked up.
+    func test_should_askWhichServerThenWhichLibrary_when_plexFoundSeveral() {
+        let library = PlexSignIn.State.pickLibrary([], otherServers: true)
+        var asks: PlexSignIn.Question?
+        var titles: [String] = []
+        for state in [.inBrowser, .connecting, .pickServer([], problem: nil), .connecting, library, .connecting, .done] as [PlexSignIn.State] {
+            asks = PlexSignIn.Question.next(asks, state: state)
+            titles.append(landingBubble(.plex, noAccounts: true, plexAsks: asks).title)
+        }
+        let page = loc("Plex signs you in on its own page.")
+        let server = loc("Which server is your music on?"), lib = loc("Which library should I play from?")
+        XCTAssertEqual(titles, [page, page, server, server, lib, lib, page])
+        XCTAssertNil(PlexSignIn.Question.next(.library, state: .idle))
+    }
 }

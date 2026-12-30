@@ -62,7 +62,7 @@ struct SyncLocationView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 40 + ShellBarMetrics.clearance)
         }
-        .safeAreaBar(edge: .top) { topBar.topEdgeBlur(app.surfaceContainer) }
+        .pageTopBar(app.surfaceContainer) { topBar }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { selectedLocation = currentLocation }

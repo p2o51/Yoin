@@ -93,6 +93,8 @@ final class NowPlayingData {
         var otherNames: [(title: String, artist: String)]
     }
 
+    /// The Plex account in use (`AppModel.observePlexAccount`): its words, facts and ratings.
+    @ObservationIgnored var plex: PlexSource?
     @ObservationIgnored private let ratings: LocalRatings
     @ObservationIgnored private let outbox: RatingOutbox
     @ObservationIgnored private let userStore: LyricsUserStore
@@ -263,6 +265,10 @@ final class NowPlayingData {
             await loadProviderLyrics(t, k, apple: apple, spotify: spotify, forActiveSong: true)
             return
         }
+        if t.provider == PlexSource.provider {
+            await loadProviderLyrics(t, k, server: plex, forActiveSong: true)
+            return
+        }
         guard let client, t.provider == MediaRef.companion.PROVIDER_SUBSONIC else {
             if lyrics[k] == nil { lyrics[k] = LyricsState.none }
             return
@@ -287,11 +293,14 @@ final class NowPlayingData {
     /// 3. Spotify `nativeNames` (`Accept-Language` list from `SpotifyNameLanguages`)
     /// 4. MusicBrainz ISRC recordings (`MusicBrainzIsrcClient`)
     /// 5. Online AI `resolveReleaseNames` (only when `forActiveSong == true` and AI is configured)
+    ///
+    /// Before all of them the words on the song's own [server] (Plex), which beat a public hit kept from another day.
     private func loadProviderLyrics(
         _ t: PlayableTrack,
         _ k: String,
         apple: AppleMusicSource? = nil,
         spotify: SpotifySource? = nil,
+        server: PlexSource? = nil,
         forActiveSong: Bool = true,
         queuePrefetch: Bool = false
     ) async {
@@ -314,14 +323,16 @@ final class NowPlayingData {
         // its answer would be thrown away below (Codex review #17).
         if lyricsRetry.remove(k) != nil, lyrics[k] == LyricsState.none { lyrics[k] = .loading }
         if allowAiOnlyRetry, lyrics[k] == LyricsState.none { lyrics[k] = .loading }
-        if let a = userStore.auto(k) {
+        func showKept() -> Bool {
+            guard let a = userStore.auto(k) else { return false }
             let parsed = LrcParser.shared.parse(raw: a.lrc)
-            if !parsed.lines.isEmpty {
-                lyrics[k] = .lines(LoadedLyrics(parsed))
-                lyricsSource[k] = a.source
-                return
-            }
+            guard !parsed.lines.isEmpty else { return false }
+            lyrics[k] = .lines(LoadedLyrics(parsed))
+            lyricsSource[k] = a.source
+            return true
         }
+        let server = allowAiOnlyRetry ? nil : server
+        if server == nil, showKept() { return }
         if lyrics[k] == nil { lyrics[k] = .loading }
         let gen = accountGeneration
         let task = Task { @MainActor [weak self] in
@@ -332,6 +343,18 @@ final class NowPlayingData {
                 self.queuePrefetchRunning.remove(k)
             }
             do {
+                if let server {
+                    // A server that doesn't answer leaves the public ones to look in.
+                    let own = try? await server.lyrics(t.id)
+                    try Task.checkCancellation()
+                    guard gen == self.accountGeneration, self.lyrics[k] == .loading else { return }
+                    if let own, !own.lines.isEmpty {
+                        self.lyrics[k] = .lines(LoadedLyrics(own))
+                        self.lyricsSource[k] = LyricsSource(provider: PlexSource.provider, songId: t.id)
+                        return
+                    }
+                    if showKept() { return }
+                }
                 let hit = try await self.resolveProviderLyrics(
                     t, key: k, apple: apple, spotify: spotify,
                     forActiveSong: forActiveSong, aiOnlyMeta: allowAiOnlyRetry ? self.nonAiExhausted[k] : nil
@@ -638,6 +661,8 @@ final class NowPlayingData {
         } else if t.provider == AppleMusicMapping.provider || t.provider == SpotifyMapping.provider {
             await loadProviderLyrics(t, k, apple: apple, spotify: spotify, forActiveSong: false,
                                      queuePrefetch: queuePrefetch)
+        } else if t.provider == PlexSource.provider {
+            await loadProviderLyrics(t, k, server: plex, forActiveSong: false, queuePrefetch: queuePrefetch)
         } else if let client, t.provider == MediaRef.companion.PROVIDER_SUBSONIC {
             await loadLyrics(t, k, client, queuePrefetch: queuePrefetch)
         }
@@ -864,14 +889,19 @@ final class NowPlayingData {
     private func loadFacts(_ t: PlayableTrack, client: SubsonicClient?) async {
         let k = Self.key(t)
         if case .ready(let f)? = about[k], f.complete { return }
-        guard let client, t.provider == MediaRef.companion.PROVIDER_SUBSONIC else {
+        let read: () async throws -> SongInfo?
+        if let client, t.provider == MediaRef.companion.PROVIDER_SUBSONIC {
+            read = { try await client.getSong(id: t.id) }
+        } else if let plex, t.provider == PlexSource.provider {
+            read = { try await plex.track(t.id) }
+        } else {
             about[k] = .ready(SongFacts(t))
             return
         }
         if about[k] == nil { about[k] = .loading }
         let gen = accountGeneration
         do {
-            let song = try await client.getSong(id: t.id)
+            let song = try await read()
             guard gen == accountGeneration else { return }
             if let song {
                 about[k] = .ready(SongFacts(song, fallback: t))
@@ -997,8 +1027,16 @@ final class NowPlayingData {
         sendRating(t, client: client)
     }
 
-    /// The song's stored score (or its clear) to its Subsonic server through the outbox.
+    /// The song's stored score (or its clear) to its Subsonic or Plex server through the outbox.
     private func sendRating(_ t: PlayableTrack, client: SubsonicClient?) {
+        if t.provider == PlexSource.provider, let scope = AccountScope.shared.plex {
+            let entry = RatingOutbox.Entry(scope: scope, songId: t.id)
+            outbox.mark(entry)
+            guard let plex else { return }
+            let (outbox, ratings) = (outbox, ratings)
+            Task { await outbox.pushPlex(entry, ratings: ratings, activeScope: { AccountScope.shared.plex }, source: plex) }
+            return
+        }
         let k = Self.key(t)
         guard t.provider == MediaRef.companion.PROVIDER_SUBSONIC, let scope = AccountScope.shared.subsonic else { return }
         let entry = RatingOutbox.Entry(scope: scope, songId: t.id)

@@ -66,7 +66,10 @@ import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.HomeLayouts
+import com.gpo.yoin.desktop.pages.LocalMatch
 import com.gpo.yoin.shared.home.HomeSection
+import com.gpo.yoin.shared.search.SearchQuery
+import com.gpo.yoin.shared.search.marks
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
@@ -266,6 +269,7 @@ internal fun ShortcutsSheet(app: YoinApp, mac: Boolean = com.gpo.yoin.desktop.De
         ),
     )
     var filter by remember { mutableStateOf("") }
+    val finder = remember(filter) { ShortcutFinder(filter) }
     val focus = remember { FocusRequester() }
     DisposableEffect(Unit) { onDispose { app.typing = false } }
     val c = MaterialTheme.colorScheme
@@ -306,15 +310,14 @@ internal fun ShortcutsSheet(app: YoinApp, mac: Boolean = com.gpo.yoin.desktop.De
                     Text(stringResource(title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = c.primary, modifier = Modifier.padding(bottom = 6.dp))
                     rows.forEach { r ->
                         val label = stringResource(r.label)
-                        val q = filter.trim()
-                        val hit = q.isEmpty() || label.contains(q, ignoreCase = true)
+                        val hit = finder.finds(label)
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 32.dp).testTag(OverlayTags.shortcut(label)).graphicsLayer { alpha = if (hit) 1f else 0.3f },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // The keys wrap inside a bounded width, so a long chord (Windows' Ctrl Shift …) never squeezes
                             // the name into a column one character wide (YOI-75).
-                            Text(markMatch(label, q), color = c.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                            Text(markMatches(label, finder.marks(label)), color = c.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
                             FlowRow(
                                 Modifier.widthIn(max = 128.dp).padding(vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.End),
@@ -328,17 +331,24 @@ internal fun ShortcutsSheet(app: YoinApp, mac: Boolean = com.gpo.yoin.desktop.De
     }
 }
 
+/** The ? sheet's filter: a shortcut is found by its name as Library's search finds a row ([LocalMatch]). */
+internal class ShortcutFinder(filter: String) {
+    private val match = LocalMatch(filter)
+    private val query = SearchQuery(filter)
+
+    /** Whether [label] is lit: every word typed is in it, or nothing is typed. */
+    fun finds(label: String): Boolean = query.isBlank || match.contains(label)
+
+    /** What of [label] was typed. */
+    fun marks(label: String): List<IntRange> = if (finds(label)) query.marks(label).single() else emptyList()
+}
+
 @Composable
-private fun markMatch(text: String, q: String): androidx.compose.ui.text.AnnotatedString {
-    val i = if (q.isEmpty()) -1 else text.indexOf(q, ignoreCase = true)
-    if (i < 0) return androidx.compose.ui.text.AnnotatedString(text)
-    val primary = MaterialTheme.colorScheme.primary
+private fun markMatches(text: String, marks: List<IntRange>): androidx.compose.ui.text.AnnotatedString {
+    val lit = androidx.compose.ui.text.SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
     return androidx.compose.ui.text.buildAnnotatedString {
-        append(text.substring(0, i))
-        pushStyle(androidx.compose.ui.text.SpanStyle(color = primary, fontWeight = FontWeight.Bold))
-        append(text.substring(i, i + q.length))
-        pop()
-        append(text.substring(i + q.length))
+        append(text)
+        marks.forEach { addStyle(lit, it.first, it.last + 1) }
     }
 }
 

@@ -47,21 +47,19 @@ struct MentionPickerSheet: View {
     private var hasRows: Bool { resultsAccount == (account?.id ?? "") && !resultsQuery.isEmpty }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                content
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
-            }
-            .offeredWidth {
-                let next = max(0, $0 - 32)
-                if abs(next - width) > 0.5 { width = next }
-            }
-            .scrollDismissesKeyboard(.interactively)
+        ScrollView {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
         }
+        .offeredWidth {
+            let next = max(0, $0 - 32)
+            if abs(next - width) > 0.5 { width = next }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .sheetHead { header }
         .background(scheme.surfaceContainerHigh.ignoresSafeArea())
         .onAppear(perform: start)
         .onDisappear { model.source.close() }

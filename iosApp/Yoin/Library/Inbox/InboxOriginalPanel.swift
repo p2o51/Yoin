@@ -194,7 +194,8 @@ struct InboxOriginalPanel: View {
                 destinationRow(name: account.name, provider: account.provider,
                                detail: InboxRowUI.foundLine(title: title, detail: detail, year: year, trackCount: count),
                                inLibrary: inLibrary, onPlay: { onPlayOn(account.profileId) },
-                               onAdd: { onAdd(account) })
+                               onAdd: InboxLibraryRoute.of(row.entry.kind, provider: account.provider) == .unsupported
+                                   ? nil : { onAdd(account) })
             }
         }
         ForEach(foundPlaylists) { account in

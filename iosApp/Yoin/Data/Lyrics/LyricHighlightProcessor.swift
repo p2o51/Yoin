@@ -442,7 +442,7 @@ final class LyricHighlightProcessor {
         let fetched: [(text: String, startMs: Int64?)]?
         do {
             fetched = try await Self.lyrics(e.provider, e.songId, title: e.title, artist: e.artist, durationMs: e.durationMs,
-                                            client: app.store.client)
+                                            client: app.store.client, plex: app.store.plex)
         } catch {
             return .stop
         }
@@ -481,9 +481,9 @@ final class LyricHighlightProcessor {
     }
 
     /// The song's lyrics as lines: the listener's chosen or the cached automatic hit first, then the server
-    /// (Subsonic), else the lyric providers. Throws when the network failed (the visit stops).
+    /// (Subsonic, Plex), else the lyric providers. Throws when the network failed (the visit stops).
     static func lyrics(_ provider: String, _ songId: String, title: String, artist: String, durationMs: Int64,
-                       client: SubsonicClient?) async throws -> [(text: String, startMs: Int64?)]? {
+                       client: SubsonicClient?, plex: PlexSource? = nil) async throws -> [(text: String, startMs: Int64?)]? {
         let key = LocalRatings.key(provider: provider, songId: songId)
         let user = LyricsUserStore.shared
         if let lrc = user.chosen(key) ?? user.auto(key)?.lrc {
@@ -493,6 +493,7 @@ final class LyricHighlightProcessor {
         if provider == MediaRef.companion.PROVIDER_SUBSONIC, let client {
             if let l = try await client.lyricsFor(songId: songId, artist: artist, title: title), !l.lines.isEmpty { return lines(l) }
         }
+        if provider == PlexSource.provider, let plex, let l = try await plex.lyrics(songId), !l.lines.isEmpty { return lines(l) }
         let ms = durationMs > 0 ? KotlinLong(value: durationMs) : nil
         guard let hit = try await NowPlayingData.shared.registry.autoFetch(title: title, artist: artist, durationMs: ms),
               !hit.lyrics.lines.isEmpty else { return nil }

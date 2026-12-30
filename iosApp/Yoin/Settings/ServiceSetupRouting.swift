@@ -9,6 +9,7 @@ enum ServiceSetupRouting {
         case "subsonic": .subsonic
         case "spotify": .spotify
         case "applemusic": .appleMusic
+        case "plex": .plex
         default: nil
         }
     }

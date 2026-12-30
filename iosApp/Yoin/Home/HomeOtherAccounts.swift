@@ -80,7 +80,7 @@ enum HomeOtherAccounts {
         for p in profiles.profiles where p.id != active.id && !profiles.needsSignIn(p) {
             guard let account = MemoryLedgerSource.account(of: p) else { continue }
             let scope = MemoryLedgerSource.historyScope(account)
-            let mapping: SubsonicMapping? = p.service == .subsonic
+            let mapping: SubsonicMapping? = p.service == .plex ? p.plexMapping : p.service == .subsonic
                 ? profiles.signIn(p.id).map { SubsonicMapping(client: SubsonicClient(baseUrl: $0.baseUrl, username: $0.username, password: $0.password)) }
                 : nil
             let group = frequent(history.activities, scope: scope, provider: account.provider, since: since).map { r in

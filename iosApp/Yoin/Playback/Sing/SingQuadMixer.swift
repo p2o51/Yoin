@@ -382,7 +382,8 @@ enum SingQuadM4AWriter {
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: sampleRate,
             AVNumberOfChannelsKey: 4,
-            AVEncoderBitRateKey: bitRate,
+            // The encoder refuses a song below 44.1 kHz at the full rate.
+            AVEncoderBitRateKey: Int(Double(bitRate) * min(1, sampleRate / 44_100)),
             AVChannelLayoutKey: layoutData,
         ]
 

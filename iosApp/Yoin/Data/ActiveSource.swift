@@ -9,6 +9,7 @@ enum ActiveSource: String, Sendable {
     case subsonic
     case appleMusic
     case spotify
+    case plex
 
     var provider: String? {
         switch self {
@@ -16,6 +17,7 @@ enum ActiveSource: String, Sendable {
         case .subsonic: "subsonic"
         case .appleMusic: AppleMusicMapping.provider
         case .spotify: "spotify"
+        case .plex: PlexSource.provider
         }
     }
 }
@@ -47,4 +49,10 @@ final class SourceSelection {
         active = source
         defaults.set(source.rawValue, forKey: Self.key)
     }
+}
+
+/// The listener's own servers (Subsonic, Plex): their covers are kept by the server's id, not by an address, and they
+/// may be asked as often as it takes.
+enum OwnServer {
+    static func has(_ provider: String) -> Bool { provider == "subsonic" || provider == PlexSource.provider }
 }

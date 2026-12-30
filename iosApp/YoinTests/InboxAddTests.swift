@@ -624,11 +624,12 @@ final class InboxAddTests: XCTestCase {
         InboxStore(fileURL: url, entitlement: InboxEntitlement(defaults: UserDefaults(suiteName: "add-\(UUID().uuidString)")!, mode: .cap10))
     }
 
-    func test_should_keepWhereItCameFrom_acrossLaunches() throws {
+    func test_should_keepWhereItCameFrom_acrossLaunches() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("add-\(UUID().uuidString)/inbox.json")
         let first = store(at: url)
         first.add(InboxDraft(kind: .song, title: "Photo Song", artist: "A", origin: .camera))
         first.add(InboxDraft(kind: .song, title: "Typed Song", artist: "B", origin: .typed))
+        await first.written()
         let raw = try String(contentsOf: url, encoding: .utf8)
         XCTAssertTrue(raw.contains("\"camera\"") && raw.contains("\"typed\""), "Android's own tokens")
         let again = store(at: url)
@@ -637,15 +638,18 @@ final class InboxAddTests: XCTestCase {
 
     /// The released app doesn't know "camera" and "typed": this build stands in for it with a token it doesn't know
     /// either. The entry stays, only where it came from is lost, and saving keeps everything else.
-    func test_should_loseOnlyTheOrigin_whenAnAppThatDoesntKnowItSavesTheFile() throws {
+    func test_should_loseOnlyTheOrigin_whenAnAppThatDoesntKnowItSavesTheFile() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("add-\(UUID().uuidString)/inbox.json")
-        store(at: url).add(InboxDraft(kind: .song, title: "Photo Song", artist: "A", album: "Low Tide", origin: .camera))
+        let first = store(at: url)
+        first.add(InboxDraft(kind: .song, title: "Photo Song", artist: "A", album: "Low Tide", origin: .camera))
+        await first.written()
         let later = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "\"camera\"", with: "\"from-a-later-build\"")
         try later.write(to: url, atomically: true, encoding: .utf8)
         let older = store(at: url)
         XCTAssertEqual(older.items.first?.entry.title, "Photo Song")
         XCTAssertEqual(older.items.first?.entry.origin, .searched)
         older.add(InboxDraft(kind: .song, title: "Another", artist: "B", origin: .searched))
+        await older.written()
         let back = store(at: url)
         XCTAssertEqual(back.items.count, 2, "opened and saved again: nothing is gone")
         let entry = try XCTUnwrap(back.items.map(\.entry).first { $0.title == "Photo Song" })

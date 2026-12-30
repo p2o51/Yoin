@@ -215,6 +215,51 @@ final class SingTests: XCTestCase {
         }
     }
 
+    /// A FLAC whose last frame is cut off plays to its end, so it can be sung to; one cut in the middle can't.
+    func test_should_decodeUpToTheBreak_when_aFileIsCutOffAtItsEnd() throws {
+        let dir = FileManager.default.temporaryDirectory
+        let whole = dir.appendingPathComponent("whole-\(UUID().uuidString).flac")
+        defer { try? FileManager.default.removeItem(at: whole) }
+        let sr = 48_000.0, frames = AVAudioFrameCount(sr * 5)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        for c in 0..<2 {
+            let ch = try XCTUnwrap(buffer.floatChannelData)[c]
+            for i in 0..<Int(frames) { ch[i] = Float.random(in: -0.5...0.5) }
+        }
+        try {
+            let file = try AVAudioFile(forWriting: whole, settings: [AVFormatIDKey: kAudioFormatFLAC, AVSampleRateKey: sr,
+                                                                    AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 16])
+            try file.write(from: buffer)
+        }()
+        let data = try Data(contentsOf: whole)
+        func decode(keeping bytes: Int) throws -> Int {
+            let cut = dir.appendingPathComponent("cut-\(UUID().uuidString).flac")
+            defer { try? FileManager.default.removeItem(at: cut) }
+            try data.prefix(bytes).write(to: cut)
+            return try SingDSP.decodeFullbandStereo(url: cut).left.count
+        }
+        XCTAssertEqual(try decode(keeping: data.count), Int(frames))
+        let short = try decode(keeping: data.count - 3_000)
+        XCTAssertLessThan(short, Int(frames))
+        XCTAssertGreaterThan(short, Int(sr * 4))
+        XCTAssertThrowsError(try decode(keeping: data.count / 2))
+    }
+
+    func test_should_writeTheQuadFile_when_theSongsSampleRateIsLow() async throws {
+        for sr in [8_000.0, 11_025, 16_000, 22_050, 32_000, 44_100, 48_000] {
+            let out = SingDSP.outputSampleRate(for: sr)
+            let tone = (0..<Int(out * 2)).map { Float(0.2 * sin(2.0 * Double.pi * 440.0 * Double($0) / out)) }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("sing-rate-\(UUID().uuidString).m4a")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try await SingQuadM4AWriter.write(instL: tone, instR: tone, vocL: tone, vocR: tone, sampleRate: out, to: url)
+            let quad = try AVAudioFile(forReading: url)
+            XCTAssertEqual(quad.processingFormat.channelCount, 4, "\(sr)")
+            XCTAssertEqual(Double(quad.length) / quad.processingFormat.sampleRate, 2, accuracy: 0.05, "\(sr)")
+        }
+    }
+
     // MARK: - 5. Source routing priority & Lyra auth URLs
 
     func test_should_enforceSourceRoutingPriority_and_fallbackOfflineToLocal() async {

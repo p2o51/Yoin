@@ -45,7 +45,7 @@ struct LibraryView: View {
     private var memory: LibraryMemory { .shared }
     private var filter: LibraryKind? { LibraryFilterRow.offered(memory.filter, kinds: filterKinds) }
     /// Android LibraryViewModel: Favorites only where the source has favorites of its own (Subsonic's
-    /// starred). Apple Music has none, and Spotify's are its Liked Songs, already the Songs view.
+    /// starred). Apple Music and Plex have none, and Spotify's are its Liked Songs, already the Songs view.
     private var filterKinds: [LibraryKind] {
         LibraryFilterRow.kinds(favorites: !model.store.isReal || model.store.client != nil)
     }
@@ -117,7 +117,7 @@ struct LibraryView: View {
     }
 
     private var sorter: LibrarySorter {
-        LibrarySorter(recents: model.store.libraryRecents(), ignoresArticles: model.store.client != nil)
+        LibrarySorter(recents: model.store.libraryRecents(), ignoresArticles: model.store.mapping != nil)
     }
 
     /// Sorted items for the current view and sort, with the fast scroller's
@@ -216,7 +216,7 @@ struct LibraryView: View {
             if abs(inboxHeight - frame.height) > 0.5 { inboxHeight = frame.height }
         }
         .contentMargins(.bottom, 24, for: .scrollContent)
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollPosition($position)
         .environment(\.marqueeScrollGate, marqueeScrollGate)
         .onScrollPhaseChange { _, phase in
@@ -242,13 +242,12 @@ struct LibraryView: View {
         // Header and chips stay put (Android: only the grid scrolls) and float
         // over the grid as glass, so they sit in a top safe-area bar and the
         // system soft edge runs under them.
-        .safeAreaBar(edge: .top) {
+        .pageTopBar(scheme.surfaceContainer) {
             // Android: the app bar (64), the chips right under it, then the
             // Column's 4 gap. The chips' 4 vertical padding (room for the
             // glass press bloom) overlaps the bar and is that 4 gap.
             // The track styles keep 8 between the field and the track, so
             // the two capsules read as a pair, not one stacked slab.
-            // Under it all, the album page's top (TopEdgeBlur).
             Group {
             if wideHeader {
                 // Android's wide Library app bar: the search field at its own width, the chips beside it,
@@ -277,7 +276,6 @@ struct LibraryView: View {
             }
             }
             }
-            .topEdgeBlur(scheme.surfaceContainer)
         }
         .overlay {
             // All, Artists, Albums and Playlists (a handle only), past three screens; not Songs nor Favorites.
@@ -318,7 +316,7 @@ struct LibraryView: View {
             inboxCapacity = false
             InboxAddModel.shared.open(taken.way)
         }
-        .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
+        .pageSheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }
         .task {
             // Screenshots (DEBUG): `-inboxSheetDemo pick|…` (InboxAddDemo.open), `-inboxCapacityDemo YES`.
             guard memory.inbox else { return }
@@ -2713,7 +2711,7 @@ private struct SecondaryEntityMenuContent: View {
     private func artistEntries(name: String, id: String?) async -> [PlaylistEntry] {
         if let id, !id.isEmpty { await model.store.loadArtist(id) }
         let page = model.artistPage(ArtistRef(name, id: id))
-        let limit = model.store.provider == MediaRef.companion.PROVIDER_SUBSONIC ? Int.max : 100
+        let limit = OwnServer.has(model.store.provider) ? Int.max : 100
         var out: [PlaylistEntry] = []
         // One edition of an explicit / clean pair, as the artist page lists it.
         for release in model.discography(page) where out.count < limit {

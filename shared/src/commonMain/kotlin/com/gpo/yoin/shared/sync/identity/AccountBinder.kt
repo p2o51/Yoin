@@ -383,6 +383,9 @@ class AccountBinder(
                 userId?.takeIf(String::isNotBlank)?.let { Identity.Known(AccountFingerprints.spotify(it)) }
                     ?: Identity.Unresolved
             }
+            SyncProviders.PLEX ->
+                AccountFingerprints.plex(profile.plexServerId.orEmpty(), profile.plexUserId.orEmpty())?.let(Identity::Known)
+                    ?: Identity.Unusable
             SyncProviders.APPLE_MUSIC -> Identity.Explicit
             else -> Identity.Unusable
         }
@@ -427,6 +430,9 @@ data class SyncProfile(
     val spotifyUserId: String? = null,
     /** Apple Music storefront (two-letter country), when known. */
     val storefront: String? = null,
+    /** Plex: the server's own id and the user's. */
+    val plexServerId: String? = null,
+    val plexUserId: String? = null,
 )
 
 /** java.util.UUID.randomUUID().toString() shape (version 4, lowercase). */

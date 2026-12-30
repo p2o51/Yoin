@@ -282,6 +282,20 @@ final class AudioCacheLoaderTests: XCTestCase {
         onQueue { l2.close() }
     }
 
+    func test_should_keep_the_players_partial_transcode_when_another_reads_it_too() {
+        let l = loader(sequential: true)
+        let req = FakeRequest(info: true)
+        onQueue { l.add(req) }
+        let f = upstream.fetches[0]
+        onQueue { f.onResponse(UpstreamResponse(status: 200, contentLength: 1_000_000, mimeType: "audio/mpeg")) }
+        send(f, 0..<300_000)
+        let l2 = loader(sequential: true, upstream: FakeUpstream())
+        XCTAssertEqual(onQueue { cache.available(key, from: 0) }, 300_000)
+        onQueue { l2.close() }
+        XCTAssertEqual(onQueue { cache.available(key, from: 0) }, 300_000)
+        onQueue { l.close() }
+    }
+
     func test_should_drop_a_partial_transcode_when_the_player_lets_go() {
         let l = loader(sequential: true)
         let req = FakeRequest(info: true)

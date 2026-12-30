@@ -46,7 +46,7 @@ struct SettingsPage<Content: View>: View {
         // `-settingsScrollBottom YES` (QA screenshots): a long page opens at its end.
         .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "settingsScrollBottom") ? .bottom : nil)
         #endif
-        .safeAreaBar(edge: .top) {
+        .pageTopBar(app.surfaceContainer, on: demoScheme == nil) {
             HStack {
                 Button { if demoScheme == nil { dismiss() } } label: {
                     YoinIcon("back", size: 22)
@@ -63,7 +63,6 @@ struct SettingsPage<Content: View>: View {
             }
             .padding(.leading, 8)
             .padding(.vertical, 4)
-            .topEdgeBlur(app.surfaceContainer, on: demoScheme == nil)
         }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -177,6 +176,12 @@ struct AboutYoinView: View {
                 OpenSourceLicensesView()
             }
             .background(row, in: CloudSyncView.segment(4, 5))
+            Text("Plex and Plex Media Server are trademarks of Plex, Inc.")
+                .yoinRole(Tokens.type.bodySmall)
+                .foregroundStyle(app.onSurfaceVariant)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.top, 14)
         }
     }
 }

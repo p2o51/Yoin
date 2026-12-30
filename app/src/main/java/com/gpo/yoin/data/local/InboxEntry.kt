@@ -372,6 +372,24 @@ interface InboxDao {
         if (words.isNotEmpty()) insertImageWords(InboxImageWordsRow(entryId, words))
     }
 
+    @Query("SELECT entryId, text FROM inbox_images WHERE text IS NOT NULL AND text != ''")
+    suspend fun imageTexts(): List<InboxImageText>
+
+    @Query("SELECT entryId, words FROM inbox_image_words")
+    suspend fun imageWords(): List<InboxImageWordsRow>
+
+    /**
+     * Works out again the words an older Yoin put in the index another way than [InboxWords.document] does now (its
+     * fold didn't pair simplified and traditional Chinese). The ones that are as they should be aren't written.
+     */
+    @Transaction
+    suspend fun refreshImageWords() {
+        val stored = imageWords().associate { it.entryId to it.words }
+        imageTexts().forEach { image ->
+            if (stored[image.entryId].orEmpty() != InboxWords.document(image.text)) indexImageWords(image.entryId, image.text)
+        }
+    }
+
     /**
      * The pictures whose words hold [match] (`InboxWords.ftsMatch`), with what was read off them; listed and
      * archived ones (the search narrows the archive too).

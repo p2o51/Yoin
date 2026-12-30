@@ -311,6 +311,13 @@ final class InboxWallTests: XCTestCase {
         return Bench(store: store, leavings: leavings, time: time, defaults: defaults, file: file, writes: { box.writes }, said: { box.said })
     }
 
+    /// What is written down of a leaving is forgotten once the list is on disk.
+    private func written(_ bench: Bench) async {
+        await Self.settle()
+        await bench.store.written()
+        await Self.settle()
+    }
+
     private func keep(_ title: String, in bench: Bench) -> InboxPiece {
         let id = bench.store.add(InboxDraft(kind: .song, title: title, artist: "A", origin: .searched)).entryId
         bench.store.mutate {
@@ -338,6 +345,7 @@ final class InboxWallTests: XCTestCase {
         await b.time.pass()
         XCTAssertEqual(b.writes(), ["s-A"])
         XCTAssertNil(b.leavings.undo)
+        await written(b)
         XCTAssertNil(b.defaults.stringArray(forKey: InboxLeavings.addsKey))
     }
 
@@ -416,7 +424,7 @@ final class InboxWallTests: XCTestCase {
         XCTAssertEqual(awake.given, [1, 2], "each its own")
         XCTAssertEqual(awake.back, [], "the first is still being written")
         await write.pass()
-        await Self.settle()
+        await written(b)
         XCTAssertEqual(awake.back, [1])
         b.leavings.take(b.leavings.undo!)
         XCTAssertEqual(awake.back, [1, 2], "taken back: nothing left to do")
@@ -438,6 +446,7 @@ final class InboxWallTests: XCTestCase {
         await b.time.pass()
         XCTAssertNil(b.store.entry(gone.id))
         XCTAssertTrue(b.store.matches(gone.id).isEmpty)
+        await written(b)
         XCTAssertNil(b.defaults.stringArray(forKey: InboxLeavings.deletesKey))
     }
 
@@ -452,13 +461,13 @@ final class InboxWallTests: XCTestCase {
             let leavings = InboxLeavings(store: store, coordinator: coordinator, defaults: b.defaults)
             return (store, leavings)
         }
-        for _ in 0..<50 where !FileManager.default.fileExists(atPath: b.file.path) { try? await Task.sleep(for: .milliseconds(20)) }
-        try? await Task.sleep(for: .milliseconds(200))
+        await b.store.written()
         let (again, _) = relaunch()
         XCTAssertEqual(Set(again.items.map(\.entry.title)), ["A", "C"], "never lost, never half added")
+        await again.written()
         b.leavings.take(b.leavings.undo!)
         b.leavings.delete(other)
-        try? await Task.sleep(for: .milliseconds(200))
+        await b.store.written()
         let (last, _) = relaunch()
         XCTAssertEqual(last.items.map(\.entry.title), ["A"])
         XCTAssertNil(last.entry(other.id))

@@ -11,6 +11,7 @@ import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.SharedPlaylist
 import com.gpo.yoin.data.openin.SharedPlaylistReader
+import com.gpo.yoin.data.openin.SharedPlaylistTrack
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.data.transfer.MatchDecision
@@ -20,10 +21,15 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.testProfile
 import com.gpo.yoin.testutil.testTrack
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -195,9 +201,82 @@ class ShareCnPlaylistToInboxTest {
         assertNull(repository.playlist(added.entryId))
     }
 
+    // ── one read for one tap ──
+
+    @Volatile
+    private var now = 0L
+    private val asked = AtomicInteger()
+
+    /** An entry whose title was kept but not its songs, and what reads them: [answers] in turn, the last for good. */
+    private suspend fun unread(vararg answers: suspend () -> SharedPlaylist?): Pair<ShareToInbox, String> {
+        val entry = repository.add(
+            InboxDraft(kind = InboxKind.Playlist, title = "P", artist = "O", origin = InboxOrigin.Shared, linkUrl = "https://music.163.com/playlist?id=1"),
+        ).entryId
+        return share(readsPlaylist = { answers[(asked.getAndIncrement()).coerceAtMost(answers.lastIndex)]() }) to entry
+    }
+
+    private val songs = SharedPlaylist(
+        YoinMusicLinkService.NetEaseMusic, "P", "O", null, null, 1, listOf(SharedPlaylistTrack("Harbour", listOf("Mira Sol"))),
+    )
+
+    @Test
+    fun should_readTheSongsOnce_when_thePageComesWhileTheTapsReadIsUnderWay() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val (share, entry) = unread({ gate.await(); songs })
+        // A double tap, then the page, which may ask twice as well.
+        share.prefetchPlaylist(entry)
+        share.prefetchPlaylist(entry)
+        val pages = List(2) { async(start = CoroutineStart.UNDISPATCHED) { share.playlistOf(entry) } }
+        gate.complete(Unit)
+
+        withTimeout(10_000) { pages.forEach { assertEquals(listOf("Harbour"), it.await()?.tracks?.map { song -> song.title }) } }
+        assertEquals(1, asked.get())
+        // Kept: another tap and another page read nothing.
+        share.prefetchPlaylist(entry)
+        assertEquals(1, share.playlistOf(entry)?.tracks?.size)
+        assertEquals(1, asked.get())
+    }
+
+    @Test
+    fun should_giveThePageTheTapsFailedRead_once_andReadAnewAfterThat() = runBlocking {
+        val (share, entry) = unread({ null }, { songs })
+        share.prefetchPlaylist(entry)
+        withTimeout(10_000) { while (asked.get() == 0) delay(5) }
+        // Let it end: the page comes right after.
+        delay(100)
+
+        assertNull(share.playlistOf(entry))
+        assertEquals("the same read", 1, asked.get())
+        // Opened again: read anew, as ever.
+        assertEquals(1, share.playlistOf(entry)?.tracks?.size)
+        assertEquals(2, asked.get())
+    }
+
+    @Test
+    fun should_readAnew_when_thePageComesLongAfterAFailedReadAhead() = runBlocking {
+        val (share, entry) = unread({ null }, { songs })
+        share.prefetchPlaylist(entry)
+        withTimeout(10_000) { while (asked.get() == 0) delay(5) }
+        delay(100)
+        now += ShareToInbox.HANDOFF_MS
+
+        assertEquals(1, share.playlistOf(entry)?.tracks?.size)
+        assertEquals(2, asked.get())
+    }
+
+    @Test
+    fun should_readNothing_when_theSongsAreKept() = runBlocking {
+        val (share, entry) = unread({ null })
+        repository.savePlaylist(entry, songs)
+        share.prefetchPlaylist(entry)
+        assertEquals(1, share.playlistOf(entry)?.tracks?.size)
+        delay(100)
+        assertEquals(0, asked.get())
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────────────────────
 
-    private fun share(readsSongs: Boolean = true): ShareToInbox {
+    private fun share(readsSongs: Boolean = true, readsPlaylist: (suspend () -> SharedPlaylist?)? = null): ShareToInbox {
         val reader = SharedPlaylistReader(
             transport = OkHttpClient(),
             netEaseBase = server.url("/").toString().trimEnd('/'),
@@ -212,7 +291,7 @@ class ShareCnPlaylistToInboxTest {
                 reader.read(link, withTracks = false)?.toMetadata()
 
             override suspend fun playlist(link: YoinMusicLink): SharedPlaylist? =
-                if (readsSongs) reader.read(link) else null
+                if (readsPlaylist != null) readsPlaylist() else if (readsSongs) reader.read(link) else null
         }
         val coordinator = InboxCoordinator(
             scope = scope,
@@ -231,6 +310,7 @@ class ShareCnPlaylistToInboxTest {
             coordinator = coordinator,
             lookup = lookup,
             serviceName = { it.name },
+            clock = { now },
         )
     }
 

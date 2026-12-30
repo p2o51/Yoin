@@ -66,6 +66,8 @@ final class PlaybackSystem {
         let conditions = StreamQualityConditions()
         system.streamConditions = conditions
         system.engine.streamQuality = { conditions.resolvedNow() }
+        av.plexStreams.quality = { conditions.resolvedNow() }
+        av.plexStreams.unmetered = { conditions.unmetered }
         // The network decides Wi‑Fi or mobile from the next song on (Android
         // SubsonicStreamResolver: chosen when a song opens, never mid-song).
         conditions.onNetworkChange = { [weak engine = system.engine] in engine?.streamQualityDidChange() }

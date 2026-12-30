@@ -28,6 +28,8 @@ final class InboxImages {
 
     let store: InboxStore
     let directory: URL
+    /// The pictures coming in now, by stem: no entry holds them yet.
+    private var incoming: Set<String> = []
     var reader: InboxTextReading = VisionTextReader()
     var names: InboxNameReader = .app
     var finder = InboxImageFinder()
@@ -70,6 +72,8 @@ final class InboxImages {
         guard Int64(data.count) <= Self.maxInputBytes else { return .tooLarge }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let stem = newStem()
+        incoming.insert(stem)
+        defer { incoming.remove(stem) }
         let dir = directory
         let made: Kept?
         do {
@@ -238,28 +242,35 @@ final class InboxImages {
     // MARK: Files
 
     /// Deletes the copies of entries no longer listed once [graceMs] has passed since they left, and anything else in
-    /// the folder that old no entry holds.
-    func sweep(graceMs: Int64 = InboxImages.graceMs) {
+    /// the folder that old no entry holds. What goes is settled at once, the files off the main thread
+    /// ([InboxFileSweep]): the task is done when they are gone.
+    @discardableResult
+    func sweep(graceMs: Int64 = InboxImages.graceMs) -> Task<Void, Never> {
         let now = clock()
         var keep = Set<String>()
         var drop = Set<String>()
+        var left: [String] = []
         for (image, entry) in store.imagesWithEntries {
             let kept = entry?.state == .inbox || (store.unlimited && entry?.state == .archived)
             let leftLately = entry.map { now - $0.updatedAt < graceMs } ?? false
             if kept || leftLately {
                 keep.insert(image.fileName)
             } else {
-                store.deleteImage(image.entryId)
+                left.append(image.entryId)
                 drop.insert(image.fileName)
             }
         }
-        let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where !keep.contains(file.lastPathComponent) {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-                .map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
-            if drop.contains(file.lastPathComponent) || now - modified >= graceMs { try? fm.removeItem(at: file) }
+        if !left.isEmpty { store.mutate { book in left.forEach { book.deleteImage($0) } } }
+        return Task { [directory, store, keep, drop] in
+            await InboxFileSweep.run(in: directory, keep: keep, drop: drop, now: now, graceMs: graceMs,
+                                     ready: { await store.written() }, held: { self.holds($0) })
         }
+    }
+
+    /// Whether an entry has [file] now, or it is coming in.
+    private func holds(_ file: String) -> Bool {
+        incoming.contains((file as NSString).deletingPathExtension)
+            || store.book.images.values.contains { $0.fileName == file }
     }
 
     /// Sweeps once [delay] has passed (an archive's Undo).

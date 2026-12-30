@@ -41,13 +41,26 @@ final class AppModel {
         // a push, HomeView): Memories goes with it, unseen.
         didSet { if section != .home { memories.snapClosed() } }
     }
-    var path: [Route] = [] {
-        // A page shown on the stack is the newest step entered (in the iPad's column, Android's pushPane).
-        didSet {
-            if path.count > oldValue.count { noteBackSurface(.column, open: true) }
-            else if path.isEmpty, padSelection == nil { noteBackSurface(.column, open: false) }
+    /// The pages on the stack. Its readers are told of a change once it is made (`pathTurn`), not before, as
+    /// `@Observable` does: SwiftUI sometimes draws inside that notice (another change was waiting, Search closing).
+    /// The stack then read the old path, was told nothing more, and the page never came (iOS 27.2, YOI-224).
+    var path: [Route] {
+        get {
+            _ = pathTurn
+            return pages
+        }
+        set {
+            let old = pages
+            pages = newValue
+            // A page shown on the stack is the newest step entered (in the iPad's column, Android's pushPane).
+            if newValue.count > old.count { noteBackSurface(.column, open: true) }
+            else if newValue.isEmpty, padSelection == nil { noteBackSurface(.column, open: false) }
+            // The stack writes back the path it was given: no news.
+            if newValue != old { pathTurn &+= 1 }
         }
     }
+    @ObservationIgnored private var pages: [Route] = []
+    private var pathTurn = 0
     /// A Settings page to open on arrival (the scrapbook's "Sign in to sync" → NeoDB); taken once.
     var settingsDestination: SettingsDestination?
     /// The pages pushed on the two-pane Settings' page side, topmost last: ⌘[ pops the topmost
@@ -66,6 +79,8 @@ final class AppModel {
     var homeScrolledUnder = false
     /// The Spotify sign-in the library's source was built from (account + when it signed in).
     @ObservationIgnored var spotifySignIn: String?
+    /// Tells the Plex sessions about a new network.
+    @ObservationIgnored private var plexNetwork: PlexNetworkWatch?
     /// Bumps on every start: a page read that ends after a newer start doesn't play (F02).
     @ObservationIgnored var startGeneration = 0
     /// Phone: the pill ⇄ page morph (one progress value; see
@@ -286,8 +301,12 @@ final class AppModel {
         playbackSystem.onTrackChange = { [weak sing] track in sing?.onTrackChanged(track) }
         #if DEBUG
         profiles.useFakeSpotify()
+        profiles.useFakePlex()
         #endif
+        PlexCoverLoader.register()
         observeSpotifyAccount()
+        observePlexAccount()
+        plexNetwork = PlexNetworkWatch { [weak self] in self?.profiles.plexSessions.networkChanged() }
         configureOpenIn()
         memories.onOpenChange = { [weak self] open in self?.noteBackSurface(.memories, open: open) }
         #if DEBUG
@@ -575,8 +594,8 @@ final class AppModel {
         let play = d.string(forKey: "serverPlay")
         // `-serverPlay` / `-serverRoute` without `-subsonicURL`: the saved
         // account as it is, answering or not (offline cache QA). With `-spotifyFake` they act on the
-        // stand-in Spotify account (its ids: `-serverPlay album:al00`).
-        guard url != nil || ((session.isSignedIn || SpotifyFake.isOn) && (route != nil || play != nil)) else { return }
+        // stand-in Spotify account, with `-plexFake` on the made-up Plex one (their ids: `-serverPlay album:al00`).
+        guard url != nil || ((session.isSignedIn || SpotifyFake.isOn || PlexFake.launched != nil) && (route != nil || play != nil)) else { return }
         Task {
             if let url {
                 guard await profiles.connectSubsonic(baseUrl: url, username: user, password: pass,
@@ -1052,7 +1071,7 @@ final class AppModel {
             // The discography in order (Codex F01; Android loadArtistPlayTracks): Spotify and Apple
             // Music start with up to 100 songs, a server with every release.
             let page = artistPage(ref)
-            let limit = store.provider == MediaRef.companion.PROVIDER_SUBSONIC ? Int.max : 100
+            let limit = OwnServer.has(store.provider) ? Int.max : 100
             var out: [PlaylistEntry] = []
             // One edition of an explicit / clean pair, as the page lists it.
             for release in discography(page) where out.count < limit {

@@ -833,7 +833,39 @@ struct LyricsSearchSheet: View {
 
     var body: some View {
         let s = actions.search
-        VStack(spacing: 0) {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                if let e = s.errorMessage {
+                    Text(e).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.error)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                }
+                // Android LyricsSearchSheet: a section per provider, in the registry's order.
+                if s.loading && s.sections.isEmpty {
+                    status(String(localized: "Searching..."), loading: true)
+                } else if s.sections.isEmpty {
+                    status(s.answered ? String(localized: "No results") : "")
+                }
+                ForEach(s.sections) { section in
+                    Text(section.label)
+                        .font(.gsf(12, .semibold)).tracking(0.1)
+                        .foregroundStyle(scheme.primary)
+                        .padding(8)
+                        .padding(.top, 8)
+                    if let e = section.error {
+                        status(e, error: true)
+                    } else if section.candidates.isEmpty {
+                        status(String(localized: "No results"))
+                    } else {
+                        ForEach(section.candidates) { r in
+                            resultRow(r, applying: s.applyingId == r.id, enabled: s.applyingId == nil)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .sheetHead {
             HStack(spacing: 4) {
                 Button(action: onClose) {
                     YoinIcon("back", size: 24).frame(width: 44, height: 44).contentShape(.circle)
@@ -865,39 +897,6 @@ struct LyricsSearchSheet: View {
             .labSearchGlass(scheme: scheme, in: Capsule())
             .padding(.horizontal, 16)
             .padding(.top, 16)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    if let e = s.errorMessage {
-                        Text(e).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.error)
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                    }
-                    // Android LyricsSearchSheet: a section per provider, in the registry's order.
-                    if s.loading && s.sections.isEmpty {
-                        status(String(localized: "Searching..."), loading: true)
-                    } else if s.sections.isEmpty {
-                        status(s.answered ? String(localized: "No results") : "")
-                    }
-                    ForEach(s.sections) { section in
-                        Text(section.label)
-                            .font(.gsf(12, .semibold)).tracking(0.1)
-                            .foregroundStyle(scheme.primary)
-                            .padding(8)
-                            .padding(.top, 8)
-                        if let e = section.error {
-                            status(e, error: true)
-                        } else if section.candidates.isEmpty {
-                            status(String(localized: "No results"))
-                        } else {
-                            ForEach(section.candidates) { r in
-                                resultRow(r, applying: s.applyingId == r.id, enabled: s.applyingId == nil)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-            }
         }
         .background(scheme.surfaceContainerHigh.ignoresSafeArea())
         .onAppear {

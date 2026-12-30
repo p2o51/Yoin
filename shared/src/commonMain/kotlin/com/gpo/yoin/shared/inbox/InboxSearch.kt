@@ -11,11 +11,13 @@ import com.gpo.yoin.shared.search.SearchQuery
  * FTS4, `inbox_image_words`) and asks it with [InboxWords.ftsMatch]; the desktop holds its few entries in memory and
  * asks [InboxWords.matches]. Both read the text the same way, so both find the same pictures.
  *
- * The words are folded for case, width and Latin accents ([FoldedText.ofIndexed]; Library's search also equates
- * simplified and traditional Chinese, which an index already stored can't). Chinese, Japanese and Korean are written
- * without spaces between words, so each of their characters is a word of its own and a query in them is a phrase of
- * characters side by side ("晴天" finds "周杰伦的晴天"). Other words are matched from their start ("bohem" finds
- * "Bohemian"), every word of the query somewhere in the text.
+ * The words are folded as Library's search folds them ([FoldedText]: case, width, Latin accents, simplified and
+ * traditional Chinese, apostrophes). Android's index holds folded words, so a change of the fold wants its stored ones
+ * worked out again (`InboxDao.refreshImageWords`).
+ *
+ * Chinese, Japanese and Korean are written without spaces between words, so each of their characters is a word of its
+ * own and a query in them is a phrase of characters side by side ("晴天" finds "周杰伦的晴天"). Other words are matched
+ * from their start ("bohem" finds "Bohemian"; "amour" finds "l'amour"), every word of the query somewhere in the text.
  */
 object InboxWords {
 
@@ -150,19 +152,31 @@ object InboxWords {
     }
 
     private fun phrases(query: String): List<Phrase> =
-        FoldedText.ofIndexed(query).text.split(' ').mapNotNull { piece ->
-            val parts = tokens(piece)
+        FoldedText.of(query).text.split(' ').mapNotNull { piece ->
+            val parts = words(piece)
             if (parts.isEmpty()) return@mapNotNull null
             Phrase(parts, prefix = !isSpaceless(parts.last().codePointAtStart()))
         }
 
+    /** The words of [text] to be found: its own, then what follows an apostrophe inside one (l'amour: lamour, amour). */
+    internal fun tokens(text: String): List<String> {
+        val own = words(FoldedText.of(text).text)
+        val after = ArrayList<String>()
+        for (i in 1 until text.length - 1) {
+            if (!FoldedText.isApostrophe(text[i]) || !isWordChar(text[i - 1]) || !isWordChar(text[i + 1])) continue
+            var end = i + 1
+            while (end < text.length && !text[end].isWhitespace()) end++
+            after += words(FoldedText.of(text.substring(i + 1, end)).text)
+        }
+        return if (after.isEmpty()) own else own + after
+    }
+
     /**
-     * [text] folded and cut into words: a run of letters and digits is one word, a CJK character is a word of its own
+     * [folded] text cut into words: a run of letters and digits is one word, a CJK character is a word of its own
      * (its combining marks with it: か + ゛), anything else between words. What SQLite's simple tokenizer then reads
      * back word for word.
      */
-    internal fun tokens(text: String): List<String> {
-        val folded = FoldedText.ofIndexed(text).text
+    private fun words(folded: String): List<String> {
         val words = ArrayList<String>()
         val word = StringBuilder()
         var lastWasSpaceless = false
@@ -215,7 +229,7 @@ object InboxWords {
 
     /** Han, kana and Hangul: scripts written without spaces between words. */
     internal fun isSpaceless(cp: Int): Boolean =
-        cp in 0x3040..0x30FF || // Hiragana, Katakana
+        cp in 0x3040..0x30FF && cp != 0x30FB || // Hiragana, Katakana (the middle dot ・ only separates)
             cp in 0x31F0..0x31FF || // Katakana extensions
             cp in 0x3400..0x4DBF || // CJK Extension A
             cp in 0x4E00..0x9FFF || // CJK Unified Ideographs

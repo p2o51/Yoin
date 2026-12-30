@@ -43,13 +43,13 @@ final class SpatialAudioMonitor {
         return settingOn && outputSpatializes
     }
 
-    /// The song's channel count as its server lists it (Subsonic, OpenSubsonic `channelCount`); nil for other
+    /// The song's channel count as its server lists it (OpenSubsonic `channelCount`, Plex); nil for other
     /// services, which never say.
     static func channels(of track: PlayableTrack) -> Int? {
         #if DEBUG
         if let demo = SongFormat.demo { return demo.channels }
         #endif
-        guard track.provider == MediaRef.companion.PROVIDER_SUBSONIC else { return nil }
+        guard OwnServer.has(track.provider) else { return nil }
         return ReplayGainSettings.shared.audio(songId: track.id)?.channelCount
     }
 

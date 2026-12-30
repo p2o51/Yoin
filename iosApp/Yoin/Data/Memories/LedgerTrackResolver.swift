@@ -59,25 +59,25 @@ final class LedgerTrackResolver {
     /// The answers that name something, for the ledger's lookup (a copy: the lookup runs off the main actor).
     var known: [String: LedgerTrack] { answers.filter { $0.value != Self.unknown } }
 
-    /// The songs in [entries] whose album isn't known, on a Subsonic account or the streaming account in use
+    /// The songs in [entries] whose album isn't known, on a server account or the streaming account in use
     /// ([service]), not yet asked about (newest first).
     nonisolated static func pending(_ entries: [LedgerEntry], asked: Set<String>, service: LedgerAccount? = nil) -> [Wanted] {
         var seen = Set<String>()
         return entries.compactMap { e -> Wanted? in
             guard e.album == nil, let id = e.songId, e.kind == .trackRating || e.kind == .songNote,
-                  e.account.provider == "subsonic" || e.account == service else { return nil }  // AccountScope.subsonicProvider
+                  OwnServer.has(e.account.provider) || e.account == service else { return nil }
             let w = Wanted(account: e.account, songId: id)
             return !asked.contains(w.key) && seen.insert(w.key).inserted ? w : nil
         }
     }
 
-    /// Asks for [wanted]: a Subsonic server's songs [parallel] at a time, then a streaming account's one at a
+    /// Asks for [wanted]: a server's songs [parallel] at a time, then a streaming account's one at a
     /// time ([serviceSpacing] apart, within its pass and budget). [ask] returns the song, nil when the service
     /// doesn't know it, or throws when the account can't answer now (its other songs are then skipped this pass).
     func resolve(_ wanted: [Wanted], spacing: Duration = LedgerTrackResolver.serviceSpacing,
                  ask: @escaping @MainActor @Sendable (Wanted) async throws -> LedgerTrack?) async -> Pass {
-        let servers = wanted.filter { $0.account.provider == "subsonic" }
-        let services = wanted.filter { $0.account.provider != "subsonic" }
+        let servers = wanted.filter { OwnServer.has($0.account.provider) }
+        let services = wanted.filter { !OwnServer.has($0.account.provider) }
         var pass = await resolveServers(servers, ask: ask)
         if !services.isEmpty, !Task.isCancelled, !serviceLaneBusy {
             serviceLaneBusy = true
@@ -116,7 +116,7 @@ final class LedgerTrackResolver {
         return Pass(answered: answered, found: found)
     }
 
-    /// Subsonic servers' songs, [parallel] at a time.
+    /// The servers' songs, [parallel] at a time.
     private func resolveServers(_ wanted: [Wanted],
                                 ask: @escaping @MainActor @Sendable (Wanted) async throws -> LedgerTrack?) async -> Pass {
         var failed = Set<LedgerAccount>()

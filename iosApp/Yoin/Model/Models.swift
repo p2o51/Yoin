@@ -100,6 +100,8 @@ struct Track: Identifiable, Hashable, Sendable {
     /// The song's own (first) artist's raw id, where the service names it; nil otherwise. The album header's
     /// artist link falls back on the id the album's songs agree on (AlbumArtistLinks).
     var artistId: String? = nil
+    /// The file's size (Plex): part of what its bytes are cached under, since a file can be replaced under one id.
+    var sizeBytes: Int64? = nil
 
     /// The service marks the song explicit: it wears the "E" badge after its title.
     var isExplicit: Bool { contentRating == .explicit }

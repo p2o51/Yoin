@@ -20,13 +20,25 @@ final class AVAudioOutput: AudioOutput {
     private var singPrebufferTask: Task<Void, Never>?
     private var singExitTask: Task<Void, Never>?
     private var singStandbyPlayer: AVPlayer?
+    /// The Plex song the quad stream took over from: how the player had it.
+    private var singPlex: PlexSongItem?
+    /// Where the listener went while the quad stream was taking over.
+    private var singSought: Double?
     /// Each item's stream URL (a cached asset's own URL is the cache's, not the stream's).
     private var itemURLs: [ObjectIdentifier: URL] = [:]
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
     private var itemObservations: [NSKeyValueObservation] = []
     private var endObservers: [NSObjectProtocol] = []
+    private var nextObservation: NSKeyValueObservation?
     private var replayGainObserver: NSObjectProtocol?
+    /// Where Plex songs come from. An mp3 the server makes on the way can't be sought in: a seek opens it anew there
+    /// (`reopen`), and the clock counts from where it begins (`PlexSongItem.baseSec`).
+    var plexStreams: PlexSongStreams = .shared
+    /// The sound is wanted: an item opened anew goes on by itself.
+    private var wantsPlay = false
+    /// Where a Plex song was last opened anew for a failure: it must play on before it is helped again.
+    private var helpedAt: Double?
     static let log = Logger(subsystem: "com.gpo.yoin", category: "player")
 
     /// A stream URL as it may be logged (Android PlayTrace.describe): the scheme, the endpoint and the
@@ -77,7 +89,7 @@ final class AVAudioOutput: AudioOutput {
         ) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, self.player === p, self.player.currentItem != nil else { return }
-                self.events?.outputTimeDidChange(time.seconds.isFinite ? time.seconds : 0)
+                self.events?.outputTimeDidChange(self.songTime(time))
             }
         }
         observations = [
@@ -122,22 +134,23 @@ final class AVAudioOutput: AudioOutput {
         }
     }
 
-    var currentTimeSec: Double {
-        let t = player.currentTime().seconds
-        return t.isFinite ? t : 0
+    var currentTimeSec: Double { songTime(player.currentTime()) }
+
+    /// Where the current song is when the player's own clock says [time].
+    private func songTime(_ time: CMTime) -> Double {
+        let sec = time.seconds.isFinite ? time.seconds : 0
+        return sec + (current?.plex?.baseSec ?? 0)
     }
 
     func load(_ url: URL, next nextURL: URL?, startSec: Double) {
         PlayTrace.log("AV load \(Self.describe(url))")
-        cancelSingTransitions()
-        singActive = false
-        singLoadedSource = nil
-        singOriginalURL = url
-        singMixer.setVocalGain(1.0, rampSeconds: 0)
+        leaveSing(for: url)
+        helpedAt = nil
         player.removeAllItems()
-        let item = makeItem(url)
+        let item = makeItem(url, startSec: startSec)
         current = item
-        if startSec > 0 {
+        // A Plex song begins there by itself.
+        if startSec > 0, item.plex == nil {
             item.seek(to: CMTime(seconds: startSec, preferredTimescale: 600), completionHandler: nil)
         }
         player.insert(item, after: nil)
@@ -150,6 +163,7 @@ final class AVAudioOutput: AudioOutput {
     }
 
     func preload(_ url: URL?) {
+        if let next, let plex = next.plex, plex.url == url, plex.pin == plexStreams.pin(plex.song) { return }
         if let next { player.remove(next) }
         next = nil
         nextURL = url
@@ -158,13 +172,16 @@ final class AVAudioOutput: AudioOutput {
         if player.canInsert(item, after: current) {
             player.insert(item, after: current)
             next = item
+            watchPreloaded(item)
         }
     }
 
-    func play() { PlayTrace.log("AV play"); player.play() }
-    func pause() { PlayTrace.log("AV pause"); player.pause() }
+    func play() { PlayTrace.log("AV play"); wantsPlay = true; player.play() }
+    func pause() { PlayTrace.log("AV pause"); wantsPlay = false; player.pause() }
 
     func seek(to sec: Double) {
+        singSought = sec
+        if let plex = current?.plex, plex.state != .file { return reopen(plex, at: sec) }
         player.seek(to: CMTime(seconds: sec, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor in
@@ -176,20 +193,34 @@ final class AVAudioOutput: AudioOutput {
 
     func stop() {
         PlayTrace.log("AV stop")
-        cancelSingTransitions()
-        singActive = false
-        singLoadedSource = nil
-        singOriginalURL = nil
-        singMixer.setVocalGain(1.0, rampSeconds: 0)
+        leaveSing(for: nil)
+        wantsPlay = false
         player.pause()
         player.removeAllItems()
         current = nil
         next = nil
         nextURL = nil
         itemObservations = []
+        nextObservation = nil
     }
 
     // MARK: - Sing 4-channel quad playback
+
+    /// Another song, or none, plays from here on.
+    private func leaveSing(for url: URL?) {
+        cancelSingTransitions()
+        singActive = false
+        singLoadedSource = nil
+        singOriginalURL = url
+        singPlex = nil
+        singMixer.setVocalGain(1.0, rampSeconds: 0)
+    }
+
+    /// The Plex song at [url] as the player has it, also while Sing's stream plays in its place; nil when another plays.
+    func plexSong(_ url: URL) -> PlexSongItem? {
+        guard let item = current?.plex ?? singPlex, let song = PlexUrls.song(of: url), item.song == song else { return nil }
+        return item
+    }
 
     private func cancelSingTransitions() {
         singPrebufferTask?.cancel()
@@ -314,7 +345,8 @@ final class AVAudioOutput: AudioOutput {
             guard !Task.isCancelled else { return }
 
             let wasPlaying = self.player.rate > 0
-            let savedNext = self.nextURL
+            let wantedPlay = self.wantsPlay
+            self.singSought = nil
 
             if wasPlaying {
                 // Schedule `incoming` on the shared host clock (`setRate(_:time:atHostTime:)`) after seeking
@@ -324,7 +356,9 @@ final class AVAudioOutput: AudioOutput {
                 var synced = false
                 for _ in 0..<2 {
                     let leadSec: Double = 0.45
-                    let targetSec = max(0, oldPlayer.currentTime().seconds) + leadSec
+                    self.singSought = nil
+                    // The song's own time: a Plex mp3's clock may count from the middle of the song.
+                    let targetSec = max(0, self.songTime(oldPlayer.currentTime())) + leadSec
                     let targetTime = CMTime(seconds: targetSec, preferredTimescale: 600)
                     await incoming.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
                     guard !Task.isCancelled else { return }
@@ -332,8 +366,7 @@ final class AVAudioOutput: AudioOutput {
                     guard !Task.isCancelled else { return }
 
                     let nowHost = CMClockGetTime(CMClockGetHostTimeClock())
-                    let nowItem = oldPlayer.currentTime()
-                    let waitSec = targetTime.seconds - nowItem.seconds
+                    let waitSec = targetTime.seconds - self.songTime(oldPlayer.currentTime())
                     if waitSec >= 0.05 && waitSec <= 1.2 {
                         let launchHost = CMTimeAdd(
                             nowHost,
@@ -344,13 +377,18 @@ final class AVAudioOutput: AudioOutput {
                         if sleepMs > 0 {
                             try? await Task.sleep(for: .milliseconds(sleepMs))
                         }
-                        synced = true
-                        break
+                        // Sought meanwhile: once more, from there.
+                        if self.singSought == nil {
+                            synced = true
+                            break
+                        }
+                        incoming.pause()
                     }
                 }
                 guard !Task.isCancelled else { return }
                 if !synced {
-                    let pos = max(0, oldPlayer.currentTime().seconds)
+                    let pos = self.singSought ?? max(0, self.songTime(oldPlayer.currentTime()))
+                    self.singSought = nil
                     await incoming.seek(
                         to: CMTime(seconds: pos, preferredTimescale: 600),
                         toleranceBefore: .zero,
@@ -396,6 +434,8 @@ final class AVAudioOutput: AudioOutput {
             self.detachPlayerObservers(from: oldPlayer)
             oldPlayer.pause()
             oldPlayer.removeAllItems()
+            self.singPlex = self.current?.plex
+            self.singPlex?.close()
 
             incoming.automaticallyWaitsToMinimizeStalling = true
             self.player = incoming
@@ -404,9 +444,13 @@ final class AVAudioOutput: AudioOutput {
             self.singActive = true
             self.attachPlayerObservers(to: incoming)
             self.observeCurrent(liveItem)
+            let nextURL = self.nextURL
             self.next = nil
             self.nextURL = nil
-            self.preload(savedNext)
+            self.preload(nextURL)
+            // What the listener did in the meantime.
+            if let sec = self.singSought { self.seek(to: sec) }
+            if self.wantsPlay != wantedPlay { self.wantsPlay ? incoming.play() : incoming.pause() }
 
             // Expand UI capsule and glide vocals smoothly from 1.0 → target over ~0.95 s.
             onHandoverReady?()
@@ -451,10 +495,12 @@ final class AVAudioOutput: AudioOutput {
 
     // MARK: -
 
-    private func makeItem(_ url: URL) -> AVPlayerItem {
+    private func makeItem(_ url: URL, startSec: Double = 0, pin: PlexSongStreams.Pin? = nil) -> AVPlayerItem {
         // A Subsonic stream reads through the disk cache (Data/Cache): stored
         // as it plays, played offline once held.
-        let item = AVPlayerItem(asset: CachedAudio.asset(for: url))
+        let plex = PlexSongItem(url: url, startSec: startSec, pin: pin, streams: plexStreams)
+        let item = AVPlayerItem(asset: plex?.makeAsset() ?? CachedAudio.asset(for: url))
+        if let plex { follow(plex, item) }
         // Buffer ahead a little so the preloaded item is ready at the hand-over.
         item.preferredForwardBufferDuration = 30
         itemURLs[ObjectIdentifier(item)] = url
@@ -469,10 +515,10 @@ final class AVAudioOutput: AudioOutput {
         itemObservations = [
             item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 let failed = item.status == .failed
-                let message = item.error?.localizedDescription ?? "unknown error"
-                let network = PlaybackFailureKind.isNetwork(item.error)
+                let error = item.error
                 Task { @MainActor in
                     guard let self, failed, self.isCurrent(id) else { return }
+                    guard let (message, network) = self.report(error, "unknown error") else { return }
                     Self.log.error("item failed: \(PlayTrace.maskHosts(message), privacy: .public) network=\(network)")
                     self.events?.outputDidFail(message, network: network)
                 }
@@ -480,7 +526,9 @@ final class AVAudioOutput: AudioOutput {
             item.observe(\.duration, options: [.new]) { [weak self] item, _ in
                 let sec = item.duration.seconds
                 Task { @MainActor in
-                    guard let self, self.isCurrent(id), sec.isFinite else { return }
+                    // The length of a Plex mp3 is the server's to say.
+                    guard let self, self.isCurrent(id), sec.isFinite, (self.current?.plex ?? self.singPlex)?.state ?? .file == .file
+                    else { return }
                     self.events?.outputDurationDidChange(sec)
                 }
             },
@@ -491,10 +539,9 @@ final class AVAudioOutput: AudioOutput {
                 forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
             ) { [weak self] note in
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-                let message = error?.localizedDescription ?? "playback stopped"
-                let network = PlaybackFailureKind.isNetwork(error)
                 MainActor.assumeIsolated {
                     guard let self, self.isCurrent(id) else { return }
+                    guard let (message, network) = self.report(error, "playback stopped") else { return }
                     self.events?.outputDidFail(message, network: network)
                 }
             },
@@ -509,28 +556,111 @@ final class AVAudioOutput: AudioOutput {
     private func currentItemDidChange() {
         let now = player.currentItem
         guard now !== current else { return }
+        // The player goes past an item that failed on its own; what comes of that is the engine's to say (`report`).
+        if let current, current.plex != nil, current.status == .failed { return }
         if let now, now === next {
-            cancelSingTransitions()
-            singActive = false
-            singLoadedSource = nil
-            singOriginalURL = itemURLs[ObjectIdentifier(now)] ?? (now.asset as? AVURLAsset)?.url
-            singMixer.setVocalGain(1.0, rampSeconds: 0)
+            leaveSing(for: itemURLs[ObjectIdentifier(now)] ?? (now.asset as? AVURLAsset)?.url)
             current = now
             next = nil
             nextURL = nil
+            nextObservation = nil
+            helpedAt = nil
             observeCurrent(now)
             Self.log.info("advanced to preloaded item")
             events?.outputDidAdvanceToPreloaded()
+        } else if now == nil, current != nil, let url = nextURL, PlexUrls.song(of: url) != nil {
+            // It couldn't be preloaded: it gets its chance now.
+            leaveSing(for: url)
+            let item = makeItem(url)
+            current = item
+            nextURL = nil
+            helpedAt = nil
+            player.insert(item, after: nil)
+            observeCurrent(item)
+            events?.outputDidAdvanceToPreloaded()
         } else if now == nil, current != nil {
-            cancelSingTransitions()
-            singActive = false
-            singLoadedSource = nil
-            singOriginalURL = nil
-            singMixer.setVocalGain(1.0, rampSeconds: 0)
+            leaveSing(for: nil)
             current = nil
             itemObservations = []
             Self.log.info("reached end of queue")
             events?.outputDidReachEnd()
         }
+    }
+
+    // MARK: - Plex
+
+    private func follow(_ plex: PlexSongItem, _ item: AVPlayerItem) {
+        item.plex = plex
+        plex.onOpened = { [weak self, weak item] plex in
+            guard let self, let item else { return }
+            if plex.state == .file, plex.startSec > 0 {
+                item.seek(to: CMTime(seconds: plex.startSec, preferredTimescale: 600), completionHandler: nil)
+            }
+            if item === current, let sec = plex.durationSec { events?.outputDurationDidChange(sec) }
+        }
+        plex.onEndKnown = { [weak item] sec in
+            item?.forwardPlaybackEndTime = CMTime(seconds: sec, preferredTimescale: 44_100)
+        }
+    }
+
+    /// The song playing now from [sec] on, as another stream; what comes after it stays preloaded.
+    private func reopen(_ plex: PlexSongItem, at sec: Double, pin: PlexSongStreams.Pin? = nil) {
+        guard let old = current else { return }
+        PlayTrace.log("AV reopen \(Self.describe(plex.url)) at \(Int(sec))")
+        let item = makeItem(plex.url, startSec: sec, pin: pin ?? plex.pin)
+        current = item
+        if player.currentItem === old, old.status != .failed, player.canInsert(item, after: old) {
+            player.insert(item, after: old)
+            player.advanceToNextItem()
+        } else {
+            player.removeAllItems()
+            player.insert(item, after: nil)
+            if let next, player.canInsert(next, after: item) { player.insert(next, after: item) }
+        }
+        plex.close()
+        observeCurrent(item)
+        if wantsPlay { player.play() }
+        events?.outputTimeDidChange(sec)
+    }
+
+    /// What the engine is told of the current item's failure; nil when a Plex song goes on by another stream instead.
+    private func report(_ error: Error?, _ otherwise: String) -> (message: String, network: Bool)? {
+        guard let plex = current?.plex else {
+            return (error?.localizedDescription ?? otherwise, PlaybackFailureKind.isNetwork(error))
+        }
+        let at = currentTimeSec
+        if helpedAt.map({ at > $0 + 1 }) ?? true {
+            // The server sends it another way now, or AVFoundation can't read the file as it is.
+            if plex.mustReopen || (plex.state == .file && plex.error == nil && !PlaybackFailureKind.isNetwork(error)) {
+                helpedAt = at
+                reopen(plex, at: at, pin: plex.mustReopen ? nil : plexStreams.pin(plex.song, converted: true))
+                return nil
+            }
+        }
+        guard let own = plex.error else { return (error?.localizedDescription ?? otherwise, PlaybackFailureKind.isNetwork(error)) }
+        return (own.localizedDescription, plex.failureIsNetwork)
+    }
+
+    /// AVQueuePlayer drops an item that failed before its turn, and the queue would end there: it is tried again then.
+    private func watchPreloaded(_ item: AVPlayerItem) {
+        nextObservation = item.plex == nil ? nil : item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            Task { @MainActor in
+                guard let self, self.next === item else { return }
+                self.player.remove(item)
+                self.next = nil
+            }
+        }
+    }
+}
+
+extension AVPlayerItem {
+    private nonisolated(unsafe) static var plexKey: UInt8 = 0
+
+    /// The Plex song it plays; nil for every other source.
+    @MainActor
+    fileprivate(set) var plex: PlexSongItem? {
+        get { objc_getAssociatedObject(self, &Self.plexKey) as? PlexSongItem }
+        set { objc_setAssociatedObject(self, &Self.plexKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 }

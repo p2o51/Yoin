@@ -3,6 +3,8 @@ package com.gpo.yoin.data.inbox
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.local.InboxEntryRow
+import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.data.local.InboxImageWordsRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
 import java.time.LocalDate
@@ -64,6 +66,50 @@ class InboxRepositoryTest {
     private suspend fun addAt(draft: InboxDraft, at: Long): InboxAddResult {
         now = at
         return repository.add(draft)
+    }
+
+    private suspend fun picture(id: String, text: String) = database.inboxDao().upsertImage(
+        InboxImageRow(
+            entryId = id,
+            filePath = "/$id",
+            mimeType = "image/png",
+            width = 1,
+            height = 1,
+            sizeBytes = 1,
+            contentHash = id,
+            screenshot = true,
+            appName = null,
+            textState = InboxImageRow.TEXT_READ,
+            text = text,
+            linesJson = null,
+            readAt = 1,
+            songsState = InboxImageRow.SONGS_PENDING,
+            songsJson = null,
+            checkedAt = null,
+            namesBy = null,
+        ),
+    )
+
+    /** What an older Yoin left in the index has traditional characters as they were read and "don't" as two words. */
+    @Test
+    fun should_findAPictureIndexedByAnOlderYoin_byWhatTheIndexNowPairs() = runTest {
+        val dao = database.inboxDao()
+        picture("jay", "周杰倫《葉惠美》 Don't")
+        picture("other", "米津玄師 Lemon")
+        picture("mended", "再見")
+        dao.deleteImageWords("jay")
+        dao.insertImageWords(InboxImageWordsRow("jay", "周 杰 倫 葉 惠 美 don t"))
+        dao.deleteImageWords("mended")
+
+        assertEquals(setOf("jay"), repository.searchImageWords("叶惠美").keys)
+        assertEquals(setOf("jay"), repository.searchImageWords("葉惠美 dont").keys)
+        assertEquals(setOf("mended"), repository.searchImageWords("再见").keys)
+        assertEquals(setOf("other"), repository.searchImageWords("米津").keys)
+        assertTrue(repository.searchImageWords("叶倩文").isEmpty())
+        assertEquals("once each", 3, dao.imageWords().size)
+        // Later ones go in as they should.
+        picture("late", "後來")
+        assertEquals(setOf("late"), repository.searchImageWords("后来").keys)
     }
 
     @Test

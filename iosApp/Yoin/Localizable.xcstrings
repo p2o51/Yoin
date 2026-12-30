@@ -2826,7 +2826,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在其他设备上跟随"
+            "value": "由其他设备同步"
           }
         }
       }
@@ -2836,7 +2836,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "跟随变化中"
+            "value": "自动同步中"
           }
         }
       }
@@ -4255,7 +4255,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未能创建"
+            "value": "无法创建"
           }
         }
       }
@@ -4265,7 +4265,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未能在 %@ 上创建"
+            "value": "无法在 %@ 上创建"
           }
         }
       }
@@ -7804,7 +7804,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此播放列表为空。"
+            "value": "这个播放列表里还没有歌曲。"
           }
         }
       }
@@ -19455,7 +19455,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未能加入资料库"
+            "value": "无法加入资料库"
           }
         }
       }
@@ -20483,7 +20483,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「存入收件箱」，直接在 Yoin 里听。"
+            "value": "朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「加入收件箱」，直接在 Yoin 里听。"
           }
         }
       }
@@ -20702,7 +20702,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未能创建歌单，请稍后再试"
+            "value": "无法创建歌单，请稍后再试"
           }
         }
       }
@@ -21020,7 +21020,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "存入收件箱（%lld 首）"
+            "value": "加入收件箱（%lld 首）"
           }
         }
       }
@@ -21207,7 +21207,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "播原件"
+            "value": "播放原件"
           }
         }
       }
@@ -21224,7 +21224,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "改名"
+            "value": "重命名"
           }
         }
       }
@@ -21275,7 +21275,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收到我的资料库"
+            "value": "加入我的资料库"
           }
         }
       }
@@ -21343,7 +21343,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "播放 %@ 里的"
+            "value": "在 %@ 中播放"
           }
         }
       }
@@ -21360,7 +21360,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "改名"
+            "value": "重命名"
           }
         }
       }
@@ -21479,7 +21479,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能播放"
+            "value": "无法播放"
           }
         }
       }
@@ -21513,7 +21513,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能保存"
+            "value": "无法保存"
           }
         }
       }
@@ -21683,7 +21683,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能读取文件"
+            "value": "无法读取文件"
           }
         }
       }
@@ -21734,7 +21734,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收进资料库"
+            "value": "加入资料库"
           }
         }
       }
@@ -21751,7 +21751,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收进资料库后可评分和写笔记"
+            "value": "加入资料库后可评分和写笔记"
           }
         }
       }
@@ -21768,7 +21768,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收进哪个资料库"
+            "value": "加入哪个资料库"
           }
         }
       }
@@ -21785,7 +21785,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你的账号里还没找到这首，暂时收不进资料库。"
+            "value": "你的账号中未找到这首歌，暂时无法加入资料库。"
           }
         }
       }
@@ -21853,7 +21853,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已收进 %@"
+            "value": "已加入 %@"
           }
         }
       }
@@ -21870,7 +21870,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能收进资料库"
+            "value": "无法加入资料库"
           }
         }
       }
@@ -23011,7 +23011,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能收下这张图片。"
+            "value": "无法保存这张图片。"
           }
         }
       }
@@ -23368,7 +23368,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收进资料库"
+            "value": "加入资料库"
           }
         }
       }
@@ -23385,7 +23385,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已收进资料库"
+            "value": "已加入资料库"
           }
         }
       }
@@ -23419,7 +23419,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已撕掉"
+            "value": "已移除"
           }
         }
       }
@@ -23589,7 +23589,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能把图片交出去。"
+            "value": "无法将图片发送到其他应用。"
           }
         }
       }
@@ -23844,7 +23844,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能收进资料库。"
+            "value": "无法加入资料库。"
           }
         }
       }
@@ -24026,7 +24026,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld 样"
+            "value": "%lld 项"
           }
         }
       }
@@ -24801,7 +24801,268 @@
           }
         }
       }
-    }
+    },
+    "The Plex server is starting up": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex 服务器正在启动"
+          }
+        }
+      }
+    },
+    "The Plex server refused this": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex 服务器拒绝了这个请求"
+          }
+        }
+      }
+    },
+    "No longer on this Plex server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex 服务器上已没有这一项"
+          }
+        }
+      }
+    },
+    "The Plex server had a problem": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex 服务器返回了错误"
+          }
+        }
+      }
+    },
+    "The sign-in timed out. Try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录已超时，请重试。"
+          }
+        }
+      }
+    },
+    "This is a different Plex account. Add it as a new account.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是原来的 Plex 账号，请作为新账号添加。"
+          }
+        }
+      }
+    },
+    "This Plex account has no server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 Plex 账号没有服务器"
+          }
+        }
+      }
+    },
+    "%@ is no longer on this Plex account": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个 Plex 账号里已没有「%@」"
+          }
+        }
+      }
+    },
+    "%@ has no music library": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」没有音乐资料库"
+          }
+        }
+      }
+    },
+    "Sign in to Plex": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录 Plex"
+          }
+        }
+      }
+    },
+    "Finish signing in on the Plex page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Plex 页面完成登录"
+          }
+        }
+      }
+    },
+    "Choose a server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择服务器"
+          }
+        }
+      }
+    },
+    "Other servers": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他服务器"
+          }
+        }
+      }
+    },
+    "Shared with you": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与你共享"
+          }
+        }
+      }
+    },
+    "Choose a music library": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择音乐资料库"
+          }
+        }
+      }
+    },
+    "Connecting…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接…"
+          }
+        }
+      }
+    },
+    "Music library": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音乐资料库"
+          }
+        }
+      }
+    },
+    "Your Plex Media Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 Plex Media Server"
+          }
+        }
+      }
+    },
+    "A Plex account and a server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex 账号与服务器"
+          }
+        }
+      }
+    },
+    "Music from your Plex Media Server": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex Media Server 上的音乐"
+          }
+        }
+      }
+    },
+    "Plex signs you in on its own page.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录会跳转到 Plex 页面。"
+          }
+        }
+      }
+    },
+    "Ratings and play counts": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评分与播放次数"
+          }
+        }
+      }
+    },
+    "Browse and play your playlists": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览与播放你的播放列表"
+          }
+        }
+      }
+    },
+    "Plex and Plex Media Server are trademarks of Plex, Inc.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plex 和 Plex Media Server 是 Plex, Inc. 的商标。"
+          }
+        }
+      }
+    },
+    "Which server is your music on?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的音乐在哪台服务器上？"
+          }
+        }
+      }
+    },
+    "Which library should I play from?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要播放哪个资料库？"
+          }
+        }
+      }
+    },
+    "Plex": {}
   },
   "version": "1.0"
 }

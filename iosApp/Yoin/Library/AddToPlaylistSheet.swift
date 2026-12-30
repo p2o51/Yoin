@@ -28,19 +28,21 @@ struct AddToPlaylistSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            titleRow
-            findAndSort
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) { items }
-                    .animation(Yoin.spatial, value: session.order)
-                    .animation(Yoin.spatial, value: session.list)
-                    .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: session.query)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .contentMargins(.bottom, 24, for: .scrollContent)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { items }
+                .animation(Yoin.spatial, value: session.order)
+                .animation(Yoin.spatial, value: session.list)
+                .animation(reduceMotion ? Yoin.effects : Yoin.spatial, value: session.query)
         }
-        .padding(.top, 12)
+        .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.bottom, 24, for: .scrollContent)
+        .sheetHead {
+            VStack(spacing: 0) {
+                titleRow
+                findAndSort
+            }
+            .padding(.top, 12)
+        }
         .presentationDetents([.large])
         .presentationSizing(.form)
         .presentationDragIndicator(.visible)

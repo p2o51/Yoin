@@ -42,6 +42,7 @@ struct PhoneShell: View {
     @Environment(AppModel.self) private var model
     @Namespace private var zoomNS
     @Namespace private var npNS
+    @State private var plane = RecedePlane()
 
     var body: some View {
         @Bindable var model = model
@@ -50,33 +51,44 @@ struct PhoneShell: View {
                 SectionContent()
                     .modifier(ShellMarqueePause())
                     .toolbar(.hidden, for: .navigationBar)
+                    .recedesWithPlane()
                     .navigationDestination(for: Route.self) { route in
                         switch route {
                         case .album(let album):
                             AlbumDetailView(album: album)
+                                .recedesWithPlane()
                                 .zoomTransition(model.zoomSourceID(album.id), zoomNS)
                         case .artist(let ref):
                             ArtistDetailView(ref: ref)
+                                .recedesWithPlane()
                         case .playlist(let id):
                             let info = model.playlistInfo(id)
                             AlbumDetailView(album: info.asAlbum, playlist: info)
+                                .recedesWithPlane()
                                 .task(id: "\(model.store.generation)|\(id)") { await model.store.loadPlaylist(id) }
                         case .settings:
                             ServerSettingsView()
+                                .recedesWithPlane()
                         case .tips(let focus):
                             TipsView(focus: focus)
+                                .recedesWithPlane()
                         case .tip(let id):
                             TipView(start: id)
+                                .recedesWithPlane()
                         case .allMemories:
                             AllMemoriesView()
+                                .recedesWithPlane()
                         case .labs:
                             LabsView()
+                                .recedesWithPlane()
                         case .neoDBVoices(let album):
                             NeoDBVoicesView(album: album)
+                                .recedesWithPlane()
                         }
                     }
             }
             .environment(\.zoomNamespace, zoomNS)
+            .environment(\.recedePlane, plane)
             // A safe-area bar, not an overlay, so scroll views know it is
             // there: the system soft scroll-edge effect (progressive blur and
             // fade) runs under it, as under Apple's tab bars.
@@ -105,13 +117,14 @@ struct PhoneShell: View {
                                                  scrollHideController: model.section == .home && model.path.isEmpty ? model.barScrollHide : nil,
                                                  edit: model.section == .home && model.path.isEmpty ? model.homeEdit : nil))
                     .background(PhoneScrollHideSync())
+                    .modifier(WorldRecedeBar(plane: plane))
             }
             // Root Home / Library have no inline keyboard inputs (Memories ignores keyboard itself),
             // and while Search is active its keyboard belongs to SearchView rather than the stack behind it.
             .modifier(PhoneShellKeyboardAvoidance())
             // World: the shell steps back (scale, dim, blur) as Now Playing
             // unfolds over it or a sheet comes up, off the same progress.
-            .modifier(WorldRecede(layer: .shell))
+            .modifier(WorldRecede(layer: .shell, plane: plane))
 
             PhoneSearchSlot(npNamespace: npNS)
                 .zIndex(0.5)
@@ -122,10 +135,9 @@ struct PhoneShell: View {
         // (labRecede draws it too): black read as a flash at the corners.
         .background(Yoin.surface.ignoresSafeArea())
         .overlay(alignment: .top) {
-            // Home's top under the status bar (Library's and Search's headers
-            // carry their own). The system scroll-edge effect only runs under
-            // a real bar, and Home has none (its header scrolls), so this is
-            // the album page's top over the status bar (StatusEdgeBand).
+            // Home's top under the status bar where the system's soft edge doesn't
+            // blur it (SoftTopEdge; Library's and Search's headers carry their own):
+            // the band over the status bar (StatusEdgeBand).
             // Off the morph's own progress (a frame of the fold fades it in
             // step), not an insert on `npExpanded`, which landed in one frame
             // at the end of the close.
@@ -352,9 +364,10 @@ struct MemoriesBarRetreat: ViewModifier {
     }
 }
 
-/// Home's top under the status bar. The system scroll-edge effect only runs
-/// under a real bar, and Home has none (its header scrolls with the feed), so
-/// this is the album page's top there (TopEdgeBlur, 51 2026-11-14): its strong
+/// Home's top under the status bar where the system's soft edge can't do it
+/// (SoftTopEdge: iOS 26, Reduce Transparency, solid surfaces); elsewhere nothing,
+/// and the feed's own soft edge blurs it (51, 2026-12-29). The band is the
+/// other pages' top there (PageTopEdge, 51 2026-11-14): its strong
 /// progressive blur in Home's top colour, solid over the status bar and easing
 /// out over [tail] below it. It comes in once the feed has scrolled up under the status
 /// bar (at rest it would frost the greeting) and steps aside for Library and
@@ -363,6 +376,7 @@ struct MemoriesBarRetreat: ViewModifier {
 struct StatusEdgeBand: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// How far below the status bar it falls off: long enough to read as soft (51, 2026-11-15: 22 was short
     /// and showed as an edge in dark).
@@ -370,11 +384,13 @@ struct StatusEdgeBand: View {
 
     var body: some View {
         let home = model.section == .home && !model.searchActive && model.homeScrolledUnder
-        StatusEdgeBlurBody(tint: CoverScheme(seed: model.accent, dark: colorScheme == .dark).surfaceContainer,
-                           home: home)
-            .equatable()
-            .modifier(StatusEdgeBandMorphFade())
-            .allowsHitTesting(false)
+        if SoftTopEdge.keepsBand(solid: GlassLab.solidSurfaces, reduceTransparency: reduceTransparency) {
+            StatusEdgeBlurBody(tint: CoverScheme(seed: model.accent, dark: colorScheme == .dark).surfaceContainer,
+                               home: home)
+                .equatable()
+                .modifier(StatusEdgeBandMorphFade())
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -432,8 +448,12 @@ struct WorldRecede: ViewModifier {
     enum Layer { case shell, nowPlaying }
     @Environment(AppModel.self) private var model
     var layer: Layer
+    /// The phone's shell: scales its `NavigationStack` on the layer (nil: scaled in SwiftUI).
+    var plane: RecedePlane? = nil
 
-    func body(content: Content) -> some View {
+    /// How far back `layer` is, what put it there, and whether it gets there on the recede's own spring.
+    @MainActor
+    static func pose(_ layer: Layer, _ model: AppModel) -> (depth: CGFloat, sheet: Bool, animated: Bool) {
         let lab = GlassLab.shared
         let enabled = lab.extra("recedeScale") > 0 || lab.extra("recedeDim") > 0 || lab.extra("recedeBlur") > 0
         // Single structural branch across tap-recede, finger drag-down, and sheet rise so SwiftUI
@@ -451,7 +471,26 @@ struct WorldRecede: ViewModifier {
             : (layer == .shell ? (underNP ? min(max(model.np.progress, 0), 1) : sheetProgress)
                                : (model.npExpanded ? sheetProgress : 0))
         let isSheet = !animatedShellNP && !underNP
-        content.labRecede(depth, sheet: isSheet, animated: animatedShellNP)
+        return (depth, isSheet, animatedShellNP)
+    }
+
+    func body(content: Content) -> some View {
+        let pose = Self.pose(layer, model)
+        content.labRecede(pose.depth, sheet: pose.sheet, animated: pose.animated, plane: plane)
+    }
+}
+
+/// The phone's bar steps back with the `NavigationStack` under it (RecedePlane scales the stack's own layer).
+private struct WorldRecedeBar: ViewModifier {
+    @Environment(AppModel.self) private var model
+    var plane: RecedePlane
+
+    func body(content: Content) -> some View {
+        let pose = WorldRecede.pose(.shell, model)
+        let scale = GlassLab.shared.recedeScale(pose.depth, sheet: pose.sheet)
+        content
+            .modifier(RecedeBarScale(scale: scale, safeHeight: plane.safeHeight).ignoredByLayout())
+            .animation(pose.animated ? WorldRecedeSpring.animation : nil, value: scale)
     }
 }
 

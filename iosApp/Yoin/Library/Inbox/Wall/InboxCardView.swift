@@ -778,7 +778,7 @@ struct InboxAccountLine: View {
         case let .found(_, _, _, _, inLibrary):
             if inLibrary {
                 YoinIcon("library_added", size: 24).foregroundStyle(ink).accessibilityLabel(InboxCopy.inLibrary)
-            } else {
+            } else if InboxLibraryRoute.of(row.entry.kind, provider: account.provider) != .unsupported {
                 Button(action: onAdd) {
                     YoinIcon("library_add", size: 22)
                         .foregroundStyle(ink)

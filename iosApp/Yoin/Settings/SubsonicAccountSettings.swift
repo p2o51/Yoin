@@ -1,7 +1,7 @@
 import SwiftUI
 import YoinShared
 
-/// A Subsonic account's own settings, at the bottom of its page (ServiceSetupView): settings that
+/// A Subsonic account's own settings (a Plex one's: quality and spatial audio), at the bottom of its page (ServiceSetupView): settings that
 /// belong to one service live on that account's page, never in global Settings (51, 2026-11-04 /
 /// 11-06). Stream quality per network, and Downloads (a Subsonic server's songs kept on the device).
 /// Same stores and keys as when they were in Settings, so the choices carry over.
@@ -13,6 +13,8 @@ struct SubsonicAccountSettings: View {
     var row: Color
     /// Downloads come from the account in use.
     var showsDownloads: Bool
+    /// Plex sends no ReplayGain.
+    var showsLeveling = true
 
     @Environment(AppModel.self) private var model
     @State private var quality = StreamQualityStore.load()
@@ -33,7 +35,7 @@ struct SubsonicAccountSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             qualityGroup
-            levelingGroup
+            if showsLeveling { levelingGroup }
             spatialGroup
             if showsDownloads {
                 VStack(alignment: .leading, spacing: 8) {

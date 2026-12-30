@@ -1,6 +1,6 @@
 import Foundation
 
-/// Subsonic ratings the server hasn't taken yet (Android `local_ratings.needsSync`): a song is marked
+/// Subsonic and Plex ratings the server hasn't taken yet (Android `local_ratings.needsSync`): a song is marked
 /// here when it is rated, before its push, and leaves only once the server took its newest value, so a
 /// rating given offline or while the server was down goes out again later, to the account it was given
 /// under. Kept apart from the rating rows (`LocalRatings`), which cloud sync carries: "not on this
@@ -14,15 +14,17 @@ final class RatingOutbox {
 
     /// One song whose rating its account's server is still owed.
     struct Entry: Codable, Hashable, Sendable {
-        /// `AccountScope` of the Subsonic account the rating was given under.
+        /// `AccountScope` of the account the rating was given under.
         var scope: String
         var songId: String
     }
 
     /// What a push sends next, read right before each send.
-    enum Next {
-        /// This many stars (0 removes the server's rating).
-        case send(Int32)
+    typealias Next = NextValue<Int32>
+
+    enum NextValue<Value> {
+        /// Subsonic: this many stars (0 removes the server's rating). Plex: this score (nil removes it).
+        case send(Value)
         /// Nothing to send any more (the row is gone): the entry leaves.
         case drop
         /// Not now (another account is in use): the entry stays for its own account.
@@ -83,6 +85,10 @@ final class RatingOutbox {
     /// Sends [entry]'s newest value until the server has it. A rating given while the send was out is
     /// sent after it; a failure keeps the entry for the next try (the account again, or the network).
     func push(_ entry: Entry, next: () -> Next, send: (Int32) async throws -> Void) async -> Outcome {
+        await pushNewest(entry, next: next, send: send)
+    }
+
+    private func pushNewest<Value>(_ entry: Entry, next: () -> NextValue<Value>, send: (Value) async throws -> Void) async -> Outcome {
         guard sending.insert(entry).inserted else {
             ratedAgain.insert(entry)
             return .handedOff
@@ -96,9 +102,9 @@ final class RatingOutbox {
             case .drop:
                 remove(entry)
                 return .sent
-            case .send(let stars):
+            case .send(let value):
                 do {
-                    try await send(stars)
+                    try await send(value)
                 } catch {
                     return .kept
                 }
@@ -117,6 +123,23 @@ final class RatingOutbox {
         guard let row = ratings.row(scope: entry.scope, provider: AccountScope.subsonicProvider, songId: entry.songId)
         else { return .drop }
         return .send(RatingScale.serverRating(local: row.rating ?? 0))
+    }
+
+    /// What a Plex push of [entry] sends next: the newest score as it is (nil: cleared), only while that account is in use.
+    static func nextScore(_ entry: Entry, ratings: LocalRatings, activeScope: String?) -> NextValue<Double?> {
+        guard entry.scope == activeScope else { return .hold }
+        guard let row = ratings.row(scope: entry.scope, provider: PlexSource.provider, songId: entry.songId) else { return .drop }
+        return .send(row.rating)
+    }
+
+    /// Sends one Plex rating. One for a song that is gone, another server's or not allowed is dropped: sent again it
+    /// would only be refused again.
+    func pushPlex(_ entry: Entry, ratings: LocalRatings, activeScope: () -> String?, source: PlexSource) async -> Outcome {
+        await pushNewest(entry, next: { Self.nextScore(entry, ratings: ratings, activeScope: activeScope()) }, send: { score in
+            do {
+                try await source.rate(entry.songId, score)
+            } catch let error as PlexError where error.isAboutTheItem {}
+        })
     }
 
     private func remove(_ entry: Entry) {

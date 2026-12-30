@@ -443,6 +443,12 @@ final class GlassLab {
         "barSelected": .primaryContainer, "barUnselected": .surfaceContainerHighest, "miniPlayer": .primaryContainer,
     ]
 
+    /// The scale of the layer behind at `depth` (0…1) under Now Playing or a sheet.
+    func recedeScale(_ depth: CGFloat, sheet: Bool) -> CGFloat {
+        let d = min(max(depth, 0), 1)
+        return d > 0.001 ? 1 - extra(sheet ? "sheetRecedeScale" : "recedeScale") * d : 1
+    }
+
     func extra(_ id: String) -> Double {
         // Solid surfaces: no lifting into glass, the liked heart keeps its own tertiary.
         if solidSurfaces, id == "liftInFlow" || id == "heartLikedAccent" { return 0 }
@@ -712,8 +718,10 @@ extension View {
     /// all off the same progress as what sits on top. Applies directly onto `self` without
     /// wrapping `self` inside `Color.clear.overlay { self }` so 120 Hz `depth` ticks never
     /// invalidate `HomeView` / `NavigationStack` subtrees.
-    func labRecede(_ depth: CGFloat, sheet: Bool = false, animated: Bool = false) -> some View {
-        modifier(LabRecedeModifier(depth: depth, sheet: sheet, animated: animated))
+    /// With a `plane`, `self` is the phone's `NavigationStack`, whose layer the plane scales instead.
+    func labRecede(_ depth: CGFloat, sheet: Bool = false, animated: Bool = false,
+                   plane: RecedePlane? = nil) -> some View {
+        modifier(LabRecedeModifier(depth: depth, sheet: sheet, animated: animated, plane: plane))
     }
 
     /// A cover as a physical object: a soft contact shadow straight down.
@@ -1066,10 +1074,11 @@ private struct LabRecedeModifier: ViewModifier {
     var depth: CGFloat
     var sheet: Bool
     var animated: Bool
+    var plane: RecedePlane?
     @Environment(\.windowSafeAreaInsets) private var safeInsets
 
     private var recedeAnim: Animation? {
-        animated ? .spring(response: 0.36, dampingFraction: 0.96) : nil
+        animated ? WorldRecedeSpring.animation : nil
     }
 
     func body(content: Content) -> some View {
@@ -1077,28 +1086,35 @@ private struct LabRecedeModifier: ViewModifier {
         let d = min(max(depth, 0), 1)
         let active = d > 0.001
         let k = sheet ? "sheetRecede" : "recede"
-        let scale: CGFloat = active ? 1 - lab.extra(k + "Scale") * d : 1
+        let scale = lab.recedeScale(d, sheet: sheet)
         let dimOpacity: Double = active ? Double(lab.extra(k + "Dim") * d) : 0
 
         content
             .overlay {
-                if active {
-                    FullBleedRecedeFrameCutout(
-                        topOutset: safeInsets.top * (1 - d),
-                        bottomOutset: safeInsets.bottom * (1 - d),
-                        cornerRadius: 44
-                    )
-                    .fill(Yoin.surface, style: FillStyle(eoFill: true))
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                    .animation(recedeAnim, value: d)
+                // The stack a plane scales isn't under the scale below, so its frame brings its own.
+                ZStack {
+                    if active {
+                        FullBleedRecedeFrameCutout(
+                            topOutset: safeInsets.top * (1 - d),
+                            bottomOutset: safeInsets.bottom * (1 - d),
+                            cornerRadius: 44
+                        )
+                        .fill(Yoin.surface, style: FillStyle(eoFill: true))
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                        .animation(recedeAnim, value: d)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(RenderScale(scale: plane == nil ? 1 : scale).ignoredByLayout())
+                .animation(recedeAnim, value: scale)
             }
             // Drawn scaled, laid out as is: `.ignoredByLayout()` keeps `HomeView`, `safeAreaBar`,
             // and `NowPlayingView` bleeding into both safe areas with no bottom black strip on close
             // and no top bar color flash on sheet open.
-            .modifier(RenderScale(scale: scale).ignoredByLayout())
+            .modifier(RenderScale(scale: plane == nil ? scale : 1).ignoredByLayout())
             .animation(recedeAnim, value: scale)
+            .onChange(of: scale) { _, now in plane?.set(now, spring: animated) }
             .background {
                 Yoin.surface
                     .opacity(active ? 1 : 0)

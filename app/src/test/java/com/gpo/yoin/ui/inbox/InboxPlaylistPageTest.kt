@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -14,9 +15,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -24,10 +29,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
-import com.gpo.yoin.data.inbox.InboxEntry
-import com.gpo.yoin.data.inbox.InboxKind
-import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxOriginal
 import com.gpo.yoin.data.inbox.InboxPlaylist
 import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
@@ -63,13 +66,8 @@ class InboxPlaylistPageTest {
 
     private fun content(): InboxPlaylistPageState.Content {
         val titles = listOf("Harbour", "Saltwater", "Northbound", "Afterglow")
-        val entry = InboxEntry(
-            id = "list", kind = InboxKind.Playlist, title = "Weekend", artist = "", album = null,
-            artworkUrl = null, coverKey = null, coverProfileId = null, isrc = null, upc = null, durationSec = null,
-            origin = InboxOrigin.Text, originService = null, originProvider = null, originId = null, addedAt = 0, listedAt = 0,
-        )
         return InboxPlaylistPageState.Content(
-            entry = entry,
+            heading = InboxPlaylistHeading("Weekend", artworkUrl = null),
             playlist = InboxPlaylist("list", null, null, null, false, 4, titles.map { InboxPlaylistTrack(it, listOf("Mira Sol"), null, 214) }, 0),
             accounts = listOf(InboxPlaylistAccountTab("sp", "Spotify", MediaId.PROVIDER_SPOTIFY, isActive = true, canSavePlaylist = true)),
             selectedProfileId = "sp",
@@ -200,7 +198,7 @@ class InboxPlaylistPageTest {
     fun should_makeOnlyTheSongsInView_when_aLongShareIsOpened() {
         val songs = List(300) { InboxPlaylistTrack("Song $it", listOf("Mira Sol"), null, 214) }
         val share = InboxOriginalUi(InboxOriginal.Type.NavidromeShare, "music.example.com", "FLAC", songs.size, downloadable = true, expired = false, playable = true)
-        state = content().run { copy(playlist = playlist.copy(tracks = songs), original = share, matched = emptyList(), unmatched = emptyList()) }
+        state = content().run { copy(playlist = playlist?.copy(tracks = songs), original = share, matched = emptyList(), unmatched = emptyList()) }
         show()
         rule.onNodeWithText("Song 0").assertExists()
         rule.onNodeWithText("Song 299").assertDoesNotExist()
@@ -217,6 +215,83 @@ class InboxPlaylistPageTest {
             listOf(0.5f, 0.5f, 0.5f, 0f),
             playlistStrip(full.copy(matched = emptyList(), unmatched = emptyList(), checkedCount = 3, remainingUnchecked = 1, activeProgress = running)),
         )
+    }
+
+    // ── before its songs are here ──
+
+    /** The page as the wall opens it: what the Inbox knew, its songs being read. */
+    private fun reading() = content().copy(
+        playlist = null,
+        matched = emptyList(),
+        unmatched = emptyList(),
+        checkedCount = 0,
+        totalTracks = 0,
+    )
+
+    /** Its songs just in, none looked for yet. */
+    private fun arrived() = content().copy(matched = emptyList(), unmatched = emptyList(), checkedCount = 0, remainingUnchecked = 4, queued = true)
+
+    private fun placesOfTheHead(): List<androidx.compose.ui.geometry.Offset> =
+        rule.onAllNodesWithText("Weekend").fetchSemanticsNodes().map { it.positionInRoot } +
+            listOf("Play all", "Save playlist").map { rule.onNode(hasText(it) or hasContentDescription(it)).fetchSemanticsNode().positionInRoot }
+
+    private fun nothingMovesWhenTheSongsCome() {
+        state = reading()
+        show()
+        rule.waitForIdle()
+        val before = placesOfTheHead()
+        rule.onNodeWithText("Harbour").assertDoesNotExist()
+
+        rule.mainClock.autoAdvance = false
+        state = arrived()
+        repeat(40) { frame ->
+            rule.mainClock.advanceTimeByFrame()
+            assertEquals("frame $frame", before, placesOfTheHead())
+            rule.onNodeWithText("Match remaining 4 songs").assertDoesNotExist()
+        }
+        rule.onNodeWithText("Harbour").assertExists()
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun should_moveNothingOfItsHead_when_theSongsCome() = nothingMovesWhenTheSongsCome()
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-land-notnight-mdpi")
+    fun should_moveNothingOfItsHead_when_theSongsCome_besideIt() = nothingMovesWhenTheSongsCome()
+
+    @Test
+    fun should_showTheSpinner_onlyOnceTheWaitIsOne() {
+        rule.mainClock.autoAdvance = false
+        state = reading()
+        show()
+        rule.mainClock.advanceTimeByFrame()
+        rule.onAllNodesWithText("Weekend").onFirst().assertExists()
+        assertEquals("on the first frame", 0, spinners())
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals("what is on the device is here by now", 0, spinners())
+        rule.mainClock.advanceTimeBy(400)
+        assertEquals("a wait", 1, spinners())
+        rule.mainClock.autoAdvance = true
+    }
+
+    private fun spinners() =
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes().size
+
+    @Test
+    fun should_keepItsHead_andSayTheSongsCannotBeRead_when_theReadFails() {
+        state = reading()
+        show()
+        rule.waitForIdle()
+        val before = placesOfTheHead()
+
+        state = reading().copy(unreadable = true)
+        rule.waitForIdle()
+        rule.onNodeWithText(ApplicationProvider.getApplicationContext<android.content.Context>().getString(R.string.inbox_playlist_unreadable)).assertIsDisplayed()
+        assertEquals(0, spinners())
+        assertEquals(before, placesOfTheHead())
+        // Nothing to look for again, or to save.
+        rule.onNodeWithContentDescription("More").assertDoesNotExist()
     }
 
     // ── the page's menu ──

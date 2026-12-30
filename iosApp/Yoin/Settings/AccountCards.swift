@@ -301,7 +301,7 @@ struct AccountCard: View {
         let hasHost = profile.host.flatMap { profile.title.localizedCaseInsensitiveContains($0) ? nil : $0 } != nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
-                AccountAvatar(profile: profile, shape: shape, ring: container)
+                AccountAvatar(profile: profile, shape: shape, ring: container, onService: isActive)
                 Spacer(minLength: 0)
                 Menu {
                     Button("Manage", action: onManage)

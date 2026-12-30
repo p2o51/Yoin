@@ -3,7 +3,7 @@ import YoinShared
 
 /// A music account's id as every device knows it (Android AccountKeys.of, YOI-94): what a mention's `acc` names,
 /// since profile ids differ per device. The sync id of the account's cloud-sync binding while it syncs; otherwise,
-/// for a Subsonic account, the id a binding would be minted with (`s-` + the first 24 hex of sha256 of its
+/// for a Subsonic or Plex account, the id a binding would be minted with (`s-` + the first 24 hex of sha256 of its
 /// server + user fingerprint, :shared's AccountFingerprints), worked out with no network. Nil when neither is
 /// known (Spotify or Apple Music not syncing: their ids are the service's own, the same on every account).
 @MainActor
@@ -14,6 +14,7 @@ enum MentionAccountKeys {
             .syncProfileId, !bound.isEmpty {
             return bound
         }
+        if let plex = p.plexFingerprint { return AccountFingerprints.shared.deterministicId(fingerprint: plex) }
         guard p.service == .subsonic, let url = p.baseUrl, let user = p.username else { return nil }
         let asked = "\(url)\u{1F}\(user)"
         if let known = subsonic[asked] { return known }

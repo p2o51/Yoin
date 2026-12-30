@@ -142,10 +142,10 @@ final class NoteMentionArtwork {
         }
     }
 
-    /// A history row's cover key as the account reads it (Subsonic: a cover id; else the artwork URL).
+    /// A history row's cover key as the account reads it (Subsonic, Plex: a cover id; else the artwork URL).
     private static func palette(_ coverKey: String?, id: String, store: LibraryStore) -> CoverPalette {
         guard let coverKey, !coverKey.isEmpty else { return store.placeholderPalette(coverId: nil) }
-        if store.provider == MediaRef.companion.PROVIDER_SUBSONIC { return store.placeholderPalette(coverId: coverKey) }
+        if OwnServer.has(store.provider) { return store.placeholderPalette(coverId: coverKey) }
         return AppleMusicMapping.palette(URL(string: coverKey), key: id)
     }
 }

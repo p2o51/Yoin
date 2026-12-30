@@ -68,6 +68,8 @@ final class InboxAudioFiles {
     var newStem: () -> String = { UUID().uuidString.lowercased() }
     /// Where the copies live; [Self.directory] in the app.
     let directory: URL
+    /// The files coming in now, by stem: no entry holds them yet.
+    private var incoming: Set<String> = []
 
     init(store: InboxStore, directory: URL = InboxAudioFiles.directory,
          matchMissing: @escaping @MainActor (String) -> Void = { _ in }) {
@@ -197,6 +199,8 @@ final class InboxAudioFiles {
             return .tooLarge
         }
         let stem = newStem()
+        incoming.insert(stem)
+        defer { incoming.remove(stem) }
         var format = claimed
         var fileName = "\(stem).\(format)"
         let fm = FileManager.default
@@ -267,30 +271,46 @@ final class InboxAudioFiles {
 
     /// Deletes the copies of entries no longer listed (archived, added to a library, rolled off, gone) once [graceMs]
     /// has passed since they left, and anything else in the folder that long that no entry holds. An entry that leaves
-    /// for good loses its audio with it.
-    func sweep(graceMs: Int64 = InboxAudioFiles.graceMs) {
+    /// for good loses its audio with it. What goes is settled at once, the files off the main thread ([InboxFileSweep]):
+    /// the task is done when they are gone.
+    @discardableResult
+    func sweep(graceMs: Int64 = InboxAudioFiles.graceMs) -> Task<Void, Never> {
         let now = clock()
-        var keep = Set<String>()
+        var keep = shownCovers
         var drop = Set<String>()
+        var left: [String] = []
         for (original, entry) in store.originalsWithEntries where original.type == .file {
             let listed = entry?.state == .inbox
             let leftLately = entry.map { now - $0.updatedAt < graceMs } ?? false
-            let names = [original.filePath, original.coverUrl.flatMap(Self.name(ofRef:))].compactMap { $0 }
             if listed || leftLately {
-                keep.formUnion(names)
+                keep.formUnion(Self.names(original))
             } else {
-                store.deleteOriginal(original.entryId)
-                drop.formUnion(names)
+                left.append(original.entryId)
+                drop.formUnion(Self.names(original))
             }
         }
+        if !left.isEmpty { store.mutate { book in left.forEach { book.deleteOriginal($0) } } }
         // What a gone entry held goes now; anything else no entry holds once it is that old (an import cut short).
-        let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        for file in files where !keep.contains(file.lastPathComponent) {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
-                .map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
-            if drop.contains(file.lastPathComponent) || now - modified >= graceMs { try? fm.removeItem(at: file) }
+        return Task { [directory, store, keep, drop] in
+            await InboxFileSweep.run(in: directory, keep: keep, drop: drop, now: now, graceMs: graceMs,
+                                     ready: { await store.written() }, held: { self.holds($0) })
         }
+    }
+
+    /// The files [original] is made of.
+    private static func names(_ original: InboxOriginal) -> [String] {
+        [original.filePath, original.coverUrl.flatMap(name(ofRef:))].compactMap { $0 }
+    }
+
+    /// The covers listed entries show, also ones an earlier copy of the song brought.
+    private var shownCovers: Set<String> {
+        Set(store.book.listed.compactMap { $0.artworkUrl.flatMap(Self.name(ofRef:)) })
+    }
+
+    /// Whether an entry has [file] now, or it is coming in.
+    private func holds(_ file: String) -> Bool {
+        incoming.contains((file as NSString).deletingPathExtension) || shownCovers.contains(file)
+            || store.book.originals.values.contains { $0.type == .file && Self.names($0).contains(file) }
     }
 
     /// Sweeps once [delay] has passed (the archive's Undo; Android `sweepFiles(GRACE_MS + 1 s)`).

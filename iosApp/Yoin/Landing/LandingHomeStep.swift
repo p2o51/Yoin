@@ -42,6 +42,7 @@ enum LandingHomeLayout {
     static func homeScope(of profile: Profile) -> String? {
         switch profile.service {
         case .subsonic: profile.subsonicScope.map { "\(AccountScope.subsonicProvider)|\($0)" }
+        case .plex: profile.plexScope.map { "\(PlexSource.provider)|\($0)" }
         case .spotify: profile.spotifyUserId.map { "\(AccountScope.spotifyProvider)|\(AccountScope.spotifyScope(userId: $0))" }
         case .appleMusic: "\(AppleMusicMapping.provider)|\(AppleMusicMapping.provider)"
         }
