@@ -95,15 +95,92 @@ class ImageSongJudgeTest {
     @Test
     fun should_stopWaitingOnAnAccount_thatDoesNotAnswer() = runTest {
         // The Fold: an account that couldn't be reached kept 查找歌曲 going forever.
-        val names = listOf("Lemon", "晴天", "海阔天空").map { SongCandidate(it, null, CandidateRule.Bracketed) }
+        val names = listOf("Lemon", "晴天", "海阔天空", "花火", "糸").map { SongCandidate(it, null, CandidateRule.Bracketed) }
         val asked = mutableMapOf<String, Int>()
         val found = judge.find(names, listOf("hung", "nav"), timeoutMs = 1_000) { account, candidate ->
             asked[account] = (asked[account] ?: 0) + 1
             if (account == "hung") kotlinx.coroutines.awaitCancellation()
             JudgedSong(ImageVerdict.Found, Song(candidate.title, "x"), candidate.title, null)
         }!!
-        assertEquals(listOf("nav", "nav", "nav"), found.map { it?.first })
-        assertEquals(1, asked["hung"], "the hung account is given up on after its first name")
+        assertEquals(List(5) { "nav" }, found.map { it?.first })
+        assertEquals(AccountAsking.AT_ONCE, asked["hung"], "the hung account is given up on after the first names asked of it")
+        assertEquals(1_000, testScheduler.currentTime, "and waited for once")
+    }
+
+    // ---- Up to thirty names (YOI-226): a few at once, from the top, and an account that wants a rest gets it ----
+
+    private class TooMany(val ms: Long) : Exception()
+
+    private fun kotlinx.coroutines.test.TestScope.asking() = AccountAsking(restOf = { (it as? TooMany)?.ms }, now = { testScheduler.currentTime })
+
+    private val thirty = (1..30).map { SongCandidate("Sketch $it", "Kohaku", CandidateRule.Dash, listOf(it)) }
+
+    private fun found(candidate: SongCandidate) = JudgedSong(ImageVerdict.Found, Song(candidate.title, "Kohaku"), candidate.title, "Kohaku")
+
+    @Test
+    fun should_askForAFewAtATime_fromTheTop() = runTest {
+        val begun = mutableListOf<Int>()
+        var now = 0
+        var most = 0
+        val songs = judge.find(thirty.shuffled(kotlin.random.Random(7)), listOf("nav"), asking = asking()) { _, candidate ->
+            begun += candidate.lines.single()
+            now++
+            most = maxOf(most, now)
+            kotlinx.coroutines.delay(100L + candidate.lines.single() % 4 * 30)
+            now--
+            found(candidate)
+        }!!
+        assertEquals((1..30).toList(), begun)
+        assertEquals(AccountAsking.AT_ONCE, most)
+        assertTrue(songs.all { it != null })
+    }
+
+    @Test
+    fun should_waitAndGoOn_when_anAccountSaysThereWereTooMany() = runTest {
+        var asked = 0
+        val begun = mutableListOf<Int>()
+        var restsUntil = 0L
+        val songs = judge.find(thirty, listOf("spotify"), asking = asking()) { _, candidate ->
+            kotlinx.coroutines.delay(50)
+            if (testScheduler.currentTime < restsUntil) throw TooMany(restsUntil - testScheduler.currentTime)
+            if (++asked == 10) {
+                restsUntil = testScheduler.currentTime + 12_000
+                throw TooMany(12_000)
+            }
+            begun += candidate.lines.single()
+            found(candidate)
+        }!!
+        assertEquals(30, songs.count { it?.second?.verdict == ImageVerdict.Found }, "none ends as not found")
+        assertEquals((1..30).toList(), begun)
+        assertTrue(testScheduler.currentTime in 12_000L..14_000L, "it was left alone as long as it asked")
+    }
+
+    @Test
+    fun should_leaveWhatIsLeftForLater_when_theRestIsLong() = runTest {
+        val asking = asking()
+        val told = mutableMapOf<Int, Long?>()
+        var asked = 0
+        val songs = judge.find<String, Song>(thirty, listOf("apple"), asking = asking, onAnswer = { name, _, rest -> told[name.lines.single()] = rest }) { _, candidate ->
+            asked++
+            if (candidate.lines.single() > 5) throw TooMany(900_000)
+            found(candidate)
+        }!!
+        assertEquals((1..5).toList(), songs.withIndex().filter { it.value != null }.map { it.index + 1 })
+        assertEquals((6..30).toList(), told.filterValues { it != null }.keys.sorted())
+        assertEquals(900_000L, told.getValue(30))
+        assertTrue(asked <= 5 + AccountAsking.AT_ONCE, "it isn't asked again meanwhile: $asked")
+        assertEquals(900_000L, asking.restMs("apple"))
+        assertEquals(0L, asking.restMs("nav"))
+    }
+
+    @Test
+    fun should_sayAnAccountStillRests_when_theOtherHasntTheSong() = runTest {
+        val told = mutableListOf<Pair<ImageVerdict?, Long?>>()
+        judge.find<String, Song>(thirty.take(1), listOf("nav", "spotify"), asking = asking(), onAnswer = { _, best, rest -> told += best?.second?.verdict to rest }) { account, candidate ->
+            if (account == "spotify") throw TooMany(600_000)
+            JudgedSong(ImageVerdict.NotFound, null, candidate.title, candidate.artist)
+        }
+        assertEquals(listOf<Pair<ImageVerdict?, Long?>>(ImageVerdict.NotFound to 600_000L), told)
     }
 
     @Test

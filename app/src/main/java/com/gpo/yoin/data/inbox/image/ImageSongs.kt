@@ -1,12 +1,15 @@
 package com.gpo.yoin.data.inbox.image
 
 import com.gpo.yoin.data.inbox.InboxAccounts
+import com.gpo.yoin.data.inbox.LinkedPlaylistReader
 import com.gpo.yoin.data.local.InboxImageRow
+import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.transfer.TrackMatcher
+import com.gpo.yoin.shared.inbox.image.AccountAsking
 import com.gpo.yoin.shared.inbox.image.CandidateRule
 import com.gpo.yoin.shared.inbox.image.ImageNoise
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
@@ -14,6 +17,7 @@ import com.gpo.yoin.shared.inbox.image.ImageSongMatching
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.JudgedSong
 import com.gpo.yoin.shared.inbox.image.SongCandidate
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -185,50 +189,95 @@ data class ImageSongChoice(val profileId: String, val track: Track) {
  * Looks the candidates up in the listener's accounts, the one in use first, with each service's own search, and
  * judges each hit by the shared rules ([ImageSongJudge]: found, to check, not found), with this app's own
  * [TrackMatcher]. Stops at the first account that finds it for sure. Throws only on cancellation; an account that
- * can't be reached counts as no answer, and when no account answered at all the whole check is left for later (null).
+ * can't be reached counts as no answer, and a name no account answered for is left for later: it isn't "not found".
  */
 class ImageSongFinder(
     private val accounts: InboxAccounts,
     /** How long one account gets for one name before it counts as not reached ([ImageSongJudge.find]). */
     private val accountTimeoutMs: Long = ImageSongJudge.ACCOUNT_TIMEOUT_MS,
+    /** Every picture's questions, and the page's: a few at a time to each account, none while it wants to be left alone. */
+    private val asking: AccountAsking = AccountAsking(restOf = LinkedPlaylistReader::rateLimitWaitMs),
 ) {
 
     /** A search hit in one account: the [track] and the service it came from. */
     private data class Hit(val track: Track, val provider: String)
 
-    /** Whether there is any account to look in (none: [find]'s null is no account to ask, not none answering). */
+    /** Whether there is any account to look in (none: nothing [find] leaves is worth trying again). */
     suspend fun hasAccounts(): Boolean = accounts.profiles().isNotEmpty()
 
-    /** Each candidate with every account's answer to it (one that found it for sure ends the asking). */
-    suspend fun find(candidates: List<SongCandidate>, readText: String): List<ImageSong>? {
-        val profiles = accounts.profiles()
-        val answers = HashMap<Pair<SongCandidate, String>, ImageMatch>()
-        val found = judge.find(candidates, profiles, accountTimeoutMs) { profile, candidate ->
-            accounts.withSource(profile.id) { source ->
-                judged(source, candidate, readText).also { answers[candidate to profile.id] = it.match() }
-            }
-        } ?: return null
-        return candidates.zip(found).mapNotNull { (candidate, best) ->
-            val judged = best?.second
-            val hit = judged?.hit
-            // A weak name (big letters alone, one Latin word: "qhe" off a keyboard) shows only once a search finds it.
-            if (!judge.keeps(candidate, judged?.takeIf { hit != null }?.verdict)) return@mapNotNull null
-            ImageSong(
-                key = candidate.key,
-                candidateTitle = judged?.takeIf { hit != null }?.title ?: candidate.title,
-                candidateArtist = if (hit != null) judged.artist else candidate.artist,
-                state = ImageSong.NOT_FOUND,
-                lines = candidate.lines,
-            ).withAnswers(profiles.mapNotNull { p -> answers[candidate to p.id]?.let { p.id to it } }.toMap())
-        }
+    /**
+     * What a look-up came to. [settled]: each name answered, with its song (null: a weak name no search backed, not
+     * shown). [left]: the names still to be asked about, with what is known so far; [restMs]: in how long, when an
+     * account asked to be left alone; [failed]: some for another reason.
+     */
+    class Looked(val settled: Map<SongCandidate, ImageSong?>, val left: Map<SongCandidate, ImageSong>, val restMs: Long?, val failed: Boolean) {
+        /** The songs to show; null when no account answered for any name. */
+        val songs: List<ImageSong>? get() = if (settled.isEmpty() && left.isNotEmpty()) null else settled.values.filterNotNull()
     }
 
     /**
-     * What [profileId]'s account has for [song]: by the song another account was told it is, or found for sure; else by
-     * the words it was added with, or the name read. Null when that account couldn't be asked. Throws only on cancellation.
+     * Each candidate with every account's answer to it (one that found it for sure ends the asking). What isn't
+     * answered in [timeoutMs] is left, and so is a name an account that rests may have.
      */
-    suspend fun answerIn(profileId: String, song: ImageSong, readText: String): ImageMatch? = try {
-        withTimeoutOrNull(accountTimeoutMs) {
+    suspend fun find(candidates: List<SongCandidate>, readText: String, timeoutMs: Long = Long.MAX_VALUE): Looked {
+        val profiles = accounts.profiles()
+        val answers: MutableMap<Pair<SongCandidate, String>, ImageMatch> = ConcurrentHashMap()
+        val best: MutableMap<SongCandidate, JudgedSong<Hit>> = ConcurrentHashMap()
+        val rests: MutableMap<SongCandidate, Long> = ConcurrentHashMap()
+        withTimeoutOrNull(timeoutMs) {
+            judge.find<Profile, Hit>(
+                candidates = candidates,
+                accounts = profiles,
+                timeoutMs = accountTimeoutMs,
+                asking = asking,
+                idOf = { it.id },
+                readText = readText,
+                onAnswer = { candidate, found, restMs ->
+                    restMs?.let { rests[candidate] = it }
+                    found?.let { best[candidate] = it.second }
+                },
+            ) { profile, candidate ->
+                accounts.withSource(profile.id) { source ->
+                    judged(source, candidate, readText).also { answers[candidate to profile.id] = it.match() }
+                }
+            }
+        }
+        fun songOf(candidate: SongCandidate, judged: JudgedSong<Hit>?): ImageSong {
+            val hit = judged?.hit
+            return ImageSong(
+                key = candidate.key,
+                candidateTitle = if (hit != null) judged.title else candidate.title,
+                candidateArtist = if (hit != null) judged.artist else candidate.artist,
+                state = ImageSong.UNLOOKED,
+                lines = candidate.lines,
+            )
+        }
+        val settled = LinkedHashMap<SongCandidate, ImageSong?>()
+        val left = LinkedHashMap<SongCandidate, ImageSong>()
+        for (candidate in candidates) {
+            val judged = best[candidate]
+            val known = profiles.mapNotNull { p -> answers[candidate to p.id]?.let { p.id to it } }.toMap()
+            if (judged == null || judged.hit == null && candidate in rests) {
+                left[candidate] = songOf(candidate, null).copy(matches = known)
+            } else {
+                // A weak name (big letters alone, one Latin word: "qhe" off a keyboard) shows only once a search finds it.
+                settled[candidate] = songOf(candidate, judged).withAnswers(known)
+                    .takeIf { judge.keeps(candidate, judged.takeIf { it.hit != null }?.verdict) }
+            }
+        }
+        return Looked(settled, left, restMs = left.keys.mapNotNull { rests[it] }.minOrNull(), failed = left.keys.any { it !in rests })
+    }
+
+    /** How long [profileId]'s account still wants to be left alone; 0: it can be asked. */
+    suspend fun restMs(profileId: String): Long = asking.restMs(profileId)
+
+    /**
+     * What [profileId]'s account has for [song]: by the song another account was told it is, or found for sure; else by
+     * the words it was added with, or the name read. Null when that account couldn't be asked, or rests ([restMs]). Throws
+     * only on cancellation.
+     */
+    suspend fun answerIn(profileId: String, song: ImageSong, readText: String): ImageMatch? {
+        val answer = asking.ask(profileId, accountTimeoutMs) {
             accounts.withSource(profileId) { source ->
                 val known = song.answers.values.filter { it.found && it.title != null }.sortedBy { !it.fixed }.firstOrNull()
                 val byName = known?.let { judged(source, SongCandidate(it.title!!, it.artist, CandidateRule.Labeled), readText).match() }
@@ -240,10 +289,7 @@ class ImageSongFinder(
                 }
             }
         }
-    } catch (c: CancellationException) {
-        throw c
-    } catch (_: Exception) {
-        null
+        return (answer as? AccountAsking.Answer.Given)?.value
     }
 
     private suspend fun judged(source: MusicSource, candidate: SongCandidate, readText: String): JudgedSong<Hit> = judge.judge(

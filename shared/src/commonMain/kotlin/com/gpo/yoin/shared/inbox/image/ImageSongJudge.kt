@@ -1,8 +1,11 @@
 package com.gpo.yoin.shared.inbox.image
 
 import com.gpo.yoin.shared.transfer.TrackMatcher
-import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /*
  * What a name read off an Inbox picture comes to in the listener's accounts (YOI-97): Android's verdicts and search
@@ -65,48 +68,63 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
      * Each candidate's best answer across [accounts] (in order): the first [ImageVerdict.Found] stops the search, a
      * [ImageVerdict.Review] beats a [ImageVerdict.NotFound]. [judgeIn] judges one candidate in one account (null, a
      * throw, or no answer in [timeoutMs]: that account couldn't be asked; after a null or a timeout it isn't asked
-     * about the rest of the list either). Null for a candidate no account answered; null for the whole list when no
-     * account answered at all (the check is left for later). Throws only on cancellation.
+     * about the rest of the list either). They are asked through [asking]: a few at a time, from the top of the picture
+     * ([readText]: its lines), an account that wants a rest ([idOf]: who it is) asked again after it.
+     *
+     * Null for a candidate no account answered; null for the whole list when no account answered at all (the check is
+     * left for later). [onAnswer] is told each candidate's as it comes, and how long an account that would have been
+     * asked for it still rests (null: none does). Throws only on cancellation.
      */
-    suspend fun <A, T> find(
+    suspend fun <A : Any, T> find(
         candidates: List<SongCandidate>,
         accounts: List<A>,
         timeoutMs: Long = ACCOUNT_TIMEOUT_MS,
+        asking: AccountAsking = AccountAsking(),
+        idOf: (A) -> Any = { it },
+        readText: String = "",
+        onAnswer: (SongCandidate, Pair<A, JudgedSong<T>>?, restMs: Long?) -> Unit = { _, _, _ -> },
         judgeIn: suspend (A, SongCandidate) -> JudgedSong<T>?,
     ): List<Pair<A, JudgedSong<T>>?>? {
         if (accounts.isEmpty()) return null
-        var answered = false
         // An account that couldn't be asked (offline, signed out, too slow) isn't waited on again for each name.
-        val down = HashSet<Int>()
-        val songs = candidates.map { candidate ->
+        val down = MutableStateFlow(emptySet<Any>())
+        suspend fun look(candidate: SongCandidate): Pair<A, JudgedSong<T>>? {
             var best: Pair<A, JudgedSong<T>>? = null
-            for ((i, account) in accounts.withIndex()) {
-                if (i in down) continue
-                val judged = try {
-                    // Null: no answer in time, or no account to ask (no source for it): not waited on again.
-                    withTimeoutOrNull(timeoutMs) { judgeIn(account, candidate) } ?: run {
-                        down += i
-                        null
+            var restMs: Long? = null
+            for (account in accounts) {
+                val id = idOf(account)
+                if (id in down.value) continue
+                val judged = when (val answer = asking.ask(id, timeoutMs) { if (id in down.value) null else judgeIn(account, candidate) }) {
+                    is AccountAsking.Answer.Given -> answer.value
+                    AccountAsking.Answer.Silent -> {
+                        down.update { it + id }
+                        continue
                     }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Exception) {
                     // A search that failed (offline fails fast; one odd name may fail alone): this name only.
-                    null
-                } ?: continue
-                answered = true
-                if (judged.verdict == ImageVerdict.Found) {
-                    best = account to judged
-                    break
+                    AccountAsking.Answer.Failed -> continue
+                    is AccountAsking.Answer.Resting -> {
+                        restMs = minOf(restMs ?: Long.MAX_VALUE, answer.waitMs)
+                        continue
+                    }
                 }
                 val sofar = best?.second?.verdict
-                if (sofar == null || (sofar == ImageVerdict.NotFound && judged.verdict == ImageVerdict.Review)) {
+                if (sofar == null || judged.verdict == ImageVerdict.Found || sofar == ImageVerdict.NotFound && judged.verdict == ImageVerdict.Review) {
                     best = account to judged
                 }
+                if (judged.verdict == ImageVerdict.Found) break
             }
-            best
+            onAnswer(candidate, best, restMs)
+            return best
         }
-        return songs.takeIf { answered }
+        val read = readText.lines()
+        val songs = arrayOfNulls<Pair<A, JudgedSong<T>>>(candidates.size)
+        coroutineScope {
+            candidates.indices.sortedBy { placeOf(candidates[it].title, candidates[it].lines, read) }.forEach { i ->
+                // Each is in its account's queue before the next one starts.
+                launch(start = CoroutineStart.UNDISPATCHED) { songs[i] = look(candidates[i]) }
+            }
+        }
+        return songs.toList().takeIf { all -> all.any { it != null } }
     }
 
     /**

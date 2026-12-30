@@ -804,7 +804,7 @@ class InboxViewModel internal constructor(
             val source = activeSource.value
             val hits = look?.songs.toShow().map { typedHit(it, active, source) }
             val next = when {
-                look?.unreached == true -> InboxTextState.Failed(text)
+                hits.isEmpty() && look?.unreached == true -> InboxTextState.Failed(text)
                 hits.isEmpty() -> InboxTextState.None(text)
                 else -> InboxTextState.Found(text, hits)
             }

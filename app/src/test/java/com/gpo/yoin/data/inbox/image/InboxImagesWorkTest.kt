@@ -14,6 +14,7 @@ import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.shared.inbox.image.AccountAsking
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.testutil.FakeMusicSource
@@ -166,12 +167,13 @@ class InboxImagesWorkTest {
         onScreen: MutableStateFlow<Boolean> = MutableStateFlow(true),
         retryDelays: List<Long> = InboxImages.RETRY_DELAYS,
         reader: InboxTextReader = this.reader,
+        finder: ImageSongFinder = ImageSongFinder(accounts, accountTimeoutMs = 300),
     ) =
         InboxImages(
             dir = tmp.newFolder().also { imageDir = it },
             repository = repository,
             reader = reader,
-            finder = ImageSongFinder(accounts, accountTimeoutMs = 300),
+            finder = finder,
             names = names,
             onScreen = onScreen,
             lookupsAgain = lookupsAgain,
@@ -691,14 +693,94 @@ class InboxImagesWorkTest {
     // ---- A long playlist (the Fold: five songs of a twelve-song screenshot, the rest dropped without a word) ----
 
     @Test
-    fun should_lookForEverySongOfAPlaylist_upToTwelve() = runBlocking {
-        val playlist = (1..12).map { AiSongName("Song $it", "Artist $it", null) }
-        val nano = SongNameModel { NamesAnswer.Named(playlist) }
+    fun should_lookForEverySongOfAPlaylist_thoughNanoNamesTwelve() = runBlocking {
+        val playlist = (1..20).map { AiSongName("Song $it", "Artist $it", null) }
+        val nano = SongNameModel { NamesAnswer.Named(SongNamePrompt.tidy(playlist)) }
         val id = keepRead(playlist.mapIndexed { i, n -> OcrLine("${n.title} - ${n.artist}", 40, 100 + i * 60, 600, 140 + i * 60) })
         images(ImageNameReader(device = { nano }, cloud = { null }))
         waitFor("looked for") { state(id) == InboxImageRow.SONGS_CHECKED }
         val songs = ImageSong.decode(repository.image(id)!!.songsJson)
         assertEquals(playlist.map { it.title }, songs.map { it.candidateTitle })
+    }
+
+    // ---- An account that wants to be left alone (YOI-226: a chart of twenty is twenty searches and more) ----
+
+    private val chart = (1..20).map { "Sketch No. ${'A' + it}" }
+
+    private suspend fun keepChart() = keepRead(
+        listOf(OcrLine("冬季单曲榜 TOP 20", 40, 20, 700, 90)) + chart.mapIndexed { i, title -> OcrLine("${i + 1} $title | Kohaku", 40, 100 + i * 60, 600, 140 + i * 60) },
+    )
+
+    private val byRules = ImageNameReader(device = { null }, cloud = { null })
+
+    private class TooMany : Exception()
+
+    /** The account's searches: found, but for the [tooMany]th one asked. */
+    private fun navAnswers(vararg tooMany: Int) {
+        val asked = AtomicInteger()
+        nav.fakeLibrary.onSearch = { query ->
+            if (asked.incrementAndGet() in tooMany) throw TooMany()
+            delay(5)
+            hasOnlyTheChart(query, query)
+        }
+    }
+
+    private fun hasOnlyTheChart(query: String, id: String): SearchResults {
+        val title = query.removeSuffix(" Kohaku")
+        return SearchResults(tracks = if (title in chart) listOf(music(id, title, "Kohaku")) else emptyList())
+    }
+
+    private fun resting(restMs: Long, patienceMs: Long) =
+        ImageSongFinder(accounts, accountTimeoutMs = 1_000, asking = AccountAsking(restOf = { restMs.takeIf { _ -> it is TooMany } }, patienceMs = patienceMs))
+
+    @Test
+    fun should_findTheWholeChart_when_theAccountAsksForAMomentInBetween() = runBlocking {
+        navAnswers(7, 15)
+        val id = keepChart()
+        images(byRules, finder = resting(restMs = 150, patienceMs = 5_000), retryDelays = emptyList())
+        waitFor("looked for") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(chart.map { it to ImageSong.FOUND }, songs(id).map { it.candidateTitle to it.state })
+    }
+
+    @Test
+    fun should_keepWhatWasFound_andGoOnByItself_when_theAccountAsksForLonger() = runBlocking {
+        navAnswers(9)
+        val id = keepChart()
+        images(byRules, finder = resting(restMs = 700, patienceMs = 0), retryDelays = emptyList())
+        waitFor("left for later") { state(id) == InboxImageRow.SONGS_UNREACHED }
+        val states = songs(id).associate { it.candidateTitle to it.state }
+        assertEquals(chart, states.keys.toList())
+        assertEquals("what was found is there, the others not looked for", setOf(ImageSong.FOUND, ImageSong.UNLOOKED), states.values.toSet())
+
+        waitFor("gone on with") { state(id) == InboxImageRow.SONGS_CHECKED }
+        assertEquals(chart.map { ImageSong.FOUND }, songs(id).map { it.state })
+        // One question was turned away; none was asked twice but that one.
+        val asked = nav.fakeLibrary.searchQueries.filter { it.endsWith(" Kohaku") }
+        assertEquals(chart.size + 1, asked.size)
+    }
+
+    @Test
+    fun should_askAgainByItself_when_theAccountChosenWantsToBeLeftAlone() = runBlocking {
+        navAnswers()
+        val id = keepChart()
+        val images = images(byRules, finder = resting(restMs = 500, patienceMs = 0), retryDelays = emptyList())
+        waitFor("looked for") { state(id) == InboxImageRow.SONGS_CHECKED }
+
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        other("other")
+        others.getValue("other").fakeLibrary.onSearch = { query ->
+            asked += query
+            if (asked.size == 4) throw TooMany()
+            delay(5)
+            hasOnlyTheChart(query, "other $query")
+        }
+        images.lookIn(id, "other")
+        assertEquals("from the top of the picture", chart.take(3).map { "$it Kohaku" }, asked.take(3).sorted())
+        assertTrue(images.unanswered.value.isNotEmpty())
+        assertTrue(songs(id).mapNotNull { it.answers["other"] }.all { it.found })
+
+        waitFor("asked again once it was") { songs(id).all { it.answers["other"]?.found == true } }
+        assertEquals(emptySet<InboxImages.LookUp>(), images.unanswered.value)
     }
 
     // ---- Timed retries (the Fold: after five failed rounds in one run of the app, never again) ----
