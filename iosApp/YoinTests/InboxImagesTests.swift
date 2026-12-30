@@ -176,6 +176,73 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(calls.n, 0)
     }
 
+    // MARK: An account that wants to be left alone (YOI-226: a chart of twenty is twenty searches and more)
+
+    private static let chart = (0..<20).map { "Sketch No. \(UnicodeScalar(UInt8(65 + $0)))" }
+    private static let chartLines = chart.enumerated().map { "\($0.offset + 1) \($0.element) | Kohaku" }
+
+    @MainActor private final class Service {
+        var searches: [String] = []
+        /// The searches turned away, by their number, and for how long.
+        var busy: [Int: Int] = [:]
+
+        func search(_ query: String) throws -> [ImageSearchHit] {
+            searches.append(query)
+            if let seconds = busy[searches.count] { throw SpotifyAPIError.rateLimited(retryAfter: seconds) }
+            let title = query.replacingOccurrences(of: " Kohaku", with: "")
+            return InboxImagesTests.chart.contains(title) ? [InboxImagesTests.hit("p1", title, "Kohaku")] : []
+        }
+    }
+
+    private func chartCandidates() -> [InboxImageCandidate] {
+        Self.chart.enumerated().map {
+            InboxImageCandidate(title: $0.element, artist: "Kohaku", lines: [$0.offset], key: $0.element)
+        }
+    }
+
+    func test_should_waitAndGoOn_whenAnAccountSaysThereWereTooMany() async {
+        let service = Service()
+        service.busy = [7: 1, 15: 1]
+        var waited: [TimeInterval] = []
+        let finder = InboxImageFinder(accounts: { [Self.accounts[0]] }, search: { _, q in try service.search(q) }, sleep: {
+            waited.append($0)
+            try await Task.sleep(for: .seconds($0))
+        })
+        let looked = await finder.look(chartCandidates().shuffled(), readText: Self.chartLines.joined(separator: "\n"))
+        XCTAssertEqual(looked.settled.count, 20)
+        XCTAssertTrue(looked.settled.values.allSatisfy { $0?.state == .found })
+        XCTAssertEqual(waited.count, 2)
+        // From the top of the picture; only what was turned away is asked again.
+        var asked = Self.chart.map { "\($0) Kohaku" }
+        asked.insert(asked[6], at: 6)
+        asked.insert(asked[14], at: 14)
+        XCTAssertEqual(service.searches, asked)
+    }
+
+    func test_should_leaveTheOthersForLater_neverAsNotFound_whenTheRestIsLong() async throws {
+        let store = makeStore()
+        let service = Service()
+        service.busy = [9: 3_600]
+        let images = makeImages(store, reader: CannedReader(lines: Self.chartLines))
+        images.finder = InboxImageFinder(accounts: { [Self.accounts[0]] }, search: { _, q in try service.search(q) })
+        guard case .kept(let id, _) = await images.importData(Self.png(), name: nil, origin: .pasted) else {
+            return XCTFail("not kept")
+        }
+        await images.idle()
+        let image = try XCTUnwrap(store.image(id))
+        XCTAssertEqual(image.reading, .unreached)
+        XCTAssertEqual(image.songs.count, 20)
+        XCTAssertEqual(Set(image.songs.map(\.state)), [.found, .unlooked])
+        XCTAssertEqual(service.searches.count, 9, "it isn't asked again meanwhile")
+
+        // Gone on with: only the ones left.
+        images.retryUnreached()
+        await images.idle()
+        XCTAssertEqual(store.image(id)?.reading, .done)
+        XCTAssertEqual(store.image(id)?.songs.filter { $0.state == .found }.count, 20)
+        XCTAssertEqual(service.searches.count, 21)
+    }
+
     func test_should_keepWhatWasDoneByHand_whenNoAccountAnswersALookAgain() async throws {
         let store = makeStore()
         let images = makeImages(store, reader: CannedReader(lines: ["晴天 - 周杰伦"]),
