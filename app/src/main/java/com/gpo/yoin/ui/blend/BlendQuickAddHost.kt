@@ -1,9 +1,5 @@
 package com.gpo.yoin.ui.blend
 
-import android.app.Activity
-import android.content.Intent
-import com.gpo.yoin.AppContainer
-import com.gpo.yoin.MainActivity
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,16 +21,10 @@ sealed interface AddToBlendTarget {
     ) : AddToBlendTarget
 }
 
-/**
- * Application-scoped bridge for contextual "Add to Blend" sheets and cross-window
- * "Playing from Blend" open requests (when tapped from a standalone detail Activity).
- */
+/** Application-scoped bridge for the contextual "Add to Blend" sheet: asked for on any page, shown by the window in front. */
 class BlendQuickAddHost {
     private val _pendingTarget = MutableStateFlow<AddToBlendTarget?>(null)
     val pendingTarget: StateFlow<AddToBlendTarget?> = _pendingTarget.asStateFlow()
-
-    private val _openBlendRequest = MutableStateFlow<String?>(null)
-    val openBlendRequest: StateFlow<String?> = _openBlendRequest.asStateFlow()
 
     fun requestTrack(track: Track, profileId: String?) {
         _pendingTarget.value = AddToBlendTarget.TrackTarget(track = track, profileId = profileId)
@@ -47,24 +37,4 @@ class BlendQuickAddHost {
     fun dismiss() {
         _pendingTarget.value = null
     }
-
-    fun requestOpenBlend(blendId: String) {
-        _openBlendRequest.value = blendId
-    }
-
-    fun consumeOpenBlend(blendId: String) {
-        if (_openBlendRequest.value == blendId) {
-            _openBlendRequest.value = null
-        }
-    }
-}
-
-/** Routes a "Playing from Blend" tap inside a standalone detail Activity back to `MainActivity` to open the Blend. */
-internal fun openBlendFromDetailActivity(activity: Activity, container: AppContainer, blendId: String) {
-    container.blendQuickAdd.requestOpenBlend(blendId)
-    val intent = Intent(activity, MainActivity::class.java).apply {
-        addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    }
-    activity.startActivity(intent)
-    activity.finish()
 }

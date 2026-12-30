@@ -3,11 +3,8 @@
     <string name="blend_tab">拼配</string>
 
     <string name="blend_create_title">新建拼配</string>
-    <string name="blend_rename_title">重命名拼配</string>
-    <string name="blend_title_placeholder">拼配名称</string>
     <string name="blend_create_confirm">创建</string>
-    <string name="blend_rename_confirm">保存</string>
-    <string name="blend_cancel">取消</string>
+    <string name="blend_rename_title">重命名拼配</string>
     <string name="blend_delete_title">删除此拼配？</string>
     <string name="blend_delete_body">这会从 Yoin 中移除「%1$s」，不会影响任何音源里的原歌单和歌曲。</string>
     <string name="blend_delete_confirm">删除</string>
@@ -35,20 +32,16 @@
 
     <string name="blend_detail_not_found">此拼配已不存在。</string>
     <string name="blend_detail_empty_title">这个拼配还是空的</string>
-    <string name="blend_detail_empty_body">从已连接的 Apple Music 或 Navidrome 账号里添加歌单或单曲。</string>
+    <string name="blend_detail_sources">音源</string>
     <string name="blend_detail_add_music">添加音乐</string>
-    <string name="blend_detail_play">播放</string>
-    <string name="blend_detail_shuffle">随机</string>
-    <string name="blend_detail_add">添加</string>
-    <string name="blend_detail_reorder">排序区块</string>
+    <string name="blend_detail_reorder">调整顺序</string>
     <string name="blend_detail_reorder_done">完成</string>
-    <string name="blend_detail_reorder_hint">拖动把手或使用上下箭头调整歌单与单曲顺序。</string>
+    <string name="blend_detail_reorder_hint">拖动把手调整顺序。</string>
     <string name="blend_detail_move_up">上移</string>
     <string name="blend_detail_move_down">下移</string>
     <string name="blend_detail_drag_handle">拖动排序</string>
 
     <string name="blend_block_unlink">拆为独立单曲（解除跟随）</string>
-    <string name="blend_block_remove_playlist">移除此歌单块</string>
     <string name="blend_block_remove_track">从拼配移除</string>
     <string name="blend_block_skip_track">在此拼配中跳过</string>
     <string name="blend_block_restore_track">恢复</string>
@@ -69,6 +62,7 @@
     <string name="blend_msg_add_failed">加入拼配失败</string>
     <string name="blend_msg_no_playable">当前拼配中没有可播放的歌曲</string>
 
+    <string name="blend_picker_close">关闭</string>
     <string name="blend_picker_title">添加到拼配</string>
     <string name="blend_picker_search_playlists">筛选歌单</string>
     <string name="blend_picker_search_songs">在此账号中搜索歌曲</string>

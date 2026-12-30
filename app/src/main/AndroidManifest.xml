@@ -201,6 +201,12 @@
             android:exported="false"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.detail.BlendDetailActivity"
+            android:theme="@style/Theme.Yoin.DetailTranslucent"
+            android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Share elsewhere (long-press Share): a sheet in a see-through window over the page. -->
         <activity
             android:name=".ui.shareelsewhere.ShareElsewhereActivity"

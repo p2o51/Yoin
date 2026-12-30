@@ -128,6 +128,7 @@ import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.rememberNeutralPageWash
 import com.gpo.yoin.ui.detail.AlbumDetailActivity
 import com.gpo.yoin.ui.detail.ArtistDetailActivity
+import com.gpo.yoin.ui.detail.BlendDetailActivity
 import com.gpo.yoin.ui.detail.DetailLaunchMode
 import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.detail.findActivityOrNull
@@ -441,8 +442,16 @@ internal fun YoinNavHost(
                                         }
                                     },
                                     onNavigateToBlend = { blendId ->
-                                        val id = nextRouteInstance++
-                                        backStack.pushOverShell(YoinRoute.Blend(blendId = blendId, instanceId = id))
+                                        if (nav3DetailEnabled) {
+                                            val id = nextRouteInstance++
+                                            backStack.pushOverShell(YoinRoute.Blend(blendId = blendId, instanceId = id))
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                BlendDetailActivity.intent(context, blendId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
                                     },
                                     sharedTransitionScope = sharedTransitionScope,
                                     shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
@@ -1203,19 +1212,24 @@ private fun YoinShell(
         if (hasDetailPane) {
             YoinPerf.detailClick("blend", blendId, via = "pane")
             openPaneFromShell(DetailPaneRoute.Blend(blendId))
-        } else {
+        } else if (nav3DetailEnabled) {
             YoinPerf.detailClick("blend", blendId, via = "nav3")
             dismissMemoriesIfActive()
             experienceSessionStore.setNowPlayingExpanded(false)
             onNavigateToBlend(blendId)
+        } else if (canLaunchDetail()) {
+            YoinPerf.detailClick("blend", blendId, via = "activity")
+            detailLaunchPending = true
+            try {
+                armDetailChrome()
+                dismissMemoriesIfActive()
+                onNavigateToBlend(blendId)
+            } catch (error: RuntimeException) {
+                detailLaunchPending = false
+                experienceSessionStore.setDetailChromeActive(false)
+                throw error
+            }
         }
-    }
-    val pendingOpenBlendId by app.container.blendQuickAdd.openBlendRequest.collectAsState()
-    LaunchedEffect(pendingOpenBlendId, isShellTop) {
-        val targetId = pendingOpenBlendId ?: return@LaunchedEffect
-        if (!isShellTop) return@LaunchedEffect
-        app.container.blendQuickAdd.consumeOpenBlend(targetId)
-        navigateToBlendFromShell(targetId)
     }
 
     // External widget taps use the very same column / Activity decision and
@@ -1264,8 +1278,6 @@ private fun YoinShell(
                         is DetailPaneRoute.Playlist -> onNavigateToPlaylist(top.playlistId, null)
                         is DetailPaneRoute.Blend -> onNavigateToBlend(top.blendId)
                     }
-                } else if (top is DetailPaneRoute.Blend) {
-                    onNavigateToBlend(top.blendId)
                 } else if (canLaunchDetail()) {
                     detailLaunchPending = true
                     try {
@@ -2192,7 +2204,7 @@ private fun YoinShell(
         // Cold-launch entrance: start hidden for one frame so the same
         // slide+fade that plays after a Now Playing dismiss also greets the
         // app open — the group rises in instead of just being there. Saved: the
-        // shell leaves composition under a Blend page, and coming back to it
+        // shell leaves composition under a page of its own stack, and coming back to it
         // is no launch.
         var barEntered by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(Unit) { barEntered = true }
