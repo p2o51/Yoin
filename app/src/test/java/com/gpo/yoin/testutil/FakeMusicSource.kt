@@ -13,6 +13,7 @@ import com.gpo.yoin.data.model.PlaylistItemRef
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.source.AlbumInLibrary
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicMetadata
@@ -254,7 +255,24 @@ open class FakeWriteActions : MusicWriteActions {
         return Result.success(states.filterKeys { it in asked })
     }
 
-    override suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> {
+    /** What [albumInLibrary] answers; null: the interface's own, from [favoriteStates]. */
+    var albumInLibraryHandler: (suspend (MediaId) -> Result<AlbumInLibrary>)? = null
+    val albumReads: MutableList<MediaId> = mutableListOf()
+
+    /** What [saveAlbum] answers once it has gone through. */
+    var saveAlbumMembership: LibraryMembership = LibraryMembership.Added
+
+    override suspend fun albumInLibrary(id: MediaId): Result<AlbumInLibrary> {
+        albumReads += id
+        return albumInLibraryHandler?.invoke(id) ?: super.albumInLibrary(id)
+    }
+
+    override suspend fun saveAlbum(album: Album): Result<LibraryMembership> =
+        writeAlbum(album, saved = true).map { saveAlbumMembership }
+
+    override suspend fun removeAlbum(album: Album): Result<Unit> = writeAlbum(album, saved = false)
+
+    private suspend fun writeAlbum(album: Album, saved: Boolean): Result<Unit> {
         albumSaves += album.id to saved
         onSetAlbumSaved?.let { return it(album, saved) }
         return pendingAlbumSave?.await() ?: setAlbumSavedResult

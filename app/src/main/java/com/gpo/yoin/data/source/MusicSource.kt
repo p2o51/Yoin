@@ -93,12 +93,17 @@ enum class Capability {
     LIBRARY_ADD,
 
     /**
-     * An album itself can be saved to and removed from the user's library
-     * ([MusicWriteActions.setAlbumSaved]) — Spotify's "Save to library" on an
-     * album page. Only Spotify declares it: Subsonic stars albums through
-     * favorites, Apple Music adds songs one at a time ([LIBRARY_ADD]).
+     * A whole album can be put into the user's library ([MusicWriteActions.saveAlbum]) — "Save to library" on an
+     * album page: Spotify, Apple Music. Subsonic stars albums through favorites. Says nothing of taking it out
+     * again ([ALBUM_REMOVE]).
      */
     ALBUM_SAVE,
+
+    /**
+     * An album in the library can be taken out again ([MusicWriteActions.removeAlbum]): Spotify. Apple Music's API
+     * only adds, so an album there shows that it is in the library and the way out is Apple Music's own app.
+     */
+    ALBUM_REMOVE,
     LIBRARY_SONGS,
     RANDOM_SONGS,
     PLAYLISTS_READ,
@@ -354,20 +359,37 @@ interface MusicWriteActions {
      * [albums]: albums whose saved state ([Capability.ALBUM_SAVE]) rides the
      * same requests rather than one of its own — the album page asks about
      * its album with its tracks. Their answers sit in the same map, keyed by
-     * the album's id.
+     * the album's id. A service without favorites answers [albumInLibrary].
      */
     suspend fun favoriteStates(
         tracks: List<Track>,
         albums: List<MediaId> = emptyList()
     ): Result<Map<MediaId, Boolean>> = Result.failure(UnsupportedOperationException("Favorite lookup is unavailable"))
 
+    /** What the library has of the album [id], asked of the service now. Gated by [Capability.ALBUM_SAVE]. */
+    suspend fun albumInLibrary(id: MediaId): Result<AlbumInLibrary> =
+        favoriteStates(emptyList(), albums = listOf(id)).map { states ->
+            AlbumInLibrary(
+                when (states[id]) {
+                    true -> LibraryMembership.Added
+                    false -> LibraryMembership.NotAdded
+                    null -> LibraryMembership.Unknown
+                },
+            )
+        }
+
     /**
-     * Saves [album] to the user's library or removes it ([saved] false).
-     * Gated by [Capability.ALBUM_SAVE]; providers without it keep this
-     * default and the album page shows no such row.
+     * Puts the whole of [album] into the user's library. [LibraryMembership.Added]: the library has it, already or
+     * now; [LibraryMembership.Pending]: accepted, and the library couldn't be asked. Fails with
+     * [AlbumNotSavableException] where the service can't add this one and [LibraryAddUnconfirmedException] where it
+     * said yes and the album never came. Gated by [Capability.ALBUM_SAVE].
      */
-    suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> =
+    suspend fun saveAlbum(album: Album): Result<LibraryMembership> =
         Result.failure(UnsupportedOperationException("Saving albums is unavailable"))
+
+    /** Takes [album] out of the user's library. Gated by [Capability.ALBUM_REMOVE]. */
+    suspend fun removeAlbum(album: Album): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Removing albums is unavailable"))
 
     /** Favourite / like / star — semantics vary, but the UI concept is boolean. */
     suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit>
@@ -536,6 +558,18 @@ class PartialPlaylistImportException(
 
 /** [MusicWriteActions.savePlaylist]: the service can't put this playlist in the library; a copy of it is all there is. */
 class PlaylistNotSavableException(cause: Throwable? = null) : Exception("The service can't save this playlist", cause)
+
+/**
+ * What a library has of an album. [membership] speaks of the whole of it: an album only some of whose songs are there
+ * is [LibraryMembership.NotAdded]. [songs]: those of its songs that are, where the service tells.
+ */
+data class AlbumInLibrary(val membership: LibraryMembership, val songs: Set<MediaId> = emptySet())
+
+/** [MusicWriteActions.saveAlbum]: the service can't put this album in the library. */
+class AlbumNotSavableException(cause: Throwable? = null) : Exception("The service can't save this album", cause)
+
+/** The service accepted a library add, and the library still didn't have it at the end of the wait. */
+class LibraryAddUnconfirmedException : Exception("The service accepted it, but the library doesn't have it")
 
 /** Where a song leads: its album and its (first) artist, either unknown. */
 data class SongLinks(val albumId: MediaId?, val artistId: MediaId?)

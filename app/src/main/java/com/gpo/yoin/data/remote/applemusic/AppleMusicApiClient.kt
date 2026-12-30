@@ -123,6 +123,12 @@ class AppleMusicApiClient(
         return addToLibrary("playlists", catalogId)
     }
 
+    /** The whole album in one request. As for a playlist, 202 doesn't say it went in: confirm it afterwards. */
+    suspend fun addAlbumToLibrary(catalogId: String): AppleMusicLibraryMutation {
+        require(catalogId.matches(CATALOG_ALBUM_ID)) { "A catalog album ID is required" }
+        return addToLibrary("albums", catalogId)
+    }
+
     private suspend fun addToLibrary(type: String, catalogId: String): AppleMusicLibraryMutation {
         request(
             url("v1", "me", "library").newBuilder()
@@ -290,6 +296,22 @@ class AppleMusicApiClient(
         val resources = response["data"] as? JsonArray
             ?: throw IOException("Apple Music returned no library relationship")
         return resources.firstNotNullOfOrNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }
+    }
+
+    /**
+     * The library albums a catalog album stands behind (its `library` relationship): "the album in the user's library
+     * for the catalog album, if any". One song of it is enough for there to be one, so this doesn't say that all of the
+     * album is there. Empty when there is none: an empty relationship, or 404 as an unsaved song's ([librarySongId]).
+     */
+    suspend fun libraryAlbumIds(storefront: String, catalogId: String): List<String> {
+        require(storefront.matches(Regex("[a-z]{2}")))
+        require(catalogId.matches(CATALOG_ALBUM_ID)) { "A catalog album ID is required" }
+        val response = orNullWhenMissing {
+            get(url("v1", "catalog", storefront, "albums", catalogId, "library"), personal = true)
+        } ?: return emptyList()
+        val resources = response["data"] as? JsonArray
+            ?: throw IOException("Apple Music returned no library relationship")
+        return resources.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }
     }
 
     /** Whether [storefront] has the catalog playlist. Asked as the listener: a personal mix is theirs alone. */
@@ -503,6 +525,8 @@ data class AppleMusicTrackRef(val id: String, val type: String) {
 
 /** Apple's (`pl.…`), a listener's shared one (`pl.u-…`), a personal mix (`pl.pm-…`). */
 internal val CATALOG_PLAYLIST_ID = Regex("pl\\.[A-Za-z0-9-]+")
+
+internal val CATALOG_ALBUM_ID = Regex("[0-9]+")
 
 /** Codes per `filter[isrc]` request. */
 internal const val ISRC_BATCH = 25

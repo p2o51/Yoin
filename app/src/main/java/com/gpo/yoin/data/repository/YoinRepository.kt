@@ -539,6 +539,9 @@ class YoinRepository(
     }
 
     fun observeAlbumSaved(albumId: MediaId): Flow<AlbumSavedState> = favoritesAndRatings.observeAlbumSaved(albumId)
+
+    /** Asks what the library has of [album] now, past anything known (Apple Music); see [ConfirmedAlbumSaves]. */
+    suspend fun refreshAlbumInLibrary(album: Album) = favoritesAndRatings.refreshAlbumInLibrary(album)
     suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> =
         favoritesAndRatings.setAlbumSaved(album, saved)
 

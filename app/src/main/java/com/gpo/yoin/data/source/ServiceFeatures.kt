@@ -63,6 +63,12 @@ data class ServiceFeatures(
     val albumsHaveLibraryDates: Boolean = false,
     val playlistsHaveLibraryDates: Boolean = false,
     /**
+     * The service only accepts a library add and puts it in later, or not at all (Apple Music's 202), so an album
+     * being saved shows as on its way until the library has it. Off where the write's answer is the last word
+     * (Spotify): there the row turns at once.
+     */
+    val confirmsAlbumSaves: Boolean = false,
+    /**
      * Library's Alphabetical and Creator sorts skip a leading article ("The
      * Beatles" under B), as the service's own lists do (Subsonic's
      * `ignoredArticles`).
@@ -122,6 +128,7 @@ object ServiceFeatureCatalog {
             Capability.CATALOG_SEARCH,
             Capability.SEARCH_PLAYLISTS,
             Capability.ALBUM_SAVE,
+            Capability.ALBUM_REMOVE,
             // Library Songs is Liked Songs, read from the synced cache by
             // YoinRepository; RANDOM_SONGS stays for Home's grid.
             Capability.LIBRARY_SONGS,
@@ -140,6 +147,7 @@ object ServiceFeatureCatalog {
         albumsHaveLibraryDates = true,
         playlistsHaveLibraryDates = true,
         songsByTitle = true,
+        confirmsAlbumSaves = true,
         librarySongsPage = 100,
         hasDevices = false,
         integrated = true,
@@ -148,6 +156,8 @@ object ServiceFeatureCatalog {
             Capability.CATALOG_SEARCH,
             Capability.SEARCH_PLAYLISTS,
             Capability.LIBRARY_ADD,
+            // Not ALBUM_REMOVE: Apple's API refuses to take anything out of a library.
+            Capability.ALBUM_SAVE,
             Capability.LIBRARY_SONGS,
             Capability.PLAYLISTS_READ,
             // A new library playlist with songs in it, the end of a copy from

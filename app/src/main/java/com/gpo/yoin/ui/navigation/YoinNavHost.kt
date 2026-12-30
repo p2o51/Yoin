@@ -2389,9 +2389,10 @@ private fun YoinShell(
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val openInBottom = maxOf(shellChromeInsets.calculateBottomPadding(), navBottom)
             // Show over every shell surface (Home, Library, Search, Memories, Now Playing);
-            // only suppress when a detail/settings Activity is covering MainActivity (which draws its own).
+            // only suppress when a detail/settings Activity is covering MainActivity (which draws its own), and for
+            // a link typed into Library search, which draws it too.
             OpenInCard(
-                prompt = openInPrompt.takeUnless { windowCovered },
+                prompt = openInPrompt?.takeUnless { windowCovered || it.pastedQuery != null },
                 onAccept = openIn::accept,
                 onAcceptProfile = openIn::acceptProfile,
                 onDismiss = openIn::dismiss,

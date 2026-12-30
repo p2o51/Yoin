@@ -283,10 +283,10 @@ class AlbumDetailViewModel(
     /** Toggles track favorite state, or adds the track to the library on library-add-only providers. */
     fun toggleStar(songId: String) = favoritesCoordinator.toggleStar(songId)
 
-    /** Re-queries track favorite states when the screen returns to the foreground. */
+    /** Re-queries track favorite states and the album's library state when the screen returns to the foreground. */
     fun onResumed() = favoritesCoordinator.onResumed(loadedAlbum)
 
-    /** Toggles Save to library / Remove from library for the current album. */
+    /** The library row's tap: saves or removes the current album, where the row offers that. */
     fun toggleLibrarySaved() = favoritesCoordinator.toggleLibrarySaved(loadedAlbum)
 
     /** Projects page-1 track rating summary and last-play timestamp from live scrapbook data. */

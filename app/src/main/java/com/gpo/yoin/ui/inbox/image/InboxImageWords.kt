@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.inbox.image
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import com.gpo.yoin.data.inbox.image.ImagePlace
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.WordTile
 import kotlin.math.PI
@@ -199,24 +200,28 @@ private fun brokenSpans(lines: List<OcrLine>, own: List<Int>, title: String): Li
         listOf(LineSpan(a, name.first, first.length), LineSpan(b, 0, name.last - first.length))
     }
 
-/** Where [song]'s words stand: as the listener chose them, or as its name was read; at each of its places, once. */
-internal fun spansOf(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> {
-    // Words typed, not on the picture anywhere: nothing to mark.
-    val spans = chosenSpans(lines, song.spans).ifEmpty { nameSpans(lines, song.lines, song.readTitle, song.readArtist) }.toMutableList()
-    song.also.forEach { place ->
-        val there = chosenSpans(lines, place.spans.map { LineSpan(it.line, it.start, it.end) })
-            .ifEmpty { if (place.lines.isEmpty()) emptyList() else nameSpans(lines, place.lines, place.title, place.artist) }
+/**
+ * Where a song's words stand on a picture that has it at [places]: as the listener chose them, or as its name was read; at
+ * each of them, once.
+ */
+internal fun spansOf(lines: List<OcrLine>, places: List<ImagePlace>): List<LineSpan> {
+    val spans = ArrayList<LineSpan>()
+    places.forEachIndexed { i, place ->
+        // Words typed, not on the picture anywhere: nothing to mark.
+        val there = chosenSpans(lines, place).ifEmpty { if (i > 0 && place.lines.isEmpty()) emptyList() else nameSpans(lines, place.lines, place.title, place.artist) }
         spans += there.filter { new -> spans.none { it.line == new.line && it.start < new.end && it.end > new.start } }
     }
     return spans
 }
 
 /** [spansOf] only where the picture spells the name out: what may stand for it as words. */
-internal fun ownSpans(lines: List<OcrLine>, song: ImageSongUi): List<LineSpan> =
-    chosenSpans(lines, song.spans).ifEmpty { writtenSpans(lines, song.lines, song.readTitle, song.readArtist) }
+internal fun ownSpans(lines: List<OcrLine>, places: List<ImagePlace>): List<LineSpan> {
+    val place = places.firstOrNull() ?: return emptyList()
+    return chosenSpans(lines, place).ifEmpty { writtenSpans(lines, place.lines, place.title, place.artist) }
+}
 
-private fun chosenSpans(lines: List<OcrLine>, spans: List<LineSpan>): List<LineSpan> =
-    spans.filter { it.line in lines.indices && it.end <= lines[it.line].text.length }
+private fun chosenSpans(lines: List<OcrLine>, place: ImagePlace): List<LineSpan> =
+    place.spans.map { LineSpan(it.line, it.start, it.end) }.filter { it.line in lines.indices && it.end <= lines[it.line].text.length }
 
 /** The words [spans] are made of. */
 internal fun tilesIn(lines: List<OcrLine>, tiles: List<WordTile>, spans: List<LineSpan>): Set<Int> {

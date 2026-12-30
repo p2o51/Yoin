@@ -25,6 +25,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -36,8 +37,9 @@ import kotlinx.coroutines.sync.withPermit
 /**
  * Owns Library tab caches, initial loading, tab selection, paginated album batching, newest-album
  * songs paging, and list publication; reactive observers and in-place rereads live in
- * [LibraryRevisionObservers]. [libraryDataGeneration] guards against stale writes across reloads,
- * and [albumsHeldBack] prevents mid-scroll grid jumps when background batches arrive out of order.
+ * [LibraryRevisionObservers]. [libraryDataGeneration] guards against stale writes across reloads.
+ * What it reads it publishes as it lands ([publishLists]) with what is still to come ([LibraryLanding]);
+ * how the rows on screen take it is [LibrarySortPipeline]'s.
  */
 internal class LibraryTabDataLoader(
     private val scope: CoroutineScope,
@@ -89,8 +91,14 @@ internal class LibraryTabDataLoader(
     private var albumsNextOffset: Int? = null
     private var albumsReadJob: Job? = null
 
-    /** Album IDs fetched in background batches held out of sorting until [releaseHeldAlbums]. */
-    private var albumsHeldBack: Set<MediaId> = emptySet()
+    /** The generation this account's lists were last read from nothing in ([LibraryLanding.load]). */
+    private var load = 0L
+
+    /** All has waited long enough for its lists ([ALL_WAIT_MS]). */
+    private var allDue = false
+
+    /** What the listener made since [load] ([LibraryLanding.made]). */
+    private var made: Set<String> = emptySet()
 
     /** [cachedSongs] is the list kept from an earlier read ([loadSongPages]); the service isn't read yet. */
     private var songsAreKept = false
@@ -275,7 +283,7 @@ internal class LibraryTabDataLoader(
         fun isCurrent(): Boolean = isDataLoadCurrent(generation, profileId) &&
             loadGeneration == tabLoadGeneration
         uiState.value = current.copy(selectedTab = tab, listsFailure = null)
-        releaseHeldAlbums()
+        listInFull()
         tabLoadJob = scope.launch {
             accountUp.await()
             try {
@@ -427,24 +435,19 @@ internal class LibraryTabDataLoader(
         playlistsByYouSelected = false
     }
 
-    /** Releases any held background album batches into All and Albums in one sort pass. */
-    fun releaseHeldAlbums() {
-        if (albumsHeldBack.isEmpty()) return
-        albumsHeldBack = emptySet()
-        publishLists()
-    }
+    /** A view was picked or read again on the listener's asking: the lists stand in their full order again. */
+    fun listInFull() = sortPipeline.listInFull()
 
     fun publishLists() {
         val albumsWhole = albumsNextOffset == null
-        val albumsShown = cachedAlbums?.let { albums ->
-            if (albumsHeldBack.isEmpty()) albums else albums.filterNot { it.id in albumsHeldBack }
-        }
+        val albums = kept.albums(cachedAlbums, whole = albumsWhole)
         sortPipeline.updateLists(
             generation = libraryDataGeneration,
             artists = kept.artists(cachedArtists),
-            albums = kept.albums(albumsShown, whole = albumsWhole),
+            albums = albums,
             playlists = kept.playlists(cachedPlaylists)?.let(visiblePlaylists),
             allSettled = allSettled,
+            landing = landing(albums = !albumsWhole && albums === cachedAlbums),
         )
         kept.onRead(
             LibraryLists(
@@ -453,6 +456,20 @@ internal class LibraryTabDataLoader(
                 playlists = currentPlaylists(),
             ),
         )
+    }
+
+    /**
+     * What is still to land. All is read for the first time unless every list it has was kept, or is Spotify's local
+     * copy; it waits for all of them only where it has no row to show.
+     */
+    private fun landing(albums: Boolean): LibraryLanding {
+        val opened = kept.opened
+        val holdsPlaylists = Capability.PLAYLISTS_READ in repository.currentCapabilities()
+        val wasKept = opened?.artists != null && opened.albums != null && (opened.playlists != null || !holdsPlaylists)
+        val first = !allSettled && !wasKept && !isSpotifyProvider()
+        val hasRows = made.isNotEmpty() ||
+            listOf(opened?.artists, opened?.albums, opened?.playlists).any { !it.isNullOrEmpty() }
+        return LibraryLanding(load, lists = first, albums = albums, allWaits = first && !allDue && !hasRows, made = made)
     }
 
     fun isDataLoadCurrent(generation: Long, profileId: String?): Boolean =
@@ -480,6 +497,7 @@ internal class LibraryTabDataLoader(
         // The only one known of a list that hasn't been read yet: it still has to be.
         if (cachedPlaylists == null) playlistsStale = true
         cachedPlaylists = cachedPlaylists.orEmpty() + created
+        made = made + LibraryItem.PlaylistItem(created).key
         publishLists()
     }
 
@@ -513,9 +531,11 @@ internal class LibraryTabDataLoader(
         cachedArtists = null
         cachedAlbums = null
         albumsNextOffset = null
-        albumsHeldBack = emptySet()
         forgetSongs()
         allSettled = false
+        load = libraryDataGeneration
+        allDue = false
+        made = emptySet()
         kept.close()
         repository.currentProviderId()?.let { providerId ->
             // First: its own orders sort what is listed next.
@@ -571,8 +591,9 @@ internal class LibraryTabDataLoader(
     }
 
     /**
-     * Loads Artists, Albums, and (when supported) Playlists in parallel for the All tab. Each list
-     * joins All as soon as it arrives; only total failure fails the view.
+     * Loads Artists, Albums, and (when supported) Playlists in parallel for the All tab. All appears
+     * once each has answered or failed, or after [ALL_WAIT_MS] with those that have; only total
+     * failure fails the view.
      */
     private suspend fun loadAll(isCurrent: () -> Boolean) {
         val holdsPlaylists = Capability.PLAYLISTS_READ in repository.currentCapabilities()
@@ -585,6 +606,11 @@ internal class LibraryTabDataLoader(
             null
         }
         val loads = coroutineScope {
+            val longestWait = launch {
+                delay(ALL_WAIT_MS)
+                allDue = true
+                publishLists()
+            }
             val artists = allPart(isCurrent, { readArtists() }) { cachedArtists = it }
             val albums = allPart(
                 isCurrent,
@@ -604,7 +630,7 @@ internal class LibraryTabDataLoader(
             } else {
                 null
             }
-            Triple(artists.await(), albums.await(), playlists?.await())
+            Triple(artists.await(), albums.await(), playlists?.await()).also { longestWait.cancel() }
         }
         if (!isCurrent()) return
         val (artists, albums, playlists) = loads
@@ -642,20 +668,23 @@ internal class LibraryTabDataLoader(
 
     /**
      * Defines incremental album batching per provider:
-     * - Subsonic: `getAlbumList2` `newest`, 500 per batch, arriving in [LibrarySort.RecentlyAdded].
-     * - Apple Music: library albums, 100 per page, no Library sort order (`arrivesIn = null`), so
-     *   subsequent pages hold until the read completes.
+     * - Subsonic: `getAlbumList2` `newest`, 500 per batch, one after the other.
+     * - Apple Music: library albums, 100 per page, [APPLE_ALBUM_PAGES_AT_ONCE] at a time.
      * - Spotify: `null` (local synced mirror is read whole).
      */
     private fun libraryAlbumsQuery(): LibraryAlbumsQuery? = when (repository.currentProviderId()) {
         MediaId.PROVIDER_SPOTIFY -> null
-        MediaId.PROVIDER_APPLE_MUSIC -> LibraryAlbumsQuery(APPLE_LIBRARY_ALBUMS, APPLE_ALBUMS_BATCH, arrivesIn = null)
-        else -> LibraryAlbumsQuery("newest", SUBSONIC_ALBUMS_BATCH, arrivesIn = LibrarySort.RecentlyAdded)
+        MediaId.PROVIDER_APPLE_MUSIC ->
+            LibraryAlbumsQuery(APPLE_LIBRARY_ALBUMS, APPLE_ALBUMS_BATCH, atOnce = APPLE_ALBUM_PAGES_AT_ONCE)
+        else -> LibraryAlbumsQuery("newest", SUBSONIC_ALBUMS_BATCH, atOnce = 1)
     }
 
+    /** The first of the albums, unless they were read whole meanwhile (a pull): then only what those still lack. */
     private fun keepAlbums(batch: AlbumsBatch) {
-        cachedAlbums = batch.albums
-        albumsNextOffset = batch.nextOffset
+        if (cachedAlbums == null) {
+            cachedAlbums = batch.albums
+            albumsNextOffset = batch.nextOffset
+        }
         publishLists()
         readRemainingAlbums()
     }
@@ -666,11 +695,11 @@ internal class LibraryTabDataLoader(
         val generation = libraryDataGeneration
         val profileId = repository.currentProfileId()
         albumsReadJob = scope.launch {
-            readAlbumBatches(from) { isDataLoadCurrent(generation, profileId) }
-            if (isDataLoadCurrent(generation, profileId)) releaseHeldAlbums()
+            readAlbumBatches(from, isCurrent = { isDataLoadCurrent(generation, profileId) }, onBatch = ::mergeAlbums)
         }
     }
 
+    /** Reads the albums again from the first. The ones listed stay until the last of them is in. */
     fun rereadAlbums(onFailure: (Throwable) -> Unit = {}): Job {
         albumsReadJob?.cancel()
         val generation = libraryDataGeneration
@@ -679,23 +708,30 @@ internal class LibraryTabDataLoader(
         val job = scope.launch {
             val first = runSuspendCatching { loadLibraryAlbums() }.getOrElse { error ->
                 Log.w(TAG, "Library albums couldn't be read again; the list stays", error)
-                if (isCurrent()) {
-                    releaseHeldAlbums()
-                    onFailure(error)
-                }
+                if (isCurrent()) onFailure(error)
                 return@launch
             }
             if (!isCurrent()) return@launch
-            val fresh = first.albums.toMutableList()
-            val hold = cachedAlbums != null && libraryAlbumsQuery()?.let(::holdsAlbumBatches) == true
-            mergeAlbums(first.albums, first.nextOffset, hold)
+            val replaces = cachedAlbums != null
+            val fresh = mutableListOf<Album>()
+            var next: Int? = null
+            fun land(batch: List<Album>, nextOffset: Int?) {
+                fresh += batch
+                next = nextOffset
+                if (!replaces) mergeAlbums(batch, nextOffset)
+            }
+            land(first.albums, first.nextOffset)
             val complete = first.nextOffset
-                ?.let { from -> readAlbumBatches(from, fresh, onFailure, ::isCurrent) }
+                ?.let { from -> readAlbumBatches(from, first.albums, onFailure, ::isCurrent, ::land) }
                 ?: true
             if (!isCurrent()) return@launch
-            if (complete) cachedAlbums = fresh.distinctBy(Album::id)
-            albumsHeldBack = emptySet()
-            publishLists()
+            if (complete) {
+                cachedAlbums = fresh.distinctBy(Album::id)
+                albumsNextOffset = null
+                publishLists()
+            } else {
+                mergeAlbums(fresh, next)
+            }
         }
         albumsReadJob = job
         return job
@@ -703,66 +739,57 @@ internal class LibraryTabDataLoader(
 
     /**
      * Reads album batches from [from] until a short page, a full page containing zero unseen album
-     * IDs (server ignoring `offset`), or [albumsReadCeiling]. Returns false on failure or stale
-     * generation.
+     * IDs (server ignoring `offset`), or [albumsReadCeiling], as many at once as the service's query
+     * says. [onBatch] gets them in the collection's order, each with the offset to read on from (null
+     * after the last). Returns false on failure or stale generation; what was read past that is dropped.
      */
     private suspend fun readAlbumBatches(
         from: Int,
-        fresh: MutableList<Album>? = null,
+        known: List<Album> = emptyList(),
         onFailure: (Throwable) -> Unit = {},
         isCurrent: () -> Boolean,
+        onBatch: (batch: List<Album>, nextOffset: Int?) -> Unit,
     ): Boolean {
         val query = libraryAlbumsQuery() ?: return true
-        val seen = fresh.orEmpty().mapTo(HashSet(), Album::id)
-        var offset = from
-        while (true) {
-            if (offset >= albumsReadCeiling) {
-                Log.w(TAG, "Library albums stopped at the $albumsReadCeiling-album ceiling")
-                albumsNextOffset = null
-                publishLists()
-                return true
+        val seen = known.mapTo(HashSet(), Album::id)
+        val ahead = ArrayDeque<Deferred<Result<List<Album>>>>()
+        suspend fun CoroutineScope.readOn(): Boolean {
+            var offset = from
+            while (true) {
+                if (offset >= albumsReadCeiling) {
+                    Log.w(TAG, "Library albums stopped at the $albumsReadCeiling-album ceiling")
+                    onBatch(emptyList(), null)
+                    return true
+                }
+                while (ahead.size < query.atOnce && offset + ahead.size * query.batch < albumsReadCeiling) {
+                    val at = offset + ahead.size * query.batch
+                    ahead += async {
+                        runSuspendCatching { repository.getAlbumList(query.type, size = query.batch, offset = at) }
+                    }
+                }
+                val batch = ahead.removeFirst().await().getOrElse { error ->
+                    Log.w(TAG, "Library albums stopped at $offset; the next look reads on", error)
+                    onFailure(error)
+                    return false
+                }
+                if (!isCurrent()) return false
+                offset += batch.size
+                val brought = batch.count { seen.add(it.id) } > 0
+                val more = batch.size >= query.batch && brought
+                if (batch.isNotEmpty() && !brought) {
+                    Log.w(TAG, "Library albums at $offset repeat the ones read already; the collection counts as read")
+                }
+                onBatch(batch, offset.takeIf { more })
+                if (!more) return true
             }
-            val batch = runSuspendCatching {
-                repository.getAlbumList(query.type, size = query.batch, offset = offset)
-            }.getOrElse { error ->
-                Log.w(TAG, "Library albums stopped at $offset; the next look reads on", error)
-                onFailure(error)
-                return false
-            }
-            if (!isCurrent()) return false
-            offset += batch.size
-            val brought = batch.count { seen.add(it.id) } > 0
-            val more = batch.size >= query.batch && brought
-            if (batch.isNotEmpty() && !brought) {
-                Log.w(TAG, "Library albums at $offset repeat the ones read already; the collection counts as read")
-            }
-            fresh?.addAll(batch)
-            mergeAlbums(batch, nextOffset = offset.takeIf { more }, hold = holdsAlbumBatches(query))
-            if (!more) return true
         }
+        return coroutineScope { readOn().also { ahead.forEach { it.cancel() } } }
     }
 
-    private fun mergeAlbums(batch: List<Album>, nextOffset: Int?, hold: Boolean) {
+    private fun mergeAlbums(batch: List<Album>, nextOffset: Int?) {
         albumsNextOffset = nextOffset
-        val known = cachedAlbums.orEmpty()
-        val ids = known.mapTo(HashSet(), Album::id)
-        val added = batch.filter { ids.add(it.id) }
-        if (added.isEmpty()) {
-            // Nothing new, and nothing more: what is known is the whole list.
-            if (nextOffset == null) publishLists()
-            return
-        }
-        cachedAlbums = known + added
-        if (hold) albumsHeldBack = albumsHeldBack + added.map(Album::id)
+        cachedAlbums = (cachedAlbums.orEmpty() + batch).distinctBy(Album::id)
         publishLists()
-    }
-
-    private fun holdsAlbumBatches(query: LibraryAlbumsQuery): Boolean {
-        val current = uiState.value as? LibraryUiState.Content ?: return false
-        val view = current.selectedTab
-        if (view != LibraryTab.All && view != LibraryTab.Albums) return false
-        val arrivesIn = query.arrivesIn ?: return true
-        return (current.sorts[view] ?: LibrarySort.Recents) != arrivesIn
     }
 
     private fun currentPlaylists(): List<Playlist>? = cachedPlaylists?.takeUnless { playlistsStale }
@@ -939,6 +966,10 @@ internal class LibraryTabDataLoader(
         internal const val LIBRARY_SONGS_PAGE_PARALLELISM = 4
         private const val SUBSONIC_ALBUMS_BATCH = 500
         private const val APPLE_ALBUMS_BATCH = 100
+        internal const val APPLE_ALBUM_PAGES_AT_ONCE = 4
+
+        /** The longest All waits for the last of its lists before it appears with the others. */
+        internal const val ALL_WAIT_MS = 3_000L
         private const val APPLE_LIBRARY_ALBUMS = "alphabeticalByName"
         internal const val ALBUMS_READ_CEILING = 100_000
         private const val ALBUMS_READ_WHOLE = 500
@@ -947,4 +978,4 @@ internal class LibraryTabDataLoader(
 
 private class AlbumsBatch(val albums: List<Album>, val nextOffset: Int?)
 
-private class LibraryAlbumsQuery(val type: String, val batch: Int, val arrivesIn: LibrarySort?)
+private class LibraryAlbumsQuery(val type: String, val batch: Int, val atOnce: Int)

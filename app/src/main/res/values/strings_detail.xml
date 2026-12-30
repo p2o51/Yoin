@@ -8,6 +8,7 @@
     <string name="detail_menu_add_to_queue">Add to queue</string>
     <string name="detail_menu_add_to_playlist">Add to playlist</string>
     <string name="detail_menu_save_to_library">Save to library</string>
+    <string name="detail_menu_saving_to_library">Saving to library…</string>
     <string name="detail_menu_remove_from_library">Remove from library</string>
     <string name="detail_menu_open_spotify">Open in Spotify</string>
     <string name="detail_menu_open_apple_music">Open in Apple Music</string>

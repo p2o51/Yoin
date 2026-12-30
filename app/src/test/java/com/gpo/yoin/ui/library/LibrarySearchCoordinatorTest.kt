@@ -209,6 +209,161 @@ class LibrarySearchCoordinatorTest {
     }
 
     @Test
+    fun should_offerTheLinkAndSearchNothing_when_itIsAnotherServicesPlaylist() = runTest {
+        val url = "https://open.spotify.com/playlist/0Synthetic000000000000"
+        val offers = LinkOffers()
+        val repository = mockRepository(providerId = MediaId.PROVIDER_SUBSONIC)
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState, offerLink = offers)
+        coordinator.start()
+
+        coordinator.search(url)
+        advanceUntilIdle()
+
+        assertEquals(listOf(url), offers.queries)
+        val state = uiState.value as LibraryUiState.Content
+        assertEquals("the link stays in the field", url, state.searchQuery)
+        assertFalse(state.isSearching)
+        assertNull(state.searchResults)
+        assertNull(state.searchLinkRewrite)
+        assertTrue("the keyboard goes", state.searchHideKeyboardRequestId > 0L)
+        coVerify(exactly = 0) { repository.searchCurrentLibrary(any()) }
+    }
+
+    @Test
+    fun should_searchTheWordsWithoutAsking_when_itIsAnotherServicesAlbum() = runTest {
+        val offers = LinkOffers()
+        val repository = mockRepository()
+        val found = SearchResults(tracks = listOf(track("t1", "After Hours")))
+        coEvery { repository.searchCurrentLibrary("after hours") } returns found
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState, offerLink = offers)
+        coordinator.start()
+
+        coordinator.submitSearch(APPLE_ALBUM)
+        advanceUntilIdle()
+
+        val state = uiState.value as LibraryUiState.Content
+        assertEquals("after hours", state.searchQuery)
+        assertEquals(found, state.searchResults)
+        assertTrue(offers.queries.isEmpty())
+    }
+
+    @Test
+    fun should_offerTheLinkOnce_when_itsWordsFindNothing() = runTest {
+        val offers = LinkOffers()
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary(any()) } returns SearchResults()
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState, offerLink = offers)
+        coordinator.start()
+
+        coordinator.submitSearch(APPLE_ALBUM)
+        advanceUntilIdle()
+
+        assertEquals("over the words, not the address", listOf("after hours"), offers.queries)
+        val state = uiState.value as LibraryUiState.Content
+        assertEquals("after hours", state.searchQuery)
+        assertEquals("nothing found is still said", SearchResults(), state.searchResults)
+        assertFalse(state.isSearching)
+
+        coordinator.retrySearch()
+        advanceUntilIdle()
+        assertEquals(1, offers.queries.size)
+    }
+
+    @Test
+    fun should_notOfferTheLink_when_searchingItsWordsFails() = runTest {
+        val offers = LinkOffers()
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary(any()) } throws IllegalStateException("Server timeout")
+        val coordinator = coordinator(repository = repository, offerLink = offers)
+        coordinator.start()
+
+        coordinator.submitSearch(APPLE_ALBUM)
+        advanceUntilIdle()
+
+        assertTrue(offers.queries.isEmpty())
+    }
+
+    @Test
+    fun should_offerASharedTextsLink_when_noWordsCanBeReadForIt() = runTest {
+        val text = "Late Trains https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV"
+        val offers = LinkOffers()
+        val coordinator = coordinator(repository = mockRepository(), offerLink = offers)
+        coordinator.start()
+
+        coordinator.submitSearch(text)
+        advanceUntilIdle()
+
+        assertEquals(listOf(text), offers.queries)
+    }
+
+    @Test
+    fun should_openWithoutAsking_when_theLinkIsTheServicesInUse() = runTest {
+        val offers = LinkOffers()
+        val repository = mockRepository(
+            providerId = MediaId.PROVIDER_SPOTIFY,
+            capabilities = setOf(Capability.SEARCH, Capability.CATALOG_SEARCH),
+        )
+        val coordinator = coordinator(repository = repository, offerLink = offers)
+        coordinator.start()
+
+        coordinator.searchNavigations.test {
+            coordinator.submitSearch("https://open.spotify.com/playlist/0Synthetic000000000000")
+            assertEquals(LibrarySearchNavigation.OpenPlaylist(MediaId.spotify("0Synthetic000000000000")), awaitItem())
+        }
+        assertTrue(offers.queries.isEmpty())
+    }
+
+    @Test
+    fun should_offerTheLink_when_itsOwnServiceCantOpenIt() = runTest {
+        val url = "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b"
+        val offers = LinkOffers()
+        val repository = mockRepository(providerId = MediaId.PROVIDER_SPOTIFY)
+        coEvery { repository.getTrack(any()) } returns null
+        val coordinator = coordinator(repository = repository, offerLink = offers)
+        coordinator.start()
+
+        coordinator.submitSearch(url)
+        advanceUntilIdle()
+
+        assertEquals(listOf(url), offers.queries)
+    }
+
+    @Test
+    fun should_searchForIt_when_whatIsTypedIsNoMusicLink() = runTest {
+        val offers = LinkOffers()
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary(any()) } returns SearchResults()
+        val coordinator = coordinator(repository = repository, offerLink = offers)
+        coordinator.start()
+
+        for (query in listOf("after hours", "https://example.invalid/playlist/1")) {
+            coordinator.submitSearch(query)
+            advanceUntilIdle()
+            coVerify(exactly = 1) { repository.searchCurrentLibrary(query) }
+        }
+        assertTrue(offers.queries.isEmpty())
+    }
+
+    @Test
+    fun should_searchTheLinksWords_when_itIsNotOffered() = runTest {
+        val offers = LinkOffers(taken = false)
+        val repository = mockRepository()
+        coEvery { repository.searchCurrentLibrary(any()) } returns SearchResults()
+        val uiState = MutableStateFlow<LibraryUiState>(contentState())
+        val coordinator = coordinator(repository = repository, uiState = uiState, offerLink = offers)
+        coordinator.start()
+
+        coordinator.submitSearch("https://music.apple.com/us/playlist/late-trains/pl.0synthetic0000000000000000000000")
+        advanceUntilIdle()
+
+        assertEquals("late trains", (uiState.value as LibraryUiState.Content).searchQuery)
+        coVerify(exactly = 1) { repository.searchCurrentLibrary("late trains") }
+    }
+
+    @Test
     fun should_surfaceMemoriesBeforeRemoteResultsAndAttachAlbumMemories_when_memorySourceProvided() = runTest {
         val repository = mockRepository()
         val albumId = MediaId.subsonic("al1")
@@ -387,6 +542,7 @@ class LibrarySearchCoordinatorTest {
         messages: MutableSharedFlow<String> = MutableSharedFlow(extraBufferCapacity = 4),
         memorySearch: MemorySearchSource? = null,
         musicLinkLookup: MusicLinkLookup? = null,
+        offerLink: LibraryLinkOffer? = null,
     ): LibrarySearchCoordinator = LibrarySearchCoordinator(
         scope = testScope,
         repository = repository,
@@ -403,7 +559,21 @@ class LibrarySearchCoordinatorTest {
         cachedFavorites = { null },
         cachedPlaylists = { null },
         visiblePlaylists = { it },
+        offerLink = offerLink,
     )
+
+    private companion object {
+        const val APPLE_ALBUM = "https://music.apple.com/us/album/after-hours/1499378108"
+    }
+
+    private class LinkOffers(private val taken: Boolean = true) : LibraryLinkOffer {
+        val queries = mutableListOf<String>()
+
+        override suspend fun offer(link: YoinMusicLink, query: String, profileId: String?): Boolean {
+            queries += query
+            return taken
+        }
+    }
 
     private fun mockRepository(
         providerId: String = MediaId.PROVIDER_SUBSONIC,

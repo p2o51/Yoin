@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,6 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.swipePillActions
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
-import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.LibraryAddedSolid
 import com.gpo.yoin.ui.inbox.LiveCorner
 import com.gpo.yoin.ui.inbox.rememberArrival
@@ -139,7 +139,9 @@ internal fun rowsOf(state: InboxImageScreenState): List<ImageRow> = when (state.
         state.list.mapTo(this) { ImageRow.Song(it, it.key == state.nowKey, it.key == state.nowKey && state.playing) }
         if (!state.busy) {
             if (state.lookupTrouble != null) add(ImageRow.Trouble(state.lookupTrouble))
-            if (state.reading == InboxImageReading.NotRead) add(ImageRow.Unread)
+            if (state.unread) add(ImageRow.Unread)
+            // One of several still being read: more may come.
+            if (state.more) add(ImageRow.Seeking)
         }
     }
     ImageMode.Fix -> state.words.let { words ->
@@ -196,6 +198,7 @@ internal class ImageRowList {
  * [rows], each coming, going and moving on its own, in the window [live] has for them, [under] them the prints
  * ([underHeight]; [extra] of it counts, nothing once they go); they scroll in it when there are more. [landed]: this one was picked at row [landedFrom] of the list before, and
  * goes to its place from there. [dropped]: this one falls in from the keys. [nudged]: this one is there already, and stirs.
+ * [added]: the list comes back with these new on it, and in sight.
  */
 @Composable
 internal fun BoxScope.ImageRows(
@@ -207,6 +210,7 @@ internal fun BoxScope.ImageRows(
     underHeight: Float,
     landed: String?,
     landedFrom: () -> Float,
+    added: Set<String>,
     dropped: ImageBeat?,
     nudged: ImageBeat?,
     under: @Composable () -> Unit,
@@ -227,6 +231,14 @@ internal fun BoxScope.ImageRows(
     LaunchedEffect(rows) {
         val here = slots.filterNot { it.leaving }.associateBy { it.row.key }
         val first = here.isEmpty()
+        if (first && rows.isNotEmpty() && added.isNotEmpty()) {
+            // They stand on top; or, not sure or not there, as prints under it.
+            val top = rows.any { row -> row is ImageRow.Song && row.song.key in added }
+            scope.launch {
+                withFrameNanos { }
+                if (top) scroll.scrollTo(0) else scroll.animateScrollTo(scroll.maxValue, springs.place)
+            }
+        }
         rows.forEachIndexed { i, row ->
             val old = here[row.key]
             if (old != null) {

@@ -131,9 +131,7 @@ class InboxMatcher {
     private suspend fun albumInLibrary(album: Album, source: MusicSource): Boolean {
         if (album.isStarred) return true
         return if (Capability.ALBUM_SAVE in source.capabilities) {
-            quietly {
-                source.writeActions().favoriteStates(emptyList(), albums = listOf(album.id)).getOrNull()?.get(album.id)
-            } == true
+            quietly { source.writeActions().albumInLibrary(album.id).getOrNull() }?.membership == LibraryMembership.Added
         } else {
             false
         }
@@ -161,11 +159,10 @@ class InboxMatcher {
 /**
  * How 加入资料库 lands in one service (owner 2026-12-04: a song is favorited, an album is saved), by what the
  * service can do: a song is favorited ([Favorite]: Spotify's Liked Songs, Subsonic's star) or, on a service
- * whose songs go into a library instead, added ([AddToLibrary]: Apple Music); an album is saved ([SaveAlbum]:
- * Spotify), starred ([Favorite]: Subsonic stars albums) or, where only songs can be added, has its songs added
- * ([AddAlbumTracks]: Apple Music).
+ * whose songs go into a library instead, added ([AddToLibrary]: Apple Music); an album is saved whole ([SaveAlbum]:
+ * Spotify, Apple Music) or starred ([Favorite]: Subsonic stars albums).
  */
-enum class InboxLibraryRoute { Favorite, AddToLibrary, SaveAlbum, AddAlbumTracks, Unsupported }
+enum class InboxLibraryRoute { Favorite, AddToLibrary, SaveAlbum, Unsupported }
 
 fun inboxLibraryRoute(kind: InboxKind, capabilities: Set<Capability>): InboxLibraryRoute = when (kind) {
     InboxKind.Song -> when {
@@ -176,7 +173,6 @@ fun inboxLibraryRoute(kind: InboxKind, capabilities: Set<Capability>): InboxLibr
     InboxKind.Album -> when {
         Capability.ALBUM_SAVE in capabilities -> InboxLibraryRoute.SaveAlbum
         Capability.FAVORITES in capabilities -> InboxLibraryRoute.Favorite
-        Capability.LIBRARY_ADD in capabilities -> InboxLibraryRoute.AddAlbumTracks
         else -> InboxLibraryRoute.Unsupported
     }
     // A playlist or an artist kept from a link opens from the row; it isn't added to a library from there.
@@ -194,12 +190,8 @@ suspend fun MusicSource.addInboxEntry(kind: InboxKind, id: MediaId): Result<Unit
     return when (inboxLibraryRoute(kind, capabilities)) {
         InboxLibraryRoute.Favorite -> writes.setFavorite(id, true)
         InboxLibraryRoute.AddToLibrary -> writes.addToLibrary(id).asInboxWrite()
-        InboxLibraryRoute.SaveAlbum -> {
-            val album = library().getAlbum(id) ?: Album(id, "", null, null, null, null, null, null, null)
-            writes.setAlbumSaved(album, true)
-        }
-        InboxLibraryRoute.AddAlbumTracks ->
-            addEveryTrack(library().getAlbum(id)?.tracks.orEmpty()) { writes.addToLibrary(it.id) }
+        InboxLibraryRoute.SaveAlbum ->
+            writes.saveAlbum(Album(id, "", null, null, null, null, null, null, null)).asInboxWrite()
         InboxLibraryRoute.Unsupported ->
             Result.failure(UnsupportedOperationException("This service can't add it to its library"))
     }
@@ -220,16 +212,3 @@ internal fun Result<LibraryMembership>.asInboxWrite(): Result<Unit> = fold(
     },
     onFailure = { Result.failure(it) },
 )
-
-/**
- * Adds an album's [tracks] one by one where only songs can be added (Apple Music), stopping at the first that
- * fails ([asInboxWrite]): an expired login or a lost connection on the first song doesn't send the rest.
- */
-internal suspend fun <T> addEveryTrack(tracks: List<T>, add: suspend (T) -> Result<LibraryMembership>): Result<Unit> {
-    if (tracks.isEmpty()) return Result.failure(IllegalStateException("The album has no songs to add"))
-    for (track in tracks) {
-        val result = add(track).asInboxWrite()
-        if (result.isFailure) return result
-    }
-    return Result.success(Unit)
-}
