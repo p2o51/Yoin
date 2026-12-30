@@ -36,10 +36,12 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.data.remote.ai.AiTier
+import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.SongListItem
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
+import com.gpo.yoin.ui.component.text
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsSegments
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -52,7 +54,7 @@ internal fun AiTiersPageContent() {
     val app = LocalContext.current.applicationContext as YoinApplication
     val viewModel: AiSettingsViewModel = viewModel(factory = AiSettingsViewModel.Factory(app.container))
     val prefs by viewModel.state.collectAsState()
-    val provider = prefs.prefs.provider.takeIf { it != AiProvider.Custom } ?: AiProvider.Gemini
+    val provider = prefs.prefs.provider.takeIf { it.tiers.isNotEmpty() } ?: AiProvider.Gemini
     val current = prefs.prefs.copy(provider = provider).activeTier
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -244,10 +246,10 @@ internal fun AiTryPageBody(
                     modifier = Modifier.padding(horizontal = 4.dp).seamFade(),
                 )
                 is TestRun.Failed -> Text(
-                    if (r.message == null) {
-                        stringResource(R.string.ai_try_no_key)
-                    } else {
-                        stringResource(R.string.ai_try_error, r.message)
+                    when {
+                        r.chatGpt != null -> r.chatGpt.text().asString()
+                        r.message == null -> stringResource(R.string.ai_try_no_key)
+                        else -> stringResource(R.string.ai_try_error, r.message)
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.error,

@@ -23,7 +23,10 @@ import javax.crypto.spec.GCMParameterSpec
  * cipher object — ciphers aren't thread-safe, so callers can hit this
  * cipher from any thread without external synchronisation.
  */
-class AndroidKeyStoreCredentialsCipher : CredentialsCipher {
+class AndroidKeyStoreCredentialsCipher(
+    /** Another secret than the profiles' credentials gets a key of its own. */
+    private val keyAlias: String = KEY_ALIAS_V1,
+) : CredentialsCipher {
 
     override fun encrypt(plaintext: ByteArray): EncryptedBlob {
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -44,7 +47,7 @@ class AndroidKeyStoreCredentialsCipher : CredentialsCipher {
 
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        keyStore.getKey(KEY_ALIAS_V1, null)?.let { return it as SecretKey }
+        keyStore.getKey(keyAlias, null)?.let { return it as SecretKey }
 
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
@@ -52,7 +55,7 @@ class AndroidKeyStoreCredentialsCipher : CredentialsCipher {
         )
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS_V1,
+                keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

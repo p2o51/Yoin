@@ -76,4 +76,73 @@
     <string name="ai_nothing_new">%1$s 没有新的内容</string>
     <string name="ai_key_missing">缺少 %1$s API 密钥</string>
     <string name="ai_no_key">未设置 %1$s API 密钥</string>
+
+    <string name="ai_services_title">AI 服务</string>
+    <string name="ai_services_by_account">账号登录</string>
+    <string name="ai_service_change">更换</string>
+    <string name="ai_service_use">设为当前服务</string>
+    <string name="ai_service_in_use">使用中</string>
+    <string name="ai_service_cd_use">使用 %1$s</string>
+    <string name="ai_key_filled">已填</string>
+    <string name="ai_key_added">已填密钥</string>
+    <string name="ai_key_empty">未填密钥</string>
+    <string name="ai_custom_unfinished">未填完</string>
+
+    <string name="chatgpt_account_and_model">账号与模型</string>
+    <string name="chatgpt_account">账号</string>
+    <string name="chatgpt_using_plan">使用 ChatGPT 套餐</string>
+    <string name="chatgpt_state_signed_in">已登录</string>
+    <string name="chatgpt_state_signed_out">未登录</string>
+    <string name="chatgpt_state_login_ended">登录已过期</string>
+    <string name="chatgpt_state_not_eligible">这个账号不能在这里使用套餐</string>
+    <string name="chatgpt_state_limit">已达用量上限</string>
+    <string name="chatgpt_state_no_permission">未授权套餐用量</string>
+    <string name="chatgpt_manage_usage">管理用量</string>
+    <string name="chatgpt_sign_in_again">重新登录</string>
+    <string name="chatgpt_sign_out">退出登录</string>
+    <string name="chatgpt_switch_account">切换账号</string>
+    <string name="chatgpt_allow_plan">授权套餐用量</string>
+    <string name="chatgpt_other_service">更换其他 AI 服务</string>
+    <string name="chatgpt_models_loading">正在读取模型…</string>
+    <string name="chatgpt_models_reload">重新读取模型</string>
+    <string name="chatgpt_waiting">请在浏览器里完成登录</string>
+    <string name="chatgpt_finishing">正在登录…</string>
+    <string name="chatgpt_signing_out">正在退出…</string>
+    <string name="chatgpt_cancel">取消</string>
+
+    <string name="chatgpt_welcome_title">你正在使用 ChatGPT 套餐</string>
+    <string name="chatgpt_welcome_text">Yoin 里符合条件的 AI 请求会使用你的 ChatGPT 套餐。用量可以在 ChatGPT 设置里管理。</string>
+    <string name="chatgpt_welcome_ok">知道了</string>
+
+    <string name="chatgpt_notification_channel">ChatGPT 登录</string>
+    <string name="chatgpt_notification_title">等你在浏览器里完成登录</string>
+
+    <string name="chatgpt_page_done_title">登录完成</string>
+    <string name="chatgpt_page_done_text">可以关闭这个页面，回到 Yoin。</string>
+    <string name="chatgpt_page_failed_title">没有登录</string>
+    <string name="chatgpt_page_failed_text">回到 Yoin 再试一次。</string>
+    <string name="chatgpt_page_back">回到 Yoin</string>
+
+    <string name="chatgpt_problem_not_signed_in">请先在设置里登录 ChatGPT</string>
+    <string name="chatgpt_problem_login_ended">ChatGPT 登录已过期，请在设置里重新登录</string>
+    <string name="chatgpt_problem_not_eligible">这个 ChatGPT 账号不能在 Yoin 里使用套餐</string>
+    <string name="chatgpt_problem_limit">ChatGPT 用量已达上限</string>
+    <string name="chatgpt_problem_no_permission">Yoin 还没有获得使用 ChatGPT 套餐的授权</string>
+    <string name="chatgpt_problem_cancelled">已取消登录</string>
+    <string name="chatgpt_problem_declined">你没有同意授权，登录未完成</string>
+    <string name="chatgpt_problem_timed_out">登录等待太久，请再试一次</string>
+    <string name="chatgpt_problem_interrupted">登录中断了，请再试一次</string>
+    <string name="chatgpt_problem_no_browser">需要先安装浏览器才能登录</string>
+    <string name="chatgpt_problem_other_account">这是另一个 ChatGPT 账号。要用它，请切换账号。</string>
+    <string name="chatgpt_problem_not_verified">无法确认这次登录，请再试一次</string>
+    <string name="chatgpt_problem_not_saved">登录信息没能保存到这台设备</string>
+    <string name="chatgpt_problem_already">上一次登录还没结束</string>
+    <string name="chatgpt_problem_sign_out">已在这台设备上退出。OpenAI 没有确认，请到 ChatGPT 设置里移除 Yoin。</string>
+    <string name="chatgpt_problem_offline">连接不到 ChatGPT，请检查网络</string>
+    <string name="chatgpt_problem_unavailable">ChatGPT 暂时用不了，请稍后再试</string>
+    <string name="chatgpt_problem_restricted">ChatGPT 在当前地区或这个账号不可用</string>
+    <string name="chatgpt_problem_unsupported">这个模型做不到，请在设置里换一个</string>
+    <string name="chatgpt_problem_cut_off">ChatGPT 的回答中断了，请再试一次</string>
+    <string name="chatgpt_problem_no_models">这个账号没有 Yoin 能用的模型</string>
+    <string name="chatgpt_problem_unknown">ChatGPT 没能回答，请再试一次</string>
 </resources>

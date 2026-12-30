@@ -83,4 +83,81 @@
     <string name="ai_nothing_new">%1$s had nothing new</string>
     <string name="ai_key_missing">%1$s API key missing</string>
     <string name="ai_no_key">No %1$s API key</string>
+
+    <!-- The service in use and the list of services (YOI-236). -->
+    <string name="ai_services_title">AI services</string>
+    <string name="ai_services_by_account">Account</string>
+    <string name="ai_service_change">Change</string>
+    <string name="ai_service_use">Use this service</string>
+    <string name="ai_service_in_use">In use</string>
+    <string name="ai_service_cd_use">Use %1$s</string>
+    <string name="ai_key_filled">Added</string>
+    <string name="ai_key_added">Key added</string>
+    <string name="ai_key_empty">No key</string>
+    <string name="ai_custom_unfinished">Not set up yet</string>
+
+    <!-- ChatGPT, used with the person's own plan. Continue with ChatGPT is OpenAI's own wording and stays English. -->
+    <string name="ai_provider_chatgpt" translatable="false">ChatGPT</string>
+    <string name="chatgpt_continue" translatable="false">Continue with ChatGPT</string>
+    <string name="chatgpt_account_and_model">Account and model</string>
+    <string name="chatgpt_account">Account</string>
+    <string name="chatgpt_using_plan">Using ChatGPT plan</string>
+    <string name="chatgpt_state_signed_in">Signed in</string>
+    <string name="chatgpt_state_signed_out">Not signed in</string>
+    <string name="chatgpt_state_login_ended">Sign-in expired</string>
+    <string name="chatgpt_state_not_eligible">This account can\'t use its plan here</string>
+    <string name="chatgpt_state_limit">Usage limit reached</string>
+    <string name="chatgpt_state_no_permission">Plan use not allowed</string>
+    <string name="chatgpt_manage_usage">Manage usage</string>
+    <string name="chatgpt_sign_in_again">Sign in again</string>
+    <string name="chatgpt_sign_out">Sign out</string>
+    <string name="chatgpt_switch_account">Switch account</string>
+    <string name="chatgpt_allow_plan">Allow plan use</string>
+    <string name="chatgpt_other_service">Use another AI service</string>
+    <string name="chatgpt_models_loading">Loading models…</string>
+    <string name="chatgpt_models_reload">Reload models</string>
+    <string name="chatgpt_waiting">Finish signing in in your browser</string>
+    <string name="chatgpt_finishing">Signing in…</string>
+    <string name="chatgpt_signing_out">Signing out…</string>
+    <string name="chatgpt_cancel">Cancel</string>
+
+    <!-- Shown once, after the first sign-in with plan use. -->
+    <string name="chatgpt_welcome_title">You\'re using your ChatGPT plan</string>
+    <string name="chatgpt_welcome_text">Eligible AI requests in Yoin use your ChatGPT plan. You can manage usage in ChatGPT settings.</string>
+    <string name="chatgpt_welcome_ok">Got it</string>
+
+    <!-- Notification while the browser is open. -->
+    <string name="chatgpt_notification_channel">ChatGPT sign-in</string>
+    <string name="chatgpt_notification_title">Waiting for you to sign in in the browser</string>
+
+    <!-- The page the browser shows at the end. -->
+    <string name="chatgpt_page_done_title">Signed in</string>
+    <string name="chatgpt_page_done_text">You can close this page and go back to Yoin.</string>
+    <string name="chatgpt_page_failed_title">Not signed in</string>
+    <string name="chatgpt_page_failed_text">Go back to Yoin and try again.</string>
+    <string name="chatgpt_page_back">Back to Yoin</string>
+
+    <!-- Why something with ChatGPT didn't work. -->
+    <string name="chatgpt_problem_not_signed_in">Sign in to ChatGPT in Settings</string>
+    <string name="chatgpt_problem_login_ended">Your ChatGPT sign-in expired. Sign in again in Settings.</string>
+    <string name="chatgpt_problem_not_eligible">This ChatGPT account can\'t use its plan in Yoin</string>
+    <string name="chatgpt_problem_limit">You\'ve reached your ChatGPT usage limit</string>
+    <string name="chatgpt_problem_no_permission">Yoin isn\'t allowed to use your ChatGPT plan yet</string>
+    <string name="chatgpt_problem_cancelled">Sign-in cancelled</string>
+    <string name="chatgpt_problem_declined">Access wasn\'t allowed, so you\'re not signed in</string>
+    <string name="chatgpt_problem_timed_out">Sign-in took too long. Try again.</string>
+    <string name="chatgpt_problem_interrupted">Sign-in was interrupted. Try again.</string>
+    <string name="chatgpt_problem_no_browser">Install a browser to sign in</string>
+    <string name="chatgpt_problem_other_account">That\'s a different ChatGPT account. To use it, switch accounts.</string>
+    <string name="chatgpt_problem_not_verified">Yoin couldn\'t verify this sign-in. Try again.</string>
+    <string name="chatgpt_problem_not_saved">The sign-in couldn\'t be saved on this device</string>
+    <string name="chatgpt_problem_already">Another sign-in is still open</string>
+    <string name="chatgpt_problem_sign_out">Signed out here. OpenAI didn\'t confirm, so also remove Yoin in ChatGPT settings.</string>
+    <string name="chatgpt_problem_offline">Can\'t reach ChatGPT. Check your connection.</string>
+    <string name="chatgpt_problem_unavailable">ChatGPT isn\'t available right now. Try again later.</string>
+    <string name="chatgpt_problem_restricted">ChatGPT isn\'t available in this region or for this account</string>
+    <string name="chatgpt_problem_unsupported">This model can\'t do that. Pick another one in Settings.</string>
+    <string name="chatgpt_problem_cut_off">ChatGPT\'s answer was cut off. Try again.</string>
+    <string name="chatgpt_problem_no_models">This account has no model Yoin can use</string>
+    <string name="chatgpt_problem_unknown">ChatGPT couldn\'t answer. Try again.</string>
 </resources>

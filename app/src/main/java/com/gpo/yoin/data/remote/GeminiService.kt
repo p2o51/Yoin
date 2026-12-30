@@ -3,6 +3,9 @@ package com.gpo.yoin.data.remote
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.remote.ai.AiClient
 import com.gpo.yoin.data.remote.ai.AiSettings
+import com.gpo.yoin.data.remote.chatgpt.ChatGptConnection
+import com.gpo.yoin.data.remote.chatgpt.ChatGptException
+import com.gpo.yoin.data.remote.chatgpt.ChatGptProblem
 import com.gpo.yoin.shared.albumabout.AlbumAboutGrounding
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits
 import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
@@ -20,8 +23,9 @@ import okhttp3.OkHttpClient
 class GeminiService(
     client: OkHttpClient,
     json: Json,
+    chatGpt: (() -> ChatGptConnection)? = null,
 ) {
-    private val ai = AiClient(client, json)
+    private val ai = AiClient(client, json, chatGpt)
 
     /** Result of a canonical About call together with search metadata for diagnostics. */
     data class AboutRun(
@@ -51,25 +55,28 @@ class GeminiService(
         artist: String,
         album: String,
         targetLanguage: String,
-    ): AboutRun {
+    ): AboutRun = searched(ai) { settings ->
         val queries = buildList {
             add("$title $artist ${AiClient.creditsKeywords(title, artist)}")
-            if (ai.searchQueries > 1) add("$title $artist $album")
-        }.take(ai.searchQueries)
-        val searched = searchFor(ai, queries)
+            if (settings.searchQueries > 1) add("$title $artist $album")
+        }.take(settings.searchQueries)
+        val searched = searchFor(settings, queries)
         val prompt = GeminiPrompts.canonicalAbout(
             title = title,
             artist = artist,
             album = album,
             targetLanguage = targetLanguage,
-            searchLead = searchLead(ai, searched),
+            searchLead = searchLead(settings, searched),
         ) + searched.appendix
-        val rawText = this.ai.generate(ai, prompt, temperature = 0.8f, useSearch = true)
-        return AboutRun(
-            values = parseTaggedResponse(rawText),
+        val rawText = this.ai.generate(settings, prompt, temperature = 0.8f, useSearch = true)
+        AboutRun(
+            values = parseTaggedResponse(rawText).map { value ->
+                // The paragraph keeps its sources as links; a fact's line is the fact alone.
+                if (value.entryKey == SongAboutEntry.CANON_REVIEW) value else value.copy(answer = GeminiResponseParsers.withoutCitations(value.answer))
+            }.filter { it.answer.isNotBlank() },
             rawText = rawText,
-            searchKind = ai.searchKind,
-            searchQueries = if (ai.searchKind == AiSettings.SearchKind.External) queries else emptyList(),
+            searchKind = settings.searchKind,
+            searchQueries = if (settings.searchKind == AiSettings.SearchKind.External) queries else emptyList(),
             pagesRead = searched.pages,
         )
     }
@@ -83,25 +90,25 @@ class GeminiService(
         question: String,
         targetLanguage: String,
         context: AskContext = AskContext.None,
-    ): AskAnswer {
-        val searched = searchFor(ai, listOf("$title $artist $question"))
+    ): AskAnswer = searched(ai) { settings ->
+        val searched = searchFor(settings, listOf("$title $artist $question"))
         val prompt = GeminiPrompts.askAboutSong(
             title = title,
             artist = artist,
             album = album,
             question = question,
             targetLanguage = targetLanguage,
-            searchLead = searchLead(ai, searched),
+            searchLead = searchLead(settings, searched),
             context = context,
         ) + searched.appendix
         val rawText = this.ai.generate(
-            ai,
+            settings,
             prompt,
             temperature = 0.8f,
             useSearch = true,
             deepThinking = context.wantsDeepThinking,
         )
-        return parseAskResponse(rawText, fallbackQuestion = question)
+        parseAskResponse(rawText, fallbackQuestion = question)
     }
 
     /** Result of an album About call alongside the raw reply and external search queries. */
@@ -120,19 +127,19 @@ class GeminiService(
         ai: AiSettings,
         grounding: AlbumAboutGrounding,
         targetLanguage: String,
-    ): AlbumAboutRun {
-        val queries = YoinAlbumAbout.searchQueries(grounding, ai.searchQueries)
-        val searched = searchFor(ai, queries)
-        val prompt = YoinAlbumAbout.aboutPrompt(grounding, targetLanguage, searchLead(ai, searched)) +
+    ): AlbumAboutRun = searched(ai) { settings ->
+        val queries = YoinAlbumAbout.searchQueries(grounding, settings.searchQueries)
+        val searched = searchFor(settings, queries)
+        val prompt = YoinAlbumAbout.aboutPrompt(grounding, targetLanguage, searchLead(settings, searched)) +
             searched.appendix
-        val rawText = this.ai.generate(ai, prompt, temperature = ALBUM_ABOUT_TEMPERATURE, useSearch = true)
-        val reply = YoinAlbumAbout.storedReply(rawText, hasServiceNotes = grounding.serviceNotes != null)
+        val rawText = this.ai.generate(settings, prompt, temperature = ALBUM_ABOUT_TEMPERATURE, useSearch = true)
+        val reply = YoinAlbumAbout.storedReply(GeminiResponseParsers.creditsWithoutCitations(rawText), hasServiceNotes = grounding.serviceNotes != null)
         if (!reply.answered) throw GeminiException("No album About in AI response")
-        return AlbumAboutRun(
+        AlbumAboutRun(
             credits = reply.credits,
             blurb = reply.blurb,
             rawText = rawText,
-            searchQueries = if (ai.searchKind == AiSettings.SearchKind.External) queries else emptyList(),
+            searchQueries = if (settings.searchKind == AiSettings.SearchKind.External) queries else emptyList(),
         )
     }
 
@@ -142,12 +149,12 @@ class GeminiService(
         grounding: AlbumAboutGrounding,
         question: String,
         targetLanguage: String,
-    ): AskAnswer {
-        val searched = searchFor(ai, listOf("${grounding.album} ${grounding.artist} $question"))
-        val prompt = YoinAlbumAbout.askPrompt(grounding, question, targetLanguage, searchLead(ai, searched)) +
+    ): AskAnswer = searched(ai) { settings ->
+        val searched = searchFor(settings, listOf("${grounding.album} ${grounding.artist} $question"))
+        val prompt = YoinAlbumAbout.askPrompt(grounding, question, targetLanguage, searchLead(settings, searched)) +
             searched.appendix
-        val rawText = this.ai.generate(ai, prompt, temperature = 0.8f, useSearch = true)
-        return parseAskResponse(rawText, fallbackQuestion = question)
+        val rawText = this.ai.generate(settings, prompt, temperature = 0.8f, useSearch = true)
+        parseAskResponse(rawText, fallbackQuestion = question)
     }
 
     /** Fast heading-only call used while the full searched Ask answer is loading. */
@@ -280,24 +287,24 @@ class GeminiService(
         album: String?,
         durationMs: Long?,
         otherNames: List<Pair<String, String>> = emptyList(),
-    ): Pair<String, String>? {
-        val searched = searchFor(ai, listOf(listOfNotNull(title, artist, album).joinToString(" ")))
+    ): Pair<String, String>? = searched(ai) { settings ->
+        val searched = searchFor(settings, listOf(listOfNotNull(title, artist, album).joinToString(" ")))
         val prompt = GeminiPrompts.releaseNames(
             title = title,
             artist = artist,
             album = album,
             durationMs = durationMs,
             otherNames = otherNames,
-            searchLead = searchLead(ai, searched),
+            searchLead = searchLead(settings, searched),
         ) + searched.appendix
         val rawText = this.ai.generate(
-            ai,
+            settings,
             prompt,
             temperature = 0.1f,
             useSearch = true,
             timeoutSeconds = RELEASE_NAMES_TIMEOUT_SECONDS,
         )
-        return parseReleaseNames(rawText, shownTitle = title, shownArtist = artist)
+        parseReleaseNames(GeminiResponseParsers.withoutCitations(rawText), shownTitle = title, shownArtist = artist)
     }
 
     /** One plain text-in, text-out call with no search (the Inbox's song names from a picture's text). */
@@ -307,6 +314,17 @@ class GeminiService(
     /** Lists model ids offered by a configured Custom endpoint. */
     suspend fun listCustomModels(ai: AiSettings): List<String> =
         this.ai.listModels(ai.prefs.customFormat, ai.prefs.customBaseUrl, ai.prefs.customKey)
+
+    /**
+     * Runs a searched question, and once more where ChatGPT's model or workspace has no web search: with a
+     * prompt that says to answer from what is known, not with another service's search.
+     */
+    private suspend fun <T> searched(ai: AiSettings, block: suspend (AiSettings) -> T): T = try {
+        block(ai)
+    } catch (error: ChatGptException) {
+        if (error.problem != ChatGptProblem.NoSearch) throw error
+        block(ai.withoutChatGptSearch())
+    }
 
     private class Searched(val appendix: String, val pages: Int)
 

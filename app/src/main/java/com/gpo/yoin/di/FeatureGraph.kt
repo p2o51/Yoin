@@ -567,7 +567,7 @@ internal class FeatureGraph(
                     }
                 },
                 cloud = {
-                    storage.aiProviderStore.aiSettings().takeIf { it.isReady }?.let { ai ->
+                    storage.aiProviderStore.aiSettings().takeIf { it.isReadyByItself() }?.let { ai ->
                         com.gpo.yoin.data.inbox.image.CloudSongNameModel { prompt ->
                             network.geminiService.complete(ai, prompt, timeoutSeconds = INBOX_NAMES_TIMEOUT_SECONDS)
                         }

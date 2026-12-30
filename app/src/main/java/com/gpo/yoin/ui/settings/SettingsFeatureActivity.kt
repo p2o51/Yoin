@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.enableYoinEdgeToEdge
 
 /**
@@ -28,6 +29,12 @@ class SettingsFeatureActivity : ComponentActivity() {
             finish()
             return
         }
+        val aiService = intent.getStringExtra(EXTRA_AI_SERVICE)
+            ?.let { name -> AiProvider.entries.firstOrNull { it.name == name } }
+        if (feature == SettingsFeature.AiService && aiService == null) {
+            finish()
+            return
+        }
         setContent {
             YoinActivityRoot {
                 val app = LocalContext.current.applicationContext as YoinApplication
@@ -39,6 +46,7 @@ class SettingsFeatureActivity : ComponentActivity() {
                     feature = feature,
                     onBackClick = { finish() },
                     modifier = Modifier.fillMaxSize(),
+                    aiService = aiService ?: AiProvider.Gemini,
                 )
             }
         }
@@ -46,8 +54,13 @@ class SettingsFeatureActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_FEATURE = "feature"
+        private const val EXTRA_AI_SERVICE = "ai_service"
 
         internal fun intent(context: Context, feature: SettingsFeature): Intent =
             Intent(context, SettingsFeatureActivity::class.java).putExtra(EXTRA_FEATURE, feature.name)
+
+        /** The page of one AI service. */
+        internal fun serviceIntent(context: Context, service: AiProvider): Intent =
+            intent(context, SettingsFeature.AiService).putExtra(EXTRA_AI_SERVICE, service.name)
     }
 }

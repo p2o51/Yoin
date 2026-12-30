@@ -17,6 +17,10 @@ import com.gpo.yoin.data.remote.ai.AiSearchService
 import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.data.remote.ai.AiThinking
 import com.gpo.yoin.data.remote.ai.AiTier
+import com.gpo.yoin.data.remote.chatgpt.ChatGptActivity
+import com.gpo.yoin.data.remote.chatgpt.ChatGptConnection
+import com.gpo.yoin.data.remote.chatgpt.ChatGptException
+import com.gpo.yoin.data.remote.chatgpt.ChatGptProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,13 +34,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
  * What the AI page's controls do: the ViewModel in the app, local state in
- * the Tips demo and the previews.
+ * the Tips demo and the previews. Signing in needs a browser and so an Activity: that is [AiSettingsLinks.signIn].
  */
 interface AiSettingsActions {
     fun setProvider(provider: AiProvider)
@@ -63,6 +68,18 @@ interface AiSettingsActions {
 
     /** 「拉取」: ask the Custom endpoint which models it has. */
     fun pullModels()
+
+    /** Gives up on the browser; a sign-in already being finished isn't stopped. */
+    fun cancelSignIn()
+
+    fun signOutOfChatGpt()
+
+    fun selectChatGptModel(slug: String)
+
+    fun reloadChatGptModels()
+
+    /** The one message about whose plan is used has been read. */
+    fun dismissChatGptWelcome()
 }
 
 /**
@@ -84,6 +101,7 @@ class AiSettingsViewModel(
      * with no play history.
      */
     recentSongs: Flow<List<RecentTestSong>>,
+    private val chatGpt: ChatGptConnection? = null,
     private val saveScope: CoroutineScope = KeySaveScope,
 ) : ViewModel(), AiSettingsActions {
 
@@ -108,14 +126,46 @@ class AiSettingsViewModel(
         geminiDao.getConfig(),
         geminiKeyDraft,
         models,
-    ) { prefs, config, draft, modelList ->
+        chatGpt?.activity ?: flowOf(ChatGptActivity()),
+    ) { prefs, config, draft, modelList, activity ->
         AiSettingsState(
             prefs = prefs,
             geminiKey = draft ?: prefs.geminiKey,
             targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage),
             models = modelList,
+            chatGptActivity = activity,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AiSettingsState(store.prefs.value))
+
+    /** A page of the AI settings is on screen (again): a sign-in without a result ends soon after. */
+    fun onVisible() {
+        chatGpt?.open()
+        chatGpt?.onVisible()
+    }
+
+    fun onHidden() {
+        chatGpt?.onHidden()
+    }
+
+    override fun cancelSignIn() {
+        chatGpt?.cancelSignIn()
+    }
+
+    override fun signOutOfChatGpt() {
+        chatGpt?.signOut()
+    }
+
+    override fun selectChatGptModel(slug: String) {
+        chatGpt?.selectModel(slug)
+    }
+
+    override fun reloadChatGptModels() {
+        chatGpt?.refreshModels()
+    }
+
+    override fun dismissChatGptWelcome() {
+        chatGpt?.dismissWelcome()
+    }
 
     override fun setProvider(provider: AiProvider) = store.update { it.copy(provider = provider) }
 
@@ -125,6 +175,7 @@ class AiSettingsViewModel(
     override fun setKey(provider: AiProvider, key: String) {
         val trimmed = key.trim()
         when (provider) {
+            AiProvider.ChatGpt -> Unit
             AiProvider.Gemini -> {
                 geminiKeyDraft.value = key
                 unsavedGeminiKey = trimmed
@@ -210,7 +261,7 @@ class AiSettingsViewModel(
             val prefs = store.prefs.value
             val ai = AiSettings(prefs, geminiKey = geminiKeyDraft.value?.trim() ?: prefs.geminiKey)
             if (!ai.isReady) {
-                _test.value = TestRun.Failed(song, null, 0)
+                _test.value = TestRun.Failed(song, null, 0, prefs.chatGpt.problem.takeIf { prefs.provider == AiProvider.ChatGpt })
                 return@launch
             }
             _test.value = TestRun.Running(song)
@@ -235,7 +286,12 @@ class AiSettingsViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                TestRun.Failed(song, error.message ?: error.javaClass.simpleName, (System.nanoTime() - started) / 1_000_000)
+                TestRun.Failed(
+                    song = song,
+                    message = error.message ?: error.javaClass.simpleName,
+                    millis = (System.nanoTime() - started) / 1_000_000,
+                    chatGpt = (error as? ChatGptException)?.problem,
+                )
             }
         }
     }
@@ -246,6 +302,7 @@ class AiSettingsViewModel(
             store = container.aiProviderStore,
             geminiDao = container.database.geminiConfigDao(),
             geminiService = container.geminiService,
+            chatGpt = container.chatGpt,
             clearGeneratedAbout = {
                 container.database.songAboutEntryDao().deleteGenerated()
                 // Every album About row is the AI's: a language switch clears them all.
@@ -274,11 +331,16 @@ data class AiSettingsState(
     val geminiKey: String = "",
     val targetLanguage: String = GeminiConfig.DEFAULT_TARGET_LANGUAGE,
     val models: ModelList = ModelList(),
+    val chatGptActivity: ChatGptActivity = ChatGptActivity(),
 ) {
+    /** What a request would be made with. */
+    val ai: AiSettings get() = AiSettings(prefs, geminiKey)
+
     /** The key field's value for the service on screen. */
     val key: String get() = keyFor(prefs.provider)
 
     fun keyFor(provider: AiProvider): String = when (provider) {
+        AiProvider.ChatGpt -> ""
         AiProvider.Gemini -> geminiKey
         AiProvider.DeepSeek -> prefs.deepSeekKey
         AiProvider.Qwen -> prefs.qwenKey
@@ -332,6 +394,11 @@ sealed interface TestRun {
         val model: String,
     ) : TestRun
 
-    /** [message] null: the chosen service has no key yet. */
-    data class Failed(val song: TestSong, val message: String?, val millis: Long) : TestRun
+    /** [message] null: the chosen service has no key yet. [chatGpt] says it when ChatGPT is that service. */
+    data class Failed(
+        val song: TestSong,
+        val message: String?,
+        val millis: Long,
+        val chatGpt: ChatGptProblem? = null,
+    ) : TestRun
 }

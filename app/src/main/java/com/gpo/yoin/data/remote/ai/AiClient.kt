@@ -1,6 +1,9 @@
 package com.gpo.yoin.data.remote.ai
 
 import com.gpo.yoin.data.remote.GeminiException
+import com.gpo.yoin.data.remote.chatgpt.ChatGptConnection
+import com.gpo.yoin.data.remote.chatgpt.ChatGptException
+import com.gpo.yoin.data.remote.chatgpt.ChatGptProblem
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,6 +32,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class AiClient(
     private val client: OkHttpClient,
     private val json: Json,
+    /** The signed-in ChatGPT account; null where there is none (tests, previews). */
+    private val chatGpt: (() -> ChatGptConnection)? = null,
 ) {
     /** One page Yoin found through a search API. */
     data class SearchHit(val title: String, val url: String, val text: String)
@@ -50,6 +55,12 @@ class AiClient(
         timeoutSeconds: Long? = null,
         deepThinking: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
+        if (ai.provider == AiProvider.ChatGpt) {
+            // The plan's route takes no temperature.
+            val connection = chatGpt ?: throw ChatGptException(ChatGptProblem.NotSignedIn)
+            val search = useSearch && ai.searchKind == AiSettings.SearchKind.BuiltIn
+            return@withContext connection().answer(prompt, search, deepThinking, timeoutSeconds)
+        }
         if (!deepThinking) return@withContext send(ai, prompt, temperature, useSearch, timeoutSeconds, deep = false)
         try {
             send(ai, prompt, temperature, useSearch, timeoutSeconds, deep = true)
@@ -81,6 +92,7 @@ class AiClient(
                 )
                 AiApiFormat.Anthropic -> anthropic(ai, prompt, customThinking(ai, deep), timeoutSeconds)
             }
+            AiProvider.ChatGpt -> error("ChatGPT goes through ChatGptConnection")
         }
     }
 
@@ -320,6 +332,7 @@ class AiClient(
             AiProvider.DeepSeek -> "DeepSeek"
             AiProvider.Qwen -> "Qwen"
             AiProvider.Custom -> ai.modelId.ifBlank { "Custom" }
+            AiProvider.ChatGpt -> "ChatGPT"
         }
 
         /**
@@ -370,6 +383,7 @@ class AiClient(
                 AiApiFormat.Anthropic ->
                     anthropicBody(ai.modelId, prompt, customThinking(ai, deepThinking), budgetThinking = false)
             }
+            AiProvider.ChatGpt -> error("ChatGPT's body is ChatGptRequest's")
         }
 
         /** Custom's thinking level for one request: High when it should think hard, else the one set. */

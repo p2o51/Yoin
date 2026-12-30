@@ -14,10 +14,12 @@ import com.gpo.yoin.data.memory.AlbumMemoryTitleStore
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.remote.chatgpt.ChatGptProblem
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.aiProviderNameText
+import com.gpo.yoin.ui.component.text
 import com.gpo.yoin.ui.memories.ResolvedMemoryTitle
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
@@ -324,7 +326,7 @@ internal class AlbumScrapbookCoordinator(
                         scrapEvents.tryEmit(ScrapEvent.Failed(UiText.Res(R.string.ai_key_missing, listOf(aiName()))))
                     is YoinRepository.AskAboutResult.Error -> {
                         Log.w(TAG, "Ask from the scrapbook failed: ${result.message}")
-                        scrapEvents.tryEmit(ScrapEvent.Failed(UiText.Res(R.string.ai_failed, listOf(aiName()))))
+                        scrapEvents.tryEmit(ScrapEvent.Failed(aiFailedText(result.chatGpt)))
                     }
                 }
             } finally {
@@ -352,7 +354,7 @@ internal class AlbumScrapbookCoordinator(
                         scrapEvents.tryEmit(ScrapEvent.Failed(UiText.Res(R.string.ai_key_missing, listOf(aiName()))))
                     is YoinRepository.AboutLoadResult.Error -> {
                         Log.w(TAG, "Generate from the scrapbook failed: ${result.message}")
-                        scrapEvents.tryEmit(ScrapEvent.Failed(UiText.Res(R.string.ai_failed, listOf(aiName()))))
+                        scrapEvents.tryEmit(ScrapEvent.Failed(aiFailedText(result.chatGpt)))
                     }
                 }
             } finally {
@@ -376,7 +378,7 @@ internal class AlbumScrapbookCoordinator(
                         ScrapEvent.Failed(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                     is YoinRepository.AboutRegenerateResult.Error -> {
                         Log.w(TAG, "Regenerate from the scrapbook failed: ${result.message}")
-                        ScrapEvent.Failed(UiText.Res(R.string.ai_failed, listOf(aiName())))
+                        ScrapEvent.Failed(aiFailedText(result.chatGpt))
                     }
                 }
                 scrapEvents.tryEmit(event)
@@ -392,7 +394,7 @@ internal class AlbumScrapbookCoordinator(
         albumAboutEnsured = true
         if (scrapbookDataState.value?.albumAbout?.generated == true) return
         scope.launch {
-            if (!repository.isAiReady()) return@launch
+            if (!repository.isAiReady(byItself = true)) return@launch
             scrapGemini.update { it.copy(albumAbout = true) }
             try {
                 when (val result = repository.ensureAlbumAbout(album)) {
@@ -420,7 +422,7 @@ internal class AlbumScrapbookCoordinator(
                         ScrapEvent.AlbumAboutFailed(UiText.Res(R.string.ai_key_missing, listOf(aiName())))
                     is YoinRepository.AlbumAboutRegenerateResult.Error -> {
                         Log.w(TAG, "Album About regenerate failed: ${result.message}")
-                        ScrapEvent.AlbumAboutFailed(UiText.Res(R.string.ai_failed, listOf(aiName())))
+                        ScrapEvent.AlbumAboutFailed(aiFailedText(result.chatGpt))
                     }
                 }
                 scrapEvents.tryEmit(event)
@@ -443,7 +445,7 @@ internal class AlbumScrapbookCoordinator(
                         scrapEvents.tryEmit(ScrapEvent.Failed(UiText.Res(R.string.ai_key_missing, listOf(aiName()))))
                     is YoinRepository.AskAboutResult.Error -> {
                         Log.w(TAG, "Ask about the album failed: ${result.message}")
-                        scrapEvents.tryEmit(ScrapEvent.Failed(UiText.Res(R.string.ai_failed, listOf(aiName()))))
+                        scrapEvents.tryEmit(ScrapEvent.Failed(aiFailedText(result.chatGpt)))
                     }
                 }
             } finally {
@@ -475,6 +477,9 @@ internal class AlbumScrapbookCoordinator(
     }
 
     private fun aiName(): UiText = aiProviderNameText(repository.activeAiProvider())
+
+    private fun aiFailedText(problem: ChatGptProblem?): UiText =
+        problem?.text() ?: UiText.Res(R.string.ai_failed, listOf(aiName()))
 
     private companion object {
         private const val TAG = "AlbumDetailVM"

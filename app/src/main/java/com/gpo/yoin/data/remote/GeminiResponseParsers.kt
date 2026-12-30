@@ -6,7 +6,8 @@ import com.gpo.yoin.data.local.SongAboutEntry
 internal object GeminiResponseParsers {
 
     private val TAG_MARKER_REGEX = Regex(
-        pattern = """\[\s*/?\s*[A-Z][A-Z0-9_]*\s*\]""",
+        // A `[word](https://…)` is a source, not a marker.
+        pattern = """\[\s*/?\s*[A-Z][A-Z0-9_]*\s*\](?!\()""",
         option = RegexOption.IGNORE_CASE,
     )
     private val LINE_TRANSLATION_REGEX = Regex(
@@ -19,9 +20,22 @@ internal object GeminiResponseParsers {
 
     /** An opening `[TAG]` (not `[/TAG]`): where the next field starts. */
     private val OPEN_TAG_REGEX = Regex(
-        pattern = """\[\s*[A-Z][A-Z0-9_]+\s*\]""",
+        pattern = """\[\s*[A-Z][A-Z0-9_]+\s*\](?!\()""",
         option = RegexOption.IGNORE_CASE,
     )
+
+    private const val LINK = """\[([^\]\n]*)]\(https?://[^\s)]+\)"""
+    private val CITATION_REGEX = Regex("""\s*\($LINK(?:[,;]?\s*$LINK)*\)""")
+    private val LINK_REGEX = Regex(LINK)
+    private val CREDITS_BLOCK_REGEX = Regex("""(?is)\[CREDITS].*?\[/CREDITS]""")
+
+    /** Drops the ` ([site](https://…))` sources ChatGPT's web search writes behind a statement. For facts, not prose. */
+    internal fun withoutCitations(text: String): String =
+        text.replace(CITATION_REGEX, "").replace(LINK_REGEX, "$1").trim()
+
+    /** The same inside an album About's credits alone: its paragraph keeps the sources. */
+    internal fun creditsWithoutCitations(rawText: String): String =
+        rawText.replace(CREDITS_BLOCK_REGEX) { withoutCitations(it.value) }
 
     /**
      * Extracts content between `[tag]` and `[/tag]`, tolerating case/whitespace variants and

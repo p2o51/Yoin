@@ -22,6 +22,7 @@ import com.gpo.yoin.data.remote.ai.AiTier
 import com.gpo.yoin.player.sing.SingModelDownloadStatus
 import com.gpo.yoin.player.sing.SingModelOverview
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.settings.ai.AiSettingsLinks
 import com.gpo.yoin.ui.settings.ai.AiSettingsPageBody
 import com.gpo.yoin.ui.settings.ai.AiSettingsState
 import com.gpo.yoin.ui.settings.ai.AiSettingsStateActions
@@ -188,9 +189,7 @@ class SmartAssistRenders {
                 AiSettingsPageBody(
                     state = ai.value,
                     actions = remember { AiSettingsStateActions(ai) },
-                    onOpenTiers = {},
-                    onOpenTry = {},
-                    onOpenLink = {},
+                    links = AiSettingsLinks(),
                 )
             }
             Page.Lyrics -> SettingsFeaturePageFrame(

@@ -3,11 +3,14 @@ package com.gpo.yoin.data.local
 import android.content.Context
 import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSettings
+import com.gpo.yoin.data.remote.chatgpt.ChatGptModel
+import com.gpo.yoin.data.remote.chatgpt.ChatGptPrefs
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -17,6 +20,7 @@ import org.json.JSONObject
  *
  * Kept as one small file in `noBackupFilesDir`: out of Room (not in the cloud
  * sync) and out of every backup, because it holds API keys.
+ * ChatGPT's tokens are not here: they have an encrypted file of their own (`ChatGptConnection`).
  */
 interface AiProviderStore {
     val prefs: StateFlow<AiProviderPrefs>
@@ -69,6 +73,35 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
             .put("searchKeyBrave", p.searchKeyBrave)
             .put("searchKeyDoubao", p.searchKeyDoubao)
             .put("aboutAutoGenerate", p.aboutAutoGenerate)
+            .put("chatGpt", encode(p.chatGpt))
+
+        private fun encode(c: ChatGptPrefs): JSONObject = JSONObject()
+            .put("state", c.state.name)
+            .put("email", c.email)
+            .put("model", c.model)
+            .put("models", JSONArray(c.models.map { JSONObject().put("slug", it.slug).put("name", it.name) }))
+            .put("pausedUntil", c.pausedUntil)
+            .put("noSearch", JSONArray(c.noSearch))
+            .put("welcomed", c.welcomed)
+
+        private fun decodeChatGpt(o: JSONObject?): ChatGptPrefs {
+            val d = ChatGptPrefs()
+            if (o == null) return d
+            return ChatGptPrefs(
+                state = enumOr(o.optString("state"), d.state),
+                email = o.optString("email", d.email),
+                model = o.optString("model", d.model),
+                models = o.optJSONArray("models").items { array, i ->
+                    array.optJSONObject(i)?.let { ChatGptModel(it.optString("slug"), it.optString("name")) }
+                }.filter { it.slug.isNotEmpty() },
+                pausedUntil = o.optLong("pausedUntil", d.pausedUntil),
+                noSearch = o.optJSONArray("noSearch").items { array, i -> array.optString(i) }.toSet(),
+                welcomed = o.optBoolean("welcomed", d.welcomed),
+            )
+        }
+
+        private fun <T : Any> JSONArray?.items(read: (JSONArray, Int) -> T?): List<T> =
+            if (this == null) emptyList() else (0 until length()).mapNotNull { read(this, it) }
 
         internal fun decode(o: JSONObject): AiProviderPrefs {
             val d = AiProviderPrefs()
@@ -90,6 +123,7 @@ class FileAiProviderStore(context: Context) : AiProviderStore {
                 searchKeyBrave = o.optString("searchKeyBrave", d.searchKeyBrave),
                 searchKeyDoubao = o.optString("searchKeyDoubao", d.searchKeyDoubao),
                 aboutAutoGenerate = o.optBoolean("aboutAutoGenerate", d.aboutAutoGenerate),
+                chatGpt = decodeChatGpt(o.optJSONObject("chatGpt")),
             )
             // Files written while the search services shared one key: it was typed for the
             // service chosen then, so that service keeps it and the others start empty.
