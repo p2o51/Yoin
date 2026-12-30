@@ -8,6 +8,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.FavoriteState
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.FavoriteGlyph
@@ -73,6 +74,9 @@ internal class AlbumTrackFavoritesCoordinator(
 
     private var albumSavedJob: Job? = null
 
+    /** The account the album was opened in: its library row stands for no other. */
+    private var albumOwner: String? = null
+
     /** Starts observing repository favorite states and track library membership. */
     fun startObserving() {
         observeFavoriteStates()
@@ -106,7 +110,9 @@ internal class AlbumTrackFavoritesCoordinator(
      */
     fun onAlbumPublished(album: Album, openingCheck: Any) {
         favoriteBase.value = album.tracks
+        albumOwner = repository.currentProfileId()
         observeAlbumSaved(album.id)
+        scope.launch { repository.refreshAlbumInLibrary(album) }
         scope.launch {
             try {
                 repository.refreshFavoriteStates(album.tracks, album = album)
@@ -116,8 +122,12 @@ internal class AlbumTrackFavoritesCoordinator(
         }
     }
 
-    /** Re-queries track favorite states on screen resume (throttled by the repository). */
+    /**
+     * Re-queries track favorite states on screen resume (throttled by the repository), and what the library has of the
+     * album (not throttled: the listener may be back from adding or removing it in the service's own app).
+     */
     fun onResumed(album: Album?) {
+        if (album != null) scope.launch { repository.refreshAlbumInLibrary(album) }
         val tracks = favoriteBase.value.takeIf { it.isNotEmpty() } ?: return
         scope.launch { repository.refreshFavoriteStates(tracks, album = album) }
     }
@@ -145,11 +155,12 @@ internal class AlbumTrackFavoritesCoordinator(
         }
     }
 
-    /** Toggles saving or removing [album] in the account library and emits a snackbar on failure. */
+    /** Does what the library row says ([AlbumLibraryRow]), if anything, and emits a snackbar on failure. */
     fun toggleLibrarySaved(album: Album?) {
         val currentAlbum = album ?: return
-        val saved = (uiState.value as? AlbumDetailUiState.Content)?.librarySaved ?: return
-        val target = !saved
+        val row = (uiState.value as? AlbumDetailUiState.Content)?.libraryRow?.takeIf { it.acts } ?: return
+        if (repository.currentProfileId() != albumOwner) return
+        val target = row == AlbumLibraryRow.Save
         scope.launch {
             repository.setAlbumSaved(currentAlbum, target).onFailure { error ->
                 Log.w(TAG, "Album ${if (target) "save" else "removal"} failed for ${currentAlbum.id}", error)
@@ -164,11 +175,14 @@ internal class AlbumTrackFavoritesCoordinator(
 
     private fun observeAlbumSaved(albumId: MediaId) {
         albumSavedJob?.cancel()
+        val removable = Capability.ALBUM_REMOVE in ServiceFeatureCatalog.forProvider(albumId.provider).capabilities
         albumSavedJob = scope.launch {
-            repository.observeAlbumSaved(albumId).collect { state ->
-                val saved = state.savedOrNull
+            // With the account: two accounts that both lack the album are one and the same state.
+            combine(repository.observeAlbumSaved(albumId), repository.currentProfileIdFlow) { state, profileId ->
+                albumLibraryRow(state, removable).takeIf { profileId == albumOwner }
+            }.collect { row ->
                 val current = uiState.value as? AlbumDetailUiState.Content ?: return@collect
-                if (current.librarySaved != saved) uiState.value = current.copy(librarySaved = saved)
+                if (current.libraryRow != row) uiState.value = current.copy(libraryRow = row)
             }
         }
     }

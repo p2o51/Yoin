@@ -51,6 +51,7 @@ import com.gpo.yoin.ui.detail.prefetchArtistDetail
 import com.gpo.yoin.ui.detail.prefetchPlaylistDetail
 import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
 import com.gpo.yoin.ui.detail.rememberDetailIsPlaying
+import com.gpo.yoin.ui.detail.albumLinkId
 import com.gpo.yoin.ui.detail.rememberDetailMenu
 import com.gpo.yoin.ui.detail.albumInboxAdd
 import com.gpo.yoin.ui.detail.artistInboxAdd
@@ -189,8 +190,9 @@ internal fun Nav3AlbumDetailEntry(
         }
     }
 
-    val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, albumId)
-    val shareAlbum = rememberDetailShare(app.container, WebLinkKind.Album, albumId, webLink)
+    val linkId = albumLinkId(albumId, uiState)
+    val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, linkId)
+    val shareAlbum = rememberDetailShare(app.container, WebLinkKind.Album, linkId, webLink)
     val albumLink = rememberAlbumLinkHost(viewModel)
     val menu = rememberDetailMenu(
         container = app.container,
@@ -199,7 +201,7 @@ internal fun Nav3AlbumDetailEntry(
         tracks = { viewModel.getAlbumSongs() },
         onMessage = nowPlayingViewModel::postMessage,
         onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
-        inLibrary = (uiState as? AlbumDetailUiState.Content)?.librarySaved,
+        library = (uiState as? AlbumDetailUiState.Content)?.libraryRow,
         onToggleLibrary = viewModel::toggleLibrarySaved,
         queueAvailable = (uiState as? AlbumDetailUiState.Content)?.hasQueueableSongs() == true,
         offline = rememberOfflineToggle(

@@ -6,6 +6,7 @@
     <string name="detail_menu_add_to_queue">加入队列</string>
     <string name="detail_menu_add_to_playlist">添加到播放列表</string>
     <string name="detail_menu_save_to_library">保存到资料库</string>
+    <string name="detail_menu_saving_to_library">正在保存到资料库…</string>
     <string name="detail_menu_remove_from_library">从资料库移除</string>
     <string name="detail_menu_open_spotify">在 Spotify 中打开</string>
     <string name="detail_menu_open_apple_music">在 Apple Music 中打开</string>

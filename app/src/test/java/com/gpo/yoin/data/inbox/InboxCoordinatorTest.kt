@@ -10,6 +10,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.LibraryAddUnconfirmedException
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.testutil.FakeMusicSource
@@ -447,7 +448,7 @@ class InboxCoordinatorTest {
         assertEquals(InboxLibraryRoute.Favorite, inboxLibraryRoute(InboxKind.Song, subsonicCaps))
         assertEquals(InboxLibraryRoute.Favorite, inboxLibraryRoute(InboxKind.Album, subsonicCaps))
         assertEquals(InboxLibraryRoute.AddToLibrary, inboxLibraryRoute(InboxKind.Song, appleCaps))
-        assertEquals(InboxLibraryRoute.AddAlbumTracks, inboxLibraryRoute(InboxKind.Album, appleCaps))
+        assertEquals(InboxLibraryRoute.SaveAlbum, inboxLibraryRoute(InboxKind.Album, appleCaps))
         assertEquals(InboxLibraryRoute.Unsupported, inboxLibraryRoute(InboxKind.Song, emptySet<Capability>()))
     }
 
@@ -460,14 +461,20 @@ class InboxCoordinatorTest {
     }
 
     @Test
-    fun should_addEverySong_ofAnAlbum_onASourceThatOnlyAddsSongs() = runTest {
+    fun should_saveTheAlbumWhole_onAppleMusic() = runTest {
         val apple = FakeMusicSource(id = MediaId.PROVIDER_APPLE_MUSIC, capabilities = ServiceFeatureCatalog.appleMusic.capabilities)
-        val tracks = listOf(testTrack(id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1")), testTrack(id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "2")))
-        val id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "al")
-        apple.fakeLibrary.albumsById[id] = Album(id, "A", "B", null, null, 2, null, null, null, tracks = tracks)
-        apple.fakeWriteActions.addToLibraryHandler = { Result.success(LibraryMembership.Added) }
+        val id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1440857781")
+
         assertTrue(apple.addInboxEntry(InboxKind.Album, id).isSuccess)
-        assertEquals(tracks.map { it.id }, apple.fakeWriteActions.addToLibraryCalls)
+        // Accepted, and the library can't be asked: on its way is done for the Inbox.
+        apple.fakeWriteActions.saveAlbumMembership = LibraryMembership.Pending
+        assertTrue(apple.addInboxEntry(InboxKind.Album, id).isSuccess)
+        assertEquals(listOf(id to true, id to true), apple.fakeWriteActions.albumSaves)
+        assertTrue(apple.fakeWriteActions.addToLibraryCalls.isEmpty())
+
+        // One that never came puts the entry back on the list.
+        apple.fakeWriteActions.setAlbumSavedResult = Result.failure(LibraryAddUnconfirmedException())
+        assertTrue(apple.addInboxEntry(InboxKind.Album, id).isFailure)
     }
 
     @Test
@@ -522,28 +529,6 @@ class InboxCoordinatorTest {
         assertTrue(Result.success(LibraryMembership.NotAdded).asInboxWrite().isFailure)
         assertTrue(Result.success(LibraryMembership.Unknown).asInboxWrite().isFailure)
         assertTrue(Result.failure<LibraryMembership>(IllegalStateException()).asInboxWrite().isFailure)
-    }
-
-    @Test
-    fun should_stopAtTheFirstSongThatFails_when_addingAnAlbumSongBySong() = runTest {
-        val sent = mutableListOf<Int>()
-        val failed = addEveryTrack(listOf(1, 2, 3)) { i ->
-            sent += i
-            if (i == 1) Result.failure(IllegalStateException("401")) else Result.success(LibraryMembership.Added)
-        }
-        assertTrue(failed.isFailure)
-        assertEquals(listOf(1), sent)
-
-        sent.clear()
-        val notAdded = addEveryTrack(listOf(1, 2, 3)) { i ->
-            sent += i
-            Result.success(if (i == 2) LibraryMembership.NotAdded else LibraryMembership.Added)
-        }
-        assertTrue(notAdded.isFailure)
-        assertEquals(listOf(1, 2), sent)
-
-        assertTrue(addEveryTrack(listOf(1, 2)) { Result.success(LibraryMembership.Added) }.isSuccess)
-        assertTrue(addEveryTrack(emptyList<Int>()) { Result.success(LibraryMembership.Added) }.isFailure)
     }
 
     /** Like [waitFor] without letting the clock run (it blocks, or [runTest] would run ahead): an undo's time doesn't pass. */

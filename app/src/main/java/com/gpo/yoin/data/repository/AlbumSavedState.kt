@@ -4,11 +4,11 @@ import com.gpo.yoin.data.source.Capability
 
 /**
  * Whether an album is in the active account's library, as the album page's
- * ▾ Save to library / Remove from library row reads it
+ * ▾ library row reads it
  * ([YoinRepository.observeAlbumSaved]).
  */
 enum class AlbumSavedState {
-    /** The service can't save an album ([Capability.ALBUM_SAVE] — Subsonic, Apple Music): no row. */
+    /** The service can't save an album ([Capability.ALBUM_SAVE] — Subsonic, Plex): no row. */
     Unsupported,
 
     /**
@@ -20,14 +20,9 @@ enum class AlbumSavedState {
      * fail behind the gate.
      */
     Unknown,
-    Saved,
-    NotSaved;
+    NotSaved,
 
-    /** The row: true says Remove, false says Save; null leaves it out. */
-    val savedOrNull: Boolean?
-        get() = when (this) {
-            Saved -> true
-            NotSaved -> false
-            Unsupported, Unknown -> null
-        }
+    /** Sent, and the library doesn't have it yet: only where that takes its time ([ConfirmedAlbumSaves]). */
+    Saving,
+    Saved,
 }

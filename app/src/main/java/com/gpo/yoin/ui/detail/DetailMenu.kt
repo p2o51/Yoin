@@ -48,12 +48,11 @@ class DetailMenu internal constructor(
     val openInLabel: String? = null,
     val onOpenIn: (() -> Unit)? = null,
     /**
-     * Whether the page's album is in the library: "Save to library" or
-     * "Remove from library", which [onToggleLibrary] does. Null leaves the
-     * row out: only a Spotify album page has one, and only once it is known
-     * whether the album is saved.
+     * The album page's library row; a tap on one that [AlbumLibraryRow.acts]
+     * is [onToggleLibrary]. Null leaves it out: where the service can't save
+     * albums, and until it is known whether this one is saved.
      */
-    val inLibrary: Boolean? = null,
+    val library: AlbumLibraryRow? = null,
     val onToggleLibrary: (() -> Unit)? = null,
     /** Download / Remove download ([rememberOfflineToggle]); null leaves the row out. */
     val offline: OfflineToggle? = null,
@@ -88,21 +87,29 @@ internal fun ColumnScope.DetailMenuRows(menu: DetailMenu, dismissMenu: () -> Uni
     menu.onAddToInbox?.let {
         PlayMenuItem(stringResource(R.string.inbox_menu_add), YoinSymbols.WatchLater, dismissMenu, it)
     }
-    val inLibrary = menu.inLibrary
+    val library = menu.library
     // The row waits for the album's saved state, which may land while the menu
     // is open: it grows in then. It keeps the state it last showed while it leaves.
-    val shownInLibrary = remember { mutableStateOf(false) }.apply { if (inLibrary != null) value = inLibrary }
+    val shownLibrary = remember { mutableStateOf(AlbumLibraryRow.Save) }.apply { if (library != null) value = library }
     AnimatedVisibility(
-        visible = inLibrary != null && menu.onToggleLibrary != null,
+        visible = library != null && menu.onToggleLibrary != null,
         enter = YoinMotion.expandVertically(role = YoinMotionRole.Standard, expandFrom = Alignment.Top) +
             YoinMotion.fadeIn(role = YoinMotionRole.Standard),
         exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Top) +
             YoinMotion.fadeOut(role = YoinMotionRole.Standard)
     ) {
-        val saved = shownInLibrary.value
-        val label = if (saved) R.string.detail_menu_remove_from_library else R.string.detail_menu_save_to_library
-        val icon = if (saved) YoinSymbols.LibraryAdded else YoinSymbols.LibraryAdd
-        PlayMenuItem(stringResource(label), icon, dismissMenu) { menu.onToggleLibrary?.invoke() }
+        val row = shownLibrary.value
+        val label = when (row) {
+            AlbumLibraryRow.Save -> R.string.detail_menu_save_to_library
+            AlbumLibraryRow.Saving -> R.string.detail_menu_saving_to_library
+            AlbumLibraryRow.Remove -> R.string.detail_menu_remove_from_library
+            AlbumLibraryRow.InLibrary -> R.string.player_action_in_library
+        }
+        val icon = when (row) {
+            AlbumLibraryRow.Save, AlbumLibraryRow.Saving -> YoinSymbols.LibraryAdd
+            AlbumLibraryRow.Remove, AlbumLibraryRow.InLibrary -> YoinSymbols.LibraryAdded
+        }
+        PlayMenuItem(stringResource(label), icon, dismissMenu, enabled = row.acts) { menu.onToggleLibrary?.invoke() }
     }
     menu.offline?.let { offline ->
         PlayMenuItem(offline.label, offline.icon, dismissMenu, offline.onClick)
@@ -128,6 +135,13 @@ internal fun rememberDetailWebLink(container: AppContainer, kind: WebLinkKind, i
     }
     return link
 }
+
+/**
+ * The id an album page's link is made for: the album it turned out to be. One opened from the listener's own library
+ * (`library:l.…`) has no public page; the catalog album it stands for has.
+ */
+internal fun albumLinkId(openedId: String, page: AlbumDetailUiState): String =
+    (page as? AlbumDetailUiState.Content)?.albumId ?: openedId
 
 /** "Open in Spotify" / "Open in Apple Music" for [link]'s host; null for any other link. */
 internal fun openInLabel(link: String?, resources: Resources? = null): String? = when {
@@ -225,7 +239,7 @@ internal fun queuedMessage(count: Int, next: Boolean, resources: Resources? = nu
  * Spotify, whose one queue already plays before the context resumes — hand their ids to [onAddToPlaylist] (the window's add-to-playlist
  * sheet; only where the provider writes playlists), and open [link] in the
  * provider's app. [onMessage] confirms on the window's snackbar. An album
- * page whose service saves albums passes [inLibrary] (null: no row) and
+ * page whose service saves albums passes [library] (null: no row) and
  * [onToggleLibrary].
  */
 @Composable
@@ -236,7 +250,7 @@ internal fun rememberDetailMenu(
     tracks: suspend () -> List<Track>,
     onMessage: (String) -> Unit,
     onAddToPlaylist: ((List<MediaId>) -> Unit)?,
-    inLibrary: Boolean? = null,
+    library: AlbumLibraryRow? = null,
     onToggleLibrary: () -> Unit = {},
     queueAvailable: Boolean = true,
     offline: OfflineToggle? = null,
@@ -254,7 +268,7 @@ internal fun rememberDetailMenu(
         Capability.PLAYLISTS_WRITE in container.repository.currentCapabilities()
     val latestOnAddToInbox by rememberUpdatedState(onAddToInbox)
     val canAddToInbox = onAddToInbox != null
-    return remember(container, link, provider, canAddToPlaylist, inLibrary, queueAvailable, offline, albumLink, canAddToInbox) {
+    return remember(container, link, provider, canAddToPlaylist, library, queueAvailable, offline, albumLink, canAddToInbox) {
         fun queue(next: Boolean) {
             val source = container.profileManager.activeSource.value ?: return
             // The player reads and queues, not this composition: a rotation, or the
@@ -281,8 +295,8 @@ internal fun rememberDetailMenu(
             onOpenIn = link?.let { url ->
                 { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
             },
-            inLibrary = inLibrary,
-            onToggleLibrary = inLibrary?.let { { latestOnToggleLibrary() } },
+            library = library,
+            onToggleLibrary = library?.let { { latestOnToggleLibrary() } },
             offline = offline,
             albumLink = albumLink,
             onAddToInbox = if (canAddToInbox) ({ latestOnAddToInbox?.invoke() }) else null,

@@ -61,15 +61,17 @@ internal class SpotifyWriteFacade(
         savedTrackDelta.record(rawId, favorite)
     }
 
-    override suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> = runSuspendCatching {
+    override suspend fun saveAlbum(album: Album): Result<LibraryMembership> = runSuspendCatching {
         val rawId = requireSpotify(album.id).rawId
-        val uri = "spotify:album:$rawId"
-        if (saved) {
-            apiClient.saveToLibrary(uri)
-        } else {
-            apiClient.removeFromLibrary(uri)
-        }
-        savedAlbumDelta.record(rawId, saved)
+        apiClient.saveToLibrary("spotify:album:$rawId")
+        savedAlbumDelta.record(rawId, true)
+        LibraryMembership.Added
+    }
+
+    override suspend fun removeAlbum(album: Album): Result<Unit> = runSuspendCatching {
+        val rawId = requireSpotify(album.id).rawId
+        apiClient.removeFromLibrary("spotify:album:$rawId")
+        savedAlbumDelta.record(rawId, false)
     }
 
     override suspend fun setArtistFollowed(id: MediaId, followed: Boolean): Result<Unit> = runSuspendCatching {

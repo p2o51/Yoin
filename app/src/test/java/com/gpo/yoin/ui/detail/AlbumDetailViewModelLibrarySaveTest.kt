@@ -86,6 +86,8 @@ class AlbumDetailViewModelLibrarySaveTest {
         every { repository.resolveCoverUrl(any(), any()) } returns null
         every { repository.observeFavoriteStates(any()) } returns flowOf(emptyMap())
         every { repository.observeAlbumSaved(album.id) } returns saved
+        every { repository.currentProfileId() } returns "p"
+        every { repository.currentProfileIdFlow } returns flowOf("p")
     }
 
     @Test
@@ -212,5 +214,9 @@ class AlbumDetailViewModelLibrarySaveTest {
     )
 
     private fun librarySaved(viewModel: AlbumDetailViewModel): Boolean? =
-        (viewModel.uiState.value as AlbumDetailUiState.Content).librarySaved
+        when ((viewModel.uiState.value as AlbumDetailUiState.Content).libraryRow) {
+            AlbumLibraryRow.Remove -> true
+            AlbumLibraryRow.Save -> false
+            else -> null
+        }
 }
