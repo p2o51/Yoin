@@ -18,7 +18,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已存入收件箱"
+            "value": "已加入收件箱"
           }
         }
       }
@@ -51,7 +51,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只有音乐 App 的链接才能存入收件箱。"
+            "value": "仅支持将音乐 App 的链接加入收件箱。"
           }
         }
       }
@@ -194,7 +194,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没能读取文件"
+            "value": "无法读取文件"
           }
         }
       }
@@ -235,7 +235,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "收进了 %lld 张图片"
+            "value": "已将 %lld 张图片加入收件箱"
           }
         }
       }

@@ -518,10 +518,10 @@ final class InboxImagesTests: XCTestCase {
         }
         await images.idle()
         _ = store.archive(id)
-        images.sweep()
+        await images.sweep().value
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 1, "Undo still has its time")
         clock += InboxImages.graceMs + 1
-        images.sweep()
+        await images.sweep().value
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 0)
         XCTAssertNil(store.image(id))
     }
@@ -537,7 +537,7 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertTrue(result.kept)
         XCTAssertEqual(store.archived.map(\.id), [id])
         clock += InboxImages.graceMs + 1
-        images.sweep()
+        await images.sweep().value
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 1, "archived image kept in unlimited Inbox")
         XCTAssertNotNil(store.image(id))
         store.unarchive(id)

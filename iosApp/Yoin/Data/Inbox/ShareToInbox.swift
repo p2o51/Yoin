@@ -69,6 +69,8 @@ final class ShareToInbox {
             }
             return kept.outcome
         }
+        // The extension's queue has let go of them: on disk now, not a moment later.
+        if !outcomes.isEmpty { Task { [store = coordinator.store] in await store.written() } }
         let files = OpenInInbox.takeQueuedFiles(from: defaults)
         if !files.isEmpty {
             let importer = audioFiles()

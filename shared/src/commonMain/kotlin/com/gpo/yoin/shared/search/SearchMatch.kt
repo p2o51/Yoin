@@ -71,12 +71,11 @@ data class SearchScore(val tier: MatchTier, val strength: MatchStrength) : Compa
 class FoldedText private constructor(
     val original: String,
     val text: String,
-    private val equate: Boolean,
 ) {
     /** Each folded char's index in [original]; only a highlight asks for it. */
     private val origins: IntArray by lazy {
         val out = IntArray(text.length)
-        fold(original, equate, out)
+        fold(original, out)
         out
     }
 
@@ -90,17 +89,13 @@ class FoldedText private constructor(
     }
 
     companion object {
-        fun of(original: String): FoldedText = FoldedText(original, fold(original, equate = true, null), equate = true)
+        fun of(original: String): FoldedText = FoldedText(original, fold(original, null))
 
-        /**
-         * The fold without the Chinese and punctuation pairs: what Android's Inbox index has its words stored in
-         * (`InboxWords.document`). Both sides of that search must stay on it until the index is rebuilt.
-         */
-        internal fun ofIndexed(original: String): FoldedText =
-            FoldedText(original, fold(original, equate = false, null), equate = false)
+        /** Whether the fold drops [ch] as an apostrophe. */
+        internal fun isApostrophe(ch: Char): Boolean = equated(ch) == DROPPED
 
         /** The folded text; [origins], when given, receives each folded char's source index. */
-        private fun fold(original: String, equate: Boolean, origins: IntArray?): String {
+        private fun fold(original: String, origins: IntArray?): String {
             val out = StringBuilder(original.length + 8)
             val piece = StringBuilder(8)
             var pendingSpace = false
@@ -108,7 +103,7 @@ class FoldedText private constructor(
             while (i < original.length) {
                 val width = codePointWidth(original, i)
                 piece.setLength(0)
-                foldCodePoint(original, i, width, equate, piece)
+                foldCodePoint(original, i, width, piece)
                 for (ch in piece) {
                     if (ch.isWhitespace()) {
                         pendingSpace = out.isNotEmpty()
@@ -129,10 +124,10 @@ class FoldedText private constructor(
 
         // Decomposed, so a code point folds the same alone as inside a word: ｶﾞ and ガ both become カ + ゛.
         // Hangul syllables stay whole, or 가 would match inside 각.
-        private fun foldCodePoint(source: String, at: Int, width: Int, equate: Boolean, out: StringBuilder) {
+        private fun foldCodePoint(source: String, at: Int, width: Int, out: StringBuilder) {
             val ch = source[at]
             if (width == 1) {
-                val plain = if (equate) equated(ch) else ch
+                val plain = equated(ch)
                 when {
                     plain == DROPPED -> return
                     plain.code < 0x80 -> {
@@ -149,7 +144,7 @@ class FoldedText private constructor(
                     }
                     // Unified ideographs have no decomposition and no case.
                     ch.code in 0x4E00..0x9FFF -> {
-                        if (equate) HanFold.appendTo(out, ch) else out.append(ch)
+                        HanFold.appendTo(out, ch)
                         return
                     }
                 }
@@ -159,8 +154,7 @@ class FoldedText private constructor(
             for (c in decomposed) {
                 when {
                     latin && c.category == CharCategory.NON_SPACING_MARK -> Unit
-                    equate -> HanFold.appendTo(out, unstroked(c))
-                    else -> out.append(c)
+                    else -> HanFold.appendTo(out, unstroked(c))
                 }
             }
         }

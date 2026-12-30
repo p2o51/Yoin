@@ -469,16 +469,16 @@ final class InboxOriginalsTests: XCTestCase {
         let cover = dir.appendingPathComponent("audio/\(InboxAudioFiles.name(ofRef: original.coverUrl!)!)")
         let result = try XCTUnwrap(store.archive(id))
         clock += 10_000
-        files.sweep()
+        await files.sweep().value
         XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path), "Undo still has its time")
         store.undoArchive(result)
         clock += 60_000
-        files.sweep()
+        await files.sweep().value
         XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path), "undone: kept")
         XCTAssertNotNil(store.original(id))
         _ = store.archive(id)
         clock += InboxAudioFiles.graceMs + 1_000
-        files.sweep()
+        await files.sweep().value
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path), "archived past Undo: gone")
         XCTAssertFalse(FileManager.default.fileExists(atPath: cover.path))
         XCTAssertNil(store.original(id))
@@ -491,13 +491,13 @@ final class InboxOriginalsTests: XCTestCase {
         let copy = dir.appendingPathComponent("audio/\(store.original(id)!.filePath!)")
         store.markInLibrary(id)
         clock += InboxAudioFiles.graceMs
-        files.sweep()
+        await files.sweep().value
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
         // A copy no entry holds (an import cut short) goes once it is that old.
         let stray = dir.appendingPathComponent("audio/stray.mp3")
         try Data([1]).write(to: stray)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: stray.path)
-        files.sweep()
+        await files.sweep().value
         XCTAssertFalse(FileManager.default.fileExists(atPath: stray.path))
     }
 

@@ -172,7 +172,7 @@ final class InboxLeavings {
         self.held = nil
         self.undo = nil
         held.back()
-        forget(undo.id)
+        forgetOnceWritten([undo.id])
         held.awake.end()
     }
 
@@ -187,6 +187,7 @@ final class InboxLeavings {
 
     private func finish(_ held: Held) async {
         await held.settle()
+        await store.written()
         forget(held.undo.id)
         held.awake.end()
     }
@@ -235,14 +236,22 @@ final class InboxLeavings {
         }
     }
 
+    /// Forgets [ids] once the list as it is now is on disk: until then what is written down here is what makes it good.
+    private func forgetOnceWritten(_ ids: [String]) {
+        Task {
+            await store.written()
+            ids.forEach(forget)
+        }
+    }
+
     /// The app went while something was held: an add that never got to its library is back in the list; a delete is
     /// finished.
     private func finishLeftovers() {
-        for id in defaults.stringArray(forKey: Self.addsKey) ?? [] { store.restoreHeld(id) }
+        let added = defaults.stringArray(forKey: Self.addsKey) ?? []
+        added.forEach(store.restoreHeld)
         let deleted = defaults.stringArray(forKey: Self.deletesKey) ?? []
         deleted.forEach(store.purge)
-        defaults.removeObject(forKey: Self.addsKey)
-        defaults.removeObject(forKey: Self.deletesKey)
+        if !(added + deleted).isEmpty { forgetOnceWritten(added + deleted) }
         if !deleted.isEmpty { Task { sweep() } }
     }
 }

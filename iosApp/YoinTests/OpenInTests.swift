@@ -607,7 +607,7 @@ final class OpenInTests: XCTestCase {
                           : "Links open or search in your current service by default. You can switch to another account from the card's menu.")
         // The share extension's confirmation (YoinShare/Share.xcstrings, bundled in the app for its QA shot).
         // Share to Yoin saves to the Inbox (Android #493 strings_share_inbox.xml).
-        XCTAssertEqual(String(localized: "Saved to Inbox", table: "Share", bundle: .main), zh ? "已存入收件箱" : "Saved to Inbox")
+        XCTAssertEqual(String(localized: "Saved to Inbox", table: "Share", bundle: .main), zh ? "已加入收件箱" : "Saved to Inbox")
         XCTAssertEqual(String(localized: "Find it in Library › Inbox", table: "Share", bundle: .main),
                        zh ? "可在「资料库 › 收件箱」查看" : "Find it in Library › Inbox")
         XCTAssertEqual(String(localized: "Done", table: "Share", bundle: .main), zh ? "完成" : "Done")
