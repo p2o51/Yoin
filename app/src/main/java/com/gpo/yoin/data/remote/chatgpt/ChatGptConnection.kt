@@ -172,6 +172,8 @@ class ChatGptConnection(
         // Atomic: cancelled before it got a thread, it must still reach the `finally` that ends the waiting.
         signInJob = scope.launch(start = CoroutineStart.ATOMIC) {
             var problem: ChatGptProblem? = ChatGptProblem.Unknown
+            // The list follows at once, and is told with the end of the sign-in: the page is never idle in between.
+            var lists = false
             try {
                 currentCoroutineContext().ensureActive()
                 load()
@@ -196,17 +198,19 @@ class ChatGptConnection(
                 }
                 if (first && prefs().usable) onFirstSignIn()
                 problem = if (replacedRevoked) null else ChatGptProblem.SignOutUnconfirmed
+                lists = prefs().usable
             } catch (e: SiwcException) {
                 problem = ChatGptProblem.of(e)
+                lists = prefs().usable
             } catch (e: CancellationException) {
                 problem = ChatGptProblem.Cancelled
                 throw e
             } finally {
                 keepAlive.stop()
                 unfinished.delete()
-                _activity.value = ChatGptActivity(problem = problem)
+                _activity.value = ChatGptActivity(listing = lists, problem = problem)
             }
-            if (prefs().usable) refreshModels()
+            if (lists) refreshModels()
         }
     }
 
