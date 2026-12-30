@@ -90,18 +90,21 @@ enum InboxImageName {
         return image.appName ?? InboxImageCopy.photo
     }
 
-    /// How reading it went, as its piece says it.
-    static func state(_ image: InboxImage) -> String {
-        switch image.reading {
-        case .working: image.text == nil ? InboxImageCopy.reading : InboxImageCopy.looking
+    static func of(_ pictures: InboxPictures) -> String {
+        pictures.shown.count > 1 ? InboxImageCopy.pictures(pictures.shown.count) : pictures.shown.first.map(of) ?? InboxImageCopy.kind
+    }
+
+    /// How reading them went, as their piece says it.
+    static func state(_ pictures: InboxPictures) -> String {
+        let songs = pictures.songs.map(\.song)
+        return switch pictures.reading {
+        case .working: pictures.shown.contains { $0.reading == .working && $0.text == nil } ? InboxImageCopy.reading : InboxImageCopy.looking
         case .noText: InboxImageCopy.noText
         case .notRead: InboxImageCopy.notRead
-        case .unreached: image.shownSongs.isEmpty ? InboxImageCopy.noSong
-            : image.shownSongs.map(\.candidateTitle).joined(separator: "  ")
+        case .unreached: songs.isEmpty ? InboxImageCopy.noSong : songs.map(\.candidateTitle).joined(separator: "  ")
         case .done:
-            if !image.foundSongs.isEmpty { InboxImageCopy.found(image.foundSongs.count) }
-            else if !image.reviewSongs.isEmpty { InboxImageCopy.reviewCount(image.reviewSongs.count) }
-            else { InboxImageCopy.noSong }
+            !pictures.found.isEmpty ? InboxImageCopy.found(pictures.found.count)
+                : !pictures.review.isEmpty ? InboxImageCopy.reviewCount(pictures.review.count) : InboxImageCopy.noSong
         }
     }
 }
@@ -110,12 +113,23 @@ enum InboxImageName {
 @MainActor
 enum ImageSongCovers {
     static func palette(_ song: ImageSong, store: LibraryStore, activeId: String?) -> CoverPalette {
-        if let demo = InboxImagesDemo.palette(song) { return demo }
-        if let art = song.artworkUrl.flatMap(URL.init(string:)) { return AppleMusicMapping.palette(art, key: song.key) }
-        if let key = song.coverKey, song.profileId == activeId, store.mapping != nil {
-            return store.placeholderPalette(coverId: key)
+        palette(key: song.key, artworkUrl: song.artworkUrl, coverKey: song.coverKey, provider: song.provider, profileId: song.profileId,
+                store: store, activeId: activeId)
+    }
+
+    /// The cover of the song [key] as [profileId]'s account has it: public artwork, or that server's own.
+    static func palette(key: String, artworkUrl: String?, coverKey: String?, provider: String?, profileId: String?, store: LibraryStore,
+                        activeId: String?) -> CoverPalette {
+        if let demo = InboxImagesDemo.palette(key) { return demo }
+        if let art = artworkUrl.flatMap(URL.init(string:)) { return AppleMusicMapping.palette(art, key: key) }
+        if let coverKey, let profileId {
+            if profileId == activeId, store.mapping != nil { return store.placeholderPalette(coverId: coverKey) }
+            if profileId != activeId, let provider,
+               let other = OtherAccountCovers.palette(coverKey: coverKey, owner: NoteMentionOwner(profileId: profileId, provider: provider, name: "")) {
+                return other
+            }
         }
-        return AppleMusicMapping.palette(nil, key: song.key)
+        return AppleMusicMapping.palette(nil, key: key)
     }
 }
 
@@ -144,12 +158,22 @@ struct InboxPicture: View {
 final class InboxPictureCache {
     static let shared = InboxPictureCache()
     private let cache = NSCache<NSString, UIImage>()
+    /// How large each was last read, for whoever wants one at once ([there]).
+    private var last: [String: Int] = [:]
+
+    /// The picture as it was last read, if it is still kept.
+    func there(_ url: URL) -> UIImage? {
+        last[url.lastPathComponent].flatMap { cache.object(forKey: "\(url.lastPathComponent)|\($0)" as NSString) }
+    }
 
     func image(_ url: URL, maxPixel: Int) async -> UIImage? {
         let key = "\(url.lastPathComponent)|\(maxPixel)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         let made = await Task.detached(priority: .userInitiated) { Self.load(url, maxPixel: maxPixel) }.value
-        if let made { cache.setObject(made, forKey: key) }
+        if let made {
+            cache.setObject(made, forKey: key)
+            last[url.lastPathComponent] = max(maxPixel, last[url.lastPathComponent] ?? 0)
+        }
         return made
     }
 
