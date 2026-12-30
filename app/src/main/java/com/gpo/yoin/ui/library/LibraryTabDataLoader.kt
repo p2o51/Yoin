@@ -16,6 +16,7 @@ import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.diagnosticReport
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -24,7 +25,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -88,6 +88,11 @@ internal class LibraryTabDataLoader(
     private var playlistsStale = false
     private var allSettled = false
     private var initialLoadJob: Job? = null
+    private var artistsRead: Deferred<Result<List<Artist>>>? = null
+    private var reconnectJob: Job? = null
+
+    /** Completes once the account's lists can be read ([openAccount]); a new one for each load from nothing. */
+    private var accountUp = CompletableDeferred<Unit>()
     private var tabLoadJob: Job? = null
     private var reshuffleJob: Job? = null
 
@@ -96,71 +101,138 @@ internal class LibraryTabDataLoader(
 
     fun reloadLibrary() {
         bumpDataGeneration()
-        uiState.value = LibraryUiState.Loading
+        uiState.value = libraryBeforeLists(repository.currentProfileId(), libraryDataGeneration)
         cachedPlaylists = null
         cachedFavorites = null
         playlistsStale = false
         reloadFromColdState(resetSearch = true)
     }
 
+    /**
+     * Reads the account up to where Library can be used: its source, then what its service offers ([applyAccount]),
+     * then its artists. Albums and playlists wait for Library to be on screen ([ensureSelectedTabLoaded]), which may
+     * be before any of this: its reads wait for [accountUp] and share the artists' ([readArtists]).
+     */
     fun loadInitialData() {
         initialLoadJob?.cancel()
         val generation = libraryDataGeneration
+        accountUp = CompletableDeferred()
+        updateContent {
+            copy(
+                accountId = repository.currentProfileId(),
+                accountReady = false,
+                listsLoad = generation,
+                listsFailure = null,
+            )
+        }
         initialLoadJob = scope.launch {
             // Wait briefly for ProfileManager to finish building the initial MusicSource on cold start.
             repository.awaitActiveSource(ACTIVE_SOURCE_WAIT_MS)
             val profileId = repository.currentProfileId()
             try {
-                if (isSpotifyProvider()) repository.refreshSpotifyLibrary()
-                val artists = loadArtistsFlat()
+                if (repository.currentProviderId() != null) {
+                    applyAccount(repository.currentProviderId(), repository.currentCapabilities())
+                    if (isSpotifyProvider()) repository.refreshSpotifyLibrary()
+                    if (!isDataLoadCurrent(generation, profileId)) return@launch
+                    openAccount()
+                }
+                val artists = readArtists()
                 if (!isDataLoadCurrent(generation, profileId)) return@launch
-                val shortcut = consumePendingSearchShortcut()
-                publishInitialContent(
-                    artists = artists,
-                    profileId = profileId,
-                    shortcut = shortcut,
-                    canSearchAppleMusicCatalog = canSearchCatalog(MediaId.PROVIDER_APPLE_MUSIC),
-                )
-                dispatchInitialSearch(shortcut)
+                updateCachedArtists(artists)
+                openAccount()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (!isDataLoadCurrent(generation, profileId)) return@launch
+                // The view on screen is reading too, and says itself what came of it.
+                if (accountUp.isCompleted && tabLoadJob?.isActive == true) return@launch
                 val hasSpotifyCache = isSpotifyProvider() && repository.hasSpotifyCachedData()
-                if (!isDataLoadCurrent(generation, profileId)) return@launch
-                if (hasSpotifyCache) {
-                    val artists = cachedArtists ?: loadArtistsFlat()
-                    if (!isDataLoadCurrent(generation, profileId)) return@launch
-                    val shortcut = consumePendingSearchShortcut()
-                    publishInitialContent(
-                        artists = artists,
-                        profileId = profileId,
-                        shortcut = shortcut,
-                        canSearchAppleMusicCatalog = false,
-                    )
-                    if (shortcut.query.isNotBlank()) dispatchInitialSearch(shortcut)
-                } else if (repository.currentProviderId() == null) {
-                    // Follow activeNeedsReconnect while this error state stays displayed.
-                    val fallback = copyResolver.uiTextOr(e, UiText.Res(R.string.library_error_load_library))
-                    val diagnostics = e.diagnosticReport()
-                    var shown: LibraryUiState? = null
-                    fun stillShown(): Boolean =
-                        isDataLoadCurrent(generation, profileId) && (shown == null || uiState.value == shown)
-                    repository.activeNeedsReconnect
-                        .takeWhile { stillShown() }
-                        .collect { needsReconnect ->
-                            val error = LibraryUiState.Error(
-                                if (needsReconnect) UiText.Res(R.string.home_account_reconnect_needed) else fallback,
-                                diagnostics,
-                            )
-                            shown = error
-                            uiState.value = error
-                        }
+                if (hasSpotifyCache || !isDataLoadCurrent(generation, profileId)) return@launch
+                showListsFailure(e, UiText.Res(R.string.library_error_load_library))
+            }
+        }
+    }
+
+    /** What [providerId]'s service offers: its chips, sorts and search. A view it lacks goes back to All. */
+    fun applyAccount(providerId: String?, capabilities: Set<Capability>) {
+        val current = uiState.value as? LibraryUiState.Content ?: return
+        val profileId = repository.currentProfileId()
+        val sortSettings = sortPipeline.sortSettings(providerId, profileId, held = current.sorts)
+        val offered = visibleLibraryTabs(capabilities, providerId)
+        uiState.value = current.copy(
+            accountId = profileId,
+            selectedTab = current.selectedTab
+                .takeIf { it == LibraryTab.All || it == LibraryTab.Blends || it in offered }
+                ?: LibraryTab.All,
+            canSearchSpotifyCatalog = canSearchCatalog(MediaId.PROVIDER_SPOTIFY),
+            canSearchAppleMusicCatalog = canSearchCatalog(MediaId.PROVIDER_APPLE_MUSIC),
+            availableTabs = offered,
+            canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,
+            canReshuffleSongs = canReshuffleLibrarySongs(capabilities, providerId),
+            canAddToLibrary = Capability.LIBRARY_ADD in capabilities,
+            sorts = sortSettings.sorts,
+            sortOptions = sortSettings.options,
+        ).withSearchFilters(capabilities)
+        sortPipeline.applySortSettings(sortSettings, capabilities)
+    }
+
+    /**
+     * The account's lists can be read: whoever waited for [accountUp] goes on, and a search shortcut that came
+     * before is opened. Without one, what was typed meanwhile is left as it is.
+     */
+    private fun openAccount() {
+        if (accountUp.isCompleted) return
+        // One that answers without naming its service has had nothing applied yet.
+        if (repository.currentProviderId() == null) applyAccount(null, repository.currentCapabilities())
+        val shortcut = consumePendingSearchShortcut()
+        updateContent {
+            if (shortcut.focusRequestId == 0L) {
+                copy(accountReady = true)
+            } else {
+                copy(
+                    accountReady = true,
+                    searchQuery = shortcut.query,
+                    searchMemoriesQuery = "",
+                    searchResults = null,
+                    isSearching = shortcut.query.isNotBlank(),
+                    searchError = null,
+                    searchScope = shortcut.scope,
+                    searchFocusRequestId = shortcut.focusRequestId,
+                    searchHideKeyboardRequestId = shortcut.hideKeyboardRequestId,
+                    searchUnresolvedUrl = shortcut.unresolvedUrl,
+                ).withSearchFilters(repository.currentCapabilities())
+            }
+        }
+        if (shortcut.focusRequestId != 0L) dispatchInitialSearch(shortcut)
+        accountUp.complete(Unit)
+    }
+
+    /** The account's artists, read once however many ask while the read is out. */
+    private suspend fun readArtists(): List<Artist> {
+        cachedArtists?.let { return it }
+        val read = artistsRead?.takeIf { it.isActive }
+            ?: scope.async { runSuspendCatching { loadArtistsFlat() } }.also { artistsRead = it }
+        return read.await().getOrThrow()
+    }
+
+    /**
+     * Says in All that nothing could be read. With no source to read from, why follows [YoinRepository.activeNeedsReconnect]
+     * for as long as it is said: that is worked out off the main thread and may land later.
+     */
+    private fun showListsFailure(error: Throwable, fallback: UiText) {
+        val failure = LibraryListsFailure(copyResolver.uiTextOr(error, fallback), error.diagnosticReport())
+        if (repository.currentProviderId() != null) {
+            updateContent { copy(listsFailure = failure) }
+            return
+        }
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            repository.activeNeedsReconnect.collect { needsReconnect ->
+                val told = if (needsReconnect) {
+                    failure.copy(message = UiText.Res(R.string.home_account_reconnect_needed))
                 } else {
-                    uiState.value = LibraryUiState.Error(
-                        copyResolver.uiTextOr(e, UiText.Res(R.string.library_error_load_library)),
-                        diagnostics = e.diagnosticReport(),
-                    )
+                    failure
                 }
+                updateContent { copy(listsFailure = told) }
             }
         }
     }
@@ -174,6 +246,8 @@ internal class LibraryTabDataLoader(
             else -> tab in current.availableTabs
         }
         if (!offered) return
+        // No account is coming: nothing to read until it is tried again ([reloadLibrary]).
+        if (!accountUp.isCompleted && initialLoadJob?.isActive != true) return
         val previousTab = current.selectedTab
         tabLoadJob?.cancel()
         val loadGeneration = ++tabLoadGeneration
@@ -181,14 +255,15 @@ internal class LibraryTabDataLoader(
         val profileId = repository.currentProfileId()
         fun isCurrent(): Boolean = isDataLoadCurrent(generation, profileId) &&
             loadGeneration == tabLoadGeneration
-        uiState.value = current.copy(selectedTab = tab)
+        uiState.value = current.copy(selectedTab = tab, listsFailure = null)
         releaseHeldAlbums()
         tabLoadJob = scope.launch {
+            accountUp.await()
             try {
                 when (tab) {
                     LibraryTab.All -> loadAll(::isCurrent)
                     LibraryTab.Artists -> {
-                        val artists = cachedArtists ?: loadArtistsFlat()
+                        val artists = readArtists()
                         if (!isCurrent()) return@launch
                         updateCachedArtists(artists)
                     }
@@ -238,19 +313,12 @@ internal class LibraryTabDataLoader(
                 if (e is CancellationException) throw e
                 if (!isCurrent()) return@launch
                 if (isSpotifyProvider() && hasSpotifyTabCache(tab)) return@launch
-                val content = uiState.value as? LibraryUiState.Content
-                val nowhereBack = tab == LibraryTab.All && previousTab == LibraryTab.All
-                if (content == null || nowhereBack) {
-                    uiState.value = LibraryUiState.Error(
-                        copyResolver.uiTextOr(e, tab.loadFailure()),
-                        diagnostics = e.diagnosticReport(),
-                    )
+                if (tab == LibraryTab.All && previousTab == LibraryTab.All) {
+                    showListsFailure(e, tab.loadFailure())
                     return@launch
                 }
                 // Step back to the previous tab so a failed tab does not stay stuck on a spinner.
-                if (content.selectedTab == tab && loadGeneration == tabLoadGeneration) {
-                    uiState.value = content.copy(selectedTab = previousTab)
-                }
+                updateContent { if (selectedTab == tab) copy(selectedTab = previousTab) else this }
                 messages.tryEmit(
                     copyResolver.snackbarOr(e, tab.loadFailureRes(), "Failed to load ${tab.name}"),
                 )
@@ -399,6 +467,7 @@ internal class LibraryTabDataLoader(
         allItems = sorted.all,
         scrollSections = sorted.sections,
         pins = sorted.pins,
+        listsFailure = content.listsFailure.takeIf { sorted.all == null },
         playlistsByYou = PlaylistsByYou(available = sorted.playlistsMixed, selected = playlistsByYouSelected),
     )
 
@@ -462,49 +531,6 @@ internal class LibraryTabDataLoader(
         updateContent { copy(songs = cachedSongs, songsMore = songsMoreState) }
     }
 
-    private fun LibraryUiState.Content.withLastSorted(): LibraryUiState.Content =
-        sortPipeline.lastSortedFor(libraryDataGeneration)?.let { withSorted(this, it) } ?: this
-
-    private fun publishInitialContent(
-        artists: List<Artist>,
-        profileId: String?,
-        shortcut: PendingSearchShortcut,
-        canSearchAppleMusicCatalog: Boolean,
-    ) {
-        cachedArtists = artists
-        val capabilities = repository.currentCapabilities()
-        val providerId = repository.currentProviderId()
-        val sortSettings = sortPipeline.sortSettings(providerId, profileId)
-        uiState.value = LibraryUiState.Content(
-            selectedTab = LibraryTab.All,
-            artists = null,
-            albums = null,
-            songs = null,
-            playlists = null,
-            favorites = null,
-            searchQuery = shortcut.query,
-            searchMemoriesQuery = "",
-            searchResults = null,
-            isSearching = shortcut.query.isNotBlank(),
-            searchScope = shortcut.scope,
-            canSearchSpotifyCatalog = canSearchCatalog(MediaId.PROVIDER_SPOTIFY),
-            canSearchAppleMusicCatalog = canSearchAppleMusicCatalog,
-            searchFocusRequestId = shortcut.focusRequestId,
-            searchHideKeyboardRequestId = shortcut.hideKeyboardRequestId,
-            searchUnresolvedUrl = shortcut.unresolvedUrl,
-            availableSearchFilters = searchFiltersFor(capabilities, shortcut.scope),
-            availableTabs = visibleLibraryTabs(capabilities, providerId),
-            canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,
-            canReshuffleSongs = canReshuffleLibrarySongs(capabilities, providerId),
-            canAddToLibrary = Capability.LIBRARY_ADD in capabilities,
-            sorts = sortSettings.sorts,
-            sortOptions = sortSettings.options,
-            playlistsByYou = PlaylistsByYou(selected = playlistsByYouSelected),
-        ).withLastSorted()
-        sortPipeline.applySortSettings(sortSettings, capabilities)
-        publishLists()
-    }
-
     /**
      * Loads Artists, Albums, and (when supported) Playlists in parallel for the All tab. Each list
      * joins All as soon as it arrives; only total failure fails the view.
@@ -520,7 +546,7 @@ internal class LibraryTabDataLoader(
             null
         }
         val loads = coroutineScope {
-            val artists = allPart(isCurrent, { cachedArtists ?: loadArtistsFlat() }) { cachedArtists = it }
+            val artists = allPart(isCurrent, { readArtists() }) { cachedArtists = it }
             val albums = allPart(
                 isCurrent,
                 {
@@ -829,6 +855,8 @@ internal class LibraryTabDataLoader(
 
     private fun cancelDataLoads() {
         initialLoadJob?.cancel()
+        artistsRead?.cancel()
+        reconnectJob?.cancel()
         tabLoadJob?.cancel()
         reshuffleJob?.cancel()
         songsMoreJob?.cancel()

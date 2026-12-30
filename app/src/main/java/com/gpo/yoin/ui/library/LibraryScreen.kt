@@ -82,6 +82,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -562,11 +563,10 @@ fun LibraryScreen(
     SideEffect { viewModel.updateCopyResources(copyResources) }
     // Library is on screen: the view it shows loads now if it hasn't (All's
     // albums and playlists wait for this, not the app's cold start).
-    val isContent = uiState is LibraryUiState.Content
+    // Again each time the lists are read from nothing.
+    val listsLoad = (uiState as? LibraryUiState.Content)?.listsLoad
     val shownTab = (uiState as? LibraryUiState.Content)?.selectedTab
-    LaunchedEffect(isContent, shownTab) {
-        if (isContent) viewModel.ensureSelectedTabLoaded()
-    }
+    LaunchedEffect(listsLoad, shownTab) { viewModel.ensureSelectedTabLoaded() }
     // Recents re-sort only as Library comes into view, never under the user.
     val inView = rememberLibraryInView(onShown = viewModel::onLibraryShown)
     // What Library opens counts for Recents by the id Library lists it under.
@@ -633,28 +633,22 @@ fun LibraryScreen(
         onNavigateToSettings = onNavigateToSettings,
         onEditHome = null,
     ) { account ->
-        // A switch begun here sends Library to Loading and back: a stand-in holds
-        // the avatar's spot from the tap until the page is back under it (Home's
-        // HomeAccountHold), so the avatar never blinks out.
+        // A switch begun here: a stand-in holds the avatar's spot from the tap
+        // until the switch is over, as on Home (HomeAccountHold), so the two
+        // accounts' avatars change over there and never blink out.
         val avatarHold = remember { HomeAccountHold() }
         LaunchedEffect(account.switchPending) {
             if (account.switchPending) avatarHold.begin()
         }
         val holdingAvatar = account.switchPending || avatarHold.latched
-        val currentUiState by rememberUpdatedState(uiState)
         val currentPending by rememberUpdatedState(account.switchPending)
         val holdFadeSpec = YoinMotion.defaultEffectsSpec<Float>()
         LaunchedEffect(avatarHold.generation) {
             if (avatarHold.generation == 0) return@LaunchedEffect
             avatarHold.fade.snapTo(1f)
             snapshotFlow { currentPending }.first { !it }
-            // The page under it: back with its header, or an error page (no header).
-            val page = snapshotFlow { currentUiState }.first { it !is LibraryUiState.Loading }
-            when {
-                avatarHold.abandoned -> Unit
-                page is LibraryUiState.Content -> avatarHold.handBack(holdFadeSpec)
-                else -> avatarHold.fadeAway(holdFadeSpec)
-            }
+            // The page, and its header, never left.
+            if (!avatarHold.abandoned) avatarHold.handBack(holdFadeSpec)
             avatarHold.release()
         }
         val accountButton: (@Composable (Modifier) -> Unit)? = account.account?.let { card ->
@@ -764,7 +758,7 @@ fun LibraryScreen(
                 holding = holdingAvatar,
                 card = account.account,
                 anchor = account.anchor,
-                anchorLive = uiState is LibraryUiState.Content,
+                anchorLive = true,
                 shown = !account.windowUp,
                 landed = account.landed,
                 modifier = Modifier.matchParentSize(),
@@ -857,123 +851,56 @@ fun LibraryContent(
         val stage = inbox?.stage
         CompositionLocalProvider(com.gpo.yoin.ui.inbox.LocalInboxStage provides stage) {
         ExpressivePageBackground(modifier = modifier) {
-            // contentKey = state class: only Loading/Error/Content changes
-            // cross-fade — Content-to-Content data updates recompose in place.
-            AnimatedContent(
-                targetState = uiState,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
-                contentKey = { it::class },
-                label = "libraryState",
-                modifier = Modifier.fillMaxSize(),
-            ) { state ->
-                when (state) {
-                    is LibraryUiState.Loading -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            YoinLoadingIndicator()
-                        }
-                    }
-
-                    is LibraryUiState.Error -> {
-                        // The cut cable over the message, where there is room for it.
-                        EmptyDoodleColumn(
-                            doodle = EmptyDoodle.Offline,
-                            reserve = ErrorReserve,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 24.dp),
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = state.message.asString(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    textAlign = TextAlign.Center,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    TextButton(
-                                        onClick = {
-                                            haptics.performReject()
-                                            onRetry()
-                                        },
-                                        modifier = Modifier.handPointer(),
-                                    ) {
-                                        Text(stringResource(R.string.library_error_retry))
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            haptics.performContextClick()
-                                            onNavigateToSettings()
-                                        },
-                                        modifier = Modifier.handPointer(),
-                                    ) {
-                                        Text(stringResource(R.string.library_error_settings))
-                                    }
-                                }
-                                state.diagnostics?.let { CopyDiagnosticsButton(report = it) }
-                            }
-                        }
-                    }
-
-                    is LibraryUiState.Content -> {
-                        LibraryContentBody(
-                            state = state,
-                            activeSongId = activeSongId,
-                            isPlaying = isPlaying,
-                            notedSongIds = notedSongIds,
-                            trackLibraryStates = trackLibraryStates,
-                            workingLibraryTrackIds = workingLibraryTrackIds,
-                            onTabSelected = onTabSelected,
-                            onPlaylistsByYouChange = onPlaylistsByYouChange,
-                            onSortSelected = onSortSelected,
-                            onSearchScopeSelected = onSearchScopeSelected,
-                            onSearchFilterSelected = onSearchFilterSelected,
-                            onSearchQueryChanged = onSearchQueryChanged,
-                            onSearchSubmitted = onSearchSubmitted,
-                            onClearSearch = onClearSearch,
-                            onRetrySearch = onRetrySearch,
-                            onLoadMoreSearch = onLoadMoreSearch,
-                            onReshuffleSongs = onReshuffleSongs,
-                            onLoadMoreSongs = onLoadMoreSongs,
-                            onNavigateToSettings = onNavigateToSettings,
-                            onArtistClick = onArtistClick,
-                            onAlbumClick = onAlbumClick,
-                            onPlaylistClick = onPlaylistClick,
-                            onSearchArtistClick = onSearchArtistClick,
-                            onSearchAlbumClick = onSearchAlbumClick,
-                            onSearchPlaylistClick = onSearchPlaylistClick,
-                            onSongClick = onSongClick,
-                            onFavoriteSongClick = onFavoriteSongClick,
-                            onSongsListClick = onSongsListClick,
-                            onSearchSongClick = onSearchSongClick,
-                            onSearchNoteClick = onSearchNoteClick,
-                            onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
-                            onSongLongClick = onSongLongClick,
-                            onAddSongToLibrary = onAddSongToLibrary,
-                            onCreatePlaylist = onCreatePlaylist,
-                            onRefresh = onRefresh,
-                            coverArtUrlBuilder = coverArtUrlBuilder,
-                            collapseSearchOnOpen = collapseSearchOnOpen,
-                            searchCollapseTrigger = searchCollapseTrigger,
-                            headerAction = headerAction,
-                            searchHeaderAction = searchHeaderAction,
-                            onSearchClosed = onSearchClosed,
-                            allGridState = allGridState,
-                            libraryLayout = shownLayout,
-                            onLibraryLayoutChange = changeLayout,
-                            inbox = inbox,
-                            blend = blend,
-                        )
-                    }
-                }
+            if (uiState is LibraryUiState.Content) {
+                LibraryContentBody(
+                    state = uiState,
+                    activeSongId = activeSongId,
+                    isPlaying = isPlaying,
+                    notedSongIds = notedSongIds,
+                    trackLibraryStates = trackLibraryStates,
+                    workingLibraryTrackIds = workingLibraryTrackIds,
+                    onTabSelected = onTabSelected,
+                    onPlaylistsByYouChange = onPlaylistsByYouChange,
+                    onSortSelected = onSortSelected,
+                    onSearchScopeSelected = onSearchScopeSelected,
+                    onSearchFilterSelected = onSearchFilterSelected,
+                    onSearchQueryChanged = onSearchQueryChanged,
+                    onSearchSubmitted = onSearchSubmitted,
+                    onClearSearch = onClearSearch,
+                    onRetrySearch = onRetrySearch,
+                    onLoadMoreSearch = onLoadMoreSearch,
+                    onReshuffleSongs = onReshuffleSongs,
+                    onLoadMoreSongs = onLoadMoreSongs,
+                    onNavigateToSettings = onNavigateToSettings,
+                    onArtistClick = onArtistClick,
+                    onAlbumClick = onAlbumClick,
+                    onPlaylistClick = onPlaylistClick,
+                    onSearchArtistClick = onSearchArtistClick,
+                    onSearchAlbumClick = onSearchAlbumClick,
+                    onSearchPlaylistClick = onSearchPlaylistClick,
+                    onSongClick = onSongClick,
+                    onFavoriteSongClick = onFavoriteSongClick,
+                    onSongsListClick = onSongsListClick,
+                    onSearchSongClick = onSearchSongClick,
+                    onSearchNoteClick = onSearchNoteClick,
+                    onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
+                    onSongLongClick = onSongLongClick,
+                    onAddSongToLibrary = onAddSongToLibrary,
+                    onCreatePlaylist = onCreatePlaylist,
+                    onRetry = onRetry,
+                    onRefresh = onRefresh,
+                    coverArtUrlBuilder = coverArtUrlBuilder,
+                    collapseSearchOnOpen = collapseSearchOnOpen,
+                    searchCollapseTrigger = searchCollapseTrigger,
+                    headerAction = headerAction,
+                    searchHeaderAction = searchHeaderAction,
+                    onSearchClosed = onSearchClosed,
+                    allGridState = allGridState,
+                    libraryLayout = shownLayout,
+                    onLibraryLayoutChange = changeLayout,
+                    inbox = inbox,
+                    blend = blend,
+            )
             }
             // Over everything: covers fly from the Inbox's wall into the chips above it.
             if (stage != null) InboxStageLayer(stage)
@@ -1019,6 +946,7 @@ private fun LibraryContentBody(
     onSongLongClick: (song: Track, leave: () -> Unit) -> Unit,
     onAddSongToLibrary: (Track) -> Unit,
     onCreatePlaylist: (name: String) -> Unit,
+    onRetry: () -> Unit,
     onRefresh: (() -> Unit)?,
     coverArtUrlBuilder: ((String) -> String)?,
     collapseSearchOnOpen: Boolean = false,
@@ -1051,14 +979,17 @@ private fun LibraryContentBody(
 
     // The collection's one grid (every view is a filter over it, LibraryCollection): its
     // position outlives the views, each of which comes back where it was left.
-    val collectionGrid = allGridState ?: rememberLazyGridState()
+    // Another account's library starts at its top.
+    val collectionGrid = allGridState ?: key(state.accountId) { rememberLazyGridState() }
 
     // The views' own sub-views, picked in the chip row's split pills (YOI-92) and kept for the session: Albums'
     // kind (the tips' demo phone drives it from outside, LocalLibraryKindFilter) and Favorites' group. Playlists'
     // By You is the view model's.
-    val ownKindFilter = rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
+    val ownKindFilter = key(state.accountId) { rememberSaveable { mutableStateOf(ReleaseKindFilter.All) } }
     val kindFilter = LocalLibraryKindFilter.current ?: ownKindFilter
-    val favoritesSection = rememberSaveable { mutableStateOf<LibraryFavoritesSection?>(null) }
+    val favoritesSection = key(state.accountId) {
+        rememberSaveable { mutableStateOf<LibraryFavoritesSection?>(null) }
+    }
     val tabParts = rememberLibraryTabParts(state, kindFilter, favoritesSection, onPlaylistsByYouChange)
 
     // M3 Expressive Search. The collapsed bar lives in the page header; tapping
@@ -1426,7 +1357,7 @@ private fun LibraryContentBody(
                                 onRefresh?.invoke()
                             },
                             // The Blends are this device's own: nothing to read again.
-                            enabled = onRefresh != null && state.selectedTab != LibraryTab.Blends,
+                            enabled = onRefresh != null && state.accountReady && state.selectedTab != LibraryTab.Blends,
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             // Spans the page gutter (overhangEnd) so the fast scroller's handle
@@ -1461,6 +1392,8 @@ private fun LibraryContentBody(
                                     blend = blend,
                                     kindFilter = kindFilter.value,
                                     favoritesSection = favoritesSection.value,
+                                    onRetry = onRetry,
+                                    onNavigateToSettings = onNavigateToSettings,
                                 )
                             }
                         }
@@ -2606,6 +2539,60 @@ internal fun EmptyState(
     }
 }
 
+/**
+ * In the lists' place when none of the account's could be read: the cut cable over the message, where there is room
+ * for it, then trying again and Settings.
+ */
+@Composable
+internal fun LibraryListsFailed(
+    failure: LibraryListsFailure,
+    onRetry: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberYoinHaptics()
+    EmptyDoodleColumn(
+        doodle = EmptyDoodle.Offline,
+        reserve = ErrorReserve,
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = failure.message.asString(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(
+                    onClick = {
+                        haptics.performReject()
+                        onRetry()
+                    },
+                    modifier = Modifier.handPointer(),
+                ) {
+                    Text(stringResource(R.string.library_error_retry))
+                }
+                TextButton(
+                    onClick = {
+                        haptics.performContextClick()
+                        onNavigateToSettings()
+                    },
+                    modifier = Modifier.handPointer(),
+                ) {
+                    Text(stringResource(R.string.library_error_settings))
+                }
+            }
+            failure.diagnostics?.let { CopyDiagnosticsButton(report = it) }
+        }
+    }
+}
+
 /** Room an empty view keeps for its line (and some air) under the doodle. */
 private val EmptyLineReserve = 96.dp
 
@@ -2735,7 +2722,7 @@ private fun LibraryContentSongsPreview() {
 private fun LibraryContentLoadingPreview() {
     YoinTheme {
         LibraryContent(
-            uiState = LibraryUiState.Loading,
+            uiState = libraryBeforeLists(accountId = null),
             onTabSelected = {},
             onSearchQueryChanged = {},
             onClearSearch = {},
@@ -2755,7 +2742,8 @@ private fun LibraryContentLoadingPreview() {
 private fun LibraryContentErrorPreview() {
     YoinTheme {
         LibraryContent(
-            uiState = LibraryUiState.Error(UiText.Raw("Unable to connect to server")),
+            uiState = libraryBeforeLists(accountId = null)
+                .copy(listsFailure = LibraryListsFailure(UiText.Raw("Unable to connect to server"))),
             onTabSelected = {},
             onSearchQueryChanged = {},
             onClearSearch = {},

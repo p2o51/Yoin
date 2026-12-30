@@ -38,10 +38,18 @@ internal sealed interface LibraryCell {
         override val contentType: Any get() = "library-section"
     }
 
-    /** The view's list hasn't come yet ([loading]), or came empty. */
-    data class Status(val tab: LibraryTab, val loading: Boolean) : Wide {
+    /** The view's list hasn't come yet ([loading]), couldn't be read ([failure]), or came empty. */
+    data class Status(
+        val tab: LibraryTab,
+        val loading: Boolean,
+        val failure: LibraryListsFailure? = null,
+    ) : Wide {
         // One key for every view's: a filter switch cross-fades the message in place.
-        override val key: Any get() = "library-status-${if (loading) "loading" else "empty"}"
+        override val key: Any get() = "library-status-" + when {
+            failure != null -> "failed"
+            loading -> "loading"
+            else -> "empty"
+        }
         override val contentType: Any get() = "library-status"
     }
 
@@ -159,6 +167,8 @@ internal fun libraryCollection(
         }
     }
     when {
+        items == null && tab == LibraryTab.All && state.listsFailure != null ->
+            cells += LibraryCell.Status(tab, loading = false, failure = state.listsFailure)
         items == null -> cells += LibraryCell.Status(tab, loading = true)
         items.isEmpty() -> cells += LibraryCell.Status(tab, loading = false)
         else -> cells += items

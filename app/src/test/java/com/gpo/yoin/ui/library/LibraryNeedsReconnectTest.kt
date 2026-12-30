@@ -16,7 +16,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -43,9 +43,9 @@ class LibraryNeedsReconnectTest {
         val viewModel = libraryViewModel(sourcelessRepository(MutableStateFlow(true)))
         advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertTrue("an error page: $state", state is LibraryUiState.Error)
-        assertEquals(UiText.Res(R.string.home_account_reconnect_needed), (state as LibraryUiState.Error).message)
+        val state = failure(viewModel)
+        assertNotNull("said in the lists' place", state)
+        assertEquals(UiText.Res(R.string.home_account_reconnect_needed), state?.message)
     }
 
     @Test
@@ -53,9 +53,9 @@ class LibraryNeedsReconnectTest {
         val viewModel = libraryViewModel(sourcelessRepository(MutableStateFlow(false)))
         advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertTrue("an error page: $state", state is LibraryUiState.Error)
-        assertNotEquals(UiText.Res(R.string.home_account_reconnect_needed), (state as LibraryUiState.Error).message)
+        val state = failure(viewModel)
+        assertNotNull("said in the lists' place", state)
+        assertNotEquals(UiText.Res(R.string.home_account_reconnect_needed), state?.message)
     }
 
     @Test
@@ -65,17 +65,20 @@ class LibraryNeedsReconnectTest {
         val needsReconnect = MutableStateFlow(false)
         val viewModel = libraryViewModel(sourcelessRepository(needsReconnect))
         advanceUntilIdle()
-        val before = viewModel.uiState.value
-        assertTrue("an error page: $before", before is LibraryUiState.Error)
-        assertNotEquals(UiText.Res(R.string.home_account_reconnect_needed), (before as LibraryUiState.Error).message)
+        val before = failure(viewModel)
+        assertNotNull("said in the lists' place", before)
+        assertNotEquals(UiText.Res(R.string.home_account_reconnect_needed), before?.message)
 
         needsReconnect.value = true
         advanceUntilIdle()
 
-        val state = viewModel.uiState.value
-        assertTrue("an error page: $state", state is LibraryUiState.Error)
-        assertEquals(UiText.Res(R.string.home_account_reconnect_needed), (state as LibraryUiState.Error).message)
+        val state = failure(viewModel)
+        assertNotNull("said in the lists' place", state)
+        assertEquals(UiText.Res(R.string.home_account_reconnect_needed), state?.message)
     }
+
+    private fun failure(viewModel: LibraryViewModel) =
+        (viewModel.uiState.value as LibraryUiState.Content).listsFailure
 
     /** A real repository whose source has settled without coming, for an account in use. */
     private fun TestScope.sourcelessRepository(needsReconnect: MutableStateFlow<Boolean>) = testYoinRepository(

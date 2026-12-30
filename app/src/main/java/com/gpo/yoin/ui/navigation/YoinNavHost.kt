@@ -693,7 +693,8 @@ private fun YoinShell(
         // edit of the active account's credentials from this revision itself,
         // so a switch (or a delete of the active profile) loads it once, not twice.
         // Memories takes a switch itself too, and may keep its deck across it.
-        libraryViewModel.refresh()
+        // Library keeps what it read under this revision: it replays on every recreated shell.
+        libraryViewModel.onConfigurationChanged(musicConfigurationRevision)
         memoriesViewModel.onConfigurationChanged()
     }
 
