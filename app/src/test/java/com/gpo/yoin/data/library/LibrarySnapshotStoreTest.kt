@@ -209,6 +209,25 @@ class LibrarySnapshotStoreTest {
         assertEquals(library, store().read(PROFILE, SUBSONIC))
     }
 
+    @Test
+    fun should_writeTheLastListsSoon_when_theFirstWereWrittenWithoutThem() = runTest {
+        val store = store()
+        store.save(PROFILE, SUBSONIC, LibraryLists(playlists = library.playlists))
+        settle()
+        store.save(PROFILE, SUBSONIC, library)
+        settle()
+        settle()
+        assertEquals(library, store().read(PROFILE, SUBSONIC))
+
+        // From here on it is only news, and waits its turn.
+        store.save(PROFILE, SUBSONIC, LibraryLists(playlists = emptyList()))
+        settle()
+        assertEquals(library, store().read(PROFILE, SUBSONIC))
+        advanceTimeBy(HomeSnapshotStore.MIN_WRITE_INTERVAL_MS + HomeSnapshotStore.SETTLE_MS)
+        runCurrent()
+        assertEquals(library.copy(playlists = emptyList()), store().read(PROFILE, SUBSONIC))
+    }
+
     private companion object {
         const val PROFILE = "profile-a"
         const val OTHER = "profile-b"

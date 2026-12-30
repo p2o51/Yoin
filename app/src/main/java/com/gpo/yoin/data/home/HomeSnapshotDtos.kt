@@ -267,16 +267,21 @@ internal fun snapshotPlaylist(playlist: Playlist): PlaylistDto =
  * Covers are stored as keys, so a URL with an auth parameter — a resolved
  * Subsonic cover (u, t, s, p, apiKey) that found its way into a key — is
  * never written; its cover simply shows the type icon until the fresh feed.
+ * Apple's image server knows no accounts: the `t` of a cover it draws for a
+ * playlist is the playlist's title.
  */
 internal fun credentialFreeCoverKey(key: String?): String? {
     if (key.isNullOrBlank()) return null
     val isUrl = key.startsWith("http://", ignoreCase = true) || key.startsWith("https://", ignoreCase = true)
     if (!isUrl) return key
     val query = key.substringAfter('?', missingDelimiterValue = "").substringBefore('#')
-    if (query.isEmpty()) return key
+    if (query.isEmpty() || isAppleArtwork(key)) return key
     val names = query.split('&').map { parameter -> parameter.substringBefore('=').lowercase() }
     return key.takeIf { names.none { name -> name in CredentialParameters } }
 }
+
+private fun isAppleArtwork(url: String): Boolean =
+    url.substringAfter("://").takeWhile { it !in "/?#" }.endsWith(".mzstatic.com", ignoreCase = true)
 
 private val CredentialParameters = setOf(
     "u",

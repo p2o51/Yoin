@@ -104,8 +104,8 @@ class LibrarySnapshotStore(
 
     /**
      * Keeps [lists] as what [profileId]'s library holds; one that is null keeps what is kept of it already. Written off
-     * the caller's thread and conflated, the first write once a burst has settled and the next no sooner than
-     * [minWriteIntervalMs] after it.
+     * the caller's thread and conflated, the first write once a burst has settled and, once all three
+     * lists are written, the next no sooner than [minWriteIntervalMs] after it.
      */
     fun save(profileId: String, provider: String, lists: LibraryLists) {
         synchronized(lock) {
@@ -150,7 +150,8 @@ class LibrarySnapshotStore(
             delay(settleMs)
             val next = synchronized(lock) { pending.remove(profileId) } ?: return
             write(profileId, next)
-            delay(minWriteIntervalMs)
+            // The lists come one after another. The last of them doesn't wait: Yoin may be gone by then.
+            delay(if (next.lists.isComplete) minWriteIntervalMs else settleMs)
             synchronized(lock) {
                 // Nothing new while it waited: this writer is done, its slot freed under the lock [save] checks.
                 if (profileId !in pending) {
