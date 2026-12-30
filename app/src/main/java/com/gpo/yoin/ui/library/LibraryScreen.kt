@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -979,8 +978,8 @@ private fun LibraryContentBody(
 
     // The collection's one grid (every view is a filter over it, LibraryCollection): its
     // position outlives the views, each of which comes back where it was left.
-    // Another account's library starts at its top.
-    val collectionGrid = allGridState ?: key(state.accountId) { rememberLazyGridState() }
+    // Another account's library starts at its top, or where it was left.
+    val collectionGrid = allGridState ?: rememberLibraryAccountGrid(state.accountId, state.selectedTab)
 
     // The views' own sub-views, picked in the chip row's split pills (YOI-92) and kept for the session: Albums'
     // kind (the tips' demo phone drives it from outside, LocalLibraryKindFilter) and Favorites' group. Playlists'

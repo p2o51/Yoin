@@ -63,6 +63,9 @@ internal class LibraryTabDataLoader(
         if (profileId == null || provider == null) null else LibraryKeptLists.Account(profileId, provider)
     }
 
+    /** Each account's page as it was left this time the app ran. */
+    private val lastPages = HashMap<LibraryKeptLists.Account, LibraryUiState.Content>()
+
     var cachedArtists: List<Artist>? = null
         private set
     var cachedAlbums: List<Album>? = null
@@ -110,8 +113,11 @@ internal class LibraryTabDataLoader(
     private var tabLoadGeneration = 0L
 
     fun reloadLibrary() {
+        kept.owner?.let { owner -> (uiState.value as? LibraryUiState.Content)?.let { lastPages[owner] = it } }
         bumpDataGeneration()
-        uiState.value = libraryBeforeLists(repository.currentProfileId(), libraryDataGeneration)
+        val blank = libraryBeforeLists(repository.currentProfileId(), libraryDataGeneration)
+        // An account that was in use before is back as it was left, and is read again under that.
+        uiState.value = kept.knownAccount()?.let(lastPages::get)?.let(blank::withListsOf) ?: blank
         cachedPlaylists = null
         cachedFavorites = null
         playlistsStale = false
@@ -511,6 +517,11 @@ internal class LibraryTabDataLoader(
         forgetSongs()
         allSettled = false
         kept.close()
+        repository.currentProviderId()?.let { providerId ->
+            // First: its own orders sort what is listed next.
+            applyAccount(providerId, repository.currentCapabilities())
+            kept.open(onKept = ::publishLists)
+        }
         publishLists()
         if (resetSearch) onResetSearchForReload()
         loadInitialData()

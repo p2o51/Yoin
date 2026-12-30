@@ -21,17 +21,24 @@ internal class LibraryKeptLists(
     data class Account(val profileId: String, val provider: String)
 
     /** Whose lists the loader holds; null between accounts, when nothing is to be kept. */
-    private var owner: Account? = null
+    var owner: Account? = null
+        private set
     private var kept: LibraryLists? = null
     private var saved: LibraryLists? = null
     private var readJob: Job? = null
 
-    /** The loader starts on the account in use from nothing: its kept lists are read, then [onKept]. */
+    /**
+     * The loader starts on the account in use from nothing: its kept lists are read, then [onKept]. At once where this
+     * process has had the account in use before.
+     */
     fun open(onKept: () -> Unit) {
         val current = account() ?: return
         if (owner == current) return
         owner = current
         val store = store ?: return
+        kept = store.held(current.profileId, current.provider)
+        if (kept != null) onKept()
+        if (kept?.isComplete == true) return
         readJob = scope.launch {
             val lists = store.read(current.profileId, current.provider) ?: return@launch
             if (owner != current || account() != current) return@launch
@@ -46,6 +53,9 @@ internal class LibraryKeptLists(
         kept = null
         saved = null
     }
+
+    /** The account in use, when its lists are known without looking: it was in use before, and nothing changed whose it is. */
+    fun knownAccount(): Account? = account()?.takeIf { store?.held(it.profileId, it.provider) != null }
 
     fun artists(read: List<Artist>?): List<Artist>? = read ?: kept?.artists
 

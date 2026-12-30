@@ -169,6 +169,67 @@ class LibraryKeptListsTest {
     }
 
     @Test
+    fun should_neverBeEmptyOrInAnotherOrder_when_anAccountIsGoneBackTo() = libraryTest {
+        val pins = LibraryPinStore.InMemory()
+        pins.setPinned("first", "artist:${artist("Nina").id}", pinned = true)
+        artists = { listOf(artist("Alice"), artist("Bob"), artist("Nina")) }
+        albums = { listOf(album("Blue")) }
+        playlists = { listOf(playlist("Morning")) }
+        val library = open(pins)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val left = content(library).allItems.orEmpty().map { it.key }
+        assertTrue(left.first().endsWith("Nina"))
+
+        account.value = "second"
+        runCurrent()
+        library.ensureSelectedTabLoaded()
+        advanceTimeBy(1_000)
+        runCurrent()
+        artists = null
+        albums = null
+        playlists = null
+        val pages = mutableListOf<List<String>?>()
+        val watching = writes.launch {
+            library.uiState.collect { state ->
+                state as LibraryUiState.Content
+                if (state.accountId == "first") pages += state.allItems?.map { it.key }
+            }
+        }
+        account.value = "first"
+        runCurrent()
+        library.ensureSelectedTabLoaded()
+        advanceTimeBy(5_000)
+        runCurrent()
+
+        assertTrue(pages.isNotEmpty())
+        assertEquals(setOf(left), pages.toSet())
+        watching.cancel()
+    }
+
+    @Test
+    fun should_startFromNothing_when_theAccountsSignInWasReplaced() = libraryTest {
+        artists = { listOf(artist("Nina")) }
+        albums = { emptyList() }
+        playlists = { emptyList() }
+        val snapshots = store()
+        val library = open(snapshots = snapshots)
+        assertEquals(setOf("Nina"), names(library))
+
+        // Another person's library may be behind it now.
+        artists = null
+        albums = null
+        playlists = null
+        snapshots.forget("first")
+        library.refresh()
+        runCurrent()
+        library.ensureSelectedTabLoaded()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertNull(content(library).allItems)
+    }
+
+    @Test
     fun should_stillReadThePlaylists_when_oneIsMadeBeforeTheyAreIn() = libraryTest {
         val answer = CompletableDeferred<List<Playlist>>()
         playlists = { answer.await() }
@@ -200,17 +261,24 @@ class LibraryKeptListsTest {
         runCurrent()
     }
 
-    private fun track() = viewModels.track {
+    private fun track(
+        pins: LibraryPinStore = LibraryPinStore.InMemory(),
+        snapshots: LibrarySnapshotStore = store(),
+    ) = viewModels.track {
         LibraryViewModel(
             repository = repository(),
             sortDispatcher = mainDispatcherRule.dispatcher,
             nameOrder = { String.CASE_INSENSITIVE_ORDER },
             scrollIndex = { JvmLibraryScrollIndex },
-            snapshots = store(),
+            pinStore = pins,
+            snapshots = snapshots,
         )
     }
 
-    private fun TestScope.open(): LibraryViewModel = track().also { library ->
+    private fun TestScope.open(
+        pins: LibraryPinStore = LibraryPinStore.InMemory(),
+        snapshots: LibrarySnapshotStore = store(),
+    ): LibraryViewModel = track(pins, snapshots).also { library ->
         runCurrent()
         library.ensureSelectedTabLoaded()
         runCurrent()

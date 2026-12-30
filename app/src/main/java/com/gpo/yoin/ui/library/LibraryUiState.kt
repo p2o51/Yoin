@@ -193,6 +193,26 @@ internal fun libraryBeforeLists(accountId: String?, listsLoad: Long = 0L) = Libr
     listsLoad = listsLoad,
 )
 
+/** This page with what [last] listed, in the view it was left in where that is one of the lists. */
+internal fun LibraryUiState.Content.withListsOf(last: LibraryUiState.Content): LibraryUiState.Content = copy(
+    selectedTab = when (last.selectedTab) {
+        LibraryTab.Artists, LibraryTab.Albums, LibraryTab.Playlists, LibraryTab.Blends -> last.selectedTab
+        LibraryTab.All, LibraryTab.Songs, LibraryTab.Favorites -> LibraryTab.All
+    },
+    artists = last.artists,
+    albums = last.albums,
+    playlists = last.playlists,
+    playlistItems = last.playlistItems,
+    blends = last.blends,
+    allItems = last.allItems,
+    scrollSections = last.scrollSections,
+    pins = last.pins,
+    playlistsByYou = last.playlistsByYou.copy(selected = false),
+    availableTabs = last.availableTabs,
+    sorts = last.sorts,
+    sortOptions = last.sortOptions,
+)
+
 /** Whether Library lists [target] now: what it shows can be pinned, whatever its service would say. */
 internal fun LibraryUiState.Content.lists(target: LibraryEntityMenuTarget): Boolean = when (target) {
     is LibraryEntityMenuTarget.AlbumTarget -> albums.orEmpty().any { it.id == target.album.id }

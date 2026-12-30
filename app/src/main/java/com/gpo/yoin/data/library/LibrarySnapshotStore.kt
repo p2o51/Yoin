@@ -68,26 +68,35 @@ class LibrarySnapshotStore(
 
     // Guards the bookkeeping below; [save] runs on the caller's thread.
     private val lock = Any()
-    private val pending = HashMap<String, Pending>()
+    private val pending = HashMap<String, Lists>()
+
+    // Each account's lists as this process last read them from its service or its file: the newest there are.
+    private val held = HashMap<String, Lists>()
     private val writers = HashMap<String, Job>()
 
     // Removed accounts: lists already on their way can't be written back (profile ids are never reused).
     private val deleted = HashSet<String>()
 
-    private class Pending(val provider: String, val lists: LibraryLists)
+    private class Lists(val provider: String, val lists: LibraryLists)
+
+    /** What this process already knows [read] would answer, at once; null when it would have to look. */
+    fun held(profileId: String, provider: String): LibraryLists? =
+        synchronized(lock) { held[profileId] }?.takeIf { it.provider == provider }?.lists
 
     /** [profileId]'s lists as last read from [provider], or null when none are kept or the file can't be read. */
     suspend fun read(profileId: String, provider: String): LibraryLists? = withContext(ioDispatcher) {
-        // What still waits to be written is newer than the file.
-        val waiting = synchronized(lock) { pending[profileId] }?.takeIf { it.provider == provider }?.lists
-        if (waiting?.isComplete == true) return@withContext waiting
+        held(profileId, provider)?.takeIf { it.isComplete }?.let { return@withContext it }
         val perf = YoinPerf.begin("library.snapshot")
         var result = "miss"
         var bytes = 0
         try {
             val kept = fileMutex.withLock { readFile(profileId) { how, size -> result = how; bytes = size } }
                 ?.takeIf { it.provider == provider }?.lists
-            waiting?.orElse(kept) ?: kept
+            synchronized(lock) {
+                val known = held(profileId, provider)?.orElse(kept) ?: kept
+                if (known != null && profileId !in deleted) held[profileId] = Lists(provider, known)
+                known
+            }
         } finally {
             YoinPerf.end(perf, "result" to result, "bytes" to bytes)
         }
@@ -101,8 +110,9 @@ class LibrarySnapshotStore(
     fun save(profileId: String, provider: String, lists: LibraryLists) {
         synchronized(lock) {
             if (profileId in deleted) return
-            val earlier = pending[profileId]?.takeIf { it.provider == provider }?.lists
-            pending[profileId] = Pending(provider, lists.orElse(earlier))
+            val newest = Lists(provider, lists.orElse(held(profileId, provider)))
+            held[profileId] = newest
+            pending[profileId] = newest
             if (profileId in writers) return
             val writer = scope.launch(ioDispatcher) { drain(profileId) }
             writers[profileId] = writer
@@ -123,6 +133,7 @@ class LibrarySnapshotStore(
         val writer = synchronized(lock) {
             if (forGood) deleted += profileId
             pending.remove(profileId)
+            held.remove(profileId)
             writers.remove(profileId)
         }
         writer?.cancelAndJoin()
@@ -137,10 +148,8 @@ class LibrarySnapshotStore(
     private suspend fun drain(profileId: String) {
         while (true) {
             delay(settleMs)
-            val next = synchronized(lock) { pending[profileId] } ?: return
+            val next = synchronized(lock) { pending.remove(profileId) } ?: return
             write(profileId, next)
-            // Only now: until it is in the file, [read] takes it from here.
-            synchronized(lock) { if (pending[profileId] === next) pending.remove(profileId) }
             delay(minWriteIntervalMs)
             synchronized(lock) {
                 // Nothing new while it waited: this writer is done, its slot freed under the lock [save] checks.
@@ -152,7 +161,7 @@ class LibrarySnapshotStore(
         }
     }
 
-    private suspend fun write(profileId: String, next: Pending) {
+    private suspend fun write(profileId: String, next: Lists) {
         val perf = YoinPerf.begin("library.snapshot.save")
         var result = "error"
         var bytes = 0
@@ -186,10 +195,8 @@ class LibrarySnapshotStore(
         }
     }
 
-    private class Kept(val provider: String, val lists: LibraryLists)
-
     /** The file, or null; one that can't be used is deleted. Called with [fileMutex] held. */
-    private fun readFile(profileId: String, told: (result: String, bytes: Int) -> Unit = { _, _ -> }): Kept? {
+    private fun readFile(profileId: String, told: (result: String, bytes: Int) -> Unit = { _, _ -> }): Lists? {
         val file = fileFor(profileId)
         if (!file.exists()) return null
         val text = try {
@@ -202,7 +209,7 @@ class LibrarySnapshotStore(
         val kept = try {
             json.decodeFromString(LibrarySnapshotDto.serializer(), text)
                 .takeIf { it.version == FORMAT_VERSION && it.profileId == profileId }
-                ?.let { Kept(it.provider, it.toLists()) }
+                ?.let { Lists(it.provider, it.toLists()) }
         } catch (_: IllegalArgumentException) {
             null
         }
