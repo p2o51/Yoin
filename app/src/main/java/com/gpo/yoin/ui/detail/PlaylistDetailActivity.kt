@@ -304,14 +304,7 @@ class PlaylistDetailActivity : PlaybackKeysActivity() {
                     onAlbumClick = { id -> openFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> openFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> openFromNowPlaying(DetailPageKind.Playlist, id) },
-                    onBlendClick = { blendId ->
-                        nowPlayingOpen = false
-                        com.gpo.yoin.ui.blend.openBlendFromDetailActivity(
-                            this@PlaylistDetailActivity,
-                            app.container,
-                            blendId,
-                        )
-                    },
+                    onBlendClick = { id -> openFromNowPlaying(DetailPageKind.Blend, id) },
                     // The pill on this page's bar grows into the player's cover.
                     sharedTransitionScope = nowPlayingMorph,
                 )

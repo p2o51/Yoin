@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -36,6 +37,8 @@ import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind
+import com.gpo.yoin.ui.detail.DetailHostMode
+import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.landing.AppleTokenOptions
 import com.gpo.yoin.ui.landing.ErrorLine
@@ -99,7 +102,7 @@ class MotionRendersBlend {
     fun detailLoadsQuickly() {
         var there by mutableStateOf(false)
         detail = BlendDetailUiState.Loading
-        show { if (there) Detail() }
+        show(700, 1000) { if (there) Detail() }
         val shots = Shots("detail-load-quick")
         there = true
         shots.next(count = 3, frames = 1)
@@ -109,8 +112,7 @@ class MotionRendersBlend {
 
     @Test fun detailMoveUp() {
         detail = blendContent(*list, reordering = true)
-        show { Detail() }
-        rule.onAllNodes(hasContentDescription("Move up"))[2].performClick()
+        showDetail()
         detail = blendContent(list[0], list[2], list[1], list[3], reordering = true)
         Shots("detail-move-up").untilStill()
     }
@@ -163,20 +165,20 @@ class MotionRendersBlend {
     @Test
     fun detailDrag() {
         detail = blendContent(*list, reordering = true)
-        show { Detail() }
+        showDetail()
         val shots = Shots("detail-drag")
         val handle = hasContentDescription("Drag to reorder")
-        rule.onAllNodes(handle)[0].performTouchInput {
+        rule.onAllNodes(handle, useUnmergedTree = true)[0].performTouchInput {
             down(center)
             moveBy(Offset(0f, 24f))
         }
         repeat(14) {
-            rule.onAllNodes(handle)[0].performTouchInput { moveBy(Offset(0f, 5f)) }
+            rule.onAllNodes(handle, useUnmergedTree = true)[0].performTouchInput { moveBy(Offset(0f, 5f)) }
             rule.mainClock.advanceTimeByFrame()
-            rule.onAllNodes(handle)[0].performTouchInput { moveBy(Offset(0f, 5f)) }
+            rule.onAllNodes(handle, useUnmergedTree = true)[0].performTouchInput { moveBy(Offset(0f, 5f)) }
             shots.next(frames = 1)
         }
-        rule.onAllNodes(handle)[0].performTouchInput { up() }
+        rule.onAllNodes(handle, useUnmergedTree = true)[0].performTouchInput { up() }
         shots.untilStill()
     }
 
@@ -431,7 +433,7 @@ class MotionRendersBlend {
 
     private fun detailChange(spot: String, from: BlendDetailUiState, to: () -> BlendDetailUiState) {
         detail = from
-        show { Detail() }
+        showDetail()
         detail = to()
         Shots(spot).untilStill()
     }
@@ -455,8 +457,15 @@ class MotionRendersBlend {
         rule.mainClock.advanceTimeBy(1_000)
     }
 
+    /** A window wide enough to have the rows on the page at once (a phone has them under the hero). */
+    private fun showDetail() = show(700, 1000) { Detail() }
+
+    /** In a host that brings the page in itself: there at once, without a window's entrance. */
     @Composable
-    private fun Detail() = BlendDetailScreen(
+    private fun Detail() = CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) { Page() }
+
+    @Composable
+    private fun Page() = BlendDetailScreen(
         uiState = detail,
         coverResolver = covers,
         currentTrackId = null,
@@ -464,7 +473,6 @@ class MotionRendersBlend {
         onBackClick = {},
         onPlayAll = {},
         onShufflePlay = {},
-        onAddClick = {},
         onRefresh = {},
         onRename = {},
         onDelete = {},

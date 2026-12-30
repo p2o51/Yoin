@@ -184,6 +184,7 @@ internal fun Nav3AlbumDetailEntry(
                     app.container.repository.prefetchPlaylistDetail(id)
                     onPushPlaylist(id)
                 }
+                DetailPageKind.Blend -> onPushBlend(id)
             }
         }
     }
@@ -318,10 +319,7 @@ internal fun Nav3AlbumDetailEntry(
                     onAlbumClick = { id -> pushFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> pushFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> pushFromNowPlaying(DetailPageKind.Playlist, id) },
-                    onBlendClick = { blendId ->
-                        nowPlayingOpen = false
-                        onPushBlend(blendId)
-                    },
+                    onBlendClick = { id -> pushFromNowPlaying(DetailPageKind.Blend, id) },
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }
@@ -400,6 +398,7 @@ internal fun Nav3ArtistDetailEntry(
                     app.container.repository.prefetchPlaylistDetail(id)
                     onPushPlaylist(id)
                 }
+                DetailPageKind.Blend -> onPushBlend(id)
             }
         }
     }
@@ -475,10 +474,7 @@ internal fun Nav3ArtistDetailEntry(
                     onAlbumClick = { id -> pushFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> pushFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> pushFromNowPlaying(DetailPageKind.Playlist, id) },
-                    onBlendClick = { blendId ->
-                        nowPlayingOpen = false
-                        onPushBlend(blendId)
-                    },
+                    onBlendClick = { id -> pushFromNowPlaying(DetailPageKind.Blend, id) },
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }
@@ -582,6 +578,7 @@ internal fun Nav3PlaylistDetailEntry(
                     app.container.repository.prefetchPlaylistDetail(id)
                     onPushPlaylist(id)
                 }
+                DetailPageKind.Blend -> onPushBlend(id)
             }
         }
     }
@@ -683,10 +680,7 @@ internal fun Nav3PlaylistDetailEntry(
                     onAlbumClick = { id -> pushFromNowPlaying(DetailPageKind.Album, id) },
                     onArtistClick = { id -> pushFromNowPlaying(DetailPageKind.Artist, id) },
                     onPlaylistClick = { id -> pushFromNowPlaying(DetailPageKind.Playlist, id) },
-                    onBlendClick = { blendId ->
-                        nowPlayingOpen = false
-                        onPushBlend(blendId)
-                    },
+                    onBlendClick = { id -> pushFromNowPlaying(DetailPageKind.Blend, id) },
                     sharedTransitionScope = nowPlayingMorph,
                 )
             }
