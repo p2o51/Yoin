@@ -32,7 +32,7 @@ private const val PictureLeastLarge = 140f
 private const val LargeRow = 80f
 
 /** Its keys are no narrower than this, however slim the picture. */
-private const val ToolsLeast = 336f
+private const val ToolsLeast = 400f
 
 /** A long screenshot is no narrower than this where it could be shown whole: it scrolls instead. */
 private const val NarrowLeast = 280f

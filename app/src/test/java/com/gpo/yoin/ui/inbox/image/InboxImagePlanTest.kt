@@ -91,7 +91,7 @@ class InboxImagePlanTest {
         assertEquals(plan.imageHeight, plan.pictureHeight, .5f)
         assertEquals(400f, plan.pictureLeft + plan.pictureWidth / 2, .5f)
         assertEquals(640f, plan.columnWidth)
-        assertTrue("its keys no narrower than they need", plan.toolsWidth >= minOf(336f, plan.columnWidth))
+        assertTrue("its keys no narrower than they need", plan.toolsWidth >= minOf(400f, plan.columnWidth))
     }
 
     @Test
