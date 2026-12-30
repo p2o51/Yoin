@@ -68,6 +68,8 @@ final class PlayerEngine {
     /// Spotify's own shuffle and repeat (nil: not reported yet). On Spotify's own song the play-mode button
     /// shows and turns these, not the parked queue's ([shownShuffle], [cycleShownPlayMode]).
     private(set) var externalModes: SpotifyModes?
+    /// What the queue was started from, where that place asks again (an Inbox picture's list, `playsFrom`); nil: anything else.
+    private(set) var origin: String?
     /// Songs after the current one, in play order.
     var upcoming: ArraySlice<QueueItem> {
         guard let i = currentIndex, i + 1 < queue.count else { return [] }
@@ -150,9 +152,11 @@ final class PlayerEngine {
     // MARK: Starting
 
     /// Replaces the queue with [tracks] and plays [startAt], from [startSec] into it; [paused] loads it
-    /// without playing (a Handoff from a device that was paused: Android play(startPaused)).
-    func play(queue tracks: [PlayableTrack], startAt: Int = 0, startSec: Double = 0, paused: Bool = false) {
+    /// without playing (a Handoff from a device that was paused: Android play(startPaused)). [origin]: who asks later
+    /// whether it is its list that plays.
+    func play(queue tracks: [PlayableTrack], startAt: Int = 0, startSec: Double = 0, paused: Bool = false, origin: String? = nil) {
         guard !tracks.isEmpty else { stop(); return }
+        self.origin = origin
         let start = min(max(startAt, 0), tracks.count - 1)
         let items = tracks.map { QueueItem($0) }
         if shuffle {
@@ -177,6 +181,7 @@ final class PlayerEngine {
     }
 
     private func cue(_ items: [QueueItem]) {
+        origin = nil
         if shuffle {
             originalOrder = items
             queue = [items[0]] + shuffler(Array(items.dropFirst()))
@@ -204,6 +209,7 @@ final class PlayerEngine {
 
     func stop() {
         output.stop()
+        origin = nil
         queue = []
         originalOrder = nil
         currentIndex = nil
@@ -457,6 +463,31 @@ final class PlayerEngine {
 
     func remove(id: UUID) {
         if let i = queue.firstIndex(where: { $0.id == id }) { remove(at: i) }
+    }
+
+    /// Whether what plays was started from [origin]. Spotify's own song is not (the queue is parked under it).
+    func playsFrom(_ origin: String) -> Bool { self.origin == origin && currentIndex != nil && externalTrack == nil }
+
+    /// [track] in the place of every [old] in the queue started from [origin]: a match put right where the list was made
+    /// (YOI-226, Android replaceInQueue). One still to come changes unheard; the one playing gives way to [track] from its
+    /// beginning, and the list goes on after it. What the listener queued by hand stays, and so does a queue started from
+    /// anything else (false).
+    @discardableResult
+    func replace(from origin: String, provider: String, id: String, with track: PlayableTrack) -> Bool {
+        guard playsFrom(origin), let current = currentItem, provider == track.provider, id != track.id else { return false }
+        // The same new slot in both orders.
+        var others: [UUID: QueueItem] = [:]
+        func other(_ item: QueueItem) -> QueueItem {
+            guard !item.userQueued, item.track.provider == provider, item.track.id == id else { return item }
+            if let made = others[item.id] { return made }
+            let made = QueueItem(track)
+            others[item.id] = made
+            return made
+        }
+        queue = queue.map(other)
+        originalOrder = originalOrder?.map(other)
+        if others[current.id] != nil { loadCurrent(play: isPlaying) } else { syncPreload() }
+        return true
     }
 
     private func insertUserQueued(_ track: PlayableTrack, afterQueued: Bool) {

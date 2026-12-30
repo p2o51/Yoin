@@ -124,8 +124,8 @@ final class InboxPlayback {
     /// How long a switch to the account waits for its library before giving up (Android SWITCH_WAIT_MS).
     static let switchWait: Duration = .seconds(4)
 
-    static func appPlayMatch(profileId: String, kind: InboxKind, provider: String, mediaId: String, title: String,
-                             model: AppModel = .shared) async -> Bool {
+    /// Puts [profileId]'s account in use, as playing from it does; false: it didn't come up.
+    static func use(_ profileId: String, model: AppModel = .shared) async -> Bool {
         if model.profiles.activeId != profileId {
             await model.profiles.switchTo(profileId)
             let deadline = ContinuousClock.now + switchWait
@@ -133,7 +133,12 @@ final class InboxPlayback {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
-        guard model.profiles.activeId == profileId else { return false }
+        return model.profiles.activeId == profileId
+    }
+
+    static func appPlayMatch(profileId: String, kind: InboxKind, provider: String, mediaId: String, title: String,
+                             model: AppModel = .shared) async -> Bool {
+        guard await use(profileId, model: model) else { return false }
         switch kind {
         case .album:
             let stub = Album(id: MediaId(provider: provider, rawId: mediaId), title: title, artist: "", year: 0,
