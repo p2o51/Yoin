@@ -307,7 +307,7 @@ class ChatGptConnection(
             stoppable(mine) {
                 val model = prefs().modelInUse ?: listModels()
                 ask(model.slug, prompt, webSearch, if (thinkHard) "high" else "low", timeout)
-            }.also { note(null) }
+            }.also { note(null) }.withoutItalics()
         } catch (e: SiwcException) {
             val problem = ChatGptProblem.of(e)
             // Not for a login that has been replaced meanwhile.
@@ -409,3 +409,8 @@ a{display:inline-block;margin-top:1em;font-size:20px}</style>
 
 /** A request with the ChatGPT plan that brought no answer. Carries no text of the server's. */
 class ChatGptException(val problem: ChatGptProblem, val http: Int? = null) : Exception("ChatGPT: $problem")
+
+private val ITALICS = Regex("""(?<![*\w])\*(?![*\s])([^*\n]+?)(?<!\s)\*(?![*\w])""")
+
+/** "from the album *First Love*" without its marks: Yoin's pages draw bold runs and links alone. */
+internal fun String.withoutItalics(): String = replace(ITALICS, "$1")

@@ -99,6 +99,15 @@ class ChatGptConnectionTest {
     private fun questions() = fake.requests.count { it.first == "/v1/responses" }
 
     @Test
+    fun `an answer loses its italic marks and keeps everything else`() {
+        assertEquals("On First Love (1999), **her** debut.", "On *First Love* (1999), **her** debut.".withoutItalics())
+        assertEquals("收录于《First Love》。", "收录于《*First Love*》。".withoutItalics())
+        listOf("**bold**", "***both***", "2 * 3 * 4", "* one\n* two", "M*A*S*H").forEach {
+            assertEquals(it, it.withoutItalics())
+        }
+    }
+
+    @Test
     fun `signed out, signed in, asked, signed out again`() = runBlocking {
         answering { FakeOpenAi.sse(FakeOpenAi.delta("爵"), FakeOpenAi.delta("士"), FakeOpenAi.COMPLETED) }
         val connection = connection()
