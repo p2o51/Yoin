@@ -88,7 +88,7 @@ class SongNamePromptTest {
     }
 
     @Test
-    fun should_keepAWholePlaylist_upToTwelve() {
+    fun should_keepAWholePlaylist_thoughAModelNamesTwelve() {
         val names = (1..15).map { AiSongName("Song $it", "Artist $it", null) }
         assertEquals(names.take(12), SongNamePrompt.tidy(names))
         assertTrue(SongNamePrompt.systemInstruction().contains("at most 12"))
@@ -97,7 +97,7 @@ class SongNamePromptTest {
         val text = OcrText(
             names.mapIndexed { i, n -> OcrLine("${n.title} - ${n.artist}", 40, 100 + i * 60, 600, 140 + i * 60) },
         )
-        assertEquals(12, SongNamePrompt.candidates(text, names).size)
+        assertEquals(names.map { it.title }, SongNamePrompt.candidates(text, SongNamePrompt.tidy(names)).map { it.title })
     }
 
     // ---- The question ----
@@ -138,7 +138,7 @@ class SongNamePromptTest {
         val dashed = listOf(YoinInboxPictures.line("海阔天空 一 Beyond", 40, 100, 600, 140, 1f))
         assertEquals("海阔天空 - Beyond", YoinInboxPictures.modelText(dashed))
         assertEquals(640, YoinInboxPictures.modelMaxOutputTokens)
-        assertEquals(12, YoinInboxPictures.maxCandidates)
+        assertEquals(12, YoinInboxPictures.maxModelSongs)
     }
 
     @Test

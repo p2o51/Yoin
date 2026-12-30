@@ -109,17 +109,30 @@ class CombinedExtractor(private val extractors: List<SongCandidateExtractor>, pr
 
     companion object {
         /**
-         * No more than this many names from one picture go to search: a phone screenshot of a playlist shows about
-         * this many rows (five dropped the rest of a list without a word, YOI-97).
+         * No more than this many names from one picture go to search: a top 30 comes in whole (YOI-226). What a model
+         * is asked for is less ([SongNamePrompt.MAX_SONGS]).
          */
-        const val MAX_CANDIDATES = 12
+        const val MAX_CANDIDATES = 30
     }
 }
 
 /** The rules, in [CandidateRule]'s order: labelled lines, possessives, the layout, brackets, dashes, "by". */
 object RuleSongExtractor : SongCandidateExtractor {
 
+    /** The names in a picture's text, and those of them that are a chart's rows ([OcrRanks]). */
+    internal class Read(val names: List<SongCandidate>, val rows: List<SongCandidate>)
+
+    /** At most [CombinedExtractor.MAX_CANDIDATES]; a chart's rows before what else is named. */
     override fun extract(text: OcrText): List<SongCandidate> {
+        val read = read(text)
+        val limit = CombinedExtractor.MAX_CANDIDATES
+        if (read.names.size <= limit) return read.names
+        val rows = read.rows.take(limit)
+        val kept = (rows + (read.names - read.rows.toSet()).take(limit - rows.size)).toSet()
+        return read.names.filter { it in kept }
+    }
+
+    internal fun read(text: OcrText): Read {
         // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first, and a chart's places are no names.
         val read = text.dashesNormalized().lines
         val chart = OcrRanks.chart(read)
@@ -139,10 +152,8 @@ object RuleSongExtractor : SongCandidateExtractor {
         found += byLines.filterNot { it.second }.map { it.first }
         // A title split over two lines inside one bracket ("《さよーならまた\nいつか！》"): read across the break.
         found += bracketedAcross(lines)
-        return found
-            .mapNotNull { it.cleaned() }
-            .distinctSongs()
-            .take(CombinedExtractor.MAX_CANDIDATES)
+        val names = found.mapNotNull { it.cleaned() }.distinctSongs()
+        return Read(names, names.filter { name -> name.lines.any { it in chart.rows } })
     }
 
     // ── Labelled lines ──────────────────────────────────────────────────────────────────────────

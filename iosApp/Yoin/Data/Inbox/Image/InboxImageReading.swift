@@ -170,7 +170,7 @@ protocol SongNameModel: Sendable {
 }
 
 /// Android SongNamesSchema, as FoundationModels guided generation (the macro takes literals: 12 is `:shared`'s
-/// `YoinInboxPictures.maxCandidates`, which InboxImagesTests holds it to).
+/// `YoinInboxPictures.maxModelSongs`, which InboxImagesTests holds it to).
 @Generable(description: "Songs named in text read off a screenshot")
 struct SongNamesSchema {
     @Guide(description: "Each song the text names, at most 12, in the order the text names them; empty when it names none",
@@ -252,10 +252,10 @@ struct InboxNamesRead: Sendable, Hashable {
 }
 
 /// The names in a picture's text (Android ImageNameReader): a model's ([device], else [cloud]) and only the model's,
-/// even when it names none, a title the text doesn't have dropped as made up; the rules alone when there is no model,
-/// or the one there is gave no usable answer in time. The model reads the text laid out as the picture has it (rows,
-/// " | " beside, a blank line between blocks), misread dashes put right. A device model that fails doesn't hand the
-/// text to the cloud: the listener's text leaves the device only when there is no device model.
+/// even when it names none (but for a list's rows it left out), a title the text doesn't have dropped as made up; the
+/// rules alone when there is no model, or the one there is gave no usable answer in time. The model reads the text laid
+/// out as the picture has it (rows, " | " beside, a blank line between blocks), misread dashes put right. A device model
+/// that fails doesn't hand the text to the cloud: the listener's text leaves the device only when there is no device model.
 @MainActor
 struct InboxNameReader {
     var device: @MainActor () -> SongNameModel?

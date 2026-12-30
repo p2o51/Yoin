@@ -5,7 +5,6 @@ import com.google.mlkit.genai.schema.annotations.Guide
 import com.gpo.yoin.data.highlight.LyricHighlightModel
 import com.gpo.yoin.data.highlight.NanoAnswer
 import com.gpo.yoin.data.highlight.NanoTypedAnswer
-import com.gpo.yoin.shared.inbox.image.CombinedExtractor
 import com.gpo.yoin.shared.inbox.image.OcrText
 import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
 import com.gpo.yoin.shared.inbox.image.SongCandidate
@@ -63,8 +62,8 @@ fun interface SongNameModel {
 @Generable(description = "Songs named in text read off a screenshot")
 data class SongNamesSchema(
     @Guide(
-        description = "Each song the text names, at most ${CombinedExtractor.MAX_CANDIDATES}, in the order the text names them; empty when it names none",
-        maxItems = CombinedExtractor.MAX_CANDIDATES,
+        description = "Each song the text names, at most ${SongNamePrompt.MAX_SONGS}, in the order the text names them; empty when it names none",
+        maxItems = SongNamePrompt.MAX_SONGS,
     )
     val songs: List<SongNameSchema>,
 )
@@ -184,8 +183,8 @@ class ImageNameReader(
             NamesAnswer.None, null -> return Read(rules.extract(read), NamesBy.Rules)
         }
         // A title nowhere in the text (not even nearly: a misread letter or two) was made up, not read; a name that
-        // doesn't sit like the picture's songs shows only if a search finds it; a row the model skipped is put back.
-        return Read(SongNamePrompt.candidates(text, names), by)
+        // doesn't sit like the picture's songs shows only if a search finds it; a row the model left out is put back.
+        return Read(SongNamePrompt.candidates(text, names, read), by)
     }
 
     companion object {

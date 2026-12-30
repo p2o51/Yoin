@@ -24,9 +24,16 @@ object ModelRows {
      * bracketed in the text and isn't a row of its own (title, artist under or beside it), and it is one character,
      * or the picture's other names are such rows, or it has no artist while others have one or are bracketed. Rows
      * shaped like the names' rows (aligned with them, letters as tall) that the model left out are put back in their
-     * place. At most [limit], the doubtful ones left out first.
+     * place, and so are the rows the rules read of the same list: of its [chart] when two of its rows are among the
+     * names, and of [others] those in line with the names' rows. At most [limit], the doubtful ones left out first.
      */
-    fun settle(text: OcrText, names: List<SongCandidate>, limit: Int = CombinedExtractor.MAX_CANDIDATES): List<SongCandidate> {
+    fun settle(
+        text: OcrText,
+        names: List<SongCandidate>,
+        chart: List<SongCandidate> = emptyList(),
+        others: List<SongCandidate> = emptyList(),
+        limit: Int = CombinedExtractor.MAX_CANDIDATES,
+    ): List<SongCandidate> {
         val lines = text.lines
         val rows = names.map { rowOf(lines, it) }
         val shaped = rows.filterNotNull()
@@ -41,14 +48,21 @@ object ModelRows {
                 (letters(name.title).length == 1 || listLike || ((someArtist || someBracketed) && name.artist == null))
             (if (doubtful) name.copy(doubtful = true) else name) to (rows[k]?.title ?: name.lines.minOrNull())
         }.toMutableList()
-        val stacked = shaped.filter { it.stacked }
-        if (stacked.size >= 2) {
-            for (row in skippedRows(lines, names, stacked)) {
-                val at = row.lines.first()
-                val before = settled.indexOfFirst { (_, line) -> line != null && line > at }
-                if (before < 0) settled += row to at else settled.add(before, row to at)
+        fun putBack(rows: List<SongCandidate>) = rows.forEach { row ->
+            val at = row.lines.first()
+            val before = settled.indexOfFirst { (_, line) -> line != null && line > at }
+            // Another song of the same title: the lines are this row's, not both's.
+            settled.indices.filter { letters(settled[it].first.title) == letters(row.title) }.forEach { i ->
+                val (name, line) = settled[i]
+                settled[i] = name.copy(lines = name.lines - row.lines.toSet()) to line
             }
+            if (before < 0) settled += row to at else settled.add(before, row to at)
         }
+        val ruled = leftOut(names, chart).takeIf { chart.size - it.size >= 2 }.orEmpty() +
+            leftOut(names, others.filter { it.artist != null && inLine(lines, it, shaped) })
+        putBack(ruled)
+        val stacked = shaped.filter { it.stacked }
+        if (stacked.size >= 2) putBack(skippedRows(lines, names + ruled, stacked))
         val unique = settled.map { it.first }.distinctSongs().toMutableList()
         while (unique.size > limit) {
             val drop = unique.indexOfLast { it.doubtful }
@@ -75,6 +89,38 @@ object ModelRows {
             }
         }
         return null
+    }
+
+    /** Those of [rows] that none of [names] is: each name is one row, the one most like it. */
+    private fun leftOut(names: List<SongCandidate>, rows: List<SongCandidate>): List<SongCandidate> {
+        val named = HashSet<Int>()
+        val told = HashSet<Int>()
+        names.indices.flatMap { n -> rows.indices.map { r -> Triple(n, r, likeness(names[n], rows[r])) } }
+            .filter { it.third >= NEARLY }
+            .sortedByDescending { it.third }
+            .forEach { (n, r) -> if (n !in named && r !in told) { named += n; told += r } }
+        return rows.filterIndexed { r, _ -> r !in told }
+    }
+
+    /** How alike a [name] and a [row] are: 2 for the same title and artist (either way round), 1.5 for the same title. */
+    private fun likeness(name: SongCandidate, row: SongCandidate): Double {
+        val title = letters(name.title)
+        val artist = letters(name.artist.orEmpty())
+        val rowTitle = letters(row.title)
+        val rowArtist = letters(row.artist.orEmpty())
+        return when {
+            title == rowTitle && artist == rowArtist || title == rowArtist && artist == rowTitle -> 2.0
+            title == rowTitle -> 1.5
+            else -> maxOf(TrackMatcher.similarity(title + artist, rowTitle + rowArtist), TrackMatcher.similarity(title + artist, rowArtist + rowTitle))
+        }
+    }
+
+    /** Whether [name] begins where the titles of two of [rows] or more do, in letters as tall. */
+    private fun inLine(lines: List<OcrLine>, name: SongCandidate, rows: List<Row>): Boolean {
+        if (rows.size < 2) return false
+        val line = lines.getOrNull(name.lines.firstOrNull() ?: return false) ?: return false
+        val height = median(rows.map { lines[it.title].height })
+        return asTall(line.height, height) && abs(line.left - median(rows.map { lines[it.title].left })) <= height
     }
 
     /**

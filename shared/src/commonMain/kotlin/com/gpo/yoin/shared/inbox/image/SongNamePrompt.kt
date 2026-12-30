@@ -13,7 +13,7 @@ import kotlin.math.abs
  * (data/inbox/image/SongNameModels.kt), here so iOS asks Apple's on-device model, or the AI service set up in
  * Settings, the same question and reads the answer the same way. What a model names is only a candidate, looked for
  * in the accounts like any other ([ImageSongJudge]). Android asks and reads through this one too (YOI-142: the
- * picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs).
+ * picture's layout, the model's answer alone, made-up titles dropped, up to twelve songs; the rows of a longer chart are the rules' to add, YOI-226).
  */
 
 /** One song a model says the text names. */
@@ -23,7 +23,13 @@ data class AiSongName(val title: String, val artist: String?, val album: String?
 object SongNamePrompt {
     /** Text past this is left out: a screenshot's song names are near its top, and a device model's window is small. */
     const val MAX_TEXT_CHARS = 2_500
-    const val MAX_SONGS = CombinedExtractor.MAX_CANDIDATES
+
+    /**
+     * No more songs than this are asked of a model: their JSON is what [MAX_OUTPUT_TOKENS] holds. A chart's other rows
+     * are added by the rules ([candidates]).
+     */
+    const val MAX_SONGS = 12
+
     /** Room for [MAX_SONGS] songs' JSON (about 40 tokens each with CJK titles). */
     const val MAX_OUTPUT_TOKENS = 640
     const val TEMPERATURE = 0.1f
@@ -147,13 +153,14 @@ object SongNamePrompt {
 
     /**
      * The candidates a model's [names] make in [text]: the model's and only the model's, even when it names none (the
-     * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), each marked with the lines it
-     * was read from, each song once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
+     * rules topped up on top of it were most of the wrong names on the Fold, YOI-97), but for the rows of the list it
+     * names that it left out: a chart's, and any list's once it named as many as it may ([MAX_SONGS]). [read]: the
+     * same lines with a chart's places still there ([OcrText.forNames]). Each is marked with the lines it was read from, each song once, at most [CombinedExtractor.MAX_CANDIDATES]. A title nowhere in the text (not
      * even nearly: a misread letter or two, [writtenIn]) was made up, not read, and is left out. Weighed against the
      * picture's rows ([ModelRows]): a name that doesn't sit like a song is shown only if a search finds it, and a
      * row the model skipped is put back.
      */
-    fun candidates(text: OcrText, names: List<AiSongName>): List<SongCandidate> {
+    fun candidates(text: OcrText, names: List<AiSongName>, read: OcrText = text): List<SongCandidate> {
         val byModel = names.filter { writtenIn(text.text, it.title) }.map { said ->
             val (name, swappable) = parted(unbroken(text, said))
             SongCandidate(
@@ -165,7 +172,13 @@ object SongNamePrompt {
                 album = name.album,
             )
         }
-        return ModelRows.settle(text, byModel.distinctSongs(), CombinedExtractor.MAX_CANDIDATES)
+        val rules = RuleSongExtractor.read(read)
+        return ModelRows.settle(
+            text = text,
+            names = byModel.distinctSongs(),
+            chart = rules.rows,
+            others = if (names.size >= MAX_SONGS) rules.names - rules.rows.toSet() else emptyList(),
+        )
     }
 
     /**

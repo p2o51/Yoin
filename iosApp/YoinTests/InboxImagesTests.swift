@@ -427,20 +427,21 @@ final class InboxImagesTests: XCTestCase {
         XCTAssertEqual(mended.candidates.map(\.title), ["Night Ferrv"], "one letter mended still counts")
     }
 
-    func test_should_keepAWholePlaylist_upToTwelve() async throws {
+    func test_should_keepAWholePlaylist_thoughAModelNamesTwelve() async throws {
         let lines = (1...15).map { i in
             InboxImageLine(text: "Song \(i) - Artist \(i)", left: 40, top: 100 + i * 60, right: 600, bottom: 140 + i * 60)
         }
         let guesses = (1...15).map { SongNameGuess(title: "Song \($0)", artist: "Artist \($0)") }
         let read = await InboxNameReader(device: { FakeModel(reply: .names(guesses)) }, cloud: { nil }).read(lines)
-        XCTAssertEqual(read.candidates.map(\.title), (1...12).map { "Song \($0)" })
-        XCTAssertEqual(YoinInboxPictures.shared.maxCandidates, 12)
+        XCTAssertEqual(read.candidates.map(\.title), (1...15).map { "Song \($0)" })
+        XCTAssertEqual(YoinInboxPictures.shared.maxCandidates, 30)
+        XCTAssertEqual(YoinInboxPictures.shared.maxModelSongs, 12)
         XCTAssertEqual(YoinInboxPicturesConstants.maxOutputTokens, 640)
         XCTAssertEqual(InboxNameReader(device: { nil }, cloud: { nil }).deviceTimeout, .seconds(40))
         XCTAssertTrue(YoinInboxPictures.shared.modelInstructions().contains("at most 12"))
-        // The guided schema's list holds as many as `:shared` keeps.
+        // The guided schema's list holds as many as `:shared` asks for.
         let schema = String(decoding: try JSONEncoder().encode(SongNamesSchema.generationSchema), as: UTF8.self)
-        XCTAssertTrue(schema.contains("\"maxItems\":\(YoinInboxPictures.shared.maxCandidates)"), schema)
+        XCTAssertTrue(schema.contains("\"maxItems\":\(YoinInboxPictures.shared.maxModelSongs)"), schema)
     }
 
     // MARK: Vision for real
