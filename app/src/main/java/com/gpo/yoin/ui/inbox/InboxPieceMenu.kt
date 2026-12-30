@@ -104,7 +104,7 @@ internal fun InboxPieceMenuBody(
         val shape = if (row.kind == InboxKind.Artist) CircleShape else YoinArtworkShapes.Thumb
         val image = row.image
         if (image != null) {
-            PrintPicture(image, InboxCoverPx, Modifier.size(56.dp).clip(shape))
+            PrintPicture(image.filePath, InboxCoverPx, Modifier.size(56.dp).clip(shape))
         } else {
             ExpressiveMediaArtwork(
                 model = row.coverUrl,

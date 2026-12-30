@@ -86,6 +86,7 @@ internal class LibraryRevisionObservers(
                     repository.invalidateReadCache()
                     rereadView(view, ::isCurrent)
                 }
+                if (isCurrent()) tabDataLoader.listInFull()
                 if (failure != null && isCurrent()) {
                     val (kind, error) = failure
                     messages.tryEmit(

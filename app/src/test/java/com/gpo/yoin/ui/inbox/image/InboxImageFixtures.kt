@@ -47,7 +47,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.data.inbox.image.ImagePlace
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.inbox.InboxImageReading
 import java.io.File
 
 /*
@@ -55,6 +57,19 @@ import java.io.File
  * the files the Inbox keeps. The screenshots keep their own light colours whatever the theme. [onLine] reports
  * where each named line sits (in the root, px), so the renders' read lines match the picture.
  */
+
+/** The picture of an item with one, in the tests that need no more. */
+internal const val OnePicture = "picture"
+
+/** This song, named in [lines] of the picture [id], and [also] there. */
+internal fun ImageSongUi.on(lines: List<Int>, also: List<ImagePlace> = emptyList(), id: String = OnePicture): ImageSongUi =
+    copy(places = places + (id to listOf(ImagePlace(readTitle, readArtist, lines)) + also))
+
+/** Every picture changed. */
+internal fun InboxImageScreenState.pictured(change: (ImagePictureUi) -> ImagePictureUi): InboxImageScreenState = copy(pictures = pictures.map(change))
+
+/** All of it, and each picture, has got this far. */
+internal fun InboxImageScreenState.read(reading: InboxImageReading): InboxImageScreenState = pictured { it.copy(reading = reading) }.copy(reading = reading)
 
 private val Ink = Color(0xFF222222)
 private val Grey = Color(0xFF939393)
@@ -252,6 +267,7 @@ internal fun Shot(name: String, onLine: (String, Rect) -> Unit) {
                 // Its first title breaks over two lines.
                 "broken" -> WeiboShot(onLine, body = "昨天下班路上" + WeiboBody.removePrefix("下班路上"))
                 "chart" -> ChartShot(onLine)
+                "wide" -> WideShot(onLine)
                 else -> RecordPhoto(seed = 4, modifier = Modifier.size(360.dp, 420.dp))
             }
         }
@@ -266,6 +282,46 @@ internal fun ComposeContentTestRule.keepShot(name: String, dir: File, lines: Map
     val file = File(dir, "$name.png")
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     return KeptShot(file.absolutePath, bitmap.width, bitmap.height, lines.mapValues { (_, r) -> r.translate(-origin.left, -origin.top) })
+}
+
+/** [shots] one under the other: a scrolling screenshot. */
+internal fun stacked(name: String, dir: File, shots: List<KeptShot>): KeptShot {
+    val whole = Bitmap.createBitmap(shots.maxOf { it.width }, shots.sumOf { it.height }, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(whole)
+    val lines = LinkedHashMap<String, Rect>()
+    var top = 0
+    shots.forEach { shot ->
+        canvas.drawBitmap(android.graphics.BitmapFactory.decodeFile(shot.path), 0f, top.toFloat(), null)
+        shot.lines.forEach { (line, at) -> lines[line] = at.translate(0f, top.toFloat()) }
+        top += shot.height
+    }
+    val file = File(dir, "$name.png")
+    file.outputStream().use { whole.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    return KeptShot(file.absolutePath, whole.width, whole.height, lines)
+}
+
+internal val WideSongs = listOf("海と鹿" to "遠雷", "Tidewater" to "Slow Ferry", "こまち座" to "自転車になりたい", "Half Lantern" to "Dawn Bicycle")
+
+/** A window of a desktop player: wider than it is tall. */
+@Composable
+internal fun WideShot(onLine: (String, Rect) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF1D2430))) {
+        Column(Modifier.width(76.dp).background(Color(0xFF161B25)).padding(8.dp).height(174.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            repeat(6) { Box(Modifier.size(width = (34 + it % 3 * 9).dp, height = 6.dp).background(Color(0xFF39445A), CircleShape)) }
+        }
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("最近播放", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White), modifier = Modifier.line("最近播放", onLine))
+            WideSongs.forEachIndexed { i, (artist, song) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(20.dp).background(Color.hsv(i * 80f, .4f, .8f), RoundedCornerShape(3.dp)))
+                    Spacer(Modifier.width(10.dp))
+                    Text(song, style = TextStyle(fontSize = 11.sp, color = Color.White), modifier = Modifier.line(song, onLine))
+                    Spacer(Modifier.weight(1f))
+                    Text(artist, style = TextStyle(fontSize = 10.sp, color = Grey), modifier = Modifier.line("$song/$artist", onLine))
+                }
+            }
+        }
+    }
 }
 
 /** A chart as its app lists it: the place, the title and the artist on one line; the fourth title begins with a number. */

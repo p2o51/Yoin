@@ -1295,8 +1295,8 @@ class LibraryViewModelTest {
 
         val cold = viewModel.uiState.value as LibraryUiState.Content
         assertEquals(LibraryTab.All, cold.selectedTab)
-        // What the cold start read shows at once: the artists.
-        assertEquals(listOf("artist:subsonic:ar"), cold.allItems.orEmpty().map(LibraryItem::key))
+        // All waits for its other lists, which wait for Library to be on screen (YOI-234).
+        assertNull(cold.allItems)
         // The cold start costs what it always did: the artists only.
         coVerify(exactly = 0) { repository.getAlbumList(any(), any(), any()) }
         coVerify(exactly = 0) { repository.getPlaylists() }
@@ -1783,7 +1783,7 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun should_showEachListAsItArrives_when_allLoads() = runTest {
+    fun should_putEachLaterListUnderTheRows_when_allWaitedLongEnough() = runTest {
         val albums = CompletableDeferred<List<Album>>()
         val playlists = CompletableDeferred<List<Playlist>>()
         val repository = subsonicLibrary()
@@ -1795,21 +1795,18 @@ class LibraryViewModelTest {
         viewModel.ensureSelectedTabLoaded()
         advanceUntilIdle()
         fun allKeys() = (viewModel.uiState.value as LibraryUiState.Content).allItems?.map(LibraryItem::key)
-        // The slow lists hold nothing back: the artists are there already.
+        // The slow lists hold All back only so long: the artists are there by now.
         assertEquals(listOf("artist:subsonic:ar"), allKeys())
 
         playlists.complete(
             listOf(Playlist(MediaId.subsonic("pl"), "Playlist", "me", null, null, null))
         )
         advanceUntilIdle()
-        assertEquals(setOf("artist:subsonic:ar", "playlist:subsonic:pl"), allKeys().orEmpty().toSet())
+        assertEquals(listOf("artist:subsonic:ar", "playlist:subsonic:pl"), allKeys())
 
         albums.complete(listOf(album("al", "Album")))
         advanceUntilIdle()
-        assertEquals(
-            setOf("artist:subsonic:ar", "album:subsonic:al", "playlist:subsonic:pl"),
-            allKeys().orEmpty().toSet()
-        )
+        assertEquals(listOf("artist:subsonic:ar", "playlist:subsonic:pl", "album:subsonic:al"), allKeys())
         coVerify(exactly = 1) { repository.getAlbumList(any(), any(), any()) }
     }
 
@@ -2114,13 +2111,14 @@ class LibraryViewModelTest {
 
         secondPage.complete(numberedAlbums(100 until 130, provider = MediaId.PROVIDER_APPLE_MUSIC))
         advanceUntilIdle()
-        // Merged in where it belongs; All never went back to its loading indicator.
+        // Under the first; All never went back to its loading indicator.
         assertEquals(130, albumsInAll())
-        coVerify(exactly = 2) { repository.getAlbumList(any(), any(), any()) }
+        // The pages after the first are asked for four at a time; the short one is the last.
+        coVerify(exactly = 5) { repository.getAlbumList(any(), any(), any()) }
     }
 
     @Test
-    fun should_holdLaterPagesBack_when_theyWouldResortTheListOnScreen() = runTest {
+    fun should_putLaterPagesUnderTheRows_when_theyWouldResortTheListOnScreen() = runTest {
         // Apple Music's library albums come A–Z; All sorts by Recents, here Recently added.
         applePagedAlbums(
             0 to CompletableDeferred(appleNumbered(0 until 100)),
@@ -2136,14 +2134,18 @@ class LibraryViewModelTest {
             val firstShown = albumKeys()
             assertEquals(100, firstShown.size)
 
-            // A full page whose newest album came last week: All holds as it is while the read goes on.
+            // A full page whose newest album came last week: the rows there are stay, it goes under them.
             val zero7 = appleAlbum("library:l.zero7", "Zero 7", added = "2026-10-10T00:00:00Z")
             pages.getValue(100).complete(appleNumbered(100 until 199) + zero7)
             advanceUntilIdle()
-            assertEquals(firstShown, albumKeys())
+            assertEquals(firstShown, albumKeys().take(100))
+            assertEquals(200, albumKeys().size)
 
-            // The read ends: everything joins at once, the newest on top.
+            // The read ends, and still nothing moves; shown again, Library has the newest on top.
             pages.getValue(200).complete(appleNumbered(200 until 230))
+            advanceUntilIdle()
+            assertEquals(firstShown, albumKeys().take(100))
+            viewModel.onLibraryShown()
             advanceUntilIdle()
             val keys = albumKeys()
             assertEquals(230, keys.size)
@@ -2152,14 +2154,14 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun should_holdLaterApplePages_when_albumsSortAlphabetically() = runTest {
+    fun should_putLaterApplePagesUnderTheRows_when_albumsSortAlphabetically() = runTest {
         // Apple's "alphabetical" isn't Library's A–Z: on the tablet page 16 of 17 brought 張懸's "A City",
-        // which Library sorts into the first row, pushing the whole grid down (LIB-30). Pages after the
-        // first wait for the read to end under every sort (owner, R1).
+        // which Library sorts into the first row, pushing the whole grid down (LIB-30). Under every sort
+        // what lands later goes under it, until Library is next put in order (YOI-234).
         val aCity = appleAlbum("library:l.acity", "A City", added = "2020-01-01T00:00:00Z")
         applePagedAlbums(
             0 to CompletableDeferred(appleNumbered(0 until 100)),
-            100 to CompletableDeferred(appleNumbered(100 until 199) + aCity),
+            100 to CompletableDeferred(appleNumbered(100 until 200)),
             200 to CompletableDeferred()
         ) { pages ->
             val store = LibrarySortStore.InMemory()
@@ -2168,68 +2170,21 @@ class LibraryViewModelTest {
             advanceUntilIdle()
             viewModel.selectTab(LibraryTab.Albums)
             advanceUntilIdle()
+            val shown = appleNumbered(0 until 200).map { it.id }
+            assertEquals(shown, content(viewModel).albums.orEmpty().map(Album::id))
 
-            // The second page is in and the third on its way: the grid on screen holds still, All too.
-            assertEquals(appleNumbered(0 until 100).map { it.id }, content(viewModel).albums.orEmpty().map(Album::id))
-            assertTrue(content(viewModel).allItems.orEmpty().none { it.key == "album:${aCity.id}" })
+            // The last page lands: the grid on screen holds still.
+            pages.getValue(200).complete(appleNumbered(200 until 229) + aCity)
+            advanceUntilIdle()
+            assertEquals(shown, content(viewModel).albums.orEmpty().map(Album::id).take(200))
+            assertEquals(230, content(viewModel).albums.orEmpty().size)
 
-            // The read ends: everything joins at once, in Library's A–Z.
-            pages.getValue(200).complete(appleNumbered(200 until 230))
+            // Shown again, it is in Library's A–Z.
+            viewModel.onLibraryShown()
             advanceUntilIdle()
             val albums = content(viewModel).albums.orEmpty()
             assertEquals(230, albums.size)
             assertEquals(aCity.id, albums.first().id)
-        }
-    }
-
-    @Test
-    fun should_letHeldAlbumsIn_when_libraryComesIntoView() = runTest {
-        applePagedAlbums(
-            0 to CompletableDeferred(appleNumbered(0 until 100)),
-            100 to CompletableDeferred(appleNumbered(100 until 200)),
-            200 to CompletableDeferred()
-        ) {
-            val viewModel = libraryViewModel(this)
-            advanceUntilIdle()
-            viewModel.ensureSelectedTabLoaded()
-            advanceUntilIdle()
-            fun albumsInAll() = content(viewModel).allItems.orEmpty().count { it is LibraryItem.AlbumItem }
-            assertEquals(100, albumsInAll())
-
-            // Back from a detail page, the read still going: Library re-sorts once, with the page it held.
-            viewModel.onLibraryShown()
-            advanceUntilIdle()
-            assertEquals(200, albumsInAll())
-        }
-    }
-
-    @Test
-    fun should_letHeldAlbumsIn_when_theSortChanges() = runTest {
-        applePagedAlbums(
-            0 to CompletableDeferred(appleNumbered(0 until 100)),
-            100 to CompletableDeferred(appleNumbered(100 until 200)),
-            200 to CompletableDeferred(),
-            300 to CompletableDeferred()
-        ) { pages ->
-            val viewModel = libraryViewModel(this)
-            advanceUntilIdle()
-            viewModel.selectTab(LibraryTab.Albums)
-            advanceUntilIdle()
-            fun albums() = content(viewModel).albums.orEmpty().size
-            assertEquals(100, albums())
-
-            // Every album moves to its A–Z place anyway: the held page joins in the same move.
-            viewModel.selectSort(LibraryTab.Albums, LibrarySort.Alphabetical)
-            advanceUntilIdle()
-            assertEquals(200, albums())
-
-            // Apple's pages come in none of Library's orders, A–Z included: the next one waits for the end.
-            pages.getValue(200).complete(appleNumbered(200 until 300))
-            advanceUntilIdle()
-            assertEquals(200, albums())
-            pages.getValue(300).complete(appleNumbered(300 until 310))
-            advanceUntilIdle()
-            assertEquals(310, albums())
         }
     }
 

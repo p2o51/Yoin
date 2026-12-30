@@ -176,7 +176,7 @@ internal fun List<ImageSong>.oneRowEach(): List<ImageSong> {
 }
 
 /** Whether [other], another name of the picture, is this found song. */
-private fun ImageSong.isReadAs(other: ImageSong): Boolean {
+internal fun ImageSong.isReadAs(other: ImageSong): Boolean {
     if (!oneSongAs(other)) return false
     val by = candidateArtist
     val otherBy = other.candidateArtist
@@ -187,7 +187,7 @@ private fun ImageSong.isReadAs(other: ImageSong): Boolean {
 }
 
 /** Both are one song in some account, and two in none. Another version of it (live, remastered) is another song. */
-private fun ImageSong.oneSongAs(other: ImageSong): Boolean {
+internal fun ImageSong.oneSongAs(other: ImageSong): Boolean {
     val pairs = answers.mapNotNull { (id, it) -> other.answers[id]?.let { o -> it to o } }.filter { (a, b) -> a.found && b.mediaId != null }
     if (pairs.none { (a, b) -> a.mediaId == b.mediaId } || pairs.any { (a, b) -> b.found && a.mediaId != b.mediaId }) return false
     return TrackMatcher.versionTags(words ?: candidateTitle) == TrackMatcher.versionTags(other.words ?: other.candidateTitle)

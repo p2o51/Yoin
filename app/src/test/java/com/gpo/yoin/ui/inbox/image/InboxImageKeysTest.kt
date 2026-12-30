@@ -11,14 +11,14 @@ import org.junit.Test
 /** The bar of an opened picture and the keys under it: what is wanted most, in every state it can be in. */
 class InboxImageKeysTest {
 
-    private fun song(state: ImageSongState) = ImageSongUi("k-$state", state, "Citron", "水野ハル", "Citron", "水野ハル", null, false, emptyList())
+    private fun song(state: ImageSongState) = ImageSongUi("k-$state", state, "Citron", "水野ハル", "Citron", "水野ハル", null, false)
 
     private val words = listOf(OcrLine("Citron", 0, 0, 10, 10))
 
     private fun account(id: String) = ImageSourceUi(InboxPlaylistAccountTab(id, id, "spotify", isActive = false, canSavePlaylist = true), 1)
 
     private fun picture(vararg songs: ImageSongState, reading: InboxImageReading = InboxImageReading.Done, lines: List<OcrLine> = words) =
-        InboxImageScreenState(loaded = true, reading = reading, lines = lines, songs = songs.map(::song), sources = listOf(account("a"), account("b")), source = "a")
+        InboxImageScreenState(loaded = true, pictures = listOf(ImagePictureUi(OnePicture, "/nowhere.png", 100, 200, reading = reading, lines = lines)), reading = reading, songs = songs.map(::song), sources = listOf(account("a"), account("b")), source = "a")
 
     @Test
     fun should_listenChooseKeepAndAdd_when_songsWereFound() {

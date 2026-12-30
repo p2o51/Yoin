@@ -93,4 +93,20 @@
     <string name="inbox_image_share_picture">Share picture</string>
     <string name="inbox_image_picture_saved">Saved to your photos</string>
     <string name="inbox_image_picture_save_failed">Couldn\'t save the picture.</string>
+    <!-- Several pictures in one item (YOI-226). -->
+    <plurals name="inbox_image_pictures">
+        <item quantity="one">%d picture</item>
+        <item quantity="other">%d pictures</item>
+    </plurals>
+    <string name="inbox_image_add_pictures">Add pictures</string>
+    <string name="inbox_image_take_out">Remove this picture</string>
+    <string name="inbox_image_taken_out">Picture removed</string>
+    <string name="inbox_image_place">Picture %1$d of %2$d</string>
+    <string name="inbox_image_next">Next picture</string>
+    <string name="inbox_image_previous">Previous picture</string>
+    <plurals name="inbox_image_done_with">
+        <item quantity="one">Done · %d song</item>
+        <item quantity="other">Done · %d songs</item>
+    </plurals>
+    <string name="inbox_image_there">On the list already</string>
 </resources>

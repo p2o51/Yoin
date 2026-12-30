@@ -10,6 +10,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxAccounts
+import com.gpo.yoin.data.inbox.InboxNewPicture
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.InboxRepository
 import com.gpo.yoin.data.inbox.image.ImageSong
@@ -36,6 +37,7 @@ import com.gpo.yoin.testutil.testTrack
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxNowPlaying
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -476,7 +478,7 @@ class InboxImageViewModelTest {
         vm.drop()
         until { vm.state.value.songs.size == 2 && vm.state.value.songs.first().found }
         val made = vm.state.value.songs.first()
-        assertEquals("marked where it was chosen", listOf(2), made.lines)
+        assertEquals("marked where it was chosen", listOf(2), made.places.values.single().single().lines)
         assertEquals(made.key, vm.state.value.dropped?.key)
         assertEquals("ready for the next", ImageMode.Words, vm.state.value.mode)
         assertEquals("", vm.state.value.words!!.query)
@@ -863,11 +865,150 @@ class InboxImageViewModelTest {
         val vm = page()
         vm.archive()
         until { notices.isNotEmpty() }
-        repository.deleteImage(entryId)
+        repository.pictures(entryId).rows.forEach { repository.deleteImage(it.id) }
 
         notices.last().action!!.onClick()
         until { notices.size == 2 }
         assertEquals(UiText.Res(R.string.inbox_image_gone), notices.last().message)
         assertFalse(entryId in repository.images.first())
+    }
+
+    // ---- Several pictures (YOI-226) ----
+
+    private val also = listOf(OcrLine("Citron", 40, 100, 600, 140), OcrLine("Half Lantern", 40, 200, 600, 240))
+
+    /** One more picture of the entry, read, with [songs] on it; its id. */
+    private suspend fun InboxImageViewModel.another(name: String, lines: List<OcrLine>, vararg songs: ImageSong): String {
+        val row = InboxImageRow(
+            entryId = entryId, filePath = File(folder.root, "$name.png").path, mimeType = "image/png", width = 1080, height = 2400,
+            sizeBytes = 1L, contentHash = name, screenshot = true, appName = null, textState = InboxImageRow.TEXT_READ,
+            text = OcrText(lines).text, linesJson = OcrText.encode(lines), readAt = 1L, songsState = InboxImageRow.SONGS_CHECKED,
+            songsJson = ImageSong.encode(songs.toList()), checkedAt = 1L, id = name,
+        )
+        val before = state.value.pictures.size
+        repository.addImages(entryId, listOf(InboxNewPicture(name) { row }), copyExists = { true })
+        until { state.value.pictures.size == before + 1 }
+        return name
+    }
+
+    @Test
+    fun should_putTogetherASong_fromWordsOfTwoPictures() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page(lemon)
+        val second = vm.another("second", also)
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.pickWords(setOf(vm.tile("Blue"), vm.tile("Rev")), on = true)
+        until { vm.state.value.words!!.query == "Blue Rev" }
+
+        vm.turnTo(1)
+        until { vm.state.value.at == 1 }
+        assertEquals("what is chosen stays, and shows in the field", "Blue Rev", vm.state.value.words!!.query)
+        assertTrue("none of this picture's words are", vm.state.value.words!!.picked.isEmpty())
+        vm.pickWords(setOf(vm.tile("Half"), vm.tile("Lantern")), on = true)
+        until { vm.state.value.words!!.query == "Blue Rev Half Lantern" }
+        vm.turnTo(0)
+        until { vm.state.value.at == 0 }
+        assertEquals("chosen here still", 2, vm.state.value.words!!.picked.size)
+
+        vm.drop()
+        until { vm.state.value.songs.size == 2 && vm.state.value.added.size == 1 }
+        assertEquals("", vm.state.value.words!!.query)
+        val made = vm.state.value.songs.first()
+        assertEquals("marked on both", listOf(entryId, second), made.places.keys.toList())
+    }
+
+    @Test
+    fun should_countTheSongsOfThisGo_andBeginAgainWithTheNext() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.setQuery("Blue Rev")
+        vm.drop()
+        until { vm.state.value.added.size == 1 }
+        vm.setQuery("Paper Moonrise")
+        vm.drop()
+        until { vm.state.value.added.size == 2 }
+        // One that is there already isn't one more.
+        vm.setQuery("Citron 水野ハル")
+        vm.drop()
+        until { vm.state.value.nudged != null }
+        assertEquals(2, vm.state.value.added.size)
+        vm.done()
+        until { vm.state.value.words == null }
+        assertEquals("the list shows them once it is back", 2, vm.state.value.added.size)
+        vm.openWords()
+        until { vm.state.value.words != null }
+        assertTrue(vm.state.value.added.isEmpty())
+    }
+
+    @Test
+    fun should_showThePictureThatNamesIt_when_aSongIsTapped() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.another("second", also, idol, lemon)
+        until { vm.state.value.songs.size == 2 }
+        vm.play("idol")
+        until { vm.state.value.at == 1 }
+        // This one names it too: nothing moves.
+        vm.play("lemon")
+        until { player.heard.isEmpty() && played.size == 2 }
+        assertEquals(1, vm.state.value.at)
+    }
+
+    @Test
+    fun should_takeThePictureInViewOut_withOneUndo() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.another("second", also, lemon, idol)
+        until { vm.state.value.songs.size == 2 }
+        vm.turnTo(1)
+        until { vm.state.value.at == 1 }
+        vm.takeOut()
+        until { vm.state.value.pictures.size == 1 && notices.isNotEmpty() }
+        assertEquals(listOf("lemon"), vm.state.value.songs.map { it.key })
+        assertEquals(0, vm.state.value.at)
+        assertEquals(UiText.Res(R.string.inbox_image_taken_out), said.single())
+        notices.single().action!!.onClick()
+        until { vm.state.value.pictures.size == 2 && vm.state.value.at == 1 }
+        assertEquals(2, vm.state.value.songs.size)
+        assertEquals(0, archivedHere)
+    }
+
+    @Test
+    fun should_archiveTheEntry_when_itsOnlyPictureIsTakenOut() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.takeOut()
+        until { archivedHere == 1 && vm.archived }
+        assertEquals(1, repository.pictures(entryId).shown.size)
+    }
+
+    @Test
+    fun should_clearOnlyThePictureInView() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.another("second", also, idol)
+        until { vm.state.value.songs.size == 2 }
+        vm.turnTo(1)
+        until { vm.state.value.at == 1 }
+        vm.clearReading()
+        until { vm.state.value.songs.size == 1 }
+        assertEquals(listOf("lemon"), vm.state.value.songs.map { it.key })
+        assertEquals(listOf(InboxImageReading.Done, InboxImageReading.NotRead), vm.state.value.pictures.map { it.reading })
+    }
+
+    /** Turning the device makes a new window over the same page: another collector of the same state. */
+    @Test
+    fun should_goOnWhereItWas_when_theWindowIsMadeAnew_whileWordsArePicked() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.another("second", also)
+        vm.openWords()
+        until { vm.state.value.words != null }
+        vm.turnTo(1)
+        until { vm.state.value.at == 1 }
+        vm.pickWords(setOf(vm.tile("Half")), on = true)
+        until { vm.state.value.words!!.query == "Half" }
+        val again = vm.state.first()
+        assertEquals(1, again.at)
+        assertEquals(ImageMode.Words, again.mode)
+        assertEquals("Half", again.words!!.query)
+        assertEquals(1, again.words.picked.size)
     }
 }

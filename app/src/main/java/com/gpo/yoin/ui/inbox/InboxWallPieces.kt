@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +84,8 @@ internal val PrintCorner = 4.dp
 
 /** The paper a picture is printed on: a photo is white by day and by night. */
 internal val PrintPaper = Color.White
+private val PrintShade = Color.Black
+private const val PileShade = .1f
 
 /** How many found songs peek out from behind a print. */
 internal const val PeekCount = 3
@@ -94,6 +97,9 @@ internal fun peekLean(index: Int): Float = when (index % 3) {
     1 -> 3f
     else -> -3f
 }
+
+/** How a print under the first one lies, turned away from it: the first to one side, the next to the other. */
+private fun pileLean(index: Int): Float = if (index % 2 == 0) 4.5f else -4f
 
 /** A print's lean, always the same for the same picture: 1.6° to 2.2°, either way. Nothing else on the wall leans. */
 internal fun inboxPrintLean(row: InboxRowUi): Float {
@@ -309,7 +315,8 @@ private val SeekingShapes: List<RoundedPolygon> by lazy {
 
 /**
  * A picture as a print: white paper, the picture in it, and up to three found covers peeking out below ([peek]: how
- * far each is out, 0 → 1). While it is being read a turning shape peeks out where the first cover will be.
+ * far each is out, 0 → 1). While it is being read a turning shape peeks out where the first cover will be. Several
+ * pictures are a small pile of prints: the next ones lie under the first, each turned a little further.
  */
 @Composable
 internal fun InboxPrintArt(
@@ -321,15 +328,29 @@ internal fun InboxPrintArt(
     piece: Modifier = Modifier,
 ) {
     val stickers = image.stickers.take(PeekCount)
+    val under = image.behind
     Layout(
         modifier = modifier.graphicsLayer {
             rotationZ = lean()
             transformOrigin = TransformOrigin(PrintInset + PrintShare / 2, PrintShare / 2)
         },
         content = {
+            under.forEachIndexed { i, print ->
+                // White on white is one sheet: each lies a little deeper in the dark.
+                val shade = PrintShade.copy(alpha = PileShade * (i + 1))
+                Box(
+                    Modifier.clip(RoundedCornerShape(PrintCorner)).background(PrintPaper).drawWithContent {
+                        drawContent()
+                        drawRect(shade)
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PrintPicture(print.filePath, InboxCoverPx, Modifier.fillMaxSize(1f - 2 * PrintBorder / PrintShare))
+                }
+            }
             InboxSeekingShape(shown = seeking)
             Box(piece.background(PrintPaper, RoundedCornerShape(PrintCorner)), contentAlignment = Alignment.Center) {
-                PrintPicture(image, InboxCoverPx, Modifier.fillMaxSize(1f - 2 * PrintBorder / PrintShare))
+                PrintPicture(image.filePath, InboxCoverPx, Modifier.fillMaxSize(1f - 2 * PrintBorder / PrintShare))
             }
             stickers.forEach { sticker ->
                 ExpressiveMediaArtwork(
@@ -347,10 +368,14 @@ internal fun InboxPrintArt(
         fun square(share: Float) = Constraints.fixed((side * share).roundToInt(), (side * share).roundToInt())
         // The turning shape is there or not (gone, it is nothing to lay out): counted from the end.
         val covers = measurables.takeLast(stickers.size).map { it.measure(square(PeekShare)) }
-        val rest = measurables.dropLast(stickers.size)
+        val prints = measurables.take(under.size).map { it.measure(square(PrintShare)) }
+        val rest = measurables.drop(under.size).dropLast(stickers.size)
         val paper = rest.last().measure(square(PrintShare))
         val shape = rest.getOrNull(rest.size - 2)?.measure(square(PeekShare))
         layout(side, side) {
+            for (i in prints.indices.reversed()) {
+                prints[i].placeWithLayer((PrintInset * side).roundToInt(), 0) { rotationZ = pileLean(i) }
+            }
             shape?.placeWithLayer((peekLeft(0) * side).roundToInt(), ((PeekTop - 0.06f) * side).roundToInt())
             covers.forEachIndexed { i, cover ->
                 cover.placeWithLayer((peekLeft(i) * side).roundToInt(), 0) {
@@ -371,17 +396,17 @@ internal fun printMemoryKey(filePath: String, sizePx: Int = InboxCoverPx): Strin
 /** The picture itself (a long screenshot shows its top). */
 @Composable
 internal fun PrintPicture(
-    image: InboxImageUi,
+    filePath: String,
     requestSizePx: Int,
     modifier: Modifier = Modifier,
     ground: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
     val context = LocalPlatformContext.current
-    val request = remember(image.filePath, requestSizePx) {
+    val request = remember(filePath, requestSizePx) {
         ImageRequest.Builder(context)
-            .data(File(image.filePath))
+            .data(File(filePath))
             .size(requestSizePx)
-            .memoryCacheKey(printMemoryKey(image.filePath, requestSizePx))
+            .memoryCacheKey(printMemoryKey(filePath, requestSizePx))
             .build()
     }
     AsyncImage(

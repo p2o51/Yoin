@@ -1,6 +1,8 @@
 package com.gpo.yoin.data.inbox
 
 import androidx.room.withTransaction
+import com.gpo.yoin.data.inbox.image.InboxPictures
+import com.gpo.yoin.data.inbox.image.readAs
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.YoinDatabase
@@ -606,33 +608,52 @@ class InboxRepository(
 
     // ── Screenshots and photos (YOI-97) ─────────────────────────────────────────────────────────────
 
-    /** The listed entries' images, by entry id. */
-    val images: Flow<Map<String, InboxImageRow>> = dao.observeListedImages()
-        .map { rows -> rows.associateBy { it.entryId } }
-        .distinctUntilChanged()
+    /** The listed entries' pictures, by entry id. */
+    val images: Flow<Map<String, InboxPictures>> = dao.observeListedImages().byEntry()
 
-    suspend fun image(entryId: String): InboxImageRow? = dao.image(entryId)
+    /** The archived entries' (YOI-226: an archived entry keeps its pictures, and comes back with them). */
+    val archivedImages: Flow<Map<String, InboxPictures>> = dao.observeArchivedImages().byEntry()
 
-    fun observeImage(entryId: String): Flow<InboxImageRow?> = dao.observeImage(entryId).distinctUntilChanged()
+    private fun Flow<List<InboxImageRow>>.byEntry(): Flow<Map<String, InboxPictures>> =
+        map { rows -> rows.groupBy { it.entryId }.mapValues { (_, own) -> InboxPictures(own) } }.distinctUntilChanged()
 
-    /**
-     * Keeps a picture whose bytes hash to [hash] as an image entry on top of the list. The same picture again is the
-     * same entry brought to the top; when its copy is still there (it was listed, or left only lately) that copy and
-     * what was read off it stay and [image] isn't used ([InboxImageKept.reusedCopy]). The cap applies as for any add.
-     */
+    /** The picture [id]. */
+    suspend fun image(id: String): InboxImageRow? = dao.image(id)
+
+    /** [entryId]'s pictures; none when it has none. */
+    suspend fun pictures(entryId: String): InboxPictures = InboxPictures(dao.imagesOf(entryId))
+
+    fun observePictures(entryId: String): Flow<InboxPictures> =
+        dao.observeImagesOf(entryId).map(::InboxPictures).distinctUntilChanged()
+
+    /** One picture kept as an entry ([keepImages]). */
     suspend fun keepImage(
         hash: String,
         origin: InboxOrigin,
         appName: String?,
         image: (entryId: String) -> InboxImageRow,
         copyExists: (InboxImageRow) -> Boolean,
+    ): InboxImageKept = keepImages(listOf(InboxNewPicture(hash, image)), origin, appName, copyExists)
+
+    /**
+     * Keeps [pictures], shared or picked together, as one image entry on top of the list, in their order, each of them
+     * once. The same ones again are the same entry brought to the top, and so are some of one that is listed: it holds
+     * them all already. When a copy is still there (its entry was listed, or left only lately) that copy and what was read
+     * off it stay and the new row isn't used. Otherwise it is a new entry, whatever others hold of them: those stay as they
+     * are, and what they have read isn't read again ([InboxImageRow.readAs]). The cap applies as for any add.
+     */
+    suspend fun keepImages(
+        pictures: List<InboxNewPicture>,
+        origin: InboxOrigin,
+        appName: String?,
+        copyExists: (InboxImageRow) -> Boolean,
     ): InboxImageKept = database.withTransaction {
         val now = clock()
-        val key = "${InboxKind.Image.token}|$hash"
-        val existing = dao.byDedupeKey(key)
+        val hashes = pictures.map { it.hash }.distinct()
+        val existing = dao.byDedupeKey(imageKey(hashes)) ?: listedWith(hashes)
         val id = existing?.id ?: newId()
         dao.upsert(
-            InboxEntryRow(
+            existing?.copy(origin = origin.token, originService = appName, state = InboxEntryRow.STATE_INBOX, listedAt = now, updatedAt = now) ?: InboxEntryRow(
                 id = id,
                 kind = InboxKind.Image.token,
                 title = "",
@@ -648,20 +669,84 @@ class InboxRepository(
                 originService = appName,
                 originProvider = null,
                 originId = null,
-                dedupeKey = key,
+                dedupeKey = imageKey(hashes),
                 state = InboxEntryRow.STATE_INBOX,
-                addedAt = existing?.addedAt ?: now,
+                addedAt = now,
                 listedAt = now,
                 updatedAt = now,
             ),
         )
-        val before = dao.image(id)
-        val reused = before != null && copyExists(before)
-        if (!reused) dao.upsertImage(image(id))
+        putImages(id, pictures, copyExists)
         InboxImageKept(
             result = InboxAddResult(entryId = id, created = existing == null, previous = existing, evicted = evictOverflow(now)),
-            reusedCopy = reused,
+            pictures = InboxPictures(dao.imagesOf(id)).shown.associateBy { it.contentHash },
         )
+    }
+
+    /** 添加图片: [pictures] after the ones [entryId] has; one it has already isn't there twice. Null when it isn't listed. */
+    suspend fun addImages(
+        entryId: String,
+        pictures: List<InboxNewPicture>,
+        copyExists: (InboxImageRow) -> Boolean,
+    ): InboxImagesAdded? = database.withTransaction {
+        if (dao.byId(entryId)?.state != InboxEntryRow.STATE_INBOX) return@withTransaction null
+        val fresh = putImages(entryId, pictures, copyExists)
+        rekeyImages(entryId)
+        InboxImagesAdded(InboxPictures(dao.imagesOf(entryId)).shown.associateBy { it.contentHash }, fresh)
+    }
+
+    /** The hashes of the ones that weren't there. */
+    private suspend fun putImages(entryId: String, pictures: List<InboxNewPicture>, copyExists: (InboxImageRow) -> Boolean): Set<String> {
+        val before = dao.imagesOf(entryId)
+        var end = before.maxOfOrNull { it.position } ?: -1
+        val fresh = LinkedHashSet<String>()
+        pictures.distinctBy { it.hash }.forEach { new ->
+            val there = before.firstOrNull { it.contentHash == new.hash }
+            when {
+                there == null -> {
+                    val read = dao.imagesByHash(new.hash).firstOrNull { it.readAt != null }
+                    dao.upsertImage(new.row(entryId).copy(position = ++end).readAs(read))
+                    fresh += new.hash
+                }
+                !copyExists(there) -> dao.upsertImage(new.row(entryId).copy(id = there.id, position = there.position))
+                there.takenOutAt != null -> {
+                    dao.setImageTakenOut(there.id, null)
+                    fresh += new.hash
+                }
+            }
+        }
+        return fresh
+    }
+
+    /** The listed entry that holds every one of [hashes], the newest of several. */
+    private suspend fun listedWith(hashes: List<String>): InboxEntryRow? {
+        val holding = hashes.map { hash -> dao.imagesByHash(hash).mapTo(HashSet()) { it.entryId } }.ifEmpty { return null }
+        return holding.reduce { all, own -> all.apply { retainAll(own) } }
+            .mapNotNull { dao.byId(it) }.filter { it.state == InboxEntryRow.STATE_INBOX }.maxByOrNull { it.listedAt }
+    }
+
+    /** What the same pictures are found by, in whatever order they come. */
+    private fun imageKey(hashes: List<String>) = "${InboxKind.Image.token}|${hashes.sorted().joinToString("+")}"
+
+    /** The entry's pictures are others now: it is found by these. Another entry with just the same ones keeps its key. */
+    private suspend fun rekeyImages(entryId: String) {
+        val row = dao.byId(entryId) ?: return
+        val hashes = InboxPictures(dao.imagesOf(entryId)).shown.map { it.contentHash }.ifEmpty { return }
+        val key = imageKey(hashes)
+        val taken = dao.byDedupeKey(key)?.takeIf { it.id != entryId } != null
+        dao.upsert(row.copy(dedupeKey = if (taken) "$key|$entryId" else key, updatedAt = clock()))
+    }
+
+    /**
+     * The picture [id] taken out of its entry, or [back] in its place. Until its row goes ([deleteImage]) nothing of it is
+     * lost: only it doesn't show, and neither do its songs, but for those put on the list by hand ([InboxPictures.songs]).
+     */
+    suspend fun takeOutImage(id: String, back: Boolean = false): Boolean = database.withTransaction {
+        val image = dao.image(id) ?: return@withTransaction false
+        if ((image.takenOutAt == null) == back) return@withTransaction false
+        dao.setImageTakenOut(id, if (back) null else clock())
+        rekeyImages(image.entryId)
+        true
     }
 
     suspend fun imagesToWork(): List<InboxImageRow> = dao.listedImagesToWork()
@@ -672,51 +757,52 @@ class InboxRepository(
     /** Reads that waited for the text recognizers are tried again (more of them are here now). */
     suspend fun retryWaitingImages() = dao.retryWaitingImages()
 
-    /** [entryId] read again if its last read failed or waited; true when it will be. */
-    suspend fun retryImage(entryId: String): Boolean = dao.retryImage(entryId) > 0
+    /** [entryId]'s pictures read again if their last read failed or waited; true when one will be. */
+    suspend fun retryImages(entryId: String): Boolean = dao.retryImages(entryId) > 0
 
     /** [songsJson]: the songs that outlive a new reading. */
-    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, songsJson: String? = null) =
-        dao.setImageText(entryId, state, text, linesJson, clock(), songsJson)
+    suspend fun setImageText(id: String, state: String, text: String?, linesJson: String?, songsJson: String? = null) =
+        dao.setImageText(id, state, text, linesJson, clock(), songsJson)
 
-    suspend fun setImageSongs(entryId: String, songsJson: String?) =
-        dao.setImageSongs(entryId, InboxImageRow.SONGS_CHECKED, songsJson, clock())
+    suspend fun setImageSongs(id: String, songsJson: String?) =
+        dao.setImageSongs(id, InboxImageRow.SONGS_CHECKED, songsJson, clock())
 
     /** The songs changed one by one: a look-up of all of them still to come stays to come. */
-    suspend fun setImageSongsOnly(entryId: String, songsJson: String?) = dao.setImageSongsOnly(entryId, songsJson)
+    suspend fun setImageSongsOnly(id: String, songsJson: String?) = dao.setImageSongsOnly(id, songsJson)
 
     /** The names picked out, not looked for: no account could be asked ([InboxImageRow.SONGS_UNREACHED]). */
-    suspend fun setImageUnreached(entryId: String, songsJson: String?) =
-        dao.setImageSongs(entryId, InboxImageRow.SONGS_UNREACHED, songsJson, clock())
+    suspend fun setImageUnreached(id: String, songsJson: String?) =
+        dao.setImageSongs(id, InboxImageRow.SONGS_UNREACHED, songsJson, clock())
 
     /**
      * The names picked out of the text and who did ([com.gpo.yoin.data.inbox.image.NamesBy.code]), kept so a look-up
      * that failed is tried again without asking a model again.
      */
-    suspend fun setImageNames(entryId: String, namesBy: String?, namesJson: String?) = dao.setImageNames(entryId, namesBy, namesJson)
+    suspend fun setImageNames(id: String, namesBy: String?, namesJson: String?) = dao.setImageNames(id, namesBy, namesJson)
 
     /** Every look-up no account answered, tried again; true when there was one. */
     suspend fun retryUnreachedImages(): Boolean = dao.retryUnreachedImages() > 0
 
     /** [entryId]'s look-up, tried again if no account answered it; true when it was. */
-    suspend fun retryUnreachedImage(entryId: String): Boolean = dao.retryUnreachedImage(entryId) > 0
+    suspend fun retryUnreachedImages(entryId: String): Boolean = dao.retryUnreachedImages(entryId) > 0
 
-    /** 再找一次: [entryId]'s names looked for again; true when its words are read. */
-    suspend fun lookAgainImage(entryId: String): Boolean = dao.lookAgainImage(entryId) > 0
+    /** 再找一次: the names on [entryId]'s pictures looked for again; true when the words of one are read. */
+    suspend fun lookAgainImages(entryId: String): Boolean = dao.lookAgainImages(entryId) > 0
 
     /** 清除识别结果: what was read and found goes but for [songsJson]; it is read again only when asked ([rereadImage]). */
-    suspend fun clearImageReading(entryId: String, songsJson: String? = null) =
-        dao.clearImageReading(entryId, InboxImageRow.TEXT_CLEARED, songsJson)
+    suspend fun clearImageReading(id: String, songsJson: String? = null) =
+        dao.clearImageReading(id, InboxImageRow.TEXT_CLEARED, songsJson)
 
     /** Read again from the start (重新识别, or a read that failed); [songsJson] stays meanwhile. */
-    suspend fun rereadImage(entryId: String, songsJson: String? = null) =
-        dao.clearImageReading(entryId, InboxImageRow.TEXT_PENDING, songsJson)
+    suspend fun rereadImage(id: String, songsJson: String? = null) =
+        dao.clearImageReading(id, InboxImageRow.TEXT_PENDING, songsJson)
 
     /** Every image with its entry as it is now (null: the entry is gone), for the file sweep. */
     suspend fun imagesWithEntries(): List<Pair<InboxImageRow, InboxEntryRow?>> =
         dao.images().map { it to dao.byId(it.entryId) }
 
-    suspend fun deleteImage(entryId: String) = dao.deleteImage(entryId)
+    /** The picture [id]'s row goes. */
+    suspend fun deleteImage(id: String) = dao.deleteImage(id)
 
     /** Listed entries kept from a link whose title isn't read yet, oldest first. */
     suspend fun pendingLinks(): List<InboxEntry> = dao.listedPendingLinks().map { it.toEntry() }
@@ -743,7 +829,7 @@ class InboxRepository(
         if (result.created || result.previous?.state == InboxEntryRow.STATE_DELETED) {
             dao.deleteMatches(result.entryId)
             dao.deleteOriginal(result.entryId)
-            dao.deleteImage(result.entryId)
+            dao.deleteImagesOf(result.entryId)
             dao.deletePlaylist(result.entryId)
             dao.deletePlaylistMatches(result.entryId)
             dao.delete(result.entryId)

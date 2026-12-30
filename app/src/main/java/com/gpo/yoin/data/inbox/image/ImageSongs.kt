@@ -34,7 +34,8 @@ import kotlinx.serialization.json.Json
  * [dismissed]: torn off (✕); [fixed]: picked by hand (改). What the other accounts have is in [matches].
  *
  * [added]: put on the list by the listener out of the picture's [words] ([spans]: where they stand; [wordsPerLine]: how
- * many of them each of its lines gave), not a name the app read by itself: it outlives a new reading.
+ * many of them each of its lines gave), not a name the app read by itself: it outlives a new reading. [addedAt]: when, the
+ * newest on top.
  *
  * [also]: where else on the picture it is named.
  */
@@ -62,6 +63,7 @@ data class ImageSong(
     val spans: List<ImageSpan> = emptyList(),
     val wordsPerLine: List<Int> = emptyList(),
     val also: List<ImagePlace> = emptyList(),
+    val addedAt: Long? = null,
 ) {
     val found: Boolean get() = state == FOUND && mediaId != null
 
