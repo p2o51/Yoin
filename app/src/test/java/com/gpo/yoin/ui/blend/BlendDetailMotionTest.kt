@@ -1,20 +1,25 @@
 package com.gpo.yoin.ui.blend
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import com.gpo.yoin.ui.detail.DetailHostMode
+import com.gpo.yoin.ui.detail.LocalDetailHostMode
+import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -29,15 +34,15 @@ import org.robolectric.annotation.Config
 
 /** The Blend page's rows move to where they go: under the finger and out of its way, never across each other. */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w400dp-h1600dp-mdpi")
+@Config(qualifiers = "w700dp-h1600dp-mdpi")
 class BlendDetailMotionTest {
 
     @get:Rule
     val rule = createComposeRule()
 
     private var state by mutableStateOf<BlendDetailUiState>(BlendDetailUiState.Loading)
-    private var shown by mutableStateOf(true)
     private val removed = mutableListOf<String>()
+    private val unlinked = mutableListOf<String>()
     private val moves = mutableListOf<Pair<String, Int>>()
 
     @Test
@@ -49,12 +54,8 @@ class BlendDetailMotionTest {
             list,
         )
         assertEquals(
-            listOf("blend-reorder-hint", "block:a", "block:p"),
+            listOf("block:a", "block:p"),
             blendDetailRows(blocks, reordering = true, expandedSkipped = setOf("p")).map { it.key },
-        )
-        assertEquals(
-            listOf("blend-empty"),
-            blendDetailRows(emptyList(), reordering = false, expandedSkipped = emptySet()).map { it.key },
         )
     }
 
@@ -73,7 +74,7 @@ class BlendDetailMotionTest {
         val a = top("a")
         val b = top("b")
         val slot = b - a
-        val handle = rule.onAllNodesWithContentDescription("Drag to reorder")[0]
+        val handle = rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)[0]
         // Past the touch slop, then on in steps: each moves the card by just as much.
         handle.performTouchInput {
             down(center)
@@ -84,7 +85,7 @@ class BlendDetailMotionTest {
         var moved = 0f
         while (moved < slot) {
             // The card, and its handle, have moved with the finger: go on from the same pointer.
-            rule.onAllNodesWithContentDescription("Drag to reorder")[0].performTouchInput { moveBy(Offset(0f, 8f)) }
+            rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)[0].performTouchInput { moveBy(Offset(0f, 8f)) }
             moved += 8f
             rule.mainClock.advanceTimeByFrame()
             assertEquals("the card is under the finger", held + moved, top("a"), 1.5f)
@@ -93,7 +94,7 @@ class BlendDetailMotionTest {
         assertEquals("nothing is saved while it is held", emptyList<Pair<String, Int>>(), moves)
 
         val dropped = top("a")
-        rule.onAllNodesWithContentDescription("Drag to reorder")[0].performTouchInput { up() }
+        rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)[0].performTouchInput { up() }
         rule.mainClock.advanceTimeByFrame()
         assertEquals("it leaves from where the finger left it", dropped, top("a"), 8f)
         rule.mainClock.autoAdvance = true
@@ -119,7 +120,7 @@ class BlendDetailMotionTest {
 
     /** Where "a" was let go after a quick drag and [stillMs] without a move, and where it is on the frames after. */
     private fun dragAndLetGo(stillMs: Long): Pair<Float, List<Float>> {
-        val handle = { rule.onAllNodesWithContentDescription("Drag to reorder")[0] }
+        val handle = { rule.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)[0] }
         handle().performTouchInput {
             down(center)
             moveBy(Offset(0f, 20f))
@@ -182,49 +183,56 @@ class BlendDetailMotionTest {
     }
 
     @Test
-    fun a_quick_load_has_the_page_at_once_and_a_slow_one_shows_the_spinner() {
-        rule.mainClock.autoAdvance = false
-        open(BlendDetailUiState.Loading)
-        repeat(6) { nextFrame() }
-        spinner().assertCountEquals(0)
-        state = blendContent(blendSong("a"))
-        nextFrame()
-        rule.onAllNodesWithText("a").assertCountEquals(1)
-        repeat(30) {
-            nextFrame()
-            spinner().assertCountEquals(0)
-        }
-
-        state = BlendDetailUiState.Loading
-        repeat(30) { nextFrame() }
-        spinner().assertCountEquals(1)
-        state = blendContent(blendSong("a"))
-        repeat(30) { nextFrame() }
-        spinner().assertCountEquals(0)
-        rule.onAllNodesWithText("a").assertCountEquals(1)
-    }
-
-    @Test
-    fun a_song_is_removed_once_when_its_menu_has_gone() {
+    fun a_song_held_has_a_sheet_that_removes_it() {
         open(blendContent(blendSong("a"), blendSong("b")))
-        openMenuAndRemove()
-        nextFrame()
-        assertEquals("the menu is still there", emptyList<String>(), removed)
-        repeat(60) { nextFrame() }
+        rule.onNodeWithText("a").performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithText("Remove from Blend").performClick()
+        rule.waitForIdle()
         assertEquals(listOf("a"), removed)
     }
 
     @Test
-    fun a_song_is_still_removed_when_the_page_goes_with_its_menu_open() {
-        open(blendContent(blendSong("a"), blendSong("b")))
-        openMenuAndRemove()
-        shown = false
-        repeat(3) { nextFrame() }
-        assertEquals(listOf("a"), removed)
+    fun a_linked_playlist_opens_its_sheet_on_a_tap() {
+        open(blendContent(blendSong("a"), blendPlaylist("p", blendItem("one"))))
+        rule.onNodeWithText("p").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Split into standalone songs").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("p"), unlinked)
     }
 
     @Test
-    fun a_card_moved_by_its_arrow_passes_in_front() {
+    fun a_row_moves_by_its_actions_for_a_screen_reader() {
+        open(blendContent(blendSong("a"), blendSong("b"), blendSong("c"), reordering = true))
+        fun actions(title: String) =
+            rule.onNodeWithText(title).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Move down"), actions("a").map { it.label })
+        assertEquals(listOf("Move up", "Move down"), actions("b").map { it.label })
+        rule.runOnIdle { actions("b").first().action() }
+        assertEquals(listOf("b" to -1), moves)
+    }
+
+    @Test
+    fun an_account_no_longer_here_is_marked_on_its_songs_but_is_no_source() {
+        val gone = blendSong("b").copy(localProfileId = "old", resolvedProfileId = null)
+        var sources = emptyList<BlendSource>()
+        rule.setContent { YoinTheme { sources = rememberBlendSources(listOf(blendSong("a"), gone)) } }
+        rule.waitForIdle()
+        assertEquals(listOf(true, false), sources.map { it.here })
+        assertEquals("one account of the service here: its mark is enough", listOf(false, false), sources.map { it.sharesMark })
+        assertEquals("old", sources.markFor(gone)?.key?.substringAfterLast(':'))
+    }
+
+    @Test
+    fun a_blend_that_is_gone_says_so_and_offers_no_retry() {
+        open(BlendDetailUiState.NotFound)
+        rule.onNodeWithText("This Blend is no longer available.").assertExists()
+        rule.onAllNodesWithText("Retry").assertCountEquals(0)
+    }
+
+    @Test
+    fun a_card_moved_by_its_action_passes_in_front() {
         val reorder = BlendReorderState(LazyListState(), CoroutineScope(Dispatchers.Unconfined))
         assertEquals(0f, reorder.zIndex("a"), 0f)
         reorder.passInFront("a")
@@ -233,51 +241,41 @@ class BlendDetailMotionTest {
         assertTrue(reorder.zIndex("b") > reorder.zIndex("a"))
     }
 
-    private fun openMenuAndRemove() {
-        rule.onAllNodesWithContentDescription("More options")[0].performClick()
-        rule.waitForIdle()
-        rule.mainClock.autoAdvance = false
-        rule.onNodeWithText("Remove from Blend").performClick()
-    }
-
-    private fun spinner() = rule.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
-
-    private fun nextFrame() {
-        rule.waitForIdle()
-        rule.mainClock.advanceTimeByFrame()
-        rule.waitForIdle()
-    }
-
     private fun top(title: String): Float = rule.onNodeWithText(title).getUnclippedBoundsInRoot().top.value
 
     private fun open(first: BlendDetailUiState) {
         state = first
         rule.setContent {
             YoinTheme {
-                if (shown) BlendDetailScreen(
-                    uiState = state,
-                    coverResolver = BlendCoverResolver { _, _, _ -> null },
-                    currentTrackId = null,
-                    nowMs = 0L,
-                    onBackClick = {},
-                    onPlayAll = {},
-                    onShufflePlay = {},
-                    onAddClick = {},
-                    onRefresh = {},
-                    onRename = {},
-                    onDelete = {},
-                    onToggleReorderMode = {},
-                    onMoveBlockByDelta = { id, delta -> moves += id to delta },
-                    onPlayTrackBlock = {},
-                    onPlayPlaylistTrack = { _, _ -> },
-                    onUnavailableClick = {},
-                    onRemoveBlock = { removed += it },
-                    onUnlinkPlaylistBlock = {},
-                    onSetPlaylistTrackHidden = { _, _ -> },
-                    onToggleHiddenTracksVisible = {},
-                )
+                ProvidePreviewWindow(widthDp = 700, heightDp = 1600) {
+                    // In a host that brings the page in itself: there at once, without a window's entrance.
+                    CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) { Page() }
+                }
             }
         }
         rule.waitForIdle()
     }
+
+    @Composable
+    private fun Page() = BlendDetailScreen(
+        uiState = state,
+        coverResolver = BlendCoverResolver { _, _, _ -> null },
+        currentTrackId = null,
+        nowMs = 0L,
+        onBackClick = {},
+        onPlayAll = {},
+        onShufflePlay = {},
+        onRefresh = {},
+        onRename = {},
+        onDelete = {},
+        onToggleReorderMode = {},
+        onMoveBlockByDelta = { id, delta -> moves += id to delta },
+        onPlayTrackBlock = {},
+        onPlayPlaylistTrack = { _, _ -> },
+        onUnavailableClick = {},
+        onRemoveBlock = { removed += it },
+        onUnlinkPlaylistBlock = { unlinked += it },
+        onSetPlaylistTrackHidden = { _, _ -> },
+        onToggleHiddenTracksVisible = {},
+    )
 }

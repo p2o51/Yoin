@@ -26,6 +26,7 @@ import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.detail.AlbumDetailActivity
 import com.gpo.yoin.ui.detail.ArtistDetailActivity
+import com.gpo.yoin.ui.detail.BlendDetailActivity
 import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
@@ -247,6 +248,7 @@ class FocusInkStageLayoutTest {
             AlbumDetailActivity::class.java,
             ArtistDetailActivity::class.java,
             PlaylistDetailActivity::class.java,
+            BlendDetailActivity::class.java,
         )) {
             val info = context.packageManager.getActivityInfo(ComponentName(context, activity), 0)
             assertEquals(activity.simpleName, turn, info.configChanges and turn)

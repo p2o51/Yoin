@@ -39,13 +39,14 @@
     <string name="blend_detail_not_found">This Blend is no longer available.</string>
     <string name="blend_detail_empty_title">Nothing in this Blend yet</string>
     <string name="blend_detail_empty_body">Add playlists or individual songs from any connected Apple Music or Navidrome account.</string>
+    <string name="blend_detail_sources">Sources</string>
     <string name="blend_detail_add_music">Add music</string>
     <string name="blend_detail_play">Play</string>
     <string name="blend_detail_shuffle">Shuffle</string>
     <string name="blend_detail_add">Add</string>
     <string name="blend_detail_reorder">Reorder blocks</string>
     <string name="blend_detail_reorder_done">Done</string>
-    <string name="blend_detail_reorder_hint">Drag handles or use arrows to arrange playlists and songs.</string>
+    <string name="blend_detail_reorder_hint">Drag the handles to change the order.</string>
     <string name="blend_detail_move_up">Move up</string>
     <string name="blend_detail_move_down">Move down</string>
     <string name="blend_detail_drag_handle">Drag to reorder</string>

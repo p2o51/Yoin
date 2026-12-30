@@ -36,13 +36,14 @@
     <string name="blend_detail_not_found">此拼配已不存在。</string>
     <string name="blend_detail_empty_title">这个拼配还是空的</string>
     <string name="blend_detail_empty_body">从已连接的 Apple Music 或 Navidrome 账号里添加歌单或单曲。</string>
+    <string name="blend_detail_sources">音源</string>
     <string name="blend_detail_add_music">添加音乐</string>
     <string name="blend_detail_play">播放</string>
     <string name="blend_detail_shuffle">随机</string>
     <string name="blend_detail_add">添加</string>
     <string name="blend_detail_reorder">排序区块</string>
     <string name="blend_detail_reorder_done">完成</string>
-    <string name="blend_detail_reorder_hint">拖动把手或使用上下箭头调整歌单与单曲顺序。</string>
+    <string name="blend_detail_reorder_hint">拖动把手调整顺序。</string>
     <string name="blend_detail_move_up">上移</string>
     <string name="blend_detail_move_down">下移</string>
     <string name="blend_detail_drag_handle">拖动排序</string>

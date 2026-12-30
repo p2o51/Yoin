@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -56,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +65,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -142,6 +146,7 @@ import com.gpo.yoin.ui.theme.rememberCoverColorScheme
 import com.gpo.yoin.ui.theme.withTabularFigures
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 
 @Composable
 fun PlaylistDetailScreen(
@@ -158,7 +163,8 @@ fun PlaylistDetailScreen(
     onPlayAllClick: () -> Unit,
     onShufflePlay: () -> Unit = {},
     onSongClick: (songId: String) -> Unit,
-    onRetry: () -> Unit,
+    // Null: nothing to retry (a page that is gone).
+    onRetry: (() -> Unit)?,
     onRename: (name: String) -> Unit = {},
     onDelete: () -> Unit = {},
     onShare: () -> Unit = {},
@@ -202,6 +208,8 @@ fun PlaylistDetailScreen(
     // The sheet's "Remove from playlist", by the row's key; shown when the
     // account can edit the playlist (Content.canRemoveSongs).
     onRemoveSong: ((rowKey: String) -> Unit)? = null,
+    // A page that reads as a playlist but isn't one (a Blend): its own parts in the page's places.
+    parts: PlaylistPageParts? = null,
     modifier: Modifier = Modifier,
 ) {
     val content = uiState as? PlaylistDetailUiState.Content
@@ -233,6 +241,7 @@ fun PlaylistDetailScreen(
     val rowAccent: () -> Color = remember(titleColorState) { { titleColorState.value } }
 
     val accentColor = rememberDetailPageAccent(content?.coverArtUrl)
+    val kind = parts?.kind ?: stringResource(R.string.detail_playlist_kind)
 
     // The pull-up lives here, not in the overview: the header's spectrum bar
     // follows it too. fraction 1 = hero, 0 = track list; `expanded` is the
@@ -241,6 +250,13 @@ fun PlaylistDetailScreen(
     val revealState = rememberRevealState(initialFraction = 1f)
     var expanded by rememberSaveable(content?.playlistId) { mutableStateOf(false) }
     DetailPullUpReconcile(revealState, expanded)
+    // Rows can only be worked on in the open list: it opens for that, and closing it ends it.
+    val listAtWork = parts?.listAtWork == true
+    val currentOnListClosed by rememberUpdatedState(parts?.onListClosed)
+    LaunchedEffect(listAtWork) { if (listAtWork) expanded = true }
+    LaunchedEffect(Unit) {
+        snapshotFlow { expanded }.drop(1).collect { open -> if (!open) currentOnListClosed?.invoke() }
+    }
     // Staged "启幕": the cover lands first, the meta + titles rise a beat later.
     val stagedReveal = rememberStagedReveal("playlist-${content?.playlistId}")
     // The sleeves behind the cover open a beat after it, left then right.
@@ -452,9 +468,9 @@ fun PlaylistDetailScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 reduced = reduced,
                             ) {
-                                ExpressiveMediaArtwork(
-                                    model = content.coverArtUrl,
-                                    contentDescription = content.playlistName,
+                                PlaylistCover(
+                                    content = content,
+                                    parts = parts,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .pagePieceFace()
@@ -475,12 +491,6 @@ fun PlaylistDetailScreen(
                                             },
                                         ),
                                     shape = RectangleShape,
-                                    fallbackIcon = YoinSymbols.Playlist,
-                                    fallbackName = content.playlistName,
-                                    // No shadow / border — flat, exactly like the Album cover.
-                                    border = null,
-                                    shadowElevation = 0.dp,
-                                    tonalElevation = 3.dp,
                                     requestSizePx = 640,
                                 )
                             }
@@ -504,6 +514,7 @@ fun PlaylistDetailScreen(
                                 PlaylistTopHeader(
                                     playlistName = content?.playlistName.orEmpty(),
                                     owner = content?.owner,
+                                    kind = kind,
                                     titleColor = titleColor,
                                     onBackClick = onBackClick,
                                     titleEndRoom = if (useBar) titleEndRoom else 0.dp,
@@ -521,6 +532,7 @@ fun PlaylistDetailScreen(
                                         PlaylistBarHeaderTwin(
                                             playlistName = content?.playlistName.orEmpty(),
                                             owner = content?.owner,
+                                            kind = kind,
                                             titleEndRoom = titleEndRoom,
                                             titleEndProgress = titleEndProgress,
                                             lift = titleLift,
@@ -551,7 +563,7 @@ fun PlaylistDetailScreen(
                                     .weight(1f),
                             ) { state ->
                                 if (state is PlaylistDetailUiState.Content) {
-                                    DetailPerfVisibleEffect("playlist", state.playlistId)
+                                    DetailPerfVisibleEffect(parts?.perfKind ?: "playlist", state.playlistId)
                                 }
                                 when (state) {
                                     is PlaylistDetailUiState.Loading -> {
@@ -588,6 +600,7 @@ fun PlaylistDetailScreen(
                                             expanded = expanded,
                                             onExpandedCommit = { expanded = it },
                                             stagedReveal = stagedReveal,
+                                            parts = parts,
                                         )
                                 }
                             }
@@ -629,7 +642,7 @@ fun PlaylistDetailScreen(
                 } else {
                     { 0f }
                 },
-                promotable = listOf(
+                promotable = parts?.promotable ?: listOf(
                     BarExtraAction(
                         icon = YoinSymbols.Share,
                         label = stringResource(R.string.detail_playlist_share),
@@ -638,7 +651,9 @@ fun PlaylistDetailScreen(
                 ),
                 // The page's own actions, after Shuffle play (owner 2026-12-07: no ⋮ in the header).
                 menuItems = { dismissMenu ->
-                    if (content != null) {
+                    if (parts != null) {
+                        parts.menuRows(this, dismissMenu)
+                    } else if (content != null) {
                         PlaylistMenuRows(
                             canWrite = content.canWrite,
                             offline = offline,
@@ -708,6 +723,7 @@ fun PlaylistDetailScreen(
 private fun PlaylistTopHeader(
     playlistName: String,
     owner: String?,
+    kind: String,
     titleColor: Color,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -757,7 +773,7 @@ private fun PlaylistTopHeader(
             DetailMetaLine(
                 groups = buildList {
                     owner?.takeIf { it.isNotBlank() }?.let { add(MetaGroup.Plain(it)) }
-                    add(MetaGroup.Kind(stringResource(R.string.detail_playlist_kind), accent = true))
+                    add(MetaGroup.Kind(kind, accent = true))
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -782,6 +798,7 @@ private fun PlaylistTopHeader(
 private fun PlaylistBarHeaderTwin(
     playlistName: String,
     owner: String?,
+    kind: String,
     titleEndRoom: Dp,
     titleEndProgress: () -> Float,
     modifier: Modifier = Modifier,
@@ -800,6 +817,7 @@ private fun PlaylistBarHeaderTwin(
         PlaylistTopHeader(
             playlistName = playlistName,
             owner = owner,
+            kind = kind,
             titleColor = onBar,
             onBackClick = {},
             titleEndRoom = titleEndRoom,
@@ -809,6 +827,33 @@ private fun PlaylistBarHeaderTwin(
             modifier = modifier.clearAndSetSemantics {},
         )
     }
+}
+
+/** The page's cover on every layout: flat, no shadow or border, like the Album's. A page of its own [parts] draws its own. */
+@Composable
+private fun PlaylistCover(
+    content: PlaylistDetailUiState.Content,
+    parts: PlaylistPageParts?,
+    shape: Shape,
+    requestSizePx: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (parts != null) {
+        parts.cover(modifier, shape, requestSizePx)
+        return
+    }
+    ExpressiveMediaArtwork(
+        model = content.coverArtUrl,
+        contentDescription = content.playlistName,
+        modifier = modifier,
+        shape = shape,
+        fallbackIcon = YoinSymbols.Playlist,
+        fallbackName = content.playlistName,
+        border = null,
+        shadowElevation = 0.dp,
+        tonalElevation = 3.dp,
+        requestSizePx = requestSizePx,
+    )
 }
 
 private val PlaylistHeaderTopPadding = 4.dp
@@ -873,6 +918,7 @@ private fun PlaylistDetailContent(
     expanded: Boolean,
     onExpandedCommit: (Boolean) -> Unit,
     stagedReveal: StagedReveal,
+    parts: PlaylistPageParts?,
 ) {
     // Same breakpoints as the Album (断点交接 §5): height first — a landscape
     // handset turns the hero sideways and keeps the pull-up — then width.
@@ -889,12 +935,14 @@ private fun PlaylistDetailContent(
             onExpandedCommit = onExpandedCommit,
             stagedReveal = stagedReveal,
             landscape = true,
+            parts = parts,
         )
         layoutMode == LayoutMode.Wide -> PlaylistWideOverview(
             content = content,
             sleeveReveal = sleeveReveal,
             rowMarks = rowMarks,
             onSongClick = onSongClick,
+            parts = parts,
         )
         layoutMode != LayoutMode.Compact && layoutMode != LayoutMode.Tabletop ->
             PlaylistMediumOverview(
@@ -902,6 +950,7 @@ private fun PlaylistDetailContent(
                 sleeveReveal = sleeveReveal,
                 rowMarks = rowMarks,
                 onSongClick = onSongClick,
+                parts = parts,
             )
         else -> PlaylistPullUpOverview(
             content = content,
@@ -912,6 +961,7 @@ private fun PlaylistDetailContent(
             expanded = expanded,
             onExpandedCommit = onExpandedCommit,
             stagedReveal = stagedReveal,
+            parts = parts,
         )
     }
 }
@@ -924,8 +974,9 @@ private fun PlaylistWideOverview(
     sleeveReveal: PlaylistSleeveReveal,
     rowMarks: PlaylistRowMarks,
     onSongClick: (songId: String) -> Unit,
+    parts: PlaylistPageParts?,
 ) {
-    val listState = rememberLazyListState()
+    val listState = parts?.listState ?: rememberLazyListState()
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -958,21 +1009,16 @@ private fun PlaylistWideOverview(
                     corner = PlaylistHeroCorner,
                     modifier = Modifier.size(PlaylistWideCoverSide),
                 )
-                ExpressiveMediaArtwork(
-                    model = content.coverArtUrl,
-                    contentDescription = content.playlistName,
+                PlaylistCover(
+                    content = content,
+                    parts = parts,
                     modifier = Modifier.size(PlaylistWideCoverSide).pagePieceFace(),
                     shape = YoinArtworkShapes.Hero,
-                    fallbackIcon = YoinSymbols.Playlist,
-                    fallbackName = content.playlistName,
-                    border = null,
-                    shadowElevation = 0.dp,
-                    tonalElevation = 3.dp,
                     requestSizePx = 900,
                 )
             }
             Spacer(modifier = Modifier.height(16.dp))
-            PlaylistHeroMeta(content = content, modifier = Modifier.width(PlaylistWideCoverSide))
+            PlaylistHeroMeta(content = content, parts = parts, modifier = Modifier.width(PlaylistWideCoverSide))
         }
         PlaylistTrackList(
             content = content,
@@ -983,7 +1029,9 @@ private fun PlaylistWideOverview(
                 .weight(1f)
                 .widthIn(max = PlaylistWideListMaxWidth)
                 .fillMaxHeight()
-                .padding(top = 16.dp),            emptyDoodle = true,
+                .padding(top = 16.dp),
+            emptyDoodle = true,
+            parts = parts,
         )
     }
 }
@@ -1012,9 +1060,10 @@ internal fun PlaylistPullUpOverview(
     // on its album sleeves at the left, Length | Owner and the flowing titles on
     // the right — over the SAME pull-up into the list.
     landscape: Boolean = false,
+    parts: PlaylistPageParts? = null,
 ) {
     val density = LocalDensity.current
-    val listState = rememberLazyListState()
+    val listState = parts?.listState ?: rememberLazyListState()
     val travelPx = remember { mutableFloatStateOf(1f) }
     val gestures = rememberDetailPullUpGestures(
         revealState = revealState,
@@ -1039,6 +1088,7 @@ internal fun PlaylistPullUpOverview(
                 listState = listState,
                 rowMarks = rowMarks,
                 onSongClick = onSongClick,
+                parts = parts,
             )
             return@BoxWithConstraints
         }
@@ -1068,6 +1118,7 @@ internal fun PlaylistPullUpOverview(
                             .fillMaxSize()
                             .pullUpListLayer(expandNow)
                             .nestedScroll(gestures.listConnection),
+                        parts = parts,
                         footer = {
                             // The hero's meta block again at the end of the
                             // list (the Album's "liner notes"), fading in only
@@ -1075,6 +1126,7 @@ internal fun PlaylistPullUpOverview(
                             // doubles the hero's fading copy mid-drag.
                             PlaylistHeroMeta(
                                 content = content,
+                                parts = parts,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(start = 8.dp, end = 8.dp, top = 28.dp)
@@ -1094,6 +1146,7 @@ internal fun PlaylistPullUpOverview(
                         // alpha≈0) title links can't intercept taps over the list.
                         interactive = shown.heroInteractive.value,
                         onSongClick = onSongClick,
+                        parts = parts,
                         modifier = Modifier
                             .fillMaxSize()
                             .pullUpHeroLayer(expand = expandNow)
@@ -1181,6 +1234,7 @@ private fun PlaylistLandscapeLayers(
     listState: LazyListState,
     rowMarks: PlaylistRowMarks,
     onSongClick: (songId: String) -> Unit,
+    parts: PlaylistPageParts?,
 ) {
     val shown = rememberPlaylistPullUpShown(expandNow)
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1195,9 +1249,11 @@ private fun PlaylistLandscapeLayers(
                     .padding(horizontal = 16.dp)
                     .pullUpListLayer(expandNow)
                     .nestedScroll(gestures.listConnection),
+                parts = parts,
                 footer = {
                     PlaylistHeroMeta(
                         content = content,
+                        parts = parts,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 8.dp, end = 8.dp, top = 28.dp)
@@ -1231,21 +1287,16 @@ private fun PlaylistLandscapeLayers(
                         leaving = { smoothStep(0f, PlaylistSleeveLeaveEnd, expandNow()) },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    ExpressiveMediaArtwork(
-                        model = content.coverArtUrl,
-                        contentDescription = content.playlistName,
+                    PlaylistCover(
+                        content = content,
+                        parts = parts,
                         modifier = Modifier.fillMaxSize().pagePieceFace(),
                         shape = YoinArtworkShapes.Hero,
-                        fallbackIcon = YoinSymbols.Playlist,
-                        fallbackName = content.playlistName,
-                        border = null,
-                        shadowElevation = 0.dp,
-                        tonalElevation = 3.dp,
                         requestSizePx = 640,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    PlaylistHeroMeta(content = content, modifier = Modifier.widthIn(max = 300.dp))
+                    PlaylistHeroMeta(content = content, parts = parts, modifier = Modifier.widthIn(max = 300.dp))
                     Spacer(modifier = Modifier.height(20.dp))
                     if (content.songs.isNotEmpty()) {
                         Text(
@@ -1260,6 +1311,8 @@ private fun PlaylistLandscapeLayers(
                                 .fillMaxWidth()
                                 .wrapContentHeight(align = Alignment.Top, unbounded = true),
                         )
+                    } else if (parts != null) {
+                        parts.empty(this)
                     }
                 }
             }
@@ -1274,12 +1327,13 @@ private fun PlaylistHeroDetails(
     interactive: Boolean,
     onSongClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    parts: PlaylistPageParts? = null,
 ) {
     Column(
         modifier = modifier.padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PlaylistHeroMeta(content = content, modifier = Modifier.width(contentWidth))
+        PlaylistHeroMeta(content = content, parts = parts, modifier = Modifier.width(contentWidth))
         Spacer(modifier = Modifier.height(28.dp))
         if (content.songs.isNotEmpty()) {
             // Flowing track titles — each title is its own clickable link that
@@ -1306,19 +1360,23 @@ private fun PlaylistHeroDetails(
                 EmptyStateDoodle(EmptyDoodle.EmptyPlaylist, Modifier.size(PlaylistDoodleSize))
                 Spacer(modifier = Modifier.height(12.dp))
             }
-            Text(
-                text = stringResource(
-                    if (content.tracksUnavailable) {
-                        R.string.detail_playlist_tracks_unavailable
-                    } else {
-                        R.string.detail_playlist_empty_hero
-                    },
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (parts != null) {
+                parts.empty(this)
+            } else {
+                Text(
+                    text = stringResource(
+                        if (content.tracksUnavailable) {
+                            R.string.detail_playlist_tracks_unavailable
+                        } else {
+                            R.string.detail_playlist_empty_hero
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -1336,6 +1394,39 @@ internal fun PlaylistTrackList(
     footer: (@Composable () -> Unit)? = null,
     // Medium and Wide: the empty line gets the blank cassette over it (Compact's hero carries it).
     emptyDoodle: Boolean = false,
+    parts: PlaylistPageParts? = null,
+) {
+    if (parts == null) {
+        PlaylistTrackRows(content, listState, rowMarks, onSongClick, modifier, header, footer, emptyDoodle)
+    } else {
+        Column(modifier = modifier) {
+            parts.listTop()
+            PlaylistTrackRows(
+                content = content,
+                listState = listState,
+                rowMarks = rowMarks,
+                onSongClick = onSongClick,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                header = header,
+                footer = footer,
+                emptyDoodle = emptyDoodle,
+                parts = parts,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTrackRows(
+    content: PlaylistDetailUiState.Content,
+    listState: LazyListState,
+    rowMarks: PlaylistRowMarks,
+    onSongClick: (songId: String) -> Unit,
+    modifier: Modifier,
+    header: (@Composable () -> Unit)?,
+    footer: (@Composable () -> Unit)?,
+    emptyDoodle: Boolean,
+    parts: PlaylistPageParts? = null,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
@@ -1384,24 +1475,29 @@ internal fun PlaylistTrackList(
                         EmptyStateDoodle(EmptyDoodle.EmptyPlaylist, Modifier.size(PlaylistDoodleSize))
                         Spacer(modifier = Modifier.height(12.dp))
                     }
-                    Text(
-                        text = stringResource(
-                            if (content.tracksUnavailable) {
-                                R.string.detail_playlist_tracks_unavailable
-                            } else {
-                                R.string.detail_playlist_empty_list
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (parts != null) {
+                        parts.empty(this)
+                    } else {
+                        Text(
+                            text = stringResource(
+                                if (content.tracksUnavailable) {
+                                    R.string.detail_playlist_tracks_unavailable
+                                } else {
+                                    R.string.detail_playlist_empty_list
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
+        parts?.rows?.invoke(this)
         // Keyed by the entry (a playlist may hold the same song twice), so a
         // row removed from the playlist fades out and the rows under it move up.
         items(
-            items = content.songs,
+            items = if (parts == null) content.songs else emptyList(),
             key = { song -> song.rowKey },
         ) { song ->
             PlaylistTrackRow(
@@ -1481,36 +1577,85 @@ internal fun PlaylistTrackRow(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
 ) {
+    PlaylistRowFrame(
+        coverUrl = song.coverArtUrl,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
+        title = {
+            PlaylistRowTitle(song.title)
+            if (song.isExplicit) {
+                ExplicitBadge(
+                    textStyle = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(start = ExplicitBadgeGap),
+                )
+            }
+            // The album row's note marker (AlbumTrackRow).
+            NoteMarker(
+                visible = hasNote,
+                description = stringResource(R.string.detail_album_cd_has_note),
+                tint = { accent().copy(alpha = 0.8f) }
+            )
+        },
+        credit = { PlaylistTrackCredit(artist = song.artist, album = song.album) },
+        trailing = { song.duration?.let { PlaylistRowDuration(it) } },
+    )
+}
+
+/** A playlist row's body, whatever it is about: a cover, a title line over a credit line, and what ends the row. */
+@Composable
+internal fun PlaylistRowFrame(
+    coverUrl: String?,
+    title: @Composable RowScope.() -> Unit,
+    credit: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    // Null leaves the row still: it is being moved, or is not to be opened.
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    fallbackIcon: ImageVector = YoinSymbols.MusicNote,
+    // Draws the row's face down (a song that can't play); its touch area stays.
+    faceModifier: Modifier = Modifier,
+    coverModifier: Modifier = Modifier,
+) {
     val haptics = rememberYoinHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(YoinContainerShapes.ListRow)
-            .handPointer()
-            .combinedClickable(
-                onClick = {
-                    haptics.performClick()
-                    onClick()
-                },
-                onLongClick = onLongClick?.let { open ->
-                    {
-                        haptics.performLongPress()
-                        open()
-                    }
+            .then(
+                if (onClick == null) {
+                    Modifier
+                } else {
+                    Modifier.handPointer().combinedClickable(
+                        onClick = {
+                            haptics.performClick()
+                            onClick()
+                        },
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick?.let { open ->
+                            {
+                                haptics.performLongPress()
+                                open()
+                            }
+                        },
+                    )
                 },
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .then(faceModifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ExpressiveMediaArtwork(
-            model = song.coverArtUrl,
+            model = coverUrl,
             contentDescription = null,
-            modifier = Modifier
-                .size(44.dp)
+            modifier = coverModifier
+                .size(PlaylistRowCoverSide)
                 .seamDissolve(),
             shape = YoinArtworkShapes.Thumb,
-            fallbackIcon = YoinSymbols.MusicNote,
+            fallbackIcon = fallbackIcon,
             border = null,
             shadowElevation = 0.dp,
             requestSizePx = 120,
@@ -1521,39 +1666,35 @@ internal fun PlaylistTrackRow(
                 .seamFade(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            // Title + the album row's note marker (AlbumTrackRow).
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (song.isExplicit) {
-                    ExplicitBadge(
-                        textStyle = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = ExplicitBadgeGap),
-                    )
-                }
-                NoteMarker(
-                    visible = hasNote,
-                    description = stringResource(R.string.detail_album_cd_has_note),
-                    tint = { accent().copy(alpha = 0.8f) }
-                )
-            }
-            PlaylistTrackCredit(artist = song.artist, album = song.album)
+            Row(verticalAlignment = Alignment.CenterVertically, content = title)
+            credit()
         }
-        song.duration?.let { duration ->
-            Text(
-                text = formatTrackDuration(duration),
-                style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.seamFade(),
-            )
-        }
+        trailing()
     }
+}
+
+internal val PlaylistRowCoverSide = 44.dp
+
+@Composable
+internal fun RowScope.PlaylistRowTitle(text: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
+    )
+}
+
+@Composable
+internal fun PlaylistRowDuration(seconds: Int) {
+    Text(
+        text = formatTrackDuration(seconds),
+        style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.seamFade(),
+    )
 }
 
 // >= Medium hero cover: a fixed side (no reshape to travel), like the Album's.
@@ -1568,8 +1709,9 @@ private fun PlaylistMediumOverview(
     sleeveReveal: PlaylistSleeveReveal,
     rowMarks: PlaylistRowMarks,
     onSongClick: (songId: String) -> Unit,
+    parts: PlaylistPageParts?,
 ) {
-    val listState = rememberLazyListState()
+    val listState = parts?.listState ?: rememberLazyListState()
     // Room beside the cover for its sleeves: the list clips its sides, so the
     // cover steps in from the list's start and away from the meta. Only with
     // sleeves; a refresh that adds or drops them moves the cover on a spring.
@@ -1589,6 +1731,7 @@ private fun PlaylistMediumOverview(
             .yoinPageContentWidth()
             .padding(horizontal = 16.dp),
         emptyDoodle = true,
+        parts = parts,
         header = {
             Row(
                 modifier = Modifier
@@ -1612,23 +1755,18 @@ private fun PlaylistMediumOverview(
                         modifier = Modifier.fillMaxSize(),
                         artworkModifier = Modifier.seamDissolve(),
                     )
-                    ExpressiveMediaArtwork(
-                        model = content.coverArtUrl,
-                        contentDescription = content.playlistName,
+                    PlaylistCover(
+                        content = content,
+                        parts = parts,
                         modifier = Modifier
                             .fillMaxSize()
                             .seamDissolve(),
                         shape = YoinArtworkShapes.Hero,
-                        fallbackIcon = YoinSymbols.Playlist,
-                        fallbackName = content.playlistName,
-                        border = null,
-                        shadowElevation = 0.dp,
-                        tonalElevation = 3.dp,
                         requestSizePx = 640,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    PlaylistHeroMeta(content = content)
+                    PlaylistHeroMeta(content = content, parts = parts)
                 }
             }
         },
@@ -1645,6 +1783,7 @@ private fun PlaylistMediumOverview(
 private fun PlaylistHeroMeta(
     content: PlaylistDetailUiState.Content,
     modifier: Modifier = Modifier,
+    parts: PlaylistPageParts? = null,
 ) {
     val count = content.songCount ?: content.songs.size
     Column(
@@ -1673,6 +1812,7 @@ private fun PlaylistHeroMeta(
                     )
                 }
             }
+            parts?.metaAside?.let { aside -> Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = aside) }
             if (content.owner.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AlbumSectionLabel(text = stringResource(R.string.detail_playlist_owner))

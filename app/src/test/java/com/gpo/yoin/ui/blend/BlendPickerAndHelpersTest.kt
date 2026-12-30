@@ -382,9 +382,5 @@ class BlendPickerAndHelpersTest {
 
         val host = BlendQuickAddHost()
         assertNull(host.pendingTarget.value)
-        host.requestOpenBlend("blend-42")
-        assertEquals("blend-42", host.openBlendRequest.value)
-        host.consumeOpenBlend("blend-42")
-        assertNull(host.openBlendRequest.value)
     }
 }
