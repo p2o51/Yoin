@@ -148,6 +148,53 @@ class DlnaMedia3PlayerTest {
     }
 
     @Test
+    fun should_keepTheOrder_when_aSongStillToComeIsReplaced() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val transport = FakeTransport()
+        val player = DlnaMedia3Player(transport) {}
+        try {
+            player.connect(device(), (0..4).map { item("track$it") }, 2, 0, true)
+            player.shuffleModeEnabled = true
+            val order = shuffledIds(player)
+            val uri = transport.uri
+            val at = (0 until player.mediaItemCount).first { player.getMediaItemAt(it).mediaId == order[3] }
+            player.replaceMediaItem(at, item("right"))
+            assertEquals(order.map { if (it == order[3]) "right" else it }, shuffledIds(player))
+            assertEquals("right", player.getMediaItemAt(at).mediaId)
+            // The renderer goes on with the song it plays.
+            assertEquals(uri, transport.uri)
+            assertTrue(player.isPlaying)
+        } finally {
+            player.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun should_goOnWithTheRest_when_theSongPlayingIsReplaced() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val transport = FakeTransport()
+        val player = DlnaMedia3Player(transport) {}
+        try {
+            player.connect(device(), (0..4).map { item("track$it") }, 2, 0, true)
+            player.shuffleModeEnabled = true
+            player.seekToNextMediaItem()
+            val order = shuffledIds(player)
+            val at = player.currentMediaItemIndex
+            // As replaceInQueue does it.
+            player.addMediaItem(at + 1, item("right"))
+            player.seekToDefaultPosition(at + 1)
+            player.removeMediaItem(at)
+            assertEquals("right", player.currentMediaItem?.mediaId)
+            assertEquals(order.map { if (it == order[1]) "right" else it }, shuffledIds(player))
+            assertTrue(transport.uri.orEmpty().endsWith("/right"))
+        } finally {
+            player.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun should_controlRemoteQueueAndConfirmStop_when_transferringPlayback() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val transport = FakeTransport()

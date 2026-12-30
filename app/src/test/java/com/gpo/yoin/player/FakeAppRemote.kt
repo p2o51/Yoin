@@ -39,6 +39,9 @@ internal class FakeAppRemote(
     val played: MutableList<String> = mutableListOf()
     val startedAt: MutableList<String> = mutableListOf()
     val queued: MutableList<String> = mutableListOf()
+    val seeks: MutableList<Long> = mutableListOf()
+    var pauses: Int = 0
+    var resumes: Int = 0
     val playFailures: ArrayDeque<Throwable> = ArrayDeque()
 
     val remote: SpotifyAppRemote = mockk(relaxed = true)
@@ -58,6 +61,18 @@ internal class FakeAppRemote(
         }
         every { playerApi.skipToIndex(any<String>(), any<Int>()) } answers {
             startedAt += "${firstArg<String>()}@${secondArg<Int>()}"
+            answeredEmpty(null)
+        }
+        every { playerApi.pause() } answers {
+            pauses++
+            answeredEmpty(null)
+        }
+        every { playerApi.resume() } answers {
+            resumes++
+            answeredEmpty(null)
+        }
+        every { playerApi.seekTo(any()) } answers {
+            seeks += firstArg<Long>()
             answeredEmpty(null)
         }
         every { playerApi.queue(any<String>()) } answers {

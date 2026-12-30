@@ -164,8 +164,13 @@ final class InboxImages {
         }
     }
 
-    /// Picks the names out of [image]'s text (once: they are kept) and looks for them; a look-up no account answered
-    /// keeps them as not looked for, tried again with them later ([retryUnreached]).
+    /// What earlier look-ups of a picture's names settled, by its entry, while some are still to be asked about; good
+    /// for the accounts asked.
+    private var rounds: [String: (accounts: [String], settled: [InboxImageCandidate: ImageSong?])] = [:]
+
+    /// Picks the names out of [image]'s text (once: they are kept) and looks for them; those no account answered for
+    /// are kept as not looked for and tried again later, they alone ([retryUnreached]; by itself once an account that
+    /// asked to be left alone has been).
     private func check(_ image: InboxImage) async {
         let id = image.entryId
         let candidates: [InboxImageCandidate]
@@ -182,17 +187,33 @@ final class InboxImages {
             return
         }
         let text = image.text ?? image.lines.map(\.text).joined(separator: "\n")
-        let songs = await finder.find(candidates, readText: text)
+        let accounts = finder.accounts().map(\.id)
+        let earlier = rounds[id].flatMap { $0.accounts == accounts ? $0.settled : nil } ?? [:]
+        let looked = await finder.look(candidates.filter { earlier[$0] == nil }, readText: text)
         // Cleared or read again meanwhile: these names are another reading's.
         guard let now = store.image(id), now.textState == .read, now.names == candidates else { return }
         // Hand-made changes since (a song saved, torn off or picked) stand.
-        if let songs {
+        let settled = earlier.merging(looked.settled) { _, new in new }
+        let songs = candidates.compactMap { name -> ImageSong? in
+            if let song = settled[name] { return song }
+            return name.weak ? nil : ImageSong(key: name.key, candidateTitle: name.title, candidateArtist: name.artist,
+                                               state: .unlooked, lines: name.lines)
+        }
+        if candidates.allSatisfy({ settled[$0] != nil }) {
+            rounds[id] = nil
             store.setImageSongs(id, merged(songs, before: now.songs), namesBy: nil)
         } else {
-            let waiting = candidates.map {
-                ImageSong(key: $0.key, candidateTitle: $0.title, candidateArtist: $0.artist, state: .unlooked, lines: $0.lines)
-            }
-            store.setImageUnreached(id, merged(waiting, before: now.songs))
+            rounds[id] = (accounts, settled)
+            store.setImageUnreached(id, merged(songs, before: now.songs))
+            if let rest = looked.rest { goOn(in: rest) }
+        }
+    }
+
+    /// The names left because an account wants to be left alone are looked for once it has been.
+    private func goOn(in rest: TimeInterval) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(rest))
+            self?.retryUnreached()
         }
     }
 
@@ -207,12 +228,16 @@ final class InboxImages {
 
     /// 重新识别: read again from the start.
     func reread(_ entryId: String) {
+        rounds[entryId] = nil
         store.clearImageReading(entryId, state: .pending)
         poke()
     }
 
     /// 清除识别结果: the words read and the songs found go; the picture stays.
-    func clear(_ entryId: String) { store.clearImageReading(entryId, state: .cleared) }
+    func clear(_ entryId: String) {
+        rounds[entryId] = nil
+        store.clearImageReading(entryId, state: .cleared)
+    }
 
     /// 再找一次: the names looked up again (an account added since, a search that failed).
     func recheck(_ entryId: String) {

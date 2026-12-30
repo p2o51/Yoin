@@ -39,6 +39,11 @@ internal class PlayHistoryScrobbleTracker(
             .toMap()
     }
 
+    /** [track] came into the queue in another's place. */
+    fun onQueueReplaced(track: Track) {
+        track.durationSec?.let { lastKnownDurationSecById = lastKnownDurationSecById + (track.id to it) }
+    }
+
     fun resetRecordedTrack() {
         lastRecordedTrackId = null
     }

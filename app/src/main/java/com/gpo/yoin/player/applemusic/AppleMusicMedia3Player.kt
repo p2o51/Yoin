@@ -639,6 +639,35 @@ class AppleMusicMedia3Player(
         }
         return Futures.immediateVoidFuture()
     }
+    /** See [MusicKitReplacement]. Media3's own way adds the new song at the end: MusicKit takes no other index. */
+    override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, items: List<MediaItem>): ListenableFuture<*> {
+        val order = published
+        if (order == null) {
+            // Not handed to MusicKit yet: the request is what it gets.
+            endGate.queueEdited()
+            requestedItems = requestedItems.take(fromIndex) + items + requestedItems.drop(toIndex)
+            // On its way there with the old song in it: handed over again, from the same place.
+            if (preparing) {
+                musicKitToken.dropWaiting()
+                queuePrepared = false
+                handlePrepare()
+            }
+            return Futures.immediateVoidFuture()
+        }
+        when (val way = MusicKitReplacement.of(fromIndex, toIndex, order.currentIndex, order.entries.size)) {
+            is MusicKitReplacement.AfterCurrent -> {
+                handleRemoveMediaItems(way.from, way.to)
+                handleAddMediaItems(order.currentIndex + 1, items)
+            }
+            is MusicKitReplacement.Tail -> {
+                val rest = order.entries.drop(way.rest).map { it.second }
+                handleRemoveMediaItems(way.from, order.entries.size)
+                handleAddMediaItems(way.from, items + rest)
+            }
+            MusicKitReplacement.None -> Unit
+        }
+        return Futures.immediateVoidFuture()
+    }
     override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> {
         endGate.queueEdited()
         val order = published

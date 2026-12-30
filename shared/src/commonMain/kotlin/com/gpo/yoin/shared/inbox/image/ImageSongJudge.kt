@@ -1,8 +1,11 @@
 package com.gpo.yoin.shared.inbox.image
 
 import com.gpo.yoin.shared.transfer.TrackMatcher
-import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /*
  * What a name read off an Inbox picture comes to in the listener's accounts (YOI-97): Android's verdicts and search
@@ -65,48 +68,63 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
      * Each candidate's best answer across [accounts] (in order): the first [ImageVerdict.Found] stops the search, a
      * [ImageVerdict.Review] beats a [ImageVerdict.NotFound]. [judgeIn] judges one candidate in one account (null, a
      * throw, or no answer in [timeoutMs]: that account couldn't be asked; after a null or a timeout it isn't asked
-     * about the rest of the list either). Null for a candidate no account answered; null for the whole list when no
-     * account answered at all (the check is left for later). Throws only on cancellation.
+     * about the rest of the list either). They are asked through [asking]: a few at a time, from the top of the picture
+     * ([readText]: its lines), an account that wants a rest ([idOf]: who it is) asked again after it.
+     *
+     * Null for a candidate no account answered; null for the whole list when no account answered at all (the check is
+     * left for later). [onAnswer] is told each candidate's as it comes, and how long an account that would have been
+     * asked for it still rests (null: none does). Throws only on cancellation.
      */
-    suspend fun <A, T> find(
+    suspend fun <A : Any, T> find(
         candidates: List<SongCandidate>,
         accounts: List<A>,
         timeoutMs: Long = ACCOUNT_TIMEOUT_MS,
+        asking: AccountAsking = AccountAsking(),
+        idOf: (A) -> Any = { it },
+        readText: String = "",
+        onAnswer: (SongCandidate, Pair<A, JudgedSong<T>>?, restMs: Long?) -> Unit = { _, _, _ -> },
         judgeIn: suspend (A, SongCandidate) -> JudgedSong<T>?,
     ): List<Pair<A, JudgedSong<T>>?>? {
         if (accounts.isEmpty()) return null
-        var answered = false
         // An account that couldn't be asked (offline, signed out, too slow) isn't waited on again for each name.
-        val down = HashSet<Int>()
-        val songs = candidates.map { candidate ->
+        val down = MutableStateFlow(emptySet<Any>())
+        suspend fun look(candidate: SongCandidate): Pair<A, JudgedSong<T>>? {
             var best: Pair<A, JudgedSong<T>>? = null
-            for ((i, account) in accounts.withIndex()) {
-                if (i in down) continue
-                val judged = try {
-                    // Null: no answer in time, or no account to ask (no source for it): not waited on again.
-                    withTimeoutOrNull(timeoutMs) { judgeIn(account, candidate) } ?: run {
-                        down += i
-                        null
+            var restMs: Long? = null
+            for (account in accounts) {
+                val id = idOf(account)
+                if (id in down.value) continue
+                val judged = when (val answer = asking.ask(id, timeoutMs) { if (id in down.value) null else judgeIn(account, candidate) }) {
+                    is AccountAsking.Answer.Given -> answer.value
+                    AccountAsking.Answer.Silent -> {
+                        down.update { it + id }
+                        continue
                     }
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Exception) {
                     // A search that failed (offline fails fast; one odd name may fail alone): this name only.
-                    null
-                } ?: continue
-                answered = true
-                if (judged.verdict == ImageVerdict.Found) {
-                    best = account to judged
-                    break
+                    AccountAsking.Answer.Failed -> continue
+                    is AccountAsking.Answer.Resting -> {
+                        restMs = minOf(restMs ?: Long.MAX_VALUE, answer.waitMs)
+                        continue
+                    }
                 }
                 val sofar = best?.second?.verdict
-                if (sofar == null || (sofar == ImageVerdict.NotFound && judged.verdict == ImageVerdict.Review)) {
+                if (sofar == null || judged.verdict == ImageVerdict.Found || sofar == ImageVerdict.NotFound && judged.verdict == ImageVerdict.Review) {
                     best = account to judged
                 }
+                if (judged.verdict == ImageVerdict.Found) break
             }
-            best
+            onAnswer(candidate, best, restMs)
+            return best
         }
-        return songs.takeIf { answered }
+        val read = readText.lines()
+        val songs = arrayOfNulls<Pair<A, JudgedSong<T>>>(candidates.size)
+        coroutineScope {
+            candidates.indices.sortedBy { placeOf(candidates[it].title, candidates[it].lines, read) }.forEach { i ->
+                // Each is in its account's queue before the next one starts.
+                launch(start = CoroutineStart.UNDISPATCHED) { songs[i] = look(candidates[i]) }
+            }
+        }
+        return songs.toList().takeIf { all -> all.any { it != null } }
     }
 
     /**
@@ -171,6 +189,70 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
             }
         }
         return review ?: JudgedSong(ImageVerdict.NotFound, null, candidate.title, candidate.artist)
+    }
+
+    /**
+     * The words a listener picked (or typed) for one song, in one account: a title, or a title and who sings it, in
+     * either order and with nothing to say where the one ends ("微光 周杰伦", "Kiri Ono Night Ferry"). They are searched
+     * as they are, each hit weighed against every way to read them; when none is it for sure, the likeliest readings are
+     * looked for as a name read off the picture is ([judge]). [lineBreaks]: how many words each picked line holds, where
+     * one line is the title and the next the artist. [readText] is the picture's whole text.
+     */
+    suspend fun <T> judgeWords(
+        words: String,
+        lineBreaks: List<Int>,
+        readText: String,
+        search: suspend (String) -> List<T>,
+        titleOf: (T) -> String?,
+        artistOf: (T) -> String?,
+        searchSongs: suspend (query: String, count: Int) -> List<T> = { query, _ -> search(query) },
+    ): JudgedSong<T> {
+        val asked = words.trim()
+        val readings = readingsOf(asked, lineBreaks)
+        val searched = HashMap<String, List<T>>()
+        val once: suspend (String) -> List<T> = { query -> searched.getOrPut(query) { search(query) } }
+        // Who sings it may be among the words themselves: they needn't be the picture's.
+        val text = asked + "\n" + readText
+        for (hit in once(asked).take(SEARCH_DEPTH)) {
+            for ((title, artist) in readings) {
+                if (verdict(title, artist, text, titleOf(hit), artistOf(hit)) == ImageVerdict.Found) {
+                    return JudgedSong(ImageVerdict.Found, hit, title, artist)
+                }
+            }
+        }
+        var review: JudgedSong<T>? = null
+        for ((title, artist) in readings.take(MAX_READINGS)) {
+            val candidate = SongCandidate(title, artist, CandidateRule.Labeled)
+            val judged = judge(candidate, text, once, titleOf, artistOf, searchSongs)
+            if (judged.verdict == ImageVerdict.Found) return judged
+            if (judged.verdict == ImageVerdict.Review && review == null) review = judged
+        }
+        return review ?: JudgedSong(ImageVerdict.NotFound, null, asked, null)
+    }
+
+    /**
+     * How [words] can be read, likeliest first: a title and its artist where a line ends, the same the other way round,
+     * all of it one title, then every other place to part them.
+     */
+    private fun readingsOf(words: String, lineBreaks: List<Int>): List<Pair<String, String?>> {
+        val parts = words.split(Regex("""\s+""")).filter(String::isNotEmpty)
+        fun parted(at: Int) = parts.take(at).joinToString(" ") to parts.drop(at).joinToString(" ")
+        val all = 1 until parts.size
+        val byLine = lineBreaks.runningReduce(Int::plus).dropLast(1).filter { it in all }
+        val likely = byLine.ifEmpty { all.filter { parts.size == 2 } }
+        return buildList {
+            likely.forEach { at ->
+                val (a, b) = parted(at)
+                add(a to b)
+                add(b to a)
+            }
+            add(words to null)
+            all.filterNot { it in likely }.forEach { at ->
+                val (a, b) = parted(at)
+                add(a to b)
+                add(b to a)
+            }
+        }
     }
 
     /**
@@ -242,6 +324,9 @@ class ImageSongJudge(private val matching: ImageSongMatching = SharedImageSongMa
 
         /** How long one account gets to answer for one name before it counts as not reached. */
         const val ACCOUNT_TIMEOUT_MS = 15_000L
+
+        /** How many readings of a listener's words are searched for on their own. */
+        private const val MAX_READINGS = 3
 
         private const val TITLE_SURE = 0.9
         private const val TITLE_NEAR = 0.75

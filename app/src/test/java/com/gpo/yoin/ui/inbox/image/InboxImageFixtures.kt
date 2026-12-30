@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.inbox.image
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,15 +31,24 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.symbols.YoinSymbols
+import java.io.File
 
 /*
  * Pictures for the YOI-97 renders: a Weibo post, a Xiaohongshu note and a record photo, drawn once and saved as
@@ -57,10 +72,13 @@ private fun StatusBar(time: String) {
     }
 }
 
-internal const val WeiboBody = "下班路上随机到米津玄師的《さよーならまたいつか！》，前奏一出来直接愣在地铁口。评论区说 YOASOBI 的《アイドル》也要补，今晚就循环这两首。"
+internal const val WeiboBody = "下班路上随机到水野ハル的《また明日の駅で》，前奏一出来直接愣在地铁口。评论区说 ミナトノオト 的《夜明けの自転車》也要补，今晚就循环这两首。"
+
+/** What each line of [WeiboBody] is called, before its words. */
+internal const val BodyLine = "body:"
 
 @Composable
-internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modifier) {
+internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modifier, body: String = WeiboBody) {
     Column(modifier.fillMaxWidth().background(Color.White)) {
         StatusBar("21:06")
         Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -83,10 +101,20 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
                 Text("12-14 21:02  来自 Pixel 9 Pro", style = TextStyle(fontSize = 11.sp, color = Grey))
             }
         }
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         Text(
-            WeiboBody,
+            body,
             style = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, color = Ink),
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).line("body", onLine),
+            onTextLayout = { layout = it },
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).onGloballyPositioned { at ->
+                // As a text reader has it: a line for each line of text.
+                val l = layout ?: return@onGloballyPositioned
+                val origin = at.boundsInRoot().topLeft
+                repeat(l.lineCount) { i ->
+                    val text = body.substring(l.getLineStart(i), l.getLineEnd(i, visibleEnd = true))
+                    onLine(BodyLine + text, Rect(l.getLineLeft(i), l.getLineTop(i) + 8f, l.getLineRight(i), l.getLineBottom(i) - 8f).translate(origin))
+                }
+            },
         )
         Row(
             Modifier.padding(14.dp).fillMaxWidth().background(Color(0xFFF4F4F4), RoundedCornerShape(4.dp)).padding(8.dp),
@@ -95,15 +123,15 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
             Box(Modifier.size(52.dp).background(Brush.linearGradient(listOf(Color(0xFF7FB6E8), Color(0xFFF3D9A4))), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(10.dp))
             Column {
-                Text("さよーならまたいつか！", style = TextStyle(fontSize = 14.sp, color = Ink), modifier = Modifier.line("card-title", onLine))
-                Text("米津玄師", style = TextStyle(fontSize = 12.sp, color = Grey), modifier = Modifier.line("card-artist", onLine))
+                Text("また明日の駅で", style = TextStyle(fontSize = 14.sp, color = Ink), modifier = Modifier.line("card-title", onLine))
+                Text("水野ハル", style = TextStyle(fontSize = 12.sp, color = Grey), modifier = Modifier.line("card-artist", onLine))
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf("转发 128", "评论 46", "赞 2.1万").forEach { Text(it, style = TextStyle(fontSize = 12.sp, color = Grey)) }
         }
         Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).background(Color(0xFFF2F2F2)))
-        listOf("小鹿乱撞" to "这首真的是今年听过最多的", "雨天不出门" to "求 YOASOBI 那首的现场版").forEach { (who, what) ->
+        listOf("小鹿乱撞" to "这首真的是今年听过最多的", "雨天不出门" to "求 ミナトノオト 那首的现场版").forEach { (who, what) ->
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFD9D4E8)))
                 Spacer(Modifier.width(8.dp))
@@ -118,11 +146,11 @@ internal fun WeiboShot(onLine: (String, Rect) -> Unit, modifier: Modifier = Modi
 }
 
 internal val XhsSongs = listOf(
-    "宇多田ヒカル" to "First Love",
-    "Vaundy" to "踊り子",
-    "藤井風" to "満ちてゆく",
-    "中島みゆき" to "糸",
-    "Aimer" to "カタオモイ",
+    "白瀬ナギ" to "Paper Moonrise",
+    "Kohaku" to "踊る影法師",
+    "柊そら" to "満ちる潮",
+    "小雨書房" to "糸車",
+    "Lumen 44" to "片道切符",
 )
 
 @Composable
@@ -204,5 +232,78 @@ internal fun RecordPhoto(seed: Int, modifier: Modifier = Modifier) {
             }
         }
         drawRect(Brush.radialGradient(listOf(Color(0x33FFF3D6), Color.Transparent), center = Offset(size.width * 0.2f, size.height * 0.1f), radius = size.maxDimension * 0.8f))
+    }
+}
+
+/** A picture drawn once and kept as a file, and where each of its lines is (px in it). */
+internal class KeptShot(val path: String, val width: Int, val height: Int, val lines: Map<String, Rect>)
+
+/** The pictures a render keeps before its screens, one at a time: [name] drawn and saved in [dir]. */
+@Composable
+internal fun Shot(name: String, onLine: (String, Rect) -> Unit) {
+    // Small enough that a long one fits the lowest window it is drawn in.
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density / 1.6f, 1f)) {
+        Box(Modifier.width(360.dp).testTag("picture")) {
+            when (name) {
+                "weibo" -> WeiboShot(onLine)
+                "xhs" -> XhsShot(onLine)
+                "many" -> ManyShot(onLine)
+                // Its first title breaks over two lines.
+                "broken" -> WeiboShot(onLine, body = "昨天下班路上" + WeiboBody.removePrefix("下班路上"))
+                "chart" -> ChartShot(onLine)
+                else -> RecordPhoto(seed = 4, modifier = Modifier.size(360.dp, 420.dp))
+            }
+        }
+    }
+}
+
+/** Saves the [Shot] on screen, with the [lines] it reported. */
+internal fun ComposeContentTestRule.keepShot(name: String, dir: File, lines: Map<String, Rect>): KeptShot {
+    val node = onNodeWithTag("picture")
+    val origin = node.fetchSemanticsNode().boundsInRoot
+    val bitmap = node.captureToImage().asAndroidBitmap()
+    val file = File(dir, "$name.png")
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    return KeptShot(file.absolutePath, bitmap.width, bitmap.height, lines.mapValues { (_, r) -> r.translate(-origin.left, -origin.top) })
+}
+
+/** A chart as its app lists it: the place, the title and the artist on one line; the fourth title begins with a number. */
+internal val ChartSongs = XhsSongs.take(3) + ("NORTH LAMP" to "7 Lanterns") + XhsSongs.drop(3)
+
+@Composable
+internal fun ChartShot(onLine: (String, Rect) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFFEFF4FA)).padding(horizontal = 20.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Text("本周热歌榜", style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink), modifier = Modifier.line("本周热歌榜", onLine))
+        ChartSongs.forEachIndexed { i, (artist, song) ->
+            val text = "${i + 1} $song |$artist"
+            Text(text, style = TextStyle(fontSize = 19.sp, color = Ink), modifier = Modifier.line(text, onLine))
+        }
+    }
+}
+
+internal val ManySongs = XhsSongs + listOf(
+    "ミナトノオト" to "群青の坂",
+    "水野ハル" to "Citron",
+    "あおいろ" to "向日葵通り",
+    "NORTH LAMP" to "なんでもない朝",
+    "Grey Heron" to "白い昼",
+    "灯台守" to "Postcards",
+    "月の裏庭" to "more than rain",
+)
+
+/** A long note of an app in its dark theme: twelve songs, one screen and a half of them. */
+@Composable
+internal fun ManyShot(onLine: (String, Rect) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Color(0xFF14101C)).padding(horizontal = 24.dp, vertical = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp),
+    ) {
+        ManySongs.forEach { (artist, song) ->
+            Column {
+                Text(song, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF1ECF7)), modifier = Modifier.line(song, onLine))
+                Text(artist, style = TextStyle(fontSize = 14.sp, color = Grey), modifier = Modifier.line("$song/$artist", onLine))
+            }
+        }
     }
 }

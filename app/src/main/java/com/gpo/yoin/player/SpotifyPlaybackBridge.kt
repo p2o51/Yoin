@@ -32,7 +32,7 @@ internal class SpotifyPlaybackBridge(
     private val scope: CoroutineScope,
     private val repository: YoinRepository,
     spotifyClientIdProvider: () -> String,
-    spotifyContextClock: () -> Long,
+    private val spotifyContextClock: () -> Long,
     private val activeBackend: () -> PlaybackBackend,
     private val setActiveBackend: (PlaybackBackend) -> Unit,
     private val hasLocalController: () -> Boolean,
@@ -45,6 +45,9 @@ internal class SpotifyPlaybackBridge(
     private val onSyncLocalState: () -> Unit,
     private val onRecordPlayIfDue: (PlaybackState) -> Unit,
     private val onEmitEvent: (PlaybackEvent) -> Unit,
+    /** The start that was to take over from the local player did, or it didn't and the local one goes on. */
+    private val onHandoffSettled: (tookOver: Boolean) -> Unit = {},
+    appRemote: AppRemoteConnector = AppRemoteConnector.Sdk,
 ) {
     private val spotifyContextSync = SpotifyContextSync(clock = spotifyContextClock)
     private var spotifyReportGraceJob: Job? = null
@@ -56,6 +59,22 @@ internal class SpotifyPlaybackBridge(
     private var spotifySource: SpotifyMusicSource? = null
     private var spotifyQueueShuffled: Boolean = false
 
+    /**
+     * Songs replaced in Yoin's copy of the queue while Spotify still plays the list it was handed: what it has there,
+     * and the song that belongs there. It takes a changed list only with a start, so it gets this one as the next song
+     * begins ([handReplacementsOver]), never in the middle of one.
+     */
+    private val replaced = LinkedHashMap<MediaId, Track>()
+
+    /** The song that played when [replaced] was last changed, or was too far along to start over. */
+    private var replacedDuring: MediaId? = null
+
+    /** The song paused on and what replaces it: started once the listener goes on. */
+    private var heldReplacement: Pair<MediaId, Track>? = null
+
+    /** The list put on paused, until the listener goes on. */
+    private var heldStart: SpotifyHeldStart? = null
+
     val isContextSettled: Boolean
         get() = spotifyContextSync.settled
 
@@ -65,6 +84,7 @@ internal class SpotifyPlaybackBridge(
         onSnapshot = ::publishRemoteState,
         onActionRequired = ::emitSpotifyActionRequired,
         onContext = ::onSpotifyPlayerContext,
+        appRemote = appRemote,
         queueReader = {
             (spotifySource ?: repository.awaitActiveSource(SPOTIFY_SOURCE_WAIT_MS) as? SpotifyMusicSource)
                 ?.playerQueue()
@@ -131,11 +151,15 @@ internal class SpotifyPlaybackBridge(
     }
 
     fun disconnectRemote() {
+        heldStart = null
+        forgetReplacements()
         clearHandoffFlags()
         spotifyRemotePlayer.disconnect(resetState = false)
     }
 
     fun onFullDisconnect() {
+        heldStart = null
+        forgetReplacements()
         spotifyRemotePlayer.disconnect(resetState = false)
         savedStateRefresher.reset()
         clearHandoffFlags()
@@ -148,7 +172,15 @@ internal class SpotifyPlaybackBridge(
         activityContext: ActivityContext,
         shuffled: Boolean,
         preferredPlayMode: PlayMode,
+        startPositionMs: Long = 0L,
+        startPaused: Boolean = false,
     ) {
+        val playMode = if (shuffled && activityContext.isSpotifyContext()) preferredPlayMode.withShuffle(true) else preferredPlayMode
+        heldStart = null
+        if (startPaused) {
+            hold(tracks, startIndex, startPositionMs, source, activityContext, shuffled, playMode)
+            return
+        }
         pendingSpotifyHandoff = true
         preserveLocalUiDuringSpotifyHandoff =
             activeBackend() == PlaybackBackend.LOCAL &&
@@ -157,51 +189,251 @@ internal class SpotifyPlaybackBridge(
         if (!preserveLocalUiDuringSpotifyHandoff) {
             setActiveBackend(PlaybackBackend.SPOTIFY_REMOTE)
         }
+        forgetReplacements()
         spotifySource = source as? SpotifyMusicSource
         spotifyQueueShuffled = shuffled
         spotifyRemotePlayer.playQueue(
             tracks = tracks,
             startIndex = startIndex,
-            startContextPlayback = buildSpotifyStartFn(source, activityContext, tracks, startIndex, shuffled),
+            startContextPlayback = buildSpotifyStartFn(source, activityContext, tracks, startIndex, shuffled, startPositionMs),
             remoteContextStart = buildSpotifyRemoteContextFn(source, activityContext, tracks, startIndex, shuffled),
-            playMode = if (shuffled && activityContext.isSpotifyContext()) {
-                preferredPlayMode.withShuffle(true)
-            } else {
-                preferredPlayMode
-            },
+            playMode = playMode,
+            positionMs = startPositionMs,
         )
+    }
+
+    // ---- A list put on paused ([SpotifyHeldStart]) ----
+
+    private fun hold(
+        tracks: List<Track>,
+        startIndex: Int,
+        positionMs: Long,
+        source: MusicSource,
+        activityContext: ActivityContext,
+        shuffled: Boolean,
+        playMode: PlayMode,
+    ) {
+        clearHandoffFlags()
+        forgetReplacements()
+        if (activeBackend() != PlaybackBackend.SPOTIFY_REMOTE) {
+            if (hasLocalController()) onDisconnectLocalController(false)
+            setActiveBackend(PlaybackBackend.SPOTIFY_REMOTE)
+        }
+        val sounding = spotifyRemotePlayer.sounding
+        heldStart = SpotifyHeldStart(tracks, startIndex, positionMs, source, activityContext, shuffled, playMode, sounding, spotifyContextClock())
+        publishHeld()
+        // One still to be heard is paused as it is.
+        if (sounding != null && !spotifyRemotePlayer.starting) spotifyRemotePlayer.pause() else spotifyRemotePlayer.warmConnection()
+    }
+
+    private fun publishHeld() {
+        val held = heldStart ?: return
+        onAnchorSpotifyPosition(held.positionMs)
+        onPublishPlaybackState(held.state(currentPlaybackState()))
+    }
+
+    /** True while the held list stands, whatever Spotify says of what it was on. */
+    private fun staysHeld(snapshot: SpotifyRemoteSnapshot): Boolean {
+        val held = heldStart ?: return false
+        when (held.heard(snapshot, spotifyContextClock())) {
+            SpotifyHeldStart.Heard.Quiet -> Unit
+            SpotifyHeldStart.Heard.Loud -> spotifyRemotePlayer.pause()
+            SpotifyHeldStart.Heard.SomethingElse -> {
+                heldStart = null
+                setActivityContext(deriveSpotifyActivityContext(lastSpotifyContext) ?: ActivityContext.None)
+                spotifyContextSync.followSpotify()
+                return false
+            }
+        }
+        publishHeld()
+        return true
+    }
+
+    /** Spotify gets the held list, from [index] on, [positionMs] into its song. */
+    private fun startHeld(held: SpotifyHeldStart, index: Int, positionMs: Long = 0L) {
+        val restart = held.restartAt(index) ?: return
+        heldStart = null
+        spotifySource = held.source as? SpotifyMusicSource
+        spotifyQueueShuffled = held.shuffled
+        spotifyContextSync.onYoinStart(held.activityContext, restart.tracks[restart.startIndex])
+        restart(restart, held.playMode, positionMs)
     }
 
     fun addToQueue(tracks: List<Track>, source: MusicSource) {
         spotifySource = source as? SpotifyMusicSource
+        heldStart?.let { held ->
+            tracks.forEach(held::add)
+            publishHeld()
+        }
         tracks.forEach(spotifyRemotePlayer::addToQueue)
     }
 
-    fun pause() = spotifyRemotePlayer.pause()
+    fun pause() {
+        if (heldStart == null) spotifyRemotePlayer.pause()
+    }
 
-    fun resume() = spotifyRemotePlayer.resume()
+    fun resume() {
+        heldStart?.let { return startHeld(it, it.index, it.positionMs) }
+        if (heldReplacement == null || !restartReplaced(currentPlaybackState().currentIndex)) spotifyRemotePlayer.resume()
+    }
 
-    fun skipNext() = spotifyRemotePlayer.skipNext()
+    fun skipNext() {
+        heldStart?.let { held -> return held.upcoming.firstOrNull().let { startHeld(held, it ?: 0) } }
+        val next = currentPlaybackState().upcoming.firstOrNull()
+        val changed = replaced.isNotEmpty() || heldReplacement != null
+        if (!changed || next == null || !restartReplaced(next)) spotifyRemotePlayer.skipNext()
+    }
 
-    fun skipPrevious() = spotifyRemotePlayer.skipPrevious()
+    fun skipPrevious() {
+        heldStart?.let { held -> return startHeld(held, if (held.positionMs > REPLACE_WITHIN_MS) held.index else (held.index - 1).coerceAtLeast(0)) }
+        spotifyRemotePlayer.skipPrevious()
+    }
 
-    fun seekTo(positionMs: Long) = spotifyRemotePlayer.seekTo(positionMs)
+    fun seekTo(positionMs: Long) {
+        heldStart?.let {
+            it.positionMs = positionMs.coerceAtLeast(0L)
+            return publishHeld()
+        }
+        spotifyRemotePlayer.seekTo(positionMs)
+    }
 
-    fun setRepeatMode(mode: Int) = spotifyRemotePlayer.setRepeatMode(mode)
+    fun setRepeatMode(mode: Int) {
+        heldStart?.let {
+            it.playMode = PlayMode.of(mode, it.playMode.shuffle)
+            return publishHeld()
+        }
+        spotifyRemotePlayer.setRepeatMode(mode)
+    }
 
     /** Writes only the repeat/shuffle axes that differ from [currentMode] to avoid racing App Remote calls. */
     fun setPlayMode(mode: PlayMode, currentMode: PlayMode) {
+        heldStart?.let {
+            it.playMode = mode
+            return publishHeld()
+        }
         if (mode.repeatMode != currentMode.repeatMode) spotifyRemotePlayer.setRepeatMode(mode.repeatMode)
         if (mode.shuffle != currentMode.shuffle) spotifyRemotePlayer.setShuffle(mode.shuffle)
     }
 
-    fun clearQueue() = spotifyRemotePlayer.clearQueue()
+    fun clearQueue() {
+        heldStart?.let {
+            it.clear()
+            return publishHeld()
+        }
+        forgetReplacements()
+        spotifyRemotePlayer.clearQueue()
+    }
+
+    /**
+     * [track] in [old]'s place in the list Yoin handed Spotify: the one playing starts over as [track] (paused, once
+     * the listener goes on); one still to come changes in the queue at once and in Spotify as the next song begins. [old]
+     * may itself be a replacement Spotify hasn't got yet.
+     */
+    fun replaceInQueue(old: MediaId, track: Track) {
+        heldStart?.let {
+            it.replace(old, track)
+            return publishHeld()
+        }
+        val held = heldReplacement
+        if (held != null && held.second.id == old) {
+            heldReplacement = if (held.first == track.id) null else held.first to track
+            // Elsewhere in the list, too.
+            if (spotifyRemotePlayer.replaceInQueue(old, track)) belongs(old, track, during = held.first)
+            return
+        }
+        val state = currentPlaybackState()
+        val at = state.currentIndex
+        val now = (state.currentTrack ?: state.pendingTrack)?.takeIf { it.id == old && at !in state.userQueued }
+        when {
+            now == null -> if (spotifyRemotePlayer.replaceInQueue(old, track)) {
+                if (spotifyRemotePlayer.starting) {
+                    restartReplaced(at)
+                } else {
+                    belongs(old, track, during = state.currentTrack?.id)
+                }
+            }
+            else -> {
+                heldReplacement = old to track
+                if (state.isPlaying || spotifyRemotePlayer.starting) restartReplaced(at)
+            }
+        }
+    }
+
+    /** Spotify is to get [track] where it has [old], or where it still has what [old] replaced. */
+    private fun belongs(old: MediaId, track: Track, during: MediaId?) {
+        val had = replaced.filterValues { it.id == old }.keys.ifEmpty { setOf(old) }
+        had.forEach { if (it == track.id) replaced.remove(it) else replaced[it] = track }
+        replacedDuring = during
+    }
+
+    /**
+     * The song paused on for [heldReplacement] is on again: its replacement starts. Or another one is, and the
+     * replacement waits in the list like any other. True when either published what is so now.
+     */
+    private fun settleHeldReplacement(snapshot: SpotifyRemoteSnapshot): Boolean {
+        val (first, second) = heldReplacement ?: return false
+        val playing = snapshot.currentTrack?.id
+        if (playing == null || spotifyRemotePlayer.starting) return false
+        if (playing == first) return snapshot.isPlaying && restartReplaced(snapshot.currentIndex)
+        heldReplacement = null
+        belongs(first, second, during = first)
+        return spotifyRemotePlayer.replaceInQueue(first, second)
+    }
+
+    private fun forgetReplacements() {
+        replaced.clear()
+        replacedDuring = null
+        heldReplacement = null
+    }
+
+    /** Hands Spotify the queue as it is now, from [index] on; false when it can't be. */
+    private fun restartReplaced(index: Int): Boolean {
+        val restart = spotifyRemotePlayer.restartAt(index) ?: return false
+        val held = heldReplacement
+        val tracks = if (held == null) restart.tracks else restart.tracks.map { if (it.id == held.first) held.second else it }
+        restart(restart.copy(tracks = tracks), currentPlaybackState().playMode)
+        return true
+    }
+
+    /**
+     * Another song than the one a replacement was made during: the changed list goes over from here, with this song (or
+     * the one that replaced it) from its beginning. True when it did, and [snapshot] is history.
+     */
+    private fun handReplacementsOver(snapshot: SpotifyRemoteSnapshot): Boolean {
+        if (replaced.isEmpty() || spotifyRemotePlayer.starting) return false
+        if (activeBackend() != PlaybackBackend.SPOTIFY_REMOTE || !snapshot.isPlaying) return false
+        val playing = snapshot.currentTrack?.id ?: return false
+        if (playing == replacedDuring || snapshot.currentIndex in snapshot.userQueued) return false
+        val gone = replaced[playing]
+        val target = when {
+            gone != null -> snapshot.queue.indices.filter { it !in snapshot.userQueued && snapshot.queue[it].id == gone.id }
+                .let { places -> places.firstOrNull { it > snapshot.currentIndex } ?: places.firstOrNull() }
+            snapshot.foreignIndex >= 0 -> null
+            // Heard from its beginning (not Yoin back on screen in the middle of it).
+            snapshot.positionMs > REPLACE_WITHIN_MS -> {
+                replacedDuring = playing
+                null
+            }
+            else -> snapshot.currentIndex
+        } ?: return false
+        return restartReplaced(target)
+    }
 
     fun skipToQueueItem(index: Int, currentPlayMode: PlayMode) {
-        val source = spotifySource
+        heldStart?.let { return startHeld(it, index) }
         val restart = spotifyRemotePlayer.restartAt(index)
-        if (restart == null || source == null) {
+        if (restart == null) {
             spotifyRemotePlayer.skipToQueueItem(index)
+            return
+        }
+        restart(restart, currentPlayMode)
+    }
+
+    private fun restart(restart: SpotifyRestart, currentPlayMode: PlayMode, positionMs: Long = 0L) {
+        forgetReplacements()
+        val source = spotifySource
+        if (source == null) {
+            spotifyRemotePlayer.playQueue(restart.tracks, restart.startIndex, queued = restart.queued, positionMs = positionMs)
             return
         }
         val activityContext = currentActivityContext()
@@ -215,6 +447,7 @@ internal class SpotifyPlaybackBridge(
                 tracks = restart.tracks,
                 startIndex = restart.startIndex,
                 shuffled = startShuffled,
+                positionMs = positionMs,
             ),
             remoteContextStart = buildSpotifyRemoteContextFn(
                 source = source,
@@ -225,10 +458,12 @@ internal class SpotifyPlaybackBridge(
             ),
             playMode = currentPlayMode,
             queued = restart.queued,
+            positionMs = positionMs,
         )
     }
 
     fun publishRemoteState(snapshot: SpotifyRemoteSnapshot) {
+        if (staysHeld(snapshot)) return
         if (snapshot.connectionPhase == ConnectionPhase.Idle || snapshot.connectionPhase == ConnectionPhase.Error) {
             spotifyContextSync.onDisconnected()
             spotifyReportGraceJob?.cancel()
@@ -244,6 +479,11 @@ internal class SpotifyPlaybackBridge(
             setActiveBackend(PlaybackBackend.SPOTIFY_REMOTE)
             setActivityContext(deriveSpotifyActivityContext(lastSpotifyContext) ?: ActivityContext.None)
             spotifyContextSync.followSpotify()
+        }
+        if (snapshot.connectionPhase == ConnectionPhase.Ready && snapshot.observedPlayerState &&
+            (settleHeldReplacement(snapshot) || handReplacementsOver(snapshot))
+        ) {
+            return
         }
         if (snapshot.observedPlayerState) {
             onAnchorSpotifyPosition(snapshot.positionMs)
@@ -277,6 +517,7 @@ internal class SpotifyPlaybackBridge(
                     clearHandoffFlags()
                     onDisconnectLocalController(false)
                     setActiveBackend(PlaybackBackend.SPOTIFY_REMOTE)
+                    onHandoffSettled(true)
                 }
                 if (activeBackend() == PlaybackBackend.SPOTIFY_REMOTE && snapshot.observedPlayerState) {
                     spotifyContextSync.onPlayerState(
@@ -298,6 +539,7 @@ internal class SpotifyPlaybackBridge(
                 if (pendingSpotifyHandoff && preserveLocalUiDuringSpotifyHandoff && hasLocalController()) {
                     clearHandoffFlags()
                     setActiveBackend(PlaybackBackend.LOCAL)
+                    onHandoffSettled(false)
                     maybeEmitConnectFailure(previous, next)
                     onSyncLocalState()
                     return
@@ -327,6 +569,8 @@ internal class SpotifyPlaybackBridge(
         lastSpotifyContext = playerContext
         // What Spotify plays (read from the subscription it already reports on): a radio shows on Made For You.
         SpotifyContentBridge.onPlayingContext(playerContext?.uri, playerContext?.title)
+        // The held list isn't Spotify's to name.
+        if (heldStart != null) return
         spotifyContextSync.onReported(currentActivityContext(), playerContext)
             ?.let(setActivityContext)
         awaitSpotifyReportIfAsked()
@@ -417,6 +661,7 @@ internal class SpotifyPlaybackBridge(
         tracks: List<Track>,
         startIndex: Int,
         shuffled: Boolean,
+        positionMs: Long = 0L,
     ): (suspend (deviceId: String?) -> Unit)? {
         val spotify = source as? SpotifyMusicSource ?: return null
         val attempts = spotifyStartAttempts(
@@ -441,7 +686,7 @@ internal class SpotifyPlaybackBridge(
             check(deviceId != null) { "This device is not in Spotify Connect; use local App Remote playback" }
             var failure: Throwable? = null
             val started = attempts.any { attempt ->
-                runSuspendCatching { spotify.start(attempt, deviceId) }
+                runSuspendCatching { spotify.start(attempt, deviceId, positionMs) }
                     .onFailure { error ->
                         Log.w(TAG, "Spotify start $attempt failed: ${error.javaClass.simpleName}: ${error.message}")
                         PlayTrace.log(
@@ -480,22 +725,25 @@ internal class SpotifyPlaybackBridge(
     private fun ActivityContext.isSpotifyContext(): Boolean =
         this is ActivityContext.Album || this is ActivityContext.Playlist || this is ActivityContext.LikedSongs
 
-    private suspend fun SpotifyMusicSource.start(attempt: SpotifyStartAttempt, deviceId: String?) = when (attempt) {
+    private suspend fun SpotifyMusicSource.start(attempt: SpotifyStartAttempt, deviceId: String?, positionMs: Long) = when (attempt) {
         is SpotifyStartAttempt.Context -> startPlayback(
             contextUri = attempt.contextUri,
             offsetUri = attempt.offsetUri,
             offsetPosition = attempt.offsetPosition,
             deviceId = deviceId,
+            positionMs = positionMs,
         )
         is SpotifyStartAttempt.LikedSongs -> startPlayback(
             contextUri = SPOTIFY_LIKED_SONGS_CONTEXT_URI,
             offsetUri = attempt.offsetUri,
             deviceId = deviceId,
+            positionMs = positionMs,
         )
         is SpotifyStartAttempt.Tracks -> startPlayback(
             uris = attempt.uris,
             offsetPosition = attempt.offsetPosition,
             deviceId = deviceId,
+            positionMs = positionMs,
         )
     }
 
@@ -528,6 +776,9 @@ internal class SpotifyPlaybackBridge(
         const val TAG = "PlaybackManager"
         const val SPOTIFY_DEVICE_LOOKUP_RETRY_MS = 1_500L
         const val SPOTIFY_SOURCE_WAIT_MS = 2_000L
+
+        /** How far into a song it may still start over for a changed list without being heard as a jump. */
+        const val REPLACE_WITHIN_MS = 3_000L
     }
 }
 

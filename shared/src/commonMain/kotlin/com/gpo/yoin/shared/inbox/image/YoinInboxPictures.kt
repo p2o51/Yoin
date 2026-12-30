@@ -13,6 +13,9 @@ object YoinInboxPictures {
     /** No more than this many names from one picture go to search. */
     const val maxCandidates: Int = CombinedExtractor.MAX_CANDIDATES
 
+    /** No more than this many are asked of a model. */
+    const val maxModelSongs: Int = SongNamePrompt.MAX_SONGS
+
     /** How many of a search's songs are weighed. */
     const val searchDepth: Int = ImageSongJudge.SEARCH_DEPTH
 
@@ -42,11 +45,11 @@ object YoinInboxPictures {
     fun modelInstructions(): String = SongNamePrompt.systemInstruction()
 
     /**
-     * [lines] as the model reads them (Android `ImageNameReader`): misread dashes put right ([OcrDashes]), then the
-     * picture's layout ([SongNamePrompt.layout]: one line per row, " | " between pieces on a row, a blank line between
+     * [lines] as the model reads them (Android `ImageNameReader`): misread dashes put right and a chart's places left out
+     * ([OcrText.forNames]), then the picture's layout ([SongNamePrompt.layout]: one line per row, " | " between pieces on a row, a blank line between
      * blocks). What [modelUserPrompt] and [modelPrompt] take.
      */
-    fun modelText(lines: List<OcrLine>): String = SongNamePrompt.layout(OcrText(lines).dashesNormalized())
+    fun modelText(lines: List<OcrLine>): String = SongNamePrompt.layout(OcrText(lines).forNames())
 
     /** The input paired with [modelInstructions]. */
     fun modelUserPrompt(text: String): String = SongNamePrompt.userPrompt(text)
@@ -64,10 +67,10 @@ object YoinInboxPictures {
 
     /**
      * The candidates a model's [names] make in [lines]: the model's alone, even none (the rules only when no model
-     * answered), a title the text doesn't have dropped as made up ([SongNamePrompt.writtenIn]).
+     * answered) but for a list's rows it left out, a title the text doesn't have dropped as made up ([SongNamePrompt.writtenIn]).
      */
     fun candidates(lines: List<OcrLine>, names: List<AiSongName>): List<SongCandidate> =
-        SongNamePrompt.candidates(OcrText(lines).dashesNormalized(), names)
+        OcrText(lines).let { SongNamePrompt.candidates(it.forNames(), names, read = it) }
 
     // ── What a search found ─────────────────────────────────────────────────────────────────────────
 

@@ -83,6 +83,8 @@ internal class SpotifyRemoteStartExecutor(
                 applicationContext.getString(R.string.player_spotify_unavailable)
             }
             if (awaitStart(start)) {
+                // App Remote starts a song at its beginning only.
+                if (start.positionMs > 0L) goTo(connected, start.positionMs)
                 playMode?.let { applyPlayMode(connected, it) }
                 queueSync.syncWithSpotify()
             } else if (isCurrentStart(start)) {
@@ -117,6 +119,15 @@ internal class SpotifyRemoteStartExecutor(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun goTo(connected: SpotifyAppRemote, positionMs: Long) {
+        runCatching {
+            withTimeoutOrNull(SPOTIFY_START_HEARD_TIMEOUT_MS) { connected.playerApi.seekTo(positionMs).awaitUnit() }
+        }.onFailure { error ->
+            if (error is CancellationException) throw error
+            Log.w(tag, "start at $positionMs failed: ${error.javaClass.simpleName}: ${error.message}")
         }
     }
 

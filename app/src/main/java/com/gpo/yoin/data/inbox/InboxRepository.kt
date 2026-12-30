@@ -89,6 +89,8 @@ class InboxRepository(
 
     /** The archive undone: the entry back where it was in the list (the cap applied again). */
     suspend fun undoArchive(result: InboxArchiveResult) = database.withTransaction {
+        // Listed again meanwhile (shared in once more, taken out of 已归档): as it is now.
+        if (dao.byId(result.entryId)?.state == InboxEntryRow.STATE_INBOX) return@withTransaction
         dao.upsert(result.previous)
         evictOverflow(clock())
     }
@@ -673,11 +675,15 @@ class InboxRepository(
     /** [entryId] read again if its last read failed or waited; true when it will be. */
     suspend fun retryImage(entryId: String): Boolean = dao.retryImage(entryId) > 0
 
-    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?) =
-        dao.setImageText(entryId, state, text, linesJson, clock())
+    /** [songsJson]: the songs that outlive a new reading. */
+    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, songsJson: String? = null) =
+        dao.setImageText(entryId, state, text, linesJson, clock(), songsJson)
 
     suspend fun setImageSongs(entryId: String, songsJson: String?) =
         dao.setImageSongs(entryId, InboxImageRow.SONGS_CHECKED, songsJson, clock())
+
+    /** The songs changed one by one: a look-up of all of them still to come stays to come. */
+    suspend fun setImageSongsOnly(entryId: String, songsJson: String?) = dao.setImageSongsOnly(entryId, songsJson)
 
     /** The names picked out, not looked for: no account could be asked ([InboxImageRow.SONGS_UNREACHED]). */
     suspend fun setImageUnreached(entryId: String, songsJson: String?) =
@@ -698,11 +704,13 @@ class InboxRepository(
     /** 再找一次: [entryId]'s names looked for again; true when its words are read. */
     suspend fun lookAgainImage(entryId: String): Boolean = dao.lookAgainImage(entryId) > 0
 
-    /** 清除识别结果: what was read and found goes; it is read again only when asked ([rereadImage]). */
-    suspend fun clearImageReading(entryId: String) = dao.clearImageReading(entryId, InboxImageRow.TEXT_CLEARED)
+    /** 清除识别结果: what was read and found goes but for [songsJson]; it is read again only when asked ([rereadImage]). */
+    suspend fun clearImageReading(entryId: String, songsJson: String? = null) =
+        dao.clearImageReading(entryId, InboxImageRow.TEXT_CLEARED, songsJson)
 
-    /** Read again from the start (重新识别, or a read that failed). */
-    suspend fun rereadImage(entryId: String) = dao.clearImageReading(entryId, InboxImageRow.TEXT_PENDING)
+    /** Read again from the start (重新识别, or a read that failed); [songsJson] stays meanwhile. */
+    suspend fun rereadImage(entryId: String, songsJson: String? = null) =
+        dao.clearImageReading(entryId, InboxImageRow.TEXT_PENDING, songsJson)
 
     /** Every image with its entry as it is now (null: the entry is gone), for the file sweep. */
     suspend fun imagesWithEntries(): List<Pair<InboxImageRow, InboxEntryRow?>> =

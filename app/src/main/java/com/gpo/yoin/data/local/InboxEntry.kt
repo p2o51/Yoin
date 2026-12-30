@@ -328,18 +328,23 @@ interface InboxDao {
 
     @Query(
         "UPDATE inbox_images SET textState = :state, text = :text, linesJson = :linesJson, readAt = :at, " +
-            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = :songsJson, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
     )
-    suspend fun setImageTextRow(entryId: String, state: String, text: String?, linesJson: String?, at: Long)
+    suspend fun setImageTextRow(entryId: String, state: String, text: String?, linesJson: String?, at: Long, songsJson: String?)
 
+    /** [songsJson]: the songs that outlive a new reading (the listener's own). */
     @Transaction
-    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long) {
-        setImageTextRow(entryId, state, text, linesJson, at)
+    suspend fun setImageText(entryId: String, state: String, text: String?, linesJson: String?, at: Long, songsJson: String? = null) {
+        setImageTextRow(entryId, state, text, linesJson, at, songsJson)
         indexImageWords(entryId, text)
     }
 
     @Query("UPDATE inbox_images SET songsState = :state, songsJson = :songsJson, checkedAt = :at WHERE entryId = :entryId")
     suspend fun setImageSongs(entryId: String, state: String, songsJson: String?, at: Long)
+
+    /** The songs alone: whether the names still have to be looked for doesn't change. */
+    @Query("UPDATE inbox_images SET songsJson = :songsJson WHERE entryId = :entryId")
+    suspend fun setImageSongsOnly(entryId: String, songsJson: String?)
 
     @Query("UPDATE inbox_images SET namesBy = :namesBy, namesJson = :namesJson WHERE entryId = :entryId")
     suspend fun setImageNames(entryId: String, namesBy: String?, namesJson: String?)
@@ -347,13 +352,14 @@ interface InboxDao {
     /** 清除识别结果: back to not read, so it is read again (or left, if the listener only wanted it gone). */
     @Query(
         "UPDATE inbox_images SET textState = :state, text = NULL, linesJson = NULL, readAt = NULL, " +
-            "songsState = 'pending', songsJson = NULL, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
+            "songsState = 'pending', songsJson = :songsJson, checkedAt = NULL, namesBy = NULL, namesJson = NULL WHERE entryId = :entryId",
     )
-    suspend fun clearImageReadingRow(entryId: String, state: String)
+    suspend fun clearImageReadingRow(entryId: String, state: String, songsJson: String?)
 
+    /** [songsJson]: the songs that stay (the listener's own). */
     @Transaction
-    suspend fun clearImageReading(entryId: String, state: String) {
-        clearImageReadingRow(entryId, state)
+    suspend fun clearImageReading(entryId: String, state: String, songsJson: String? = null) {
+        clearImageReadingRow(entryId, state, songsJson)
         deleteImageWords(entryId)
     }
 
