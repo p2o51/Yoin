@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -311,6 +313,16 @@ class InboxImageScreenTest {
         rule.onNode(hasSetTextAction() and hasText("Citron")).assertExists()
         said("")
         rule.onNode(hasSetTextAction() and hasText("Citron")).assertDoesNotExist()
+    }
+
+    @Test
+    fun should_leaveTheKeyboardAway_when_aSongIsPutRight_afterTyping() {
+        show()
+        choosing()
+        val field = hasSetTextAction()
+        rule.onNode(field).performClick().assertIsFocused()
+        choosing(0, target = "lemon")
+        rule.onNode(field).assertIsNotFocused()
     }
 
     @Test

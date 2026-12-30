@@ -258,11 +258,11 @@ class InboxImageViewModelTest {
         return vm
     }
 
-    /** Room answers off the test scheduler: wait on the clock, running the page's due work each turn, until [ok]. */
-    private suspend fun until(ok: () -> Boolean) = withContext(Dispatchers.Default) {
+    /** Room answers off the test scheduler: wait on the clock, running the page's due work each turn, until [ok]. [step] 0: what shows for a beat only stays. */
+    private suspend fun until(step: Long = 20, ok: () -> Boolean) = withContext(Dispatchers.Default) {
         withTimeout(5_000) {
             while (true) {
-                mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(20)
+                mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(step)
                 mainDispatcherRule.dispatcher.scheduler.runCurrent()
                 if (ok()) break
                 delay(5)
@@ -740,7 +740,7 @@ class InboxImageViewModelTest {
         vm.newPlaylist("  ")
         assertTrue(backend.calls.isEmpty())
         vm.newPlaylist(" 冬夜 ")
-        until { seen.any { s -> s.playlists?.lists?.map { it.name } == listOf("冬夜", "Night Drive") } }
+        until(step = 0) { seen.any { s -> s.playlists?.lists?.map { it.name } == listOf("冬夜", "Night Drive") } }
         until { vm.state.value.mode == ImageMode.Songs }
         until { backend.calls.size == 2 }
         assertEquals(listOf("create", "add"), backend.calls.map { it.kind })

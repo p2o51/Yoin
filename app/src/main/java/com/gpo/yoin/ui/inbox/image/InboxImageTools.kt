@@ -323,6 +323,8 @@ private fun WordsField(
         if (adding) actions.drop() else keyboard.clearFocus()
     }
     LaunchedEffect(enabled) { if (!enabled) keyboard.clearFocus() }
+    // Another song's words: they are looked for already, and the keyboard would come up over what they find.
+    LaunchedEffect(adding, state.words?.target) { if (!type) keyboard.clearFocus() }
     LaunchedEffect(type) {
         if (type) {
             focus.requestFocus()
