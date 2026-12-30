@@ -265,16 +265,12 @@ class InboxImageViewModelTest {
         return vm
     }
 
-    /** Room answers off the test scheduler: wait on the clock, running the page's due work each turn, until [ok]. [step] 0: what shows for a beat only stays. */
-    private suspend fun until(step: Long = 20, ok: () -> Boolean) = withContext(Dispatchers.Default) {
-        withTimeout(20_000) {
-            while (true) {
-                mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(step)
-                mainDispatcherRule.dispatcher.scheduler.runCurrent()
-                if (ok()) break
-                delay(5)
-            }
-        }
+    /**
+     * Room answers off the test scheduler: waits on the clock until [ok]. The page's due work is run by [runTest]
+     * meanwhile, and by it alone: a second thread running it would skip what shows for a beat only.
+     */
+    private suspend fun until(ok: () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(20_000) { while (!ok()) delay(5) }
     }
 
     private fun plays(song: ImageSong, playing: Boolean = true) {
@@ -747,7 +743,7 @@ class InboxImageViewModelTest {
         vm.newPlaylist("  ")
         assertTrue(backend.calls.isEmpty())
         vm.newPlaylist(" 冬夜 ")
-        until(step = 0) { seen.any { s -> s.playlists?.lists?.map { it.name } == listOf("冬夜", "Night Drive") } }
+        until { seen.any { s -> s.playlists?.lists?.map { it.name } == listOf("冬夜", "Night Drive") } }
         until { vm.state.value.mode == ImageMode.Songs }
         until { backend.calls.size == 2 }
         assertEquals(listOf("create", "add"), backend.calls.map { it.kind })
