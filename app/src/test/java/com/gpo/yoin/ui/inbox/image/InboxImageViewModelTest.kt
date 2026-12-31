@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -57,6 +58,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -165,10 +167,13 @@ class InboxImageViewModelTest {
         // enough, what runs off the test scheduler goes on until it notices.
         opened.forEach { it.viewModelScope.cancel() }
         val going = opened.map { it.viewModelScope.coroutineContext.job } + appJobs
-        val end = System.nanoTime() + 10_000_000_000
-        while (going.any { !it.isCompleted } && System.nanoTime() < end) {
-            mainDispatcherRule.dispatcher.scheduler.runCurrent()
-            Thread.sleep(1)
+        runBlocking {
+            withTimeoutOrNull(10_000) {
+                while (going.any { !it.isCompleted }) {
+                    mainDispatcherRule.dispatcher.scheduler.runCurrent()
+                    delay(1)
+                }
+            }
         }
         database.close()
     }
