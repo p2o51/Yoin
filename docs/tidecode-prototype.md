@@ -36,6 +36,13 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 - **A picture with a code and a song's words: the code wins.** It names exactly one song, while the words are lyrics or a note about it; they aren't read. When the code can't be looked up or no store has it, the picture is kept as a picture and its words are read as before.
 - One picture picked, pasted or shared to Yoin is read for a code. Several shared together stay pictures. A photo kept with 保存 is a picture too.
 
+### Every layout with a real number (2026-12-31)
+
+`YOIN_TIDECODE_SET=songs` renders two traditional songs with their own numbers on all ten layouts, card and story, light and dark, twice with the tones and five palettes taking turns: 80 images with a code. Through the 45 pipelines below: chat apps and screenshots 1,758 of 1,760 read (the two misses: stories in a 360 px chat bubble sent on, the code 12 px tall), **no wrong ID** and no code read off a card without one. It called for two changes:
+
+- The Poster and Vertical cards draw a foot of their own and printed no code. They do now.
+- The clipping's dot paper had its dots among the code's, and two of its cards failed in 15 of the 44 chat and screenshot runs. The paper is now blank behind the code (`CodeClearing`), and all of them read. Without a code every image is the same to the pixel as before.
+
 ### Match test (2026-12-31)
 
 128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
@@ -399,6 +406,8 @@ python3 -I scripts/tidecode/real_pipelines.py build/tidecode-real --jobs 4
 python3 -I scripts/tidecode/real_report.py build/tidecode-real
 # v2 renders: the cards print the code themselves (3 IDs a case; YOIN_TIDECODE_IDS changes it)
 YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real-v2/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*' --rerun
+# what shared cards really carry: two traditional songs with their own numbers, on every layout
+YOIN_TIDECODE_SET=songs YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-songs/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*' --rerun
 # a reader trace for given images
 ./gradlew :shared:jvmTest --tests '*TideRealImageTest.traceImages*' --rerun -i -Pyoin.tidecodeTrace=<image>[,<image>…]
 ```

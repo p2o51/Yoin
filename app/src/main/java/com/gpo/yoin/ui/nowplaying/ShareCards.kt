@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -133,9 +134,11 @@ internal fun ShareImage(
             // A tone change is a fade of the whole image (colour is an effect), the card opaque throughout.
             FadeOver(target = tone) { shownTone ->
                 val colors = shownTone.colors(MaterialTheme.colorScheme, layout.tab.role)
-                when (format) {
-                    LyricsShareFormat.Card -> ShareBody(content, layout, colors, ShareFrame.Card, Modifier.fillMaxWidth())
-                    LyricsShareFormat.Story -> ShareStory(content, layout, colors)
+                CompositionLocalProvider(LocalCodeClearing provides remember { CodeClearing() }) {
+                    when (format) {
+                        LyricsShareFormat.Card -> ShareBody(content, layout, colors, ShareFrame.Card, Modifier.fillMaxWidth())
+                        LyricsShareFormat.Story -> ShareStory(content, layout, colors)
+                    }
                 }
             }
         }
@@ -169,7 +172,7 @@ private fun ShareStory(content: ShareContent, layout: ShareLayout, colors: Share
             modifier = Modifier
                 .fillMaxSize()
                 .background(ground)
-                .then(if (paper) Modifier.dotPaper(dots) else Modifier)
+                .then(if (paper) Modifier.dotPaper(dots, LocalCodeClearing.current) else Modifier)
                 .padding(horizontal = StoryHorizontalMargin, vertical = StoryVerticalMargin),
             contentAlignment = Alignment.Center,
         ) {
@@ -915,12 +918,12 @@ private fun NoteClippingBody(content: ShareContent, colors: ShareCardColors, fra
         // The paper is the image's ground; the tone colours the clipping.
         ShareFrame.Card -> Modifier
             .background(scheme.surface)
-            .dotPaper(scheme.outlineVariant)
+            .dotPaper(scheme.outlineVariant, LocalCodeClearing.current)
             .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp)
         ShareFrame.StoryCard -> Modifier
             .clip(YoinContainerShapes.Panel)
             .background(scheme.surface)
-            .dotPaper(scheme.outlineVariant)
+            .dotPaper(scheme.outlineVariant, LocalCodeClearing.current)
             .padding(24.dp)
         ShareFrame.Poster -> Modifier
     }
@@ -1113,16 +1116,23 @@ private fun WaveLine(fraction: Float, ink: Color) {
     }
 }
 
-/** The scrapbook's dot paper: a 16dp grid of 1.2dp dots in outlineVariant. */
-private fun Modifier.dotPaper(dot: Color): Modifier = drawBehind {
+internal const val DotPaperAlpha = 0.7f
+
+/**
+ * The scrapbook's dot paper: a 16dp grid of 1.2dp dots in outlineVariant, none of them behind the code ([clearing]): at a
+ * chat's size a reader can't tell the paper's dots from the code's.
+ */
+private fun Modifier.dotPaper(dot: Color, clearing: CodeClearing?): Modifier = onGloballyPositioned { clearing?.placePaper(it) }.drawBehind {
     val step = 16.dp.toPx()
     val radius = 1.2.dp.toPx()
-    val color = dot.copy(alpha = 0.7f)
+    val color = dot.copy(alpha = DotPaperAlpha)
+    val clear = clearing?.box?.inflate(radius + CodeClearingMargin.toPx())
     var y = step / 2f
     while (y < size.height) {
         var x = step / 2f
         while (x < size.width) {
-            drawCircle(color, radius, Offset(x, y))
+            val at = Offset(x, y)
+            if (clear?.contains(at) != true) drawCircle(color, radius, at)
             x += step
         }
         y += step
