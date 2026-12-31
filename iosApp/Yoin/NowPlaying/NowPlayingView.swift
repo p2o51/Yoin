@@ -2632,7 +2632,8 @@ struct NowPlayingView: View, Equatable {
         var lyrics = pick
         var about: ShareAbout?
         if let t = engineTrack {
-            song = ShareSong(songId: t.id, title: t.title, artist: t.artist, coverArtUrl: t.coverURL?.absoluteString,
+            song = ShareSong(songId: TideCodes.songId(provider: t.provider, id: t.id), title: t.title, artist: t.artist,
+                             coverArtUrl: t.coverURL?.absoluteString,
                              albumName: t.album, durationMs: Int64((t.durationSec * 1000).rounded()))
             if lyrics == nil, let loaded = loadedLyrics {
                 lyrics = YoinShareCards.shared.currentLine(lyrics: shareLines(t, loaded), positionMs: position,
@@ -2708,7 +2709,8 @@ struct NowPlayingView: View, Equatable {
             r.scale = 2
             render.cover = r.uiImage
         }
-        share = ShareSheetItem(render: render, initialTab: request.tab, onKept: onKept)
+        share = ShareSheetItem(render: render, initialTab: request.tab, onKept: onKept,
+                               codes: engineTrack == nil ? nil : TideCodes.shared)
         if engineTrack != nil, url != nil || album.palette.cover != nil {
             Task {
                 let cover = await ShareContentBuilder.cover(url: url, album: album)
@@ -2764,7 +2766,7 @@ struct NowPlayingView: View, Equatable {
     private func openShareDemo() {
         guard share == nil, let tab = ShareSheetDemo.tab, let render = ShareSheetDemo.render(album: playback.album)
         else { return }
-        share = ShareSheetItem(render: render, initialTab: tab)
+        share = ShareSheetItem(render: render, initialTab: tab, codes: ShareSheetDemo.codes)
     }
     #endif
 

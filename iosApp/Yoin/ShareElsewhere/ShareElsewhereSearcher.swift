@@ -257,11 +257,18 @@ final class NetworkShareElsewhereSearcher: ShareElsewhereSearcher {
 
     /// The developer-token catalog read (MusicKit adds the token; no Music User Token is asked for).
     nonisolated static let liveAppleCatalog: AppleCatalog = { path, query in
+        ShareJSON.object(try await appleData(path, query)) ?? [:]
+    }
+
+    /// [liveAppleCatalog]'s bytes.
+    nonisolated static func appleData(_ path: String, _ query: [String: String]) async throws -> Data {
         var c = URLComponents(string: "https://api.music.apple.com" + path)
-        c?.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        c?.queryItems = query.isEmpty ? nil : query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
+        // A plus stays a plus ("1+1"): as it is, Apple reads it as a space.
+        let encoded = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        c?.percentEncodedQuery = encoded
         guard let url = c?.url else { throw URLError(.badURL) }
-        let response = try await MusicDataRequest(urlRequest: URLRequest(url: url)).response()
-        return ShareJSON.object(response.data) ?? [:]
+        return try await MusicDataRequest(urlRequest: URLRequest(url: url)).response().data
     }
 
     /// `artist:"<lead artist>" track:"<bare title>"`, Deezer's field search; nil without an artist.

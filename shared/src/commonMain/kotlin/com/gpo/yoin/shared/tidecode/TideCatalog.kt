@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 fun interface TideCatalog {
     /**
      * GET `/v1/catalog/<path>?<query>`, [path] and [query] not encoded yet; null where Apple has no such store (400) or
-     * item (404). Throws an [java.io.IOException] when it can't be reached or refuses.
+     * item (404). Throws an [kotlinx.io.IOException] (the JVM's own) when it can't be reached or refuses.
      */
     suspend fun read(path: List<String>, query: Map<String, String>): JsonObject?
 }

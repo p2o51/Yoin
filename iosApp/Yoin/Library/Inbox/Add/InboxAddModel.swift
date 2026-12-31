@@ -187,6 +187,8 @@ final class InboxAddModel {
         /// What a link names; nil when its page can't be read.
         var readLink: @MainActor (String) async -> MusicLinkMetadata? = { await InboxAddModel.appReadLink($0) }
         var codeIn: @Sendable (Data) async -> InboxPictureCode? = { await InboxPictureReader.code(in: $0) }
+        /// The Apple Music link of what a tide code names; nil: none, or it couldn't be looked up.
+        var tideLink: @MainActor (Int64) async -> String? = { await TideCodes.shared.link($0) }
         var lookAtWords: @MainActor (String) async -> InboxLook = { await InboxLooker.app.words($0) }
         var lookAtPicture: @MainActor (InboxShotPicture) async -> InboxLook = { await InboxLooker.app.picture($0) }
         /// Keeps a picture, with what was read off it so far; its entry's id.
@@ -592,7 +594,7 @@ final class InboxAddModel {
 
     // MARK: Pictures
 
-    /// Pictures picked in 照片. One is read for a code first (an album's barcode, a music link); else, or with several,
+    /// Pictures picked in 照片. One is read for a code first (a tide code, an album's barcode, a music link); else, or with several,
     /// they are kept as one entry (YOI-226) and the panel goes.
     func takePictures(_ datas: [Data]) {
         guard !datas.isEmpty, open else { return }
@@ -609,20 +611,36 @@ final class InboxAddModel {
                 return
             }
             guard !Task.isCancelled, open else { return }
-            problem = nil
-            mode = .picture
-            shot = InboxShot(picture: picture, origin: .picked)
-            let code = await doors.codeIn(picture.data)
-            guard !Task.isCancelled else { return }
-            switch code {
-            case .barcode(let digits): onBarcode(digits)
-            case .link(let text): paste(text)
-            case .tide, nil: saveShot()
-            }
+            await read(picture, origin: .picked)
         }
     }
 
-    /// A picture off the clipboard: it goes in as one, and flies from the panel to its place.
+    /// What the one [picture] says: a song or an album goes in as its link would, a barcode's album is offered, else the
+    /// picture itself is kept. Off the clipboard only a tide code counts: a picture copied is meant as one.
+    private func read(_ picture: InboxShotPicture, origin: InboxOrigin) async {
+        problem = nil
+        // A pasted one never shows in the panel, which stays as it is meanwhile.
+        if origin != .pasted {
+            mode = .picture
+            shot = InboxShot(picture: picture, origin: origin)
+        }
+        let code = await doors.codeIn(picture.data)
+        guard !Task.isCancelled else { return }
+        switch code {
+        case .tide(let id):
+            let link = await doors.tideLink(id)
+            guard !Task.isCancelled else { return }
+            if let link { return paste(link) }
+        case .barcode(let digits) where origin != .pasted: return onBarcode(digits)
+        case .link(let text) where origin != .pasted: return paste(text)
+        default: break
+        }
+        shot = InboxShot(picture: picture, origin: origin)
+        saveShot()
+    }
+
+    /// A picture off the clipboard: a tide code's song or album, else it goes in as one, and flies from the panel to its
+    /// place.
     func pastePicture(_ data: Data) {
         pictureTask?.cancel()
         pictureTask = Task { [weak self] in
@@ -630,8 +648,7 @@ final class InboxAddModel {
                 self?.doors.notice(InboxImageCopy.dropKeptFailed)
                 return
             }
-            shot = InboxShot(picture: picture, origin: .pasted)
-            saveShot()
+            await read(picture, origin: .pasted)
         }
     }
 

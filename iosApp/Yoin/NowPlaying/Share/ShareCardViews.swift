@@ -8,7 +8,8 @@ import YoinShared
  * 1440 px, its height following the content), Story 360 × 640 (exported 1080 × 1920) — with fixed type (font
  * scale 1, no Dynamic Type), and exports as a full rectangle: the Card is its own colour to every edge, square;
  * a Story's backdrop fills around its card, or the layout itself is the poster. Same family everywhere: 24
- * padding, the 44 cover + title / artist head, the Yoin mark at the foot, GSF rounded SemiBold for hero text.
+ * padding, the 44 cover + title / artist head, the Yoin mark or the song's tide code at the foot (ShareBrand.swift), GSF
+ * rounded SemiBold for hero text.
  */
 
 /// How a layout's body is framed: the Card format, a card on a Story's backdrop, or a whole Story poster.
@@ -37,7 +38,7 @@ enum ShareMetrics {
     static let quiet: Double = 0.55
     /// Translation lines under the lyrics.
     static let translationAlpha: Double = 0.76
-    /// At least this between the mark's "Yoin" and the sign.
+    /// At least this between the brand and the sign (or "From Yoin").
     static let signGap: CGFloat = 16
 }
 
@@ -53,6 +54,8 @@ struct ShareCtx {
     let script: YoinCJKScript
 
     var song: ShareSong { render.song }
+    /// The song's tide code; nil: the mark alone.
+    var code: Int64? { render.tideCode }
 
     func gsf(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         Font(YoinFont.staticUIFont(size: size, weight: weight, script: script))
@@ -165,26 +168,41 @@ struct ShareImage: View {
     }
 }
 
-/// The 9:16 story: a poster edge to edge, or the card centred on the tone's backdrop, zoomed to fit.
+/// The 9:16 story: a poster edge to edge, or the card on the tone's backdrop, zoomed to fit, the brand under it.
 private struct ShareStory: View {
     let ctx: ShareCtx
 
     var body: some View {
         let poster = ctx.layout.storyIsPoster
         let paper = ctx.layout == .noteclipping
-        let maxZoom = CGFloat(YoinShareCards.shared.storyMaxZoom(layout: ctx.layout))
         let inner = ShareCtx(render: ctx.render, layout: ctx.layout, format: ctx.format,
                              frame: poster ? .poster : .storyCard, colors: ctx.colors, scheme: ctx.scheme,
                              script: ctx.script)
-        ZStack {
-            Rectangle().fill(poster ? (paper ? ctx.scheme.surface : ctx.colors.card) : ctx.colors.backdrop)
-            if paper { ShareDotPaper(dot: ctx.scheme.outlineVariant) }
-            // A long note or pick zooms out rather than ever losing a line; a poster's foot sits at the bottom.
-            StoryZoomLayout(frame: ShareMetrics.storyFrame, maxZoom: maxZoom, fillHeight: poster) {
-                ShareBody(ctx: inner).zoomedToFit(ShareMetrics.storyFrame)
+        let frame = ShareMetrics.storyFrame
+        Group {
+            if poster {
+                // A long note or pick zooms out rather than ever losing a line; a poster's foot sits at the bottom.
+                zoomed(inner, in: frame, fillHeight: true)
+            } else {
+                // The brand sits on the backdrop, inside the frame; the card is centred in what is left.
+                VStack(spacing: ShareBrandMetrics.storyBrandGap) {
+                    zoomed(inner, in: CGSize(width: frame.width, height: frame.height - ShareBrandMetrics.storyBrandGap - StoryBrandRow.height),
+                           fillHeight: false)
+                    StoryBrandRow(ctx: ctx, ink: ctx.colors.onBackdrop)
+                }
             }
-            .frame(width: ShareMetrics.storyFrame.width, height: ShareMetrics.storyFrame.height)
         }
+        .frame(width: frame.width, height: frame.height)
+        .frame(width: ShareMetrics.story.width, height: ShareMetrics.story.height)
+        .modifier(ShareGround(color: poster ? (paper ? ctx.scheme.surface : ctx.colors.card) : ctx.colors.backdrop,
+                              dots: paper ? ctx.scheme.outlineVariant : nil))
+    }
+
+    private func zoomed(_ inner: ShareCtx, in frame: CGSize, fillHeight: Bool) -> some View {
+        StoryZoomLayout(frame: frame, maxZoom: CGFloat(YoinShareCards.shared.storyMaxZoom(layout: ctx.layout)), fillHeight: fillHeight) {
+            ShareBody(ctx: inner).zoomedToFit(frame)
+        }
+        .frame(width: frame.width, height: frame.height)
     }
 }
 
@@ -318,20 +336,9 @@ private struct ShareHead: View {
     }
 }
 
-/// The app's monochrome mark, scaled to fill its slot.
-private struct ShareMark: View {
-    var tint: Color
-    var size: CGFloat = 22
-
-    var body: some View {
-        YoinMonochromeMark()
-            .fill(tint, style: FillStyle(eoFill: true))
-            .frame(width: size * YoinMonochromeMark.glyphScale, height: size * YoinMonochromeMark.glyphScale)
-            .frame(width: size, height: size)
-    }
-}
-
-/// The mark + "Yoin", then, at the end, who wrote the words ("由 Gemini 整理", "写于 …").
+/// Who made the image, then, at the end, who wrote the words ("由 Gemini 整理", "写于 …"). On a Card: the code when the
+/// image has one (the mark is its anchor), else the mark + "Yoin". A Story's card carries only the sign, right-aligned:
+/// the brand sits on the backdrop under the card (`StoryBrandRow`). A poster's foot is `PosterFoot`.
 private struct ShareFoot: View {
     let ctx: ShareCtx
     var sign: AnyView? = nil
@@ -339,20 +346,29 @@ private struct ShareFoot: View {
 
     var body: some View {
         let ink = ink ?? ctx.colors.content
-        HStack(spacing: 0) {
-            ShareMark(tint: ink)
-            ctx.role(ShareStrings.brand, Tokens.type.labelLarge, .semibold, color: ink, lines: 1)
-                .padding(.leading, 6)
-                .fixedSize()
-            // The sign keeps its distance from the mark and wraps (right-aligned) rather than ever being cut: a
-            // story zoomed in lays the card out narrower.
+        switch ctx.frame {
+        case .storyCard:
             if let sign {
-                sign.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, ShareMetrics.signGap)
+                sign.frame(maxWidth: .infinity, alignment: .trailing)
             } else {
-                Spacer(minLength: 0)
+                // Nothing to say, but the room over it stays.
+                Color.clear.frame(height: 0)
             }
+        case .poster:
+            PosterFoot(ctx: ctx, sign: sign, ink: ink)
+        case .card:
+            HStack(spacing: 0) {
+                ShareCodeOrMark(id: ctx.code, ink: ink)
+                if ctx.code == nil { ShareWordmark(ctx: ctx, ink: ink).padding(.leading, 6) }
+                // The sign keeps its distance from the brand and wraps (right-aligned) rather than ever being cut.
+                if let sign {
+                    sign.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, ShareMetrics.signGap)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -444,22 +460,44 @@ private struct DashedRule: View {
     }
 }
 
-/// The scrapbook's dot paper: a 16 pt grid of 1.2 pt dots in outlineVariant.
+/// The scrapbook's dot paper: a 16 pt grid of 1.2 pt dots in outlineVariant, none of them behind the code ([code]): at a
+/// chat's size a reader can't tell the paper's dots from the code's.
 private struct ShareDotPaper: View {
     var dot: Color
+    var code: CGRect?
 
     var body: some View {
         Canvas { gc, size in
             let step: CGFloat = 16, r: CGFloat = 1.2
+            let clear = code?.insetBy(dx: -(r + ShareBrandMetrics.clearing), dy: -(r + ShareBrandMetrics.clearing))
             var y = step / 2
             while y < size.height {
                 var x = step / 2
                 while x < size.width {
-                    gc.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)),
-                            with: .color(dot.opacity(0.7)))
+                    if clear?.contains(CGPoint(x: x, y: y)) != true {
+                        gc.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)),
+                                with: .color(dot.opacity(0.7)))
+                    }
                     x += step
                 }
                 y += step
+            }
+        }
+    }
+}
+
+/// What an image or a clipping lies on: [color], with the paper's [dots] when there are any.
+private struct ShareGround: ViewModifier {
+    var color: Color
+    var dots: Color?
+
+    func body(content: Content) -> some View {
+        content.backgroundPreferenceValue(ShareCodePlace.self) { code in
+            ZStack {
+                color
+                if let dots {
+                    GeometryReader { geo in ShareDotPaper(dot: dots, code: code.map { geo[$0] }) }
+                }
             }
         }
     }
@@ -495,7 +533,7 @@ private struct LyricLines: View {
 
 // MARK: Lyrics
 
-/// Classic: cover + title, the lines in the rounded cut the current lyric line uses, the mark.
+/// Classic: cover + title, the lines in the rounded cut the current lyric line uses, the foot.
 private struct ClassicBody: View {
     let ctx: ShareCtx
 
@@ -515,11 +553,7 @@ private struct ClassicBody: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 LyricLines(ctx: ctx, pick: pick).padding(.top, 20)
-                HStack(spacing: 6) {
-                    ShareMark(tint: ctx.colors.content)
-                    ctx.role(ShareStrings.brand, Tokens.type.labelLarge, .semibold, color: ctx.colors.content, lines: 1)
-                }
-                .padding(.top, 24)
+                ShareFoot(ctx: ctx).padding(.top, 24)
             }
             .frameGround(ctx.frame, ctx.colors.card)
         }
@@ -552,19 +586,7 @@ private struct PosterBody: View {
                 }
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        ShareCover(image: ctx.render.cover, size: 44, tint: ctx.colors.content)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ctx.role(ctx.song.title, Tokens.type.titleSmall, .semibold, color: ctx.colors.content,
-                                     lines: 1)
-                            let by = [ctx.song.artist.isBlank ? nil : ctx.song.artist, poster.leadTime]
-                                .compactMap { $0 }.joined(separator: " · ")
-                            ctx.role(by, Tokens.type.bodySmall, color: ctx.colors.secondary, lines: 1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 12)
-                        ShareMark(tint: ctx.colors.content)
-                    }
+                    PosterSongRow(ctx: ctx, trailing: poster.leadTime)
                     // The translation: one small, quiet line at the very bottom (owner 2026-11-25).
                     if let translation = poster.translation {
                         ctx.role(translation, Tokens.type.bodySmall,
@@ -577,6 +599,27 @@ private struct PosterBody: View {
             .frame(maxWidth: .infinity, minHeight: ctx.frame == .card ? ShareMetrics.posterCardMinHeight : nil,
                    maxHeight: story ? .infinity : nil, alignment: .topLeading)
             .frameGround(ctx.frame, ctx.colors.card, padding: ShareMetrics.posterPadding)
+        }
+    }
+}
+
+/// The poster's song with the mark, or the code, at the row's end; the code under it when the song needs the row.
+private struct PosterSongRow: View {
+    let ctx: ShareCtx
+    var trailing: String?
+
+    var body: some View {
+        if let code = ctx.code {
+            PosterSongLayout {
+                ShareHead(ctx: ctx, trailing: trailing)
+                ShareTideCode(id: code, ink: ctx.colors.content)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            HStack(spacing: 0) {
+                ShareHead(ctx: ctx, trailing: trailing)
+                ShareMark(tint: ctx.colors.content)
+            }
         }
     }
 }
@@ -689,9 +732,8 @@ private struct VerticalBody: View {
                 HStack(spacing: 0) {
                     ShareCover(image: ctx.render.cover, size: 36, tint: ctx.colors.content)
                     Spacer(minLength: 0)
-                    ShareMark(tint: ctx.colors.content)
-                    ctx.role(ShareStrings.brand, Tokens.type.labelLarge, .semibold, color: ctx.colors.content, lines: 1)
-                        .padding(.leading, 6)
+                    ShareCodeOrMark(id: ctx.code, ink: ctx.colors.content)
+                    if ctx.code == nil { ShareWordmark(ctx: ctx, ink: ctx.colors.content).padding(.leading, 6) }
                 }
                 .padding(.top, 20)
             }
@@ -1073,10 +1115,10 @@ private struct ClippingGround: ViewModifier {
         switch frame {
         case .card:
             content.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 24)
-                .background { ZStack { scheme.surface; ShareDotPaper(dot: scheme.outlineVariant) } }
+                .modifier(ShareGround(color: scheme.surface, dots: scheme.outlineVariant))
         case .storyCard:
             content.padding(24)
-                .background { ZStack { scheme.surface; ShareDotPaper(dot: scheme.outlineVariant) } }
+                .modifier(ShareGround(color: scheme.surface, dots: scheme.outlineVariant))
                 .clipShape(RoundedRectangle(cornerRadius: ShareMetrics.panel, style: .continuous))
         case .poster:
             content

@@ -3,8 +3,8 @@ package com.gpo.yoin.shared.tidecode
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
-import java.io.IOException
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
 
 /** The Apple Music page of the song or album a tide code names: its [link], and Apple's [resource] of it. */

@@ -173,7 +173,7 @@ final class InboxStillCamera: InboxCameraSource {
             let code: InboxPictureCode? = switch self.mode {
             case "album", "failed": .barcode(InboxAddDemo.barcode)
             case "link": .link(InboxAddDemo.link)
-            case "tide": .tide("4242")
+            case "tide": .tide(4242)
             default: nil
             }
             guard let code else { return }

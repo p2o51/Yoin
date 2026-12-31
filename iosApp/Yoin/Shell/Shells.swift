@@ -271,7 +271,8 @@ private struct PhoneNowPlayingSlot: View {
 
     var body: some View {
         Group {
-            if (npResident && !model.isIdle) || model.np.mounted {
+            // Open from the first frame (`-screen np`): an empty group never appears, so nothing would snap it open.
+            if (npResident && !model.isIdle) || model.np.mounted || model.npExpanded {
                 // Kept resident once warmed so subsequent opens skip rebuilding the view hierarchy;
                 // hidden and non-interactive whenever `np.mounted` is false.
                 NowPlayingMorph(npNamespace: npNS)

@@ -35,6 +35,8 @@ struct ShareSheetView: View {
     /// The tone the listener picked, kept across tabs; nil until they pick one (each tab shows its default).
     @State private var pickedTone: ShareTone?
     @State private var saveStatus = SaveStatus.idle
+    /// A code found while the image couldn't change: it goes in once it can.
+    @State private var foundCode: Int64?
     @State private var sharing = false
     /// Where the Share button sits (window coordinates), read when it is tapped: the iPad popover's anchor.
     @State private var anchorBox = AnchorBox()
@@ -57,7 +59,9 @@ struct ShareSheetView: View {
         self.initialTone = initialTone
         self.onShared = onShared
         let tabs = item.render.tabs
-        _render = State(initialValue: item.render)
+        var render = item.render
+        if render.tideCode == nil { render.tideCode = item.codes?.known(render.song) }
+        _render = State(initialValue: render)
         _tab = State(initialValue: tabs.contains(item.initialTab) ? item.initialTab : (tabs.first ?? item.initialTab))
         // Each tab's layout: what it last used (when this song offers it), else its first.
         var picked: [ShareTab: ShareLayout] = [:]
@@ -101,6 +105,8 @@ struct ShareSheetView: View {
             Text("Yoin needs it to save the image to Photos.")
         }
         .task { await loadCovers() }
+        .task { await findCode() }
+        .onChange(of: imageIsFree) { putCodeIn() }
         #if DEBUG
         // `-shareSaveDemo failed|denied`: the Save button as a failed save leaves it, or photo access off (screenshots).
         .task {
@@ -511,6 +517,21 @@ struct ShareSheetView: View {
         }
     }
     #endif
+
+    /// An image being saved or shared, or just saved, stays the one on show (Android `shareTideCode`).
+    private var imageIsFree: Bool { !sharing && (saveStatus == .idle || saveStatus == .failed) }
+
+    /// The song's code, looked up while the images show the mark; nothing waits for it.
+    private func findCode() async {
+        guard render.tideCode == nil, let codes = item.codes else { return }
+        foundCode = await codes.code(for: render.song)
+        putCodeIn()
+    }
+
+    private func putCodeIn() {
+        guard imageIsFree, let foundCode, render.tideCode == nil else { return }
+        render.tideCode = foundCode
+    }
 
     /// The covers the images draw, loaded once as images (`ImageRenderer` doesn't wait for a load).
     private func loadCovers() async {

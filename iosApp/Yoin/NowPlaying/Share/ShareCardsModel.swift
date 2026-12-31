@@ -8,7 +8,7 @@ import YoinShared
  * layouts, Card / Story and four tones. The rules live in :shared (`YoinShareCards`, golden vectors in
  * shared/src/commonTest/resources/golden/share-cards.json); this file adapts them to Now Playing's types: the
  * frozen content, the colours on the cover's scheme, the per-device layout memory, the strings and dates.
- * ShareCardViews.swift draws the ten layouts, ShareSheetView.swift the sheet, ShareExport.swift the PNG.
+ * ShareCardViews.swift draws the ten layouts, ShareBrand.swift their mark or tide code, ShareSheetView.swift the sheet, ShareExport.swift the PNG.
  */
 
 /// Everything one open sheet shares, frozen when it opens (the song can change under the sheet), with the
@@ -21,6 +21,8 @@ struct ShareRender {
     var cover: UIImage? = nil
     /// The note's mention covers, by mention link.
     var mentionCovers: [String: UIImage] = [:]
+    /// The song's tide code, once it is known (`ShareCodeFinding`); nil: the images wear the mark.
+    var tideCode: Int64? = nil
     /// The note's date language (the app's own).
     var locale: Locale = ShareStrings.appLocale
 
@@ -76,16 +78,20 @@ struct ShareSheetItem: Identifiable {
     var render: ShareRender
     var initialTab: ShareTab
     var onKept: (@MainActor () -> Void)? = nil
+    /// Where the song's tide code comes from; nil (the mock library, the tips): the images wear the mark.
+    var codes: (any ShareCodeFinding)? = nil
 }
 
 // MARK: - Colours
 
-/// One tone's colours on the playing scheme: the card, its text, its secondary text and the Story's backdrop.
+/// One tone's colours on the playing scheme: the card, its text, its secondary text, the Story's backdrop and the ink of
+/// the brand on it.
 struct ShareCardColors: Equatable {
     var card: Color
     var content: Color
     var secondary: Color
     var backdrop: Color
+    var onBackdrop: Color
 }
 
 extension ShareTone {
@@ -96,7 +102,8 @@ extension ShareTone {
         let content = Self.resolve(pairs.content, scheme)
         return ShareCardColors(card: Self.resolve(pairs.card, scheme), content: content,
                                secondary: content.opacity(Double(YoinShareCards.shared.secondaryAlpha)),
-                               backdrop: Self.resolve(pairs.backdrop, scheme))
+                               backdrop: Self.resolve(pairs.backdrop, scheme),
+                               onBackdrop: Self.resolve(YoinShareCards.shared.onBackdrop(tone: self, role: role), scheme))
     }
 
     static func resolve(_ ink: ShareInk, _ s: CoverScheme) -> Color {
@@ -220,6 +227,11 @@ enum ShareStrings {
     }
 
     static let brand = "Yoin"
+
+    /// "From Yoin" / 「来自 Yoin」 (Android np_share_brand_from).
+    static func fromBrand(bundle: Bundle = .main) -> String {
+        String(format: bundle.localizedString(forKey: "From %@", value: nil, table: nil), brand)
+    }
 }
 
 // MARK: - Content (Now Playing → shared)

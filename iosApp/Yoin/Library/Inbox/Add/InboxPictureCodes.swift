@@ -7,8 +7,8 @@ import YoinShared
 
 /// A code Yoin has a use for, in a picture or in the viewfinder (Android InboxPictureCode).
 enum InboxPictureCode: Hashable, Sendable {
-    /// A Yoin tide code; nothing says yet what one stands for.
-    case tide(String)
+    /// A Yoin tide code: the song or the album it names (`TideCodes.link`).
+    case tide(Int64)
     /// An album's EAN / UPC, looked up on MusicBrainz.
     case barcode(String)
     /// A QR code with a music link in it (all it says), kept as the link pasted would be.
@@ -57,9 +57,7 @@ enum InboxPictureReader {
     static func code(in data: Data) async -> InboxPictureCode? {
         await Task.detached(priority: .userInitiated) {
             guard let image = upright(data, side: maxSide) else { return nil }
-            if let gray = gray(image, side: maxSide), let read = TideCode.shared.decode(image: gray) {
-                return .tide(String(read.id))
-            }
+            if let id = tide(in: image) { return .tide(id) }
             let request = VNDetectBarcodesRequest()
             request.symbologies = InboxPictureCode.symbologies
             #if targetEnvironment(simulator)
@@ -71,6 +69,18 @@ enum InboxPictureReader {
                 r.payloadStringValue.map { ($0, r.symbology == .qr) }
             })
         }.value
+    }
+
+    /// The tide code in [data] alone; nil for none, or for no picture.
+    static func tide(in data: Data) async -> Int64? {
+        await Task.detached(priority: .userInitiated) { upright(data, side: maxSide).flatMap { tide(in: $0) } }.value
+    }
+
+    /// The tide code in [image], when it names something this Yoin knows (one of a later kind reads as none).
+    static func tide(in image: CGImage) -> Int64? {
+        guard let gray = gray(image, side: maxSide), let read = TideCode.shared.decode(image: gray),
+              TideCodeContent.companion.read(id: read.id) != nil else { return nil }
+        return read.id
     }
 
     /// The picture in [data] the right way up, at most [side] on its long side.
@@ -98,8 +108,6 @@ enum InboxPictureReader {
     }
 
     static func gray(_ luma: [UInt8], width: Int, height: Int) -> TideGray {
-        let bytes = KotlinByteArray(size: Int32(luma.count))
-        for (i, v) in luma.enumerated() { bytes.set(index: Int32(i), value: Int8(bitPattern: v)) }
-        return TideGray(width: Int32(width), height: Int32(height), luma: bytes)
+        IosTideCodes.companion.gray(luma: Data(luma), width: Int32(width), height: Int32(height))
     }
 }
