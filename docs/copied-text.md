@@ -1,8 +1,7 @@
 # What comes back from another app to an Inbox picture
 
 From an opened Inbox picture the listener goes to Google Lens, copies anything and comes back. Yoin sees by itself what
-it is and puts it where it belongs: no question, no kind to choose, no page to confirm. Android has this (YOI-226); this
-is the rule, so that iOS can do the same.
+it is and puts it where it belongs: no question, no kind to choose, no page to confirm. Android (YOI-226) and iOS (YOI-243) have this.
 
 ## What it is
 
@@ -17,6 +16,14 @@ is the rule, so that iOS can do the same.
 
 Lines about the list ("Here are 20 songs…"), headings, tables' heads and closing questions are no songs. A link is never
 turned into songs.
+
+## How it is read on iOS
+
+iOS asks the listener each time an app reads the clipboard by itself, and doesn't tell the app whether they allowed it for
+good. So Yoin doesn't read it. What it may know without a question is that the clipboard changed while they were away
+(`changeCount`) and holds words or a link (`hasStrings`, `hasURLs`). Then the system's own Paste key stands on top of the
+list, or in the field for words where the list isn't in sight; one press brings everything in, with no question and no
+banner. Nothing copied: nothing is shown.
 
 ## Where it goes
 
@@ -47,5 +54,6 @@ page for it is the one pasted text has: every line as copied, with what it was t
   were found as. With no line taken the text goes, with Undo.
 - A song of the text removed from the list by itself unticks its line.
 
-Android keeps this in `inbox_copied` (one row for each text or link) and `CopiedIntoPictures`; the tests to match are
-`YoinCopiedTextReaderTest`, `YoinAnswerListTest` (shared) and `CopiedIntoPicturesTest` (Android).
+Android keeps this in `inbox_copied` (one row for each text or link), iOS in `copied.json` beside `inbox.json`; both in
+`CopiedIntoPictures`. The tests: `YoinCopiedTextReaderTest`, `YoinAnswerListTest` (shared), `CopiedIntoPicturesTest`
+(Android), `InboxCopiedTests` (iOS).
