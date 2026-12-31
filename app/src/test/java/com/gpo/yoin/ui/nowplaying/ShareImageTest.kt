@@ -118,6 +118,41 @@ class ShareImageTest {
         assertTrue("a Card's date $date clear of its code $codeBox", date.left >= codeBox.right)
     }
 
+    /** YOI-246: a shared image of any layout carries its song's code, whole, once; without a code the mark alone, as before. */
+    @Test
+    fun should_printTheCode_onEveryLayout_asCardAndAsStory() {
+        for (layout in ShareLayout.entries) {
+            for (format in LyricsShareFormat.entries) {
+                draw(PreviewShareContent, layout, format, tideCode = SomeCode)
+                rule.onAllNodesWithTag(ShareTideCodeTag, useUnmergedTree = true).assertCountEquals(1)
+                val image = rule.onNodeWithTag(ShareImageTag).getBoundsInRoot()
+                val box = rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                val inside = box.left >= image.left && box.right <= image.right && box.top >= image.top && box.bottom <= image.bottom
+                assertTrue("$layout $format: the code $box in the image $image", inside)
+                rule.onAllNodesWithTag(ShareMarkTag, useUnmergedTree = true).assertCountEquals(0)
+                draw(PreviewShareContent, layout, format)
+                rule.onAllNodesWithTag(ShareTideCodeTag, useUnmergedTree = true).assertCountEquals(0)
+                rule.onAllNodesWithTag(ShareMarkTag, useUnmergedTree = true).assertCountEquals(1)
+            }
+        }
+    }
+
+    /** A poster's code stands where the mark stands; a title that needs that room is not cut for it, the code goes under it. */
+    @Test
+    fun should_putThePostersCodeUnderTheSong_when_theTitleNeedsTheRoom() {
+        for (format in LyricsShareFormat.entries) {
+            fun boxes(title: String) = PreviewShareContent.copy(song = PreviewShareContent.song.copy(title = title)).let { content ->
+                draw(content, ShareLayout.LyricsPoster, format, tideCode = SomeCode)
+                rule.onNodeWithText(title).getBoundsInRoot() to
+                    rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getBoundsInRoot()
+            }
+            val (short, beside) = boxes("Short")
+            assertTrue("$format: $beside beside $short", beside.left >= short.right && beside.top < short.bottom + 22.dp)
+            val (long, under) = boxes("A title far too long for half a row")
+            assertTrue("$format: $under under $long", under.top >= long.bottom && under.left < long.left)
+        }
+    }
+
     @Test
     fun should_keepTheSignOnOneLineClearOfTheCode_when_theDateIsLongAndTheSystemFontLarge() =
         assertCodedFeet(written = "Written", ai = "By Gemini")

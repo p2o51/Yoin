@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -439,27 +440,8 @@ private fun LyricsPosterBody(content: ShareContent, colors: ShareCardColors, fra
             }
         }
         Column(modifier = Modifier.padding(top = 28.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShareCover(content.song.coverArtUrl, 44.dp, colors.content)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = content.song.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.content,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val at = poster.lead.startMs?.let(::shareTime)
-                    Text(
-                        text = listOfNotNull(content.song.artist.takeIf(String::isNotBlank), at).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                ShareMark(colors.content)
+            PosterSongRow(colors.content) {
+                ShareHead(content.song, colors, trailing = poster.lead.startMs?.let(::shareTime))
             }
             // Optional translation line rendered quietly at the bottom.
             poster.translation?.let { translation ->
@@ -469,6 +451,41 @@ private fun LyricsPosterBody(content: ShareContent, colors: ShareCardColors, fra
                     color = colors.content.copy(alpha = QuietAlpha),
                     modifier = Modifier.padding(top = 14.dp),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The poster's song with, at the row's end, the mark, or the code when the image has one ([LocalShareTideCode]). The
+ * code is wider: a title or an artist that needs its room keeps the row, and the code goes under it, at the start.
+ */
+@Composable
+private fun PosterSongRow(ink: Color, song: @Composable () -> Unit) {
+    if (LocalShareTideCode.current == null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { song() }
+            ShareMark(ink)
+        }
+        return
+    }
+    Layout(contents = listOf(song, { ShareCodeOrMark(ink) }), modifier = Modifier.fillMaxWidth()) { (songM, codeM), constraints ->
+        val width = constraints.maxWidth
+        val code = codeM.first().measure(Constraints(maxWidth = width))
+        val room = (width - code.width - SignGap.roundToPx()).coerceAtLeast(0)
+        val beside = songM.first().maxIntrinsicWidth(Constraints.Infinity) <= room
+        val head = songM.first().measure(Constraints(maxWidth = if (beside) room else width))
+        if (beside) {
+            val height = maxOf(head.height, code.height)
+            layout(width, height) {
+                head.place(0, (height - head.height) / 2)
+                code.place(width - code.width, (height - code.height) / 2)
+            }
+        } else {
+            val codeTop = head.height + PosterCodeGap.roundToPx()
+            layout(width, codeTop + code.height) {
+                head.place(0, 0)
+                code.place(0, codeTop)
             }
         }
     }
@@ -606,9 +623,11 @@ private fun LyricsVerticalBody(content: ShareContent, colors: ShareCardColors, f
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 20.dp)) {
             ShareCover(content.song.coverArtUrl, 36.dp, colors.content)
             Spacer(Modifier.weight(1f))
-            ShareMark(colors.content)
-            Spacer(Modifier.width(6.dp))
-            ShareWordmark(colors.content)
+            ShareCodeOrMark(colors.content)
+            if (LocalShareTideCode.current == null) {
+                Spacer(Modifier.width(6.dp))
+                ShareWordmark(colors.content)
+            }
         }
     }
 }
@@ -1119,6 +1138,9 @@ private val CardPadding = 24.dp
 private val PaddingValuesPoster = 28.dp
 private val PosterCardMinHeight = 400.dp
 private val VerticalCardMinHeight = 470.dp
+
+/** Between the poster's song and a code under it: the translation line's distance. */
+private val PosterCodeGap = 14.dp
 
 /** 竖排's column height (the lyric columns' width and the footnote's are [YoinShareCards.verticalLyricsPlan]'s). */
 private const val VerticalColumnHeight = YoinShareCards.verticalColumnHeightDp
