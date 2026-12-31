@@ -84,7 +84,7 @@ internal fun InboxPieceMenuBody(
     onRowClick: (EntityRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reviews = row.playlistAdd == InboxPlaylistAdd.Review
+    val reviews = row.checksSongs
     val rows = listOfNotNull(
         EntityRow(
             label = stringResource(if (reviews) R.string.inbox_playlist_check else R.string.inbox_add_to_library),

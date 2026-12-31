@@ -178,6 +178,17 @@ class InboxSwipeHomeTest {
         assertHome("a playlist whose songs opened")
     }
 
+    /** Its songs are kept on its own page, one by one (YOI-226): from the wall nothing goes into the Library unseen. */
+    @Test
+    fun should_openThePicture_andComeHome_when_itIsPulledToTheStart() {
+        val picture = InboxImageUi("/nowhere.png", 900, 1200, screenshot = true, appName = null, reading = InboxImageReading.Done)
+        show(listOf(row("p", Now).copy(kind = InboxKind.Image, accounts = emptyList(), page = InboxPage.Picture, image = picture)) + wall(1))
+        pullPastTheLine("p")
+        assertEquals(emptyList<Pair<String, Int>>(), left)
+        assertEquals(listOf("p"), opened)
+        assertHome("a picture that opened")
+    }
+
     /** A short pull, all of it between two frames: what a phone sends when it is busy. */
     @Test
     fun should_comeHome_when_theFingerMovesAndLiftsWithinOneFrame() {
