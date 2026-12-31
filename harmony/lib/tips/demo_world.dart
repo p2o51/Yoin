@@ -25,6 +25,7 @@ import '../data/model/model.dart';
 import '../data/profile/profile.dart';
 import '../data/profile/profile_repository.dart';
 import '../data/source/music_source.dart';
+import '../data/tidecode/tide_code_providers.dart';
 import '../platform/playback/playback_engine.dart';
 import '../platform/browser/url_opener.dart';
 import '../platform/share/image_share.dart';
@@ -468,6 +469,8 @@ class DemoWorldState extends State<DemoWorld> {
       imageShareProvider.overrideWithValue(const _NoImageShare()),
       textShareProvider.overrideWithValue(const NoTextShare()),
       urlOpenerProvider.overrideWithValue(const _NoUrlOpener()),
+      // Its songs are made up: no code is looked for.
+      shareTideCodesProvider.overrideWithValue(null),
       ...widget.setup.overrides,
     ],
   );

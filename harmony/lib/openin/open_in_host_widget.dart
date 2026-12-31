@@ -94,13 +94,14 @@ class _OpenInCardHostState extends ConsumerState<OpenInCardHost> {
     // Pictures (YOI-97): kept at once, each an image entry whose songs are found in the background.
     final pictures = [for (final f in shared.files) if (isSharedImage(f)) f];
     if (pictures.isNotEmpty) {
-      final result = await keepInboxImages(
-        ref.read(inboxImagesProvider),
+      await takeInboxImages(
+        ProviderScope.containerOf(context, listen: false),
+        navigator,
         pictures,
         origin: InboxOrigin.shared,
         appName: inboxAppName(shared.appBundle, zh: zh),
+        onLink: _clearCovering,
       );
-      if (mounted && navigator.mounted) showImagesKept(ref, navigator, result);
     }
     final files = [for (final f in shared.files) if (!isSharedImage(f)) ?SharedAudio.fromMap(f)];
     if (files.isEmpty || !navigator.mounted || !mounted) return;

@@ -131,6 +131,44 @@ def ffmpeg_jpeg(limit, qv, flags="bicubic"):
     return op
 
 
+def max_area(pixels, flt="bilinear"):
+    """At most [pixels] in all, the shape kept (LINE's rule: 1280² at its standard quality)."""
+    def op(img, c, rng):
+        f = min(1.0, math.sqrt(pixels / (img.width * img.height)))
+        return (img, c) if f == 1 else resize_to(img, c, round(img.width * f), round(img.height * f), flt)
+    return op
+
+
+def wechat_size(img, c, rng):
+    """WeChat's rule: the long edge at most 1280, or, on a picture longer than 2:1, the short edge at most 800."""
+    long, short = max(img.size), min(img.size)
+    f = min(1.0, 1280 / long if long / short <= 2 else 800 / short)
+    return (img, c) if f == 1 else resize_to(img, c, round(img.width * f), round(img.height * f), "bilinear")
+
+
+def jpeg_under(kb, start=80, floor=20):
+    """JPEG at the best quality that stays under [kb] kilobytes, else [floor]."""
+    def op(img, c, rng):
+        for q in range(start, floor - 1, -5):
+            out, c2 = jpeg(q)(img, c, rng)
+            if len(out.info["bytes"]) <= kb * 1024:
+                break
+        return out, c2
+    return op
+
+
+def crop_foot(margin=None):
+    """Someone keeps only the lower half of the card; with [margin], cuts that many code heights around the code."""
+    def op(img, c, rng):
+        if margin is None:
+            return img.crop((0, img.height // 2, img.width, img.height)), c - [0, img.height // 2]
+        m = margin * code_height(c)
+        x0, y0 = max(0, int(c[:, 0].min() - m)), max(0, int(c[:, 1].min() - m))
+        x1, y1 = min(img.width, int(c[:, 0].max() + m)), min(img.height, int(c[:, 1].max() + m))
+        return img.crop((x0, y0, x1, y1)), c - [x0, y0]
+    return op
+
+
 def crop_to_code_context(margin_codes=3.0):
     """A re-shared crop: the region around the card's foot (someone crops the screenshot to the card)."""
     def op(img, c, rng):
@@ -170,22 +208,24 @@ def viewer(screen_w=1080, screen_h=2400, top=150, bottom=220, bg=(0, 0, 0), flt=
     return op
 
 
-def chat_bubble(width, screen_w=1080, screen_h=2400, flt="bilinear"):
+def chat_bubble(width, screen_w=1080, screen_h=2400, flt="bilinear", dark=False):
     """A chat conversation with the image as a message thumbnail [width] px wide, screenshotted."""
     def op(img, c, rng):
-        canvas = Image.new("RGB", (screen_w, screen_h), (237, 237, 237))
+        ground, bar, theirs, mine, ink = ((17, 17, 17), (25, 25, 25), (44, 44, 44), (62, 178, 117), (225, 225, 225)) if dark else (
+            (237, 237, 237), (247, 247, 247), (255, 255, 255), (149, 236, 105), (60, 60, 60))
+        canvas = Image.new("RGB", (screen_w, screen_h), ground)
         d = ImageDraw.Draw(canvas)
-        _chrome(d, screen_w, screen_h, False, rng)
-        d.rectangle((0, 100, screen_w, 260), fill=(247, 247, 247))
+        _chrome(d, screen_w, screen_h, dark, rng)
+        d.rectangle((0, 100, screen_w, 260), fill=bar)
         # a few text bubbles with text-like strokes
         y = 300
         for k in range(3):
             left = k % 2 == 0
             bw = 300 + int(rng.integers(0, 400))
             x0 = 170 if left else screen_w - 170 - bw
-            d.rounded_rectangle((x0, y, x0 + bw, y + 120), 16, fill=(255, 255, 255) if left else (149, 236, 105))
+            d.rounded_rectangle((x0, y, x0 + bw, y + 120), 16, fill=theirs if left else mine)
             for ln in range(2):
-                d.rectangle((x0 + 24, y + 28 + 40 * ln, x0 + bw - 40 - 60 * ln, y + 50 + 40 * ln), fill=(60, 60, 60))
+                d.rectangle((x0 + 24, y + 28 + 40 * ln, x0 + bw - 40 - 60 * ln, y + 50 + 40 * ln), fill=ink)
             d.ellipse((30 if left else screen_w - 130, y, 130 if left else screen_w - 30, y + 100), fill=(120, 140, 190))
             y += 170
         f = width / img.width
@@ -198,7 +238,7 @@ def chat_bubble(width, screen_w=1080, screen_h=2400, flt="bilinear"):
         shown, c2 = resize_to(img, c, nw, nh, flt)
         ox, oy = screen_w - 170 - nw, y
         canvas.paste(shown, (ox, oy))
-        d.rectangle((0, screen_h - 200, screen_w, screen_h), fill=(247, 247, 247))
+        d.rectangle((0, screen_h - 200, screen_w, screen_h), fill=bar)
         return canvas, c2 + [ox, oy]
     return op
 
@@ -527,6 +567,30 @@ def pipelines():
     p["print/offset-photo-mild"] = ("print", [print_card(), photo_print(dict(MILD, fraction=0.55))])
     p["print/inkjet-photo-mild"] = ("print", [print_card(screen="fm"), photo_print(dict(MILD, fraction=0.55))])
     p["print/offset-photo-hard"] = ("print", [print_card(), photo_print(dict(HARD, fraction=0.45))])
+    # what each app does by the published measurements (sources: docs/tidecode-prototype.md, "Chat apps by their measured rules")
+    wechat, telegram, line = [wechat_size, jpeg(50)], [long_edge(1280, "bilinear"), jpeg(80)], [max_area(1280 * 1280), jpeg(70)]
+    p["app/wechat"] = ("app", wechat)
+    p["app/wechat-1920"] = ("app", [long_edge(1920, "bilinear"), jpeg(60)])
+    p["app/telegram"] = ("app", telegram)
+    p["app/telegram-800-preview"] = ("app", telegram + [long_edge(800), jpeg(80)])
+    p["app/line-standard"] = ("app", line)
+    p["app/line-high"] = ("app", [max_area(2048 * 2048), jpeg(75)])
+    p["app/line-low"] = ("app", [max_area(960 * 960), jpeg(40)])
+    p["app/imessage"] = ("app", [lambda img, c, rng: (img, c)])
+    p["app/imessage-low"] = ("app", [long_edge(1280), jpeg_under(100)])
+    p["app/mms"] = ("app", [long_edge(1600), jpeg_under(100, start=50)])
+    p["app/whatsapp"] = ("app", [long_edge(1600), jpeg(55)])
+    p["app/wechat-telegram-line"] = ("app", wechat + telegram + line)
+    # cropped, before it is sent and after
+    p["crop/half-wechat"] = ("app", [crop_foot()] + wechat)
+    p["crop/telegram-half"] = ("app", telegram + [crop_foot(), jpeg(80)])
+    p["crop/tight-wechat"] = ("app", [crop_foot(0.3)] + wechat)
+    p["crop/line-tight-line"] = ("app", line + [crop_foot(0.3)] + line)
+    # a screenshot of a chat with the card in it as a message, kept and sent on
+    for app, sent in (("wechat", wechat), ("telegram", telegram), ("line", line)):
+        for shade in ("light", "dark"):
+            p[f"chatshot/{app}-{shade}"] = ("app", sent + [chat_bubble(560, dark=shade == "dark")])
+            p[f"chatshot/{app}-{shade}-sent"] = ("app", sent + [chat_bubble(560, dark=shade == "dark")] + sent)
     # size sweeps
     for le in (1280, 1080, 900, 760, 640, 540, 460, 400, 340, 280):
         p[f"sweep-chat/{le}-q75"] = ("sweep-chat", [long_edge(le), jpeg(75)])
@@ -537,7 +601,7 @@ def pipelines():
 
 # Which originals each family takes (the photo / print paths are slow: fewer images).
 def wants(family, row, idx):
-    if family in ("chat", "shot", "sweep-chat"):
+    if family in ("chat", "shot", "app", "sweep-chat"):
         return True
     if family in ("photo", "sweep-photo"):
         return row["id"] == "-1" and idx % 2 == 0 or row["id"] != "-1"

@@ -21,6 +21,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../data/tidecode/share_tide_codes.dart' show ShareCodeSource;
 import '../platform/share/image_share.dart';
 import '../theme/motion.dart';
 import '../ui/component/seam/chrome_seam.dart';
@@ -29,6 +30,7 @@ import '../ui/component/surface_container_sheet.dart';
 import 'haptics.dart';
 import 'lyrics_share.dart';
 import 'nowplaying_strings.dart';
+import 'share_brand.dart';
 import 'share_cards.dart';
 import 'share_content.dart';
 
@@ -104,7 +106,8 @@ Future<Uint8List?> exportShareImage(RenderRepaintBoundary boundary, ShareFormat 
 /// its cover. Does nothing when the song has nothing to share. [onShared]
 /// runs once the image went to the system share sheet (the sheet closes);
 /// [onKept] when the lyrics tab's image was saved or shared (Home's 「歌词一句」
-/// keeps the lines as the listener's pick).
+/// keeps the lines as the listener's pick). [tideCodes]: where the image's code
+/// comes from (null: it prints none).
 Future<void> showShareSheet(
   BuildContext navigatorContext, {
   required ShareContent content,
@@ -112,6 +115,7 @@ Future<void> showShareSheet(
   required ValueChanged<String> onMessage,
   VoidCallback? onShared,
   VoidCallback? onKept,
+  ShareCodeSource? tideCodes,
 }) async {
   if (content.tabs.isEmpty) return;
   final store = ProviderScope.containerOf(navigatorContext, listen: false).read(shareLayoutStoreProvider);
@@ -134,6 +138,7 @@ Future<void> showShareSheet(
       },
       onMessage: onMessage,
       onKept: onKept,
+      tideCodes: tideCodes,
     ),
   );
 }
@@ -150,6 +155,7 @@ class ShareSheet extends ConsumerStatefulWidget {
     required this.onShared,
     required this.onMessage,
     this.onKept,
+    this.tideCodes,
   });
 
   final ShareContent content;
@@ -159,6 +165,7 @@ class ShareSheet extends ConsumerStatefulWidget {
 
   /// The lyrics tab's image was saved or shared (Android onKept).
   final VoidCallback? onKept;
+  final ShareCodeSource? tideCodes;
 
   @override
   ConsumerState<ShareSheet> createState() => _ShareSheetState();
@@ -177,6 +184,13 @@ class _ShareSheetState extends ConsumerState<ShareSheet> {
   bool _sharing = false;
   _SaveStatus _save = _SaveStatus.idle;
 
+  /// The code found, and the one the images show: it comes in only while the image is free. One being saved or shared,
+  /// or just saved, stays the one on show.
+  int? _found;
+  int? _code;
+
+  bool get _free => !_sharing && (_save == _SaveStatus.idle || _save == _SaveStatus.failed);
+
   /// One boundary per shown image: during a cross-fade both draw, and the export reads the current one.
   final Map<(ShareLayout, ShareFormat, ShareTone), GlobalKey> _boundaries = {};
 
@@ -189,6 +203,17 @@ class _ShareSheetState extends ConsumerState<ShareSheet> {
       final layout = widget.content.resolveLayout(t, store.layoutFor(t));
       if (layout != null) _layouts[t] = layout;
     }
+    unawaited(_findCode());
+  }
+
+  /// The code at once when it is known, else as soon as it is found: the images show the mark meanwhile.
+  Future<void> _findCode() async {
+    final codes = widget.tideCodes;
+    if (codes == null) return;
+    _found = codes.known(widget.content.song);
+    if (_found != null) return;
+    final found = await codes.codeFor(widget.content.song);
+    if (found != null && mounted) setState(() => _found = found);
   }
 
   ShareLayout get _layout => _layouts[_tab]!;
@@ -293,6 +318,7 @@ class _ShareSheetState extends ConsumerState<ShareSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (_free) _code = _found;
     final strings = NowPlayingStrings.of(context);
     final window = MediaQuery.sizeOf(context);
     final wide = shareSheetIsWide(window);
@@ -405,7 +431,7 @@ class _ShareSheetState extends ConsumerState<ShareSheet> {
       scopesRoute: true,
       explicitChildNodes: true,
       label: strings.shareSheetTitle,
-      child: body,
+      child: ShareTideCodeScope(id: _code, child: body),
     );
   }
 }

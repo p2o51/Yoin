@@ -24,10 +24,8 @@ import '../ui/component/spring_cross_fade.dart';
 import 'about_widgets.dart' show DashedRule, markdownBoldSpan;
 import 'lyrics_share.dart';
 import 'nowplaying_strings.dart';
+import 'share_brand.dart';
 import 'share_content.dart';
-
-/// How a layout's body is framed: the Card format, a card on a Story's backdrop, or a whole Story poster.
-enum ShareFrame { card, storyCard, poster }
 
 /// One share image at its logical size in [format] and [tone], text unscaled.
 /// [animateTone]: a tone change cross-fades the whole image (colour is an
@@ -79,7 +77,8 @@ class ShareImage extends StatelessWidget {
   }
 }
 
-/// The 9:16 story: a poster edge to edge, or the card centred on the tone's backdrop, zoomed to fit.
+/// The 9:16 story: a poster edge to edge, or the card zoomed onto the tone's backdrop and centred over the brand row,
+/// which stands at the frame's bottom, clear of the chrome stories draw over the image.
 class _ShareStory extends StatelessWidget {
   const _ShareStory({required this.content, required this.layout, required this.colors});
 
@@ -93,27 +92,38 @@ class _ShareStory extends StatelessWidget {
     final poster = layout.storyIsPoster;
     final paper = layout == ShareLayout.noteClipping;
     final ground = poster ? (paper ? scheme.surface : colors.card) : colors.backdrop;
-    Widget frame = Padding(
+    // A long note or pick zooms out rather than ever losing a line; a poster's foot sits at the bottom.
+    final body = Center(
+      child: ShareZoomToFit(
+        maxZoom: YoinShareCards.storyMaxZoom(layout),
+        fillHeight: poster,
+        child: ShareBody(
+          content: content,
+          layout: layout,
+          colors: colors,
+          frame: poster ? ShareFrame.poster : ShareFrame.storyCard,
+        ),
+      ),
+    );
+    final frame = Padding(
       padding: EdgeInsets.symmetric(
         horizontal: YoinShareCards.storyMarginHorizontalDp.toDouble(),
         vertical: YoinShareCards.storyMarginVerticalDp.toDouble(),
       ),
-      child: Center(
-        // A long note or pick zooms out rather than ever losing a line; a poster's foot sits at the bottom.
-        child: ShareZoomToFit(
-          maxZoom: YoinShareCards.storyMaxZoom(layout),
-          fillHeight: poster,
-          child: ShareBody(
-            content: content,
-            layout: layout,
-            colors: colors,
-            frame: poster ? ShareFrame.poster : ShareFrame.storyCard,
-          ),
-        ),
-      ),
+      child: poster
+          ? body
+          : Column(
+              children: [
+                Expanded(child: body),
+                const SizedBox(height: ShareBrandMetrics.storyBrandGap),
+                StoryBrandRow(ink: colors.onBackdrop),
+              ],
+            ),
     );
-    if (paper) frame = CustomPaint(painter: _DotPaperPainter(scheme.outlineVariant), child: frame);
-    return ColoredBox(color: ground, child: frame);
+    return ColoredBox(
+      color: ground,
+      child: paper ? ShareDotPaper(dot: scheme.outlineVariant, child: frame) : frame,
+    );
   }
 }
 
@@ -142,6 +152,7 @@ class ShareBody extends StatelessWidget {
                 coverUrl: content.song.coverArtUrl,
                 colors: colors,
                 radius: frame == ShareFrame.storyCard ? ShapeTokens.panel : 0,
+                story: frame == ShareFrame.storyCard,
               ),
       ShareLayout.lyricsPoster => _LyricsPoster(content, colors, frame),
       ShareLayout.lyricsPlayer => _LyricsPlayer(content, colors, frame),
@@ -212,35 +223,6 @@ class _ShareHead extends StatelessWidget {
             ],
           ),
         ),
-      ],
-    );
-  }
-}
-
-/// The mark + "Yoin", then, at the end, who wrote the words ("由 Gemini 整理", "写于 …").
-class _ShareFoot extends StatelessWidget {
-  const _ShareFoot(this.colors, {this.sign, this.ink});
-
-  final ShareCardColors colors;
-  final Widget? sign;
-  final Color? ink;
-
-  @override
-  Widget build(BuildContext context) {
-    final sign = this.sign;
-    return Row(
-      children: [
-        ShareBrand(color: ink ?? colors.content),
-        if (sign == null)
-          const Spacer()
-        else ...[
-          // The sign keeps its distance from the mark and wraps (right-aligned) rather than ever being cut:
-          // a story zoomed in lays the card out narrower.
-          const SizedBox(width: ShareCardMetrics.signGap),
-          Expanded(
-            child: Align(alignment: AlignmentDirectional.centerEnd, child: sign),
-          ),
-        ],
       ],
     );
   }
@@ -455,31 +437,33 @@ class _LyricsPoster extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  ShareCover(url: content.song.coverArtUrl, size: ShareCardMetrics.cover, tint: colors.content),
-                  const SizedBox(width: ShareCardMetrics.coverGap),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          content.song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: shareWeight(text.titleSmall!, 600).copyWith(color: colors.content),
-                        ),
-                        Text(
-                          by,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall!.copyWith(color: colors.secondary),
-                        ),
-                      ],
+              PosterSongRow(
+                ink: colors.content,
+                song: Row(
+                  children: [
+                    ShareCover(url: content.song.coverArtUrl, size: ShareCardMetrics.cover, tint: colors.content),
+                    const SizedBox(width: ShareCardMetrics.coverGap),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            content.song.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: shareWeight(text.titleSmall!, 600).copyWith(color: colors.content),
+                          ),
+                          Text(
+                            by,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall!.copyWith(color: colors.secondary),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  ShareMark(color: colors.content),
-                ],
+                  ],
+                ),
               ),
               // The translation: one small, quiet line at the very bottom (owner 2026-11-25).
               if (poster.translation != null)
@@ -555,7 +539,7 @@ class _LyricsPlayer extends StatelessWidget {
             ),
           if (excerpt != null) ...[const SizedBox(height: 18), _PlayerBar(excerpt, content.song.durationMs, colors)],
           const SizedBox(height: 24),
-          _ShareFoot(colors),
+          ShareFoot(ink: colors.content, frame: frame),
         ],
       ),
     );
@@ -679,7 +663,7 @@ class _LyricsVertical extends StatelessWidget {
             children: [
               ShareCover(url: content.song.coverArtUrl, size: 36, tint: colors.content),
               const Spacer(),
-              ShareBrand(color: colors.content),
+              ShareBrand(ink: colors.content),
             ],
           ),
         ),
@@ -836,7 +820,7 @@ class _AboutReceipt extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 24),
-          _ShareFoot(colors, sign: _aiSignOrNull(content, colors)),
+          ShareFoot(ink: colors.content, frame: frame, sign: _aiSignOrNull(content, colors)),
         ],
       ),
     );
@@ -914,7 +898,7 @@ class _AboutQuote extends StatelessWidget {
           ),
           _ShareHead(content.song, colors, coverSize: 32),
           const SizedBox(height: 24),
-          _ShareFoot(colors, sign: _aiSignOrNull(content, colors)),
+          ShareFoot(ink: colors.content, frame: frame, sign: _aiSignOrNull(content, colors)),
         ],
       ),
     );
@@ -1041,7 +1025,7 @@ class _AboutLiner extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(top: 24),
-            child: _ShareFoot(colors, sign: _aiSignOrNull(content, colors)),
+            child: ShareFoot(ink: colors.content, frame: frame, sign: _aiSignOrNull(content, colors)),
           ),
         ],
       ),
@@ -1113,7 +1097,7 @@ class _NoteBig extends StatelessWidget {
             child: _ShareNoteText(note, gsf(21, weight: 400, height: 1.38), colors.content),
           ),
           const SizedBox(height: 24),
-          _ShareFoot(colors, sign: _NoteSign(note, colors.secondary)),
+          ShareFoot(ink: colors.content, frame: frame, sign: _NoteSign(note, colors.secondary)),
         ],
       ),
     );
@@ -1186,7 +1170,7 @@ class _NoteClipping extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 24),
-          child: _ShareFoot(colors, ink: scheme.onSurface),
+          child: ShareFoot(ink: scheme.onSurface, frame: frame),
         ),
       ],
     );
@@ -1194,8 +1178,8 @@ class _NoteClipping extends StatelessWidget {
     return switch (frame) {
       ShareFrame.card => ColoredBox(
         color: scheme.surface,
-        child: CustomPaint(
-          painter: _DotPaperPainter(scheme.outlineVariant),
+        child: ShareDotPaper(
+          dot: scheme.outlineVariant,
           child: Padding(padding: const EdgeInsets.fromLTRB(24, 28, 24, 24), child: body),
         ),
       ),
@@ -1203,8 +1187,8 @@ class _NoteClipping extends StatelessWidget {
         borderRadius: BorderRadius.circular(ShapeTokens.panel),
         child: ColoredBox(
           color: scheme.surface,
-          child: CustomPaint(
-            painter: _DotPaperPainter(scheme.outlineVariant),
+          child: ShareDotPaper(
+            dot: scheme.outlineVariant,
             child: Padding(padding: const EdgeInsets.all(24), child: body),
           ),
         ),
@@ -1331,7 +1315,7 @@ class _NoteTimeline extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          _ShareFoot(colors, sign: _NoteSign(note, colors.secondary)),
+          ShareFoot(ink: colors.content, frame: frame, sign: _NoteSign(note, colors.secondary)),
         ],
       ),
     );
@@ -1410,28 +1394,6 @@ class _BubblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BubblePainter old) => old.fraction != fraction || old.fill != fill;
-}
-
-/// The scrapbook's dot paper: a 16 grid of 1.2 dots in outlineVariant.
-class _DotPaperPainter extends CustomPainter {
-  _DotPaperPainter(this.dot);
-
-  final Color dot;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const step = 16.0;
-    const radius = 1.2;
-    final paint = Paint()..color = dot.withValues(alpha: 0.7);
-    for (var y = step / 2; y < size.height; y += step) {
-      for (var x = step / 2; x < size.width; x += step) {
-        canvas.drawCircle(Offset(x, y), radius, paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DotPaperPainter old) => old.dot != dot;
 }
 
 // ---------------------------------------------------------------------------

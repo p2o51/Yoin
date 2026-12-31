@@ -125,6 +125,11 @@ class OpenInInboxTest {
 
     private suspend fun until(condition: suspend () -> Boolean) = withTimeout(10_000) { while (!condition()) delay(5) }
 
+    /** Everything begun has ended: what hasn't changed by now stays as it is. */
+    private suspend fun allDone() = until {
+        scope.coroutineContext.job.children.toList().onEach { it.join() }.isEmpty()
+    }
+
     @Test
     fun should_keepWhatSharingTheLinkKeeps() = runBlocking {
         inbox.add(prompt(), "QQ Music")
@@ -198,7 +203,7 @@ class OpenInInboxTest {
         until { listed().isEmpty() }
 
         gate.complete(Unit)
-        delay(200)
+        allDone()
 
         assertNull(inbox.added.value)
         assertTrue(listed().isEmpty())
@@ -248,6 +253,8 @@ class OpenInInboxTest {
     fun should_keepTheTitleReadSince_when_theUndoneLinkWasListedUnread() = runBlocking {
         answer = null
         val id = share.keep(YoinMusicLinkParser.parse(QQ_PLAYLIST)!!)!!
+        // Read to its end: an add while the link is being read waits for that read, and takes its answer.
+        allDone()
         assertTrue(listed().single().pending)
         answer = songs
         inbox.add(prompt(), "QQ Music")
@@ -256,7 +263,7 @@ class OpenInInboxTest {
         assertFalse(receipt.result.created)
 
         inbox.undo(1)
-        delay(200)
+        allDone()
 
         assertEquals("Late Trains", listed().single().title)
     }

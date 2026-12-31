@@ -18,6 +18,7 @@ import '../data/inbox/inbox_models.dart';
 import '../data/inbox/inbox_providers.dart';
 import '../data/inbox/share_to_inbox.dart';
 import '../data/inbox/text_song_list.dart';
+import '../data/openin/music_link_metadata.dart';
 import '../data/openin/open_in_coordinator.dart';
 import '../shell/bar_suppression.dart';
 import '../shell/shell_state.dart';
@@ -27,9 +28,15 @@ import 'inbox_strings.dart';
 import 'inbox_text_list_page.dart';
 import 'inbox_texts.dart';
 
-/// Keeps [text] shared to Yoin in the Inbox and shows the receipt over the app.
-Future<void> showShareToInboxSheet(BuildContext context, ProviderContainer container, String text) {
-  final state = container.read(shareToInboxProvider).share(text);
+/// Keeps [text] shared to Yoin in the Inbox and shows the receipt over the app. [known]: what its link names, when that
+/// was read already.
+Future<void> showShareToInboxSheet(
+  BuildContext context,
+  ProviderContainer container,
+  String text, {
+  MusicLinkMetadata? known,
+}) {
+  final state = container.read(shareToInboxProvider).share(text, known: known);
   return _show(context, state, text: text);
 }
 

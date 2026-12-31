@@ -11,8 +11,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/inbox/image/inbox_images.dart';
 import '../../data/inbox/inbox_models.dart';
 import '../../data/inbox/inbox_providers.dart';
+import '../../data/tidecode/tide_code_providers.dart';
 import '../../platform/inbox/inbox_host.dart';
 import '../../playback/playback_controller.dart';
+import '../share_receipt.dart';
 import 'inbox_image_strings.dart';
 
 /// Whether a shared file's map (OpenInHost.sharedFiles) is a picture's.
@@ -53,9 +55,9 @@ Future<ImagesKept> keepInboxImages(
 }
 
 /// The receipt, as a snackbar over the app: 收进了 n 张图片, else why not.
-void showImagesKept(WidgetRef ref, BuildContext context, ImagesKept result) {
+void showImagesKept(ProviderContainer container, BuildContext context, ImagesKept result) {
   final s = InboxImageStrings.of(context);
-  final controller = ref.read(playbackControllerProvider.notifier);
+  final controller = container.read(playbackControllerProvider.notifier);
   if (result.kept.isNotEmpty) {
     controller.showMessage('${s.imagesKept(result.kept.length)} · ${s.keptBody}');
   } else if (result.notImages > 0 && result.failed == 0) {
@@ -65,13 +67,41 @@ void showImagesKept(WidgetRef ref, BuildContext context, ImagesKept result) {
   }
 }
 
+/// Keeps [files] and shows how it went: one picture alone with a tide code (a share card's) is its song's link, kept as
+/// if it had been pasted, with that receipt ([onLink] just before); everything else is kept as pictures. A [context]
+/// gone meanwhile takes the receipt with it, never what was given.
+Future<void> takeInboxImages(
+  ProviderContainer container,
+  BuildContext context,
+  List<Map<Object?, Object?>> files, {
+  required InboxOrigin origin,
+  String? appName,
+  VoidCallback? onLink,
+}) async {
+  final images = container.read(inboxImagesProvider);
+  final alone = files.length == 1 ? ImageIntake.fromMap(files.single) : null;
+  if (alone != null && alone.status == ImageIntake.kept) {
+    final item = await container.read(tidePictureItemProvider)(alone.path!);
+    if (item != null) {
+      unawaited(images.discard(alone.path!));
+      if (context.mounted) {
+        onLink?.call();
+        await showShareToInboxSheet(context, container, item.url, known: item.metadata);
+      } else {
+        container.read(shareToInboxProvider).share(item.url, known: item.metadata);
+      }
+      return;
+    }
+  }
+  final result = await keepInboxImages(images, files, origin: origin, appName: appName);
+  if (context.mounted) showImagesKept(container, context, result);
+}
+
 /// The drop area's 选图片: the system photo picker, each picture kept, the receipt shown.
-Future<void> pickInboxImages(WidgetRef ref, BuildContext context) async {
-  final host = ref.read(inboxHostProvider);
-  final images = ref.read(inboxImagesProvider);
-  final picked = await host.pickImages(max: InboxImages.maxPerShare);
+Future<void> pickInboxImages(ProviderContainer container, BuildContext context) async {
+  final picked = await container.read(inboxHostProvider).pickImages(max: InboxImages.maxPerShare);
   if (picked.isEmpty) return;
-  final result = await keepInboxImages(images, picked, origin: InboxOrigin.picked);
-  if (!context.mounted) return;
-  showImagesKept(ref, context, result);
+  // They are kept without the context too.
+  // ignore: use_build_context_synchronously
+  await takeInboxImages(container, context, picked, origin: InboxOrigin.picked);
 }

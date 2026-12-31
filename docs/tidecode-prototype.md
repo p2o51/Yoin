@@ -6,6 +6,7 @@
 2026-12-21 · the anchor (and the cards' mark) is the themed icon's **line drawing**, not a solid silhouette (51): [results](#the-line-drawing-as-the-anchor-2026-12-21).
 2026-12-22 · the mark is **1.2× larger** (51), as tall as the dots; the code is 211.7 × 44: [results](#the-mark-12-larger-2026-12-22).
 2026-12-31 · **live on Android** (YOI-246): a code names its song or album by Apple Music's public catalogue number, with no server: [what the ID means](#what-the-id-means-2026-12-31).
+2027-01-01 · **on HarmonyOS** (YOI-246): cards print the code and a picture in the Inbox is read, with a Dart port of the reader: [the port](#on-harmonyos-2027-01-01).
 Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ## What the ID means (2026-12-31)
@@ -43,9 +44,56 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 - The Poster and Vertical cards draw a foot of their own and printed no code. They do now.
 - The clipping's dot paper had its dots among the code's, and two of its cards failed in 15 of the 44 chat and screenshot runs. The paper is now blank behind the code (`CodeClearing`), and all of them read. Without a code every image is the same to the pixel as before.
 
+### Chat apps by their measured rules (2026-12-31)
+
+The same 80 images, and 20 cards without a code, through what each app is measured to do to a picture (`app/`, `crop/` and `chatshot/` in `real_pipelines.py`, 28 pipelines): **2,240 of 2,240 read, no wrong ID, and nothing read off the 560 without a code**. The smallest code was 18 px tall. These follow published measurements; nothing went through the apps themselves.
+
+| App | Size | JPEG quality | Source |
+|---|---|---|---|
+| WeChat | long edge 1280, or short edge 800 beyond 2:1; also 1920 | 50; 60 | [size and quality](https://www.jianshu.com/p/5b77da571a5c), [a newer version's size](https://github.com/Curzibn/Luban) |
+| Telegram | long edge 1280; its 800 px preview too | 80 | [`AndroidUtilities.getPhotoSize`](https://github.com/DrKLO/Telegram), [quality](https://watermarkstrip.com/does-telegram-remove-exif) |
+| LINE | 1280² px in all; high 2048², low 960² | 70; 75, 40 (**our estimate**, LINE's isn't published) | [standard and high](https://en.kocpc.com.tw/archives/8833), [low](https://pc-etcetera.com/line-7/) |
+| iMessage | as it is; low-quality mode and MMS | under 100 KB | [low-quality mode](https://www.idownloadblog.com/2016/09/15/ios-10-tidbit-messages-low-quality-100kb-size/), [MMS](https://phasm.app/blog/how-15-platforms-process-your-photos) |
+| WhatsApp | long edge 1600 | 55 | [comparison](https://phasm.app/blog/how-15-platforms-process-your-photos) |
+
+Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or a tight cut around the code, before or after sending; a screenshot of a light or dark chat with the card in it, kept or sent on.
+
+### On a Pixel Tablet (2026-12-31)
+
+- **Pictures:** 336 of the images above through the Inbox's own reader (`InboxPictureCodes`): 280 of 280 codes read, none on the 56 without. Half took under 0.32 s and the slowest 0.91 s (R8 build); without a code, 0.63 s and 1.11 s.
+- **Screenshots of the share sheet:** 60 of 60 read (six layouts, two songs, 800 dp and 1280 dp wide and a phone's width). Each also shows the layouts' thumbnails with the same code.
+- **The loop:** a card, and a system screenshot of one, shared through Android's share sheet became the song in the Inbox. Without a network the screenshot is kept as a picture.
+- **The number:** found about 0.9 s after the sheet opens. With 2 s and 4 s added to every connection the code came after 3.6 s and 5.4 s; with 12 s, or no network, the card stays the one without a code.
+- **Viewfinder:** 1280×960 frames, 0.11 s each, nothing read in 119 frames without a code. A real code in front of the camera is still to be tried.
+
 ### Match test (2026-12-31)
 
 128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
+
+### On HarmonyOS (2027-01-01)
+
+The Flutter app can't call `:shared`, so `harmony/lib/data/tidecode/` is a Dart port of the format, the matching and the reader. It is held to the same golden (`tide-code-content.json`).
+
+- **The Android cards again** (`YOIN_TIDECODE_SET=songs`, 80 with a code and 80 without, 57 pipelines, 8,800 images), both readers over the same files:
+
+  | Family | Kotlin | Dart |
+  |---|---|---|
+  | app, crop, chatshot | 2,240/2,240 | 2,240/2,240 |
+  | chat | 1,120/1,120 | 1,120/1,120 |
+  | shot | 638/640 | 639/640 |
+  | photo | 232/240 | 236/240 |
+  | print | 157/160 | 157/160 |
+  | **all** | 4,387/4,400 | 4,392/4,400 |
+
+  **No wrong ID** and nothing read off the 4,400 without a code, in either.
+- **The 7 images they differ on** come from the luma, not the reader: the Kotlin bench rounds it, the port cuts it off as Android's `InboxPictureCodes` does, one grey level at most. Given the same grey values, 414 of the images (those 7, every miss of either and 400 others) came out the same in both: ID, corrected and erased symbols, corners.
+- **HarmonyOS's own cards** (ten layouts, card and story, 20 with a code and 20 without, 50 pipelines without the photos and prints, 2,000 images): 998 of 1,000 read, no wrong ID, nothing read off the 1,000 without. The two misses are a 360 px chat bubble sent on, the code 12 px tall.
+- **Not proven:** a real phone, tablet or PC, real chat apps, the live catalogue from HarmonyOS, the speed on a device.
+
+```
+cd harmony
+flutter test test/data/tidecode/tide_real_image_test.dart --dart-define=YOIN_TIDECODE_REAL=/…/build/tidecode-real
+```
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
@@ -135,7 +183,7 @@ Clean synthetic renders still read at every angle to ±30°. Beyond that it is m
 
 Speed on the 1,512 simulated screen-photo frames (JVM on the Mac, CPU time of one thread, because the machine was busy; not comparable with the wall times above): a scanner frame reads **803 of 1,134** (before 761) in 26 ms median / 41 ms p90, 42 / 54 ms without a code (before 31 / 45, 45 / 58); a still 219 / 371 ms median with / without a code (before 295 / 432).
 
-iOS and HarmonyOS print no code; their share cards still draw the mark at the old size.
+iOS prints no code; its share cards still draw the mark at the old size.
 
 ## Summary
 
@@ -370,8 +418,8 @@ In `build/tidecode-real/` (not committed; regenerate with the commands under [Ru
 - **Real camera photos:** focus, motion blur, screen moiré, auto-exposure, glare on glossy prints, rolling shutter. The real-image test simulates them (a camera model over a subpixel screen and halftone prints); no real photo has been decoded yet.
 - **Real share apps:** their settings were reproduced with real codecs (libjpeg-turbo, ffmpeg, libwebp), not by sending through the apps. HEIF re-encodes were not tried.
 - **Printed cards:** a scan at 300 dpi reads 100%; photos of prints were simulated (offset halftone, inkjet), matte paper only, no gloss glare.
-- **The scan pipeline on a device:** CameraX frames (the Y plane can go straight in as `TideGray`), cropping and downscaling a 1080p frame, decode time on a phone (likely 10× the desktop numbers without a region of interest), and multi-frame confirmation.
-- **The real card:** tested on 42 real exports (3 of the 10 layouts, 5 tones, 5 palettes). The other layouts, real cover art on the card, and the Note story's foot (the code doesn't fit there yet) remain.
+- **The scan pipeline on a device:** CameraX frames (the Y plane can go straight in as `TideGray`), cropping and downscaling a 1080p frame, and multi-frame confirmation. Its speed is known now ("On a Pixel Tablet"), not its reading of a real card.
+- **The real card:** tested on 42 real exports (3 of the 10 layouts, 5 tones, 5 palettes). All ten layouts were read later ("Every layout with a real number"); real cover art remains.
 - **Looks:** 51 hasn't seen it. The rings, the lead dot and the lattice were chosen for reliability. Cosmetic dot-size variation could come back if the smallest dot stays ≥ ~5.8 units.
 - No version field. The mask and RS constants define "v1"; a future version should change the mask so old decoders fail cleanly.
 
