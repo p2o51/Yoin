@@ -399,6 +399,36 @@ final class InboxCopiedTests: XCTestCase {
         XCTAssertEqual(names(id).count, 4)
     }
 
+    /// Yoin was stopped, or the disk full, after `copied.json` was written and before `inbox.json`.
+    func test_should_bringTheSongsOfATextBack_when_onlyItsOwnFileWasWritten() async throws {
+        let id = picture(read("slow tram|", "Slow Tram"))
+        await store.written()
+        let before = try Data(contentsOf: file)
+        let arrival = bring(id, list)
+        let all = names(id)
+        XCTAssertEqual(arrival.songs.count, 3)
+        images.copied.tick(try XCTUnwrap(arrival.id), key: arrival.songs[1], on: false)
+        await store.written()
+        for _ in 0..<2 {
+            try before.write(to: file)
+            open()
+            XCTAssertEqual(names(id), [all[0], all[2], all[3]], "but for the line left out")
+            XCTAssertEqual(store.pictures(id).songs.first?.song.from, arrival.id)
+            await store.written()
+        }
+        XCTAssertFalse(bring(id, list).isNew)
+        // One of its songs is there: so was the rest, and it went since.
+        store.editSongs(id) { $0.edited($0.rows.map(\.id)) { $0.songs.filter { $0.key != arrival.songs[0] } } }
+        await store.written()
+        open()
+        XCTAssertEqual(names(id), [all[2], all[3]])
+        // All of them turned out to be songs that were there already: they are no songs of the text any more.
+        store.editSongs(id) { $0.edited($0.rows.map(\.id)) { $0.songs.filter { $0.from == nil } } }
+        await store.written()
+        open()
+        XCTAssertEqual(names(id), ["Slow Tram"])
+    }
+
     func test_should_goWithThePictures() async {
         let id = picture()
         _ = bring(id, list)

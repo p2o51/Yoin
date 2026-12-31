@@ -270,9 +270,10 @@ extension InboxPictures {
     }
 
     /// The listener's own songs of [gone], a picture that goes for good, on one that stays: they stand on no words any more.
+    /// One torn off there is no longer.
     func handedOn(_ gone: InboxImage) -> SongEdits {
         guard let heir = shown.first(where: { $0.id != gone.id }) else { return [:] }
-        let staying = Set(rows.filter { $0.id != gone.id }.flatMap(\.songs).map(\.key))
+        let staying = Set(rows.filter { $0.id != gone.id }.flatMap(\.songs).filter { !$0.dismissed }.map(\.key))
         let own = gone.songs.filter { $0.byHand && !$0.dismissed && !staying.contains($0.key) }.map { song in
             var s = song
             s.lines = []
@@ -281,7 +282,8 @@ extension InboxPictures {
             return s
         }
         guard !own.isEmpty else { return [:] }
-        return [heir.id: own.filter(\.added) + heir.songs + own.filter { !$0.added }]
+        let keys = Set(own.map(\.key))
+        return [heir.id: own.filter(\.added) + heir.songs.filter { !keys.contains($0.key) } + own.filter { !$0.added }]
     }
 }
 

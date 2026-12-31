@@ -38,9 +38,10 @@ extension InboxBook {
 
     /// Keeps [pictures], shared or picked together, as one image entry on top of the list, in their order, each of them
     /// once. The same ones again are the same entry brought to the top, and so are some of one that is listed: it holds
-    /// them all already. When a copy is still there ([copyExists]) that copy and what was read off it stay and the new row
-    /// isn't used. Otherwise it is a new entry, whatever others hold of them: those stay as they are, and what they have
-    /// read isn't read again. The cap applies as for any add.
+    /// them all already. What was read off one that is there and what the listener did stay, whether its copy is still
+    /// there ([copyExists]) or gone (a new phone has the backup's list and none of the pictures): then it takes the new
+    /// copy, and nothing else of the new row. Otherwise it is a new entry, whatever others hold of them: those stay as they
+    /// are, and what they have read isn't read again. The cap applies as for any add.
     mutating func keepImages(_ pictures: [InboxNewPicture], origin: InboxOrigin, appName: String?,
                              copyExists: (InboxImage) -> Bool, limit: Int?, now: Int64, newId: () -> String) -> InboxImageKept {
         let hashes = pictures.map(\.hash).uniqued()
@@ -78,14 +79,18 @@ extension InboxBook {
         for new in pictures where seen.insert(new.hash).inserted {
             var row = new.row(entryId)
             if let there = before.first(where: { $0.contentHash == new.hash }) {
+                var now = there
                 if !copyExists(there) {
-                    row.id = there.id
-                    row.position = there.position
-                    images[there.id] = row
-                } else if there.takenOutAt != nil {
-                    images[there.id]?.takenOutAt = nil
+                    (now.fileName, now.mimeType) = (row.fileName, row.mimeType)
+                    (now.width, now.height, now.sizeBytes) = (row.width, row.height, row.sizeBytes)
+                    // Read in vain while there was nothing to read.
+                    if now.textState == .failed { now.textState = .pending }
+                }
+                if there.takenOutAt != nil {
+                    now.takenOutAt = nil
                     fresh.insert(new.hash)
                 }
+                images[there.id] = now
             } else {
                 end += 1
                 row.id = images[entryId] == nil ? entryId : "\(entryId)+\(newId())"

@@ -275,6 +275,7 @@ final class InboxAudioFiles {
     /// the task is done when they are gone.
     @discardableResult
     func sweep(graceMs: Int64 = InboxAudioFiles.graceMs) -> Task<Void, Never> {
+        guard store.knowsItsFiles else { return Task {} }
         let now = clock()
         var keep = shownCovers
         var drop = Set<String>()

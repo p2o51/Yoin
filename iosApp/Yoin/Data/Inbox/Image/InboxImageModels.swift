@@ -306,7 +306,7 @@ struct InboxImage: Codable, Hashable, Sendable, Identifiable {
         lines = (try? c.decodeIfPresent([InboxImageLine].self, forKey: .lines)) ?? []
         readAt = try c.decodeIfPresent(Int64.self, forKey: .readAt)
         songsState = (try? c.decodeIfPresent(SongsState.self, forKey: .songsState)) ?? .pending
-        songs = (try? c.decodeIfPresent([ImageSong].self, forKey: .songs)) ?? []
+        songs = c.each(ImageSong.self, .songs, decoder)
         names = try? c.decodeIfPresent([InboxImageCandidate].self, forKey: .names)
         checkedAt = try c.decodeIfPresent(Int64.self, forKey: .checkedAt)
         namesBy = try? c.decodeIfPresent(InboxNamesBy.self, forKey: .namesBy)

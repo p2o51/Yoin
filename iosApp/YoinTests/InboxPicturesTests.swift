@@ -1,5 +1,6 @@
 import UIKit
 import XCTest
+import YoinShared
 @testable import Yoin
 
 /// Several pictures in one Inbox entry (YOI-226; Android InboxPicturesTest): shared together they are one, each is read by
@@ -139,6 +140,52 @@ final class InboxPicturesTests: XCTestCase {
         XCTAssertNil(store.picture(second.id))
         XCTAssertFalse(images.putPictureBack(second.id))
         XCTAssertEqual(songs(id), [all[0], "Lemon"])
+    }
+
+    /// A new phone: the backup had the Inbox, not its pictures.
+    func test_should_keepAllThatWasDone_when_aPictureWhoseCopyIsGoneIsSharedAgain() async throws {
+        let id = try await share(picture(100, "Lemon - 米津玄師", "晴天 - 周杰伦"), picture(101)).entryId!
+        _ = images.add(id, .added("糸 中島みゆき"))
+        XCTAssertNotNil(images.remove(id, key: try XCTUnwrap(store.pictures(id).songs.first { $0.song.title == "晴天" }?.key)))
+        images.updateSong(id, key: try XCTUnwrap(store.pictures(id).songs.first { $0.song.title == "Lemon" }?.key)) { var s = $0; s.fixed = true; return s }
+        let text = "1. Glass Harbour / The Paper Lamps\n2. Slow Ferry / Marlow Pines\n3. Cedar Smoke / June Alder"
+        _ = images.copied.bring(id, YoinCopiedTextReader.shared.read(text: text), text: text)
+        // Read in vain while its copy was gone.
+        let second = store.pictures(id).shown[1].id
+        store.mutate { $0.images[second]?.textState = .failed }
+        said[101] = ["Blue Rev - Alvvays"]
+        let was = store.pictures(id).rows
+        for name in try FileManager.default.contentsOfDirectory(atPath: dir.path) { try FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+        let (before, copied) = (reads, store.copied(of: id))
+
+        let again = try await share(picture(100), picture(101))
+        XCTAssertEqual(again.entryId, id)
+        let now = store.pictures(id).rows
+        XCTAssertTrue(now.allSatisfy { FileManager.default.fileExists(atPath: images.url($0).path) })
+        XCTAssertEqual(files, 2)
+        var first = was[0]
+        first.fileName = now[0].fileName
+        XCTAssertEqual(now[0], first, "all but the copy is as it was")
+        XCTAssertEqual(store.copied(of: id), copied)
+        XCTAssertEqual(reads, before + 1, "only what couldn't be read is read now")
+        XCTAssertTrue(songs(id).contains("Blue Rev"))
+    }
+
+    func test_should_handASongOn_when_itWasRemovedFromThePictureThatStays() async throws {
+        let id = try await share(picture(100), picture(101)).entryId!
+        let shown = store.pictures(id).shown
+        let song = ImageSong.added("糸 中島みゆき")
+        _ = images.add(id, song, on: [shown[0].id: []])
+        XCTAssertNotNil(images.remove(id, key: song.key))
+        _ = images.add(id, song, on: [shown[1].id: []])
+        XCTAssertEqual(songs(id).count, 1)
+        XCTAssertTrue(images.takePictureOut(shown[1].id))
+        XCTAssertEqual(songs(id).count, 1)
+        clock += InboxImages.graceMs + 1
+        await images.sweep().value
+        XCTAssertNil(store.picture(shown[1].id))
+        XCTAssertEqual(songs(id).count, 1, "still on the list")
+        XCTAssertEqual(store.picture(shown[0].id)?.songs.map(\.key), [song.key], "once")
     }
 
     func test_should_notTakeOutTheOnlyPicture() async throws {

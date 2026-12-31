@@ -561,6 +561,7 @@ final class InboxImages {
     /// is settled at once, the files off the main thread ([InboxFileSweep]): the task is done when they are gone.
     @discardableResult
     func sweep(graceMs: Int64 = InboxImages.graceMs) -> Task<Void, Never> {
+        guard store.knowsItsFiles else { return Task {} }
         let now = clock()
         var keep = Set<String>()
         var drop = Set<String>()

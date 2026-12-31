@@ -292,16 +292,11 @@ struct InboxCopiedFile: Codable, Hashable, Sendable {
         }
     }
 
-    private struct Kept<T: Codable & Hashable & Sendable>: Codable, Hashable, Sendable {
-        var value: T?
-        init(from decoder: any Decoder) throws { value = try? T(from: decoder) }
-    }
-
     /// One thing that can't be read loses only itself.
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        things = ((try? c.decodeIfPresent([Kept<InboxCopied>].self, forKey: .things)) ?? []).compactMap(\.value)
-        songs = ((try? c.decodeIfPresent([String: [String: Kept<Mark>]].self, forKey: .songs)) ?? [:]).mapValues { $0.compactMapValues(\.value) }
+        things = c.each(InboxCopied.self, .things, decoder)
+        songs = c.byIds(Mark.self, .songs, decoder)
     }
 
     /// [book] with all of it back in place; what belongs to an entry or a picture that has gone meanwhile stays away.
@@ -321,5 +316,16 @@ struct InboxCopiedFile: Codable, Hashable, Sendable {
                 return song
             }
         }
+        for thing in things.sorted(by: { $0.at < $1.at }) where book.copied[thing.id] != nil { bringBack(thing, into: &book) }
+    }
+
+    /// This file is written before the Inbox's: when that was never written after it (Yoin stopped, a full disk), the text is
+    /// there with none of its songs. They come back from its lines, to be looked for. A text whose songs all turned out to be
+    /// others of the list has none marked as its own here, and nothing to bring back.
+    private func bringBack(_ thing: InboxCopied, into book: inout InboxBook) {
+        guard songs[thing.entryId]?.values.contains(where: { $0.from == thing.id }) == true else { return }
+        let own = thing.songs, keys = Set(own.map(\.key)), rows = book.imageRows(thing.entryId)
+        guard !rows.contains(where: { $0.songs.contains { $0.from == thing.id || keys.contains($0.key) } }) else { return }
+        book.editSongs(InboxPictures(rows).arrived(from: thing.id, own, at: thing.at, on: nil).edits)
     }
 }
