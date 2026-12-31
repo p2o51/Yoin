@@ -323,7 +323,7 @@ fun NowPlayingPill(
                         // A track title marquees; the idle / error status, which
                         // doesn't, ends in an ellipsis instead of a hard cut (a
                         // 369dp fold cover screen clipped "Nothing playir").
-                        overflow = if (shown.title != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        overflow = if (shown.title != null) marqueeOverflow() else TextOverflow.Ellipsis,
                         modifier = marqueeTitleModifier,
                     )
 
@@ -370,7 +370,7 @@ fun NowPlayingPill(
                             color = contentColor.copy(alpha = 0.72f),
                             maxLines = 1,
                             softWrap = false,
-                            overflow = if (shown.artist != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                            overflow = if (shown.artist != null) marqueeOverflow() else TextOverflow.Ellipsis,
                             modifier = marqueeArtistModifier,
                         )
                     }
@@ -566,7 +566,7 @@ fun NowPlayingPillVertical(
                         maxLines = 1,
                         softWrap = false,
                         // As the bar's pill: a track title scrolls (YOI-71); the idle / error status ends in "…".
-                        overflow = if (shown.title != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        overflow = if (shown.title != null) marqueeOverflow() else TextOverflow.Ellipsis,
                         modifier = if (shown.title != null) {
                             Modifier.fadingMarquee(
                                 iterations = Int.MAX_VALUE,
@@ -586,7 +586,7 @@ fun NowPlayingPillVertical(
                         color = contentColor.copy(alpha = 0.8f),
                         maxLines = 1,
                         softWrap = false,
-                        overflow = if (shown.artist != null) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        overflow = if (shown.artist != null) marqueeOverflow() else TextOverflow.Ellipsis,
                         modifier = if (shown.artist != null) {
                             Modifier.fadingMarquee(
                                 iterations = Int.MAX_VALUE,
