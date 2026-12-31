@@ -134,7 +134,7 @@ final class ShareCardsTests: XCTestCase {
             "np_cd_tone_soft": "Soft colours", "np_cd_tone_deep": "Deep colours", "np_cd_tone_vivid": "Vivid colours",
             "np_cd_tone_mist": "Mist colours", "np_cd_tone_paper": "Paper colours",
             "np_share_lyrics_gist": "Gist: %@", "np_share_ai_sign": "By %@", "np_share_note_written": "Written %@",
-            "np_about_review": "About",
+            "np_about_review": "About", "np_share_brand_from": "From %@",
         ]
         let zhBundle = Self.bundle("zh-Hans"), enBundle = Self.bundle("en")
         for (name, key) in keys {
