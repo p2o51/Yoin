@@ -392,7 +392,7 @@ struct ShellBar: View {
                 if InboxQuickAdd.canAdd(model.path.last) {
                     Button(InboxCopy.menuAdd) { InboxQuickAdd.shared.page(model.path.last, model: model) }
                 }
-                // Android DetailMenu: Save to / Remove from library (Spotify albums).
+                // Android DetailMenu: the library row (Spotify and Apple Music albums).
                 if case .album = model.path.last { AlbumLibraryMenuButton(album: album) }
                 // Android OfflineToggle: Download, Downloading n/m, Remove download.
                 if let c = model.detailOfflineCollection, case .album = model.path.last {
@@ -428,7 +428,7 @@ struct ShellBar: View {
         } }
         .frame(width: Tokens.bar.SPLIT_WIDTH.cg, height: height)
         .fixedSize(horizontal: false, vertical: true)
-        .task(id: album.id) { await AlbumLibraryState.shared.load(album, store: model.store) }
+        .readsAlbumLibrary(album, store: model.store)
         .task(id: detailTarget) { await webLink.load(detailTarget, apple: model.store.apple) }
     }
 

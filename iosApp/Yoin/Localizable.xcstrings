@@ -16256,6 +16256,16 @@
         }
       }
     },
+    "Saving to library…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保存到资料库…"
+          }
+        }
+      }
+    },
     "Saved": {
       "localizations": {
         "zh-Hans": {

@@ -35,6 +35,7 @@ final class AppleMusicSource {
     var isAuthorized: Bool { authorization == .authorized }
 
     typealias RequestTransport = @MainActor (_ path: String, _ query: [String: String]) async throws -> AppleMusicJSON.Object
+    typealias WriteTransport = @MainActor (_ path: String, _ body: [String: Any]?) async throws -> AppleMusicJSON.Object
     typealias StorefrontProvider = @MainActor () async throws -> String
 
     nonisolated static let maxLibrarySongs = 2000
@@ -74,6 +75,7 @@ final class AppleMusicSource {
     @ObservationIgnored private var storefrontInfoCache: [String: StorefrontInfo] = [:]
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
     @ObservationIgnored private let transport: RequestTransport?
+    @ObservationIgnored private let writeTransport: WriteTransport?
     @ObservationIgnored private let storefrontProvider: StorefrontProvider?
     @ObservationIgnored let log = Logger(subsystem: "com.gpo.yoin", category: "applemusic")
     /// The account's name region (its page in Settings), read on every list so a change applies at once.
@@ -98,17 +100,20 @@ final class AppleMusicSource {
 
     init() {
         self.transport = nil
+        self.writeTransport = nil
         self.storefrontProvider = nil
         authorization = Self.map(MusicAuthorization.currentStatus)
         if isAuthorized { watchSubscription() }
     }
 
     init(storefront: String? = nil, authorization: Authorization = .authorized,
-         storefrontProvider: StorefrontProvider? = nil, transport: @escaping RequestTransport) {
+         storefrontProvider: StorefrontProvider? = nil, writeTransport: WriteTransport? = nil,
+         transport: @escaping RequestTransport) {
         self.storefront = storefront
         self.authorization = authorization
         self.storefrontProvider = storefrontProvider
         self.transport = transport
+        self.writeTransport = writeTransport
     }
 
     private static func map(_ s: MusicAuthorization.Status) -> Authorization {
@@ -174,6 +179,9 @@ final class AppleMusicSource {
         return nil
     }
 
+    /// [httpStatus], and that of an answer without a readable body.
+    nonisolated static func status(of error: Error) -> Int? { (error as? RequestError)?.status ?? httpStatus(of: error) }
+
     nonisolated static func isAuthOrRateLimit(_ error: Error) -> Bool {
         guard let status = httpStatus(of: error) else { return false }
         return status == 401 || status == 403 || status == 429
@@ -182,7 +190,7 @@ final class AppleMusicSource {
     /// Apple may answer a request whose `include` it won't serve with a 400 or a 5xx; a token, access or
     /// rate-limit failure is never that (Android `mayRefuseInclude`).
     nonisolated static func mayRefuseInclude(_ error: Error) -> Bool {
-        guard let status = (error as? RequestError)?.status ?? httpStatus(of: error) else { return false }
+        guard let status = status(of: error) else { return false }
         return status == 400 || status >= 500
     }
 
@@ -603,6 +611,7 @@ final class AppleMusicSource {
                 var album = full
                 album.id = MediaId(provider: AppleMusicMapping.provider, rawId: rawId)
                 album.created = am.dateAdded
+                catalogAlbumIds[rawId] = catalogId
                 return album
             }
             am.catalogId = nil
@@ -859,18 +868,71 @@ final class AppleMusicSource {
         _ = try await send("/v1/me/library/playlists/\(id)/tracks", body: ["data": refs])
     }
 
-    /// A POST to the Apple Music API with a JSON body; the answer's JSON (empty for a 204).
-    private func send(_ path: String, body: [String: Any]) async throws -> AppleMusicJSON.Object {
-        guard let url = URL(string: "https://api.music.apple.com" + path) else { throw RequestError(message: String(localized: "Bad request")) }
+    /// A POST to the Apple Music API, with a JSON body if there is one; the answer's JSON (empty for a 202 or 204).
+    private func send(_ path: String, body: [String: Any]? = nil) async throws -> AppleMusicJSON.Object {
+        if let writeTransport { return try await writeTransport(path, body) }
+        // A source with made-up answers never writes to the real library.
+        guard transport == nil, let url = URL(string: "https://api.music.apple.com" + path) else {
+            throw RequestError(message: String(localized: "Bad request"))
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
         let response = try await MusicDataRequest(urlRequest: request).response()
-        guard (200..<300).contains(response.urlResponse.statusCode) else {
-            throw RequestError(message: String(localized: "Apple Music answered \(response.urlResponse.statusCode)"))
+        let status = response.urlResponse.statusCode
+        guard (200..<300).contains(status) else {
+            throw RequestError(message: String(localized: "Apple Music answered \(status)"), status: status)
         }
         return response.data.isEmpty ? [:] : AppleMusicJSON.object(response.data) ?? [:]
+    }
+
+    // MARK: Albums in the library (YOI-242)
+
+    @ObservationIgnored private lazy var albumSaves = AppleMusicAlbumSaves(.init(
+        libraryAlbumIds: { [unowned self] id in
+            let root = try await orNilWhenMissing { try await self.get(try await self.catalog("albums") + "/\(id)/library") }
+            return AppleMusicJSON.resources(root).compactMap { $0["id"] as? String }
+        },
+        libraryAlbumSongs: { [unowned self] id in
+            let path = "/v1/me/library/albums/\(id)/tracks"
+            let resources = try await orNilWhenMissing { try await self.everyPage(path, ["include": "catalog", "limit": "100"]) }
+            return songs(resources ?? []).map(\.rawId)
+        },
+        catalogAlbum: { [unowned self] id in
+            let root = try await orNilWhenMissing { try await self.get(try await self.catalog("albums") + "/\(id)", ["include": "tracks"]) }
+            return AppleMusicJSON.resources(root).first
+        },
+        add: { [unowned self] id in _ = try await send("/v1/me/library?ids%5Balbums%5D=\(id)") }))
+
+    /// The catalog album a library album stands for, by its raw id; "" for one that stands for none (an import).
+    @ObservationIgnored private var catalogAlbumIds: [String: String] = [:]
+
+    /// The catalog album [rawId] is, or stands for from the library; nil for an import, or when it can't be asked.
+    func catalogAlbumId(_ rawId: String) async -> String? {
+        guard AppleMusicMapping.isLibraryId(rawId) else { return rawId }
+        if let known = catalogAlbumIds[rawId] { return known.isEmpty ? nil : known }
+        let path = "/v1/me/library/albums/\(AppleMusicMapping.resourceId(rawId))"
+        guard let root = try? await get(path, ["include": "catalog"]),
+              let album = AppleMusicJSON.resources(root).first.flatMap(AppleMusicMapping.album) else { return nil }
+        catalogAlbumIds[rawId] = album.catalogId ?? ""
+        return album.catalogId
+    }
+
+    private func orNilWhenMissing<T>(_ read: @MainActor () async throws -> T) async throws -> T? {
+        do { return try await read() } catch where Self.status(of: error) == 404 { return nil }
+    }
+
+    /// What the library has of the album, asked now; throws when it can't be asked.
+    func albumInLibrary(_ rawId: String) async throws -> AlbumInLibrary {
+        try await albumSaves.inLibrary(await catalogAlbumId(rawId) ?? rawId)
+    }
+
+    /// Puts the whole album into the library (`AppleMusicAlbumSaves.save`). There is no remove.
+    func saveAlbum(_ rawId: String) async throws -> LibraryMembership {
+        try await albumSaves.save(await catalogAlbumId(rawId) ?? rawId)
     }
 
     // MARK: Playback

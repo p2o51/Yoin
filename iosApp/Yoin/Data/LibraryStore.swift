@@ -1027,6 +1027,15 @@ final class LibraryStore {
         let keys = ["albums", "artists", "playlists", "songs", "favorites"].filter {
             phase($0) == .loaded && inFlight[$0] == nil && Self.isStale(loadedAt[$0], maxAge: Self.spotifyListMaxAge, now: now)
         }
+        readAgain(keys, now: now)
+        if homePhase == .loaded, Self.isStale(homeLoadedAt, maxAge: Self.spotifyListMaxAge, now: now) {
+            homeLoadedAt = now
+            Task { await loadHome(force: true) }
+        }
+    }
+
+    /// The lists [keys] read again behind what shows.
+    private func readAgain(_ keys: [String], now: Date) {
         for key in keys {
             loadedAt[key] = now
             Task {
@@ -1041,10 +1050,14 @@ final class LibraryStore {
                 }
             }
         }
-        if homePhase == .loaded, Self.isStale(homeLoadedAt, maxAge: Self.spotifyListMaxAge, now: now) {
-            homeLoadedAt = now
-            Task { await loadHome(force: true) }
-        }
+    }
+
+    /// An album went into the Apple Music library, or was found to have come or gone (`AlbumLibraryState`): the lists it
+    /// is on are read again behind what shows (Android libraryRevisions). Those not opened yet read when they are.
+    func appleLibraryChanged(now: Date = Date()) {
+        guard apple != nil else { return }
+        readAgain(["albums", "artists", "songs"].filter { phase($0) == .loaded }, now: now)
+        if homePhase == .loaded { Task { await loadHome(force: true) } }
     }
 
     /// Liked Songs read again from the top while more rows than the first read show: the fresh read, then
