@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
@@ -108,7 +109,7 @@ class PlexPlaybackAdversarialTest {
         } catch (_: PlexException) {
             false
         }
-        withTimeout(60_000) { while (!answered()) Unit }
+        withTimeout(HANGS_MS) { while (!answered()) Unit }
         server.requests.clear()
     }
 
@@ -267,11 +268,11 @@ class PlexPlaybackAdversarialTest {
             runCatching { source.open(spec()) }
             runCatching { source.close() }
         }
-        assertTrue("the song was never asked for", asked.await(30, TimeUnit.SECONDS))
+        assertTrue("the song was never asked for", asked.await(HANGS_MS, TimeUnit.MILLISECONDS))
 
         // As the player's Loader does for a song that is no longer wanted.
         loader.interrupt()
-        loader.join(30_000)
+        loader.join(HANGS_MS)
         assertFalse("still opening", loader.isAlive)
 
         assertEquals(
@@ -424,7 +425,7 @@ class PlexPlaybackAdversarialTest {
         val player = player(uri) { StillConverting(source(), bytes = 100_000) }
         try {
             player.seekTo(15_500)
-            TestPlayerRunHelper.run(player).untilState(Player.STATE_ENDED)
+            TestPlayerRunHelper.run(player).withTimeoutMs(HANGS_MS).untilState(Player.STATE_ENDED)
 
             assertEquals(24_000L, player.duration)
             assertTrue("${player.currentPosition}", player.currentPosition in 23_900L..24_100L)
@@ -494,12 +495,12 @@ class PlexPlaybackAdversarialTest {
     fun should_playOn_when_theListenerPressesPlayAfterLeavingHome() {
         val player = leavingHome(songMs = 24_000)
         try {
-            assertNotNull(TestPlayerRunHelper.run(player).untilPlayerError())
+            assertNotNull(TestPlayerRunHelper.run(player).withTimeoutMs(HANGS_MS).untilPlayerError())
 
             // The test's clock runs ahead of the loader, so where it stopped says nothing: stand half way.
             player.seekTo(12_000)
             player.prepare()
-            TestPlayerRunHelper.run(player).untilState(Player.STATE_ENDED)
+            TestPlayerRunHelper.run(player).withTimeoutMs(HANGS_MS).untilState(Player.STATE_ENDED)
 
             assertEquals(null, player.playerError)
             assertTrue("${player.currentPosition}", player.currentPosition > 23_000)
@@ -522,7 +523,11 @@ class PlexPlaybackAdversarialTest {
             },
         )
         try {
-            RobolectricUtil.runMainLooperUntil { player.playbackState == Player.STATE_ENDED || player.playerError != null }
+            RobolectricUtil.runMainLooperUntil(
+                { player.playbackState == Player.STATE_ENDED || player.playerError != null },
+                HANGS_MS,
+                Clock.DEFAULT,
+            )
             assertEquals("helped once", 1, errors.get())
             assertEquals(null, player.playerError)
             assertEquals(true, streams.deliveryFor(rawId("301"))?.transcoded)
@@ -532,6 +537,9 @@ class PlexPlaybackAdversarialTest {
     }
 
     private companion object {
+        /** In real time, and only to end a test that hangs. */
+        const val HANGS_MS = 60_000L
+
         const val FRAME_MS = 24L
 
         /** kbit/s, by their number in a frame's header. */
