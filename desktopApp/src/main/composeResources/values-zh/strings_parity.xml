@@ -2,11 +2,13 @@
 <!-- 桌面版与手机版对齐（资料库、专辑、收件箱第二阶段、云端管理）。单独成文件，减少合并冲突。 -->
 <resources>
     <string name="artist_latest">最新</string>
-    <string name="album_saved_to_library">已加入资料库</string>
+    <string name="album_saved_to_library">已保存到资料库</string>
     <string name="album_removed_from_library">已从资料库移除</string>
-    <string name="album_save_failed">无法加入资料库</string>
+    <string name="album_save_failed">无法保存到资料库</string>
     <string name="album_remove_failed">无法从资料库移除</string>
-    <string name="menu_save_to_library">加入资料库</string>
+    <string name="menu_save_to_library">保存到资料库</string>
+    <string name="menu_saving_to_library">正在保存到资料库…</string>
+    <string name="menu_in_library">已在资料库</string>
     <string name="menu_remove_from_library">从资料库移除</string>
     <string name="menu_add_to_inbox">加入收件箱</string>
 

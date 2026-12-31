@@ -1,8 +1,9 @@
 package com.gpo.yoin.desktop.shell
 
 import androidx.compose.ui.geometry.Offset
+import com.gpo.yoin.desktop.app.AlbumLibraryRow
 import com.gpo.yoin.desktop.app.YoinApp
-import com.gpo.yoin.desktop.app.albumSavedState
+import com.gpo.yoin.desktop.app.albumLibraryRow
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.InMemorySecretStore
@@ -30,8 +31,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 
 /**
- * A Spotify album's menu: Save to library / Remove from library as Android's album menu has them (Spotify only,
- * `Capability.ALBUM_SAVE`), its state asked of Spotify first, written to Your Library, a toast with Undo. Against a fake
+ * A Spotify album's menu: Save to library / Remove from library as Android's album menu has them (Apple Music's row:
+ * [AppleAlbumLibraryUiTest]), its state asked of Spotify first, written to Your Library, a toast with Undo. Against a fake
  * Spotify only.
  */
 class AlbumSaveMenuTest {
@@ -84,15 +85,15 @@ class AlbumSaveMenuTest {
 
         // Not known yet: the menu asks Spotify, and offers the action once it knows.
         assertTrue(actions().none { it.label == labels.saveToLibrary || it.label == labels.removeFromLibrary })
-        waitFor("asked Spotify") { app.albumSavedState(album) == false }
+        waitFor("asked Spotify") { app.albumLibraryRow(album) == AlbumLibraryRow.SAVE }
         actions().single { it.label == labels.saveToLibrary }.onClick()
         waitFor("saved in Your Library") { "spotify:album:alb-hotfuss" in server.saved }
-        assertEquals(true, app.albumSavedState(album))
+        assertEquals(AlbumLibraryRow.REMOVE, app.albumLibraryRow(album))
         waitFor("the toast") { app.toasts.any { it.text == "Saved to your library" && it.action == "Undo" } }
 
         actions().single { it.label == labels.removeFromLibrary }.onClick()
         waitFor("removed") { "spotify:album:alb-hotfuss" !in server.saved }
-        assertEquals(false, app.albumSavedState(album))
+        assertEquals(AlbumLibraryRow.SAVE, app.albumLibraryRow(album))
 
         // Undo of the removal saves it again.
         waitFor("the removal's toast") { app.toasts.any { it.text == "Removed from your library" } }
@@ -103,11 +104,11 @@ class AlbumSaveMenuTest {
         server.failLibrary = true
         actions().single { it.label == labels.removeFromLibrary }.onClick()
         waitFor("the refusal") { app.toasts.any { it.text == "Couldn't remove from library" } }
-        assertEquals(true, app.albumSavedState(album))
+        assertEquals(AlbumLibraryRow.REMOVE, app.albumLibraryRow(album))
 
         // Not a Spotify album (or not the account in use): no Save to library.
         val other = album.copy(source = DesktopSource.SUBSONIC)
-        assertNull(app.albumSavedState(other))
+        assertNull(app.albumLibraryRow(other))
         assertTrue(itemMenu(app, labels, Offset.Zero, other, scope).groups.flatten().none { it.label == labels.saveToLibrary })
     }
 }

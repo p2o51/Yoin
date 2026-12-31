@@ -92,6 +92,15 @@ fun DesktopSource.heartKind(): HeartKind = when (this) {
 /** Android `LibraryMembership`: whether Apple Music has the song in the user's library. */
 enum class LibraryMembership { UNKNOWN, NOT_ADDED, PENDING, ADDED }
 
+/**
+ * What a library has of an album (Android `AlbumInLibrary`). [membership] speaks of the whole of it: an album only some
+ * of whose songs are there is NOT_ADDED. [songs]: the ids of those of its songs that are.
+ */
+data class AlbumInLibrary(val membership: LibraryMembership, val songs: Set<String> = emptySet())
+
+/** The service accepted a library add, and the library still didn't have it at the end of the wait. */
+class LibraryAddUnconfirmedException : Exception("The service accepted it, but the library doesn't have it")
+
 /** What a song's heart slot shows. */
 sealed interface Heart {
     data class Favorite(val liked: Boolean) : Heart
@@ -335,6 +344,33 @@ class TrackMarks(
                 HeartKind.NONE -> Unit
             }
         }
+    }
+
+    /**
+     * The songs an album being added brings along show it meanwhile, as one added alone does: those of [items] not in the
+     * library yet and not being added already. [albumAddEnded] takes back the ones returned here.
+     */
+    fun albumAddStarted(items: List<TrackItem>): Set<String> {
+        val songs = items.filter { (heartOf(it) as? Heart.Library)?.membership?.let { m -> m != LibraryMembership.ADDED } == true }
+        return songs.mapTo(HashSet()) { it.key }.filterTo(HashSet(), ::claim)
+    }
+
+    fun albumAddEnded(keys: Set<String>) = _hearts.update { it.copy(working = it.working - keys) }
+
+    /**
+     * The library has [added] of an album's songs and not the others of [album] (track keys, asked when [before] was what
+     * was known). Returns whether that changed any song known otherwise. A song being added knows better.
+     */
+    fun learnLibrary(added: Set<String>, album: Set<String>, before: HeartState): Boolean {
+        var changed = false
+        _hearts.update { s ->
+            val news = added.associateWith { LibraryMembership.ADDED } + (album - added)
+                .filter { s.membership[it] == LibraryMembership.ADDED && before.membership[it] == LibraryMembership.ADDED && it !in s.working }
+                .associateWith { LibraryMembership.NOT_ADDED }
+            changed = news.any { (key, state) -> s.membership[key].let { it != null && it != LibraryMembership.UNKNOWN && it != state } }
+            s.copy(membership = s.membership + news)
+        }
+        return changed
     }
 
     /** Forgets what this session learned (Android `clearOnProfileSwitch`). */

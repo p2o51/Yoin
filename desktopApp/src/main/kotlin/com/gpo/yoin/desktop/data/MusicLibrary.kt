@@ -121,6 +121,23 @@ interface MusicLibrary {
     /** Adds the song to the user's library (Apple Music), confirmed or still pending. */
     suspend fun addToLibrary(track: TrackItem): LibraryMembership = throw UnsupportedOperationException("No library on $source")
 
+    /**
+     * Whole albums go into the library here, and the service only says later whether one did (Android
+     * `ServiceFeatures.confirmsAlbumSaves`: Apple Music): asked with [albumInLibrary], put in with [saveAlbum], and
+     * never taken out. Spotify's albums are [favoriteItems].
+     */
+    val confirmsAlbumSaves: Boolean get() = false
+
+    /** What the library has of the album [id], asked of the service now. */
+    suspend fun albumInLibrary(id: String): AlbumInLibrary = throw UnsupportedOperationException("No album library on $source")
+
+    /**
+     * Puts the whole album in. [LibraryMembership.ADDED]: the library has it, already or now; [LibraryMembership.PENDING]:
+     * accepted, and the library couldn't be asked. Throws [LibraryAddUnconfirmedException] where the service said yes and
+     * the album never came, another exception where it can't be added.
+     */
+    suspend fun saveAlbum(id: String): AlbumInLibrary = throw UnsupportedOperationException("No album library on $source")
+
     // ---- playlists (Android `MusicWriteActions.addTracksToPlaylist` / `createPlaylist`; the heart's long press)
 
     /** Whether songs can be added to playlists here (the heart's long press opens the picker only then). */

@@ -233,6 +233,8 @@ class YoinApp(
         com.gpo.yoin.desktop.mac.MacPictures.instance?.let { mac -> { from, to -> mac.toJpeg(from, to) } },
     /** Sing (karaoke, `player/sing/`): the Mac's Swift player only; null on Windows, in tests, or without the library. */
     val sing: com.gpo.yoin.desktop.player.sing.DesktopSingController? = null,
+    /** Apple Music's library behind its tokens, named after the account; tests hand one that never reaches Apple. */
+    private val appleLibrary: (AppleMusicTokenSource, String) -> MusicLibrary = { tokens, label -> AppleMusicLibrary(tokens, label) },
 ) {
     /** Audio files from this computer kept in the Inbox (Inbox phase 2). */
     val inboxAudio = com.gpo.yoin.desktop.data.InboxAudioFiles(inboxAudioDir)
@@ -432,8 +434,17 @@ class YoinApp(
     /** The context / account menu; opening one closes a popover (one transient surface at a time). */
     var menu by mutableStateOf<com.gpo.yoin.desktop.shell.MenuSpec?>(null)
 
-    /** Spotify albums' saved state as last known (album key → saved), for Save / Remove from library ([refreshAlbumSaved]). */
-    val albumSaved = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    /** What the library has of each album as last known (album key → state), for the menus' library row ([refreshAlbumSaved]). */
+    val albumSaved = androidx.compose.runtime.mutableStateMapOf<String, com.gpo.yoin.desktop.data.LibraryMembership>()
+
+    /** Whole albums on their way into a library that says later whether it has them ([addAlbumToLibrary]). */
+    internal val albumAdds = AlbumAdds()
+
+    /** Bumped when a kept detail page has changed on its service ([com.gpo.yoin.desktop.data.DetailCache.expire]). */
+    var detailRevision by mutableStateOf(0)
+
+    /** Bumped each time the window comes forward: the listener may be back from the service's own app. */
+    var forwardEpoch by mutableStateOf(0)
 
     /** The open popover (Add to playlist, Queue, Devices); opening one closes the menu. */
     var popover by mutableStateOf<Popover?>(null)
@@ -1878,7 +1889,7 @@ class YoinApp(
                 null
             }
         }
-        AccountKind.APPLE_MUSIC -> AppleMusicLibrary(appleTokens, account.label)
+        AccountKind.APPLE_MUSIC -> appleLibrary(appleTokens, account.label)
         AccountKind.SPOTIFY -> SpotifyTokens.decode(secrets.get(account.id))?.takeIf { !account.needsReconnect }?.let { tokens ->
             val accountId = account.id
             val transport = SpotifyTransport(

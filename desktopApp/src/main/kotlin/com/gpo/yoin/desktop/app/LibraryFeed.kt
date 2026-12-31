@@ -97,7 +97,7 @@ class LibraryFeed(
         if (accountId == null || library == null) return
         // Fast path: if this account's library is already in memory, expose it synchronously on frame 0.
         cache.peekMemory(accountId)?.let { mem ->
-            _state.value = LibraryView(contents = mem.contents, fromDisk = mem.fromDisk, readAt = mem.readAt)
+            _state.value = LibraryView(contents = mem.contents, fromDisk = mem.fromDisk, readAt = mem.readAt.takeUnless { outdated.remove(accountId) })
             return
         }
         val gen = generation
@@ -141,6 +141,26 @@ class LibraryFeed(
     /** A playlist renamed or deleted here: the kept list changes at once (the next read brings the service's own). */
     fun editPlaylists(transform: (List<LibraryItem>) -> List<LibraryItem>) {
         _state.update { v -> v.contents?.let { c -> v.copy(contents = c.copy(playlists = transform(c.playlists))) } ?: v }
+    }
+
+    /** Accounts whose library changed here while another was in use: read again when they are next. */
+    private val outdated = HashSet<String>()
+
+    /** The library of [accountId] has something new in it: read again now, or when the account is next in use. */
+    @Synchronized
+    fun changed(accountId: String) {
+        if (accountId != this.accountId) {
+            outdated += accountId
+            return
+        }
+        val gen = generation
+        // Lists being read already may have been asked for before the change.
+        val before = refreshJob?.takeIf { it.isActive }
+        if (before == null) return open(force = true)
+        scope.launch {
+            before.join()
+            if (gen == generation) open(force = true)
+        }
     }
 
     private fun refresh(id: String, lib: MusicLibrary) {
