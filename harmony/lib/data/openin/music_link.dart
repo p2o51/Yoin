@@ -162,8 +162,19 @@ String _amazonPath(MusicLinkKind kind) => switch (kind) {
 /// (YoinMusicLinkParser). Pure; never throws.
 abstract final class MusicLinkParser {
   /// The first supported link in [text] (shared text, a clipboard), or null.
-  static MusicLink? findFirst(String text) {
-    if (ktIsBlank(text)) return null;
+  static MusicLink? findFirst(String text) => _links(text).firstOrNull;
+
+  /// Every supported link in [text] in its order, the same item once ([MusicLink.key]).
+  static List<MusicLink> findAll(String text) {
+    final seen = <String>{};
+    return [
+      for (final link in _links(text))
+        if (seen.add(link.key)) link,
+    ];
+  }
+
+  static Iterable<MusicLink> _links(String text) sync* {
+    if (ktIsBlank(text)) return;
     // Both kinds of candidate in the order they appear (Kotlin's sortedBy is stable: web links first on a tie).
     final candidates = [
       for (final (i, m) in _candidate.allMatches(text).indexed) (m.start, i, m[0]!),
@@ -171,9 +182,8 @@ abstract final class MusicLinkParser {
     ]..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2));
     for (final (_, _, value) in candidates) {
       final link = parse(value);
-      if (link != null) return link;
+      if (link != null) yield link;
     }
-    return null;
   }
 
   /// Whether [text] holds a supported link: [findFirst] without keeping it.
