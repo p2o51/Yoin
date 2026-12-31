@@ -74,6 +74,10 @@ data class InboxImageSongRecord(
     }
 }
 
+/** The song a tide code in a picture names, as Apple Music's catalogue writes it. */
+@Serializable
+data class InboxCodeSong(val title: String, val artist: String? = null)
+
 /**
  * A screenshot or photo kept in the Inbox (Android `InboxImageRow`, YOI-97): the copy in Yoin's own folder ([fileUrl], a
  * file: URL), its size, whether it looks like a screenshot, its content's hash (the same picture twice is one entry), the
@@ -92,6 +96,9 @@ data class InboxImageRecord(
     val textState: String? = null,
     val lines: List<OcrLine> = emptyList(),
     val songsChecked: Boolean = false,
+    /** Whether the picture was looked through for a tide code (YOI-246), and the song it names: that one, not the words, is then looked up. */
+    val codeChecked: Boolean = false,
+    val codeSong: InboxCodeSong? = null,
 ) {
     /** The words read, one line each. */
     val text: String get() = lines.joinToString("\n") { it.text }
