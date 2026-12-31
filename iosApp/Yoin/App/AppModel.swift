@@ -305,6 +305,9 @@ final class AppModel {
         #endif
         glassFlavor = GlassFlavor(rawValue: LaunchConfig.glass) ?? .system
         switch LaunchConfig.baseScreen {
+        #if DEBUG
+        case "home": loadQueueDemo()
+        #endif
         case "library": section = .library
         case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists", "library-inbox",
              "library-favorites": section = .library
@@ -339,17 +342,7 @@ final class AppModel {
         case "np", "np-touch": npExpanded = true
         case "np-queue":
             #if DEBUG
-            // `-queueDemo YES`: a paused queue of mock songs in it (UI tests of its rows).
-            if UserDefaults.standard.bool(forKey: "queueDemo") {
-                let silence = Self.demoSilence()
-                player.play(queue: MockLibrary.allAlbums.prefix(5).flatMap { album in
-                    album.tracks.prefix(2).map { track in
-                        PlayableTrack(id: "demo-\(album.id.rawId)-\(track.number)", provider: "mock", title: track.title, artist: album.artist,
-                                      album: album.title, albumId: album.id.rawId, durationSec: Double(track.durationSec),
-                                      streamURL: silence, coverURL: nil)
-                    }
-                }, paused: true)
-            }
+            loadQueueDemo()
             #endif
             npExpanded = true; queueSheetOpen = true
         case "np-airplay": npExpanded = true
@@ -1358,6 +1351,20 @@ extension View {
 
 #if DEBUG
 extension AppModel {
+    /// `-queueDemo YES`: a paused queue of mock songs is loaded (UI tests of the queue's rows, and of what opens Now
+    /// Playing on a launch).
+    private func loadQueueDemo() {
+        guard UserDefaults.standard.bool(forKey: "queueDemo") else { return }
+        let silence = Self.demoSilence()
+        player.play(queue: MockLibrary.allAlbums.prefix(5).flatMap { album in
+            album.tracks.prefix(2).map { track in
+                PlayableTrack(id: "demo-\(album.id.rawId)-\(track.number)", provider: "mock", title: track.title, artist: album.artist,
+                              album: album.title, albumId: album.id.rawId, durationSec: Double(track.durationSec),
+                              streamURL: silence, coverURL: nil)
+            }
+        }, paused: true)
+    }
+
     /// A minute of silence on the disk (8 kHz, 8 bits): something the demo queue's player can open.
     static func demoSilence() -> URL {
         func little<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
