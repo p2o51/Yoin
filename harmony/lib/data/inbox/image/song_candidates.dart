@@ -9,7 +9,10 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../../lyrics/lyric_candidate_matcher.dart' show nfkcLite;
+import '../../openin/kotlin_text.dart' show ktRegExp, ktTrimChars;
 import 'image_text.dart';
+import 'ocr_ranks.dart';
+import 'song_name_models.dart' show SongNamePrompt;
 
 /// How a candidate was read: the order they are tried in, most telling first.
 enum CandidateRule {
@@ -47,6 +50,8 @@ final class SongCandidate {
     this.lines = const [],
     this.swappable = false,
     this.album,
+    this.doubtful = false,
+    this.sharesTitle = false,
   });
 
   final String title;
@@ -58,17 +63,66 @@ final class SongCandidate {
   /// The album, when the text names one (only a model reads it out).
   final String? album;
 
-  /// The same candidate however it was written: folded title.
-  String get key => ImageNoise.fold(title);
+  /// A model's name that doesn't sit in the picture the way its songs do
+  /// ([ModelRows]): like a [weak] one, shown only once a search finds it.
+  final bool doubtful;
 
-  SongCandidate copyWith({String? title, String? artist, bool clearArtist = false}) => SongCandidate(
+  /// Another song of the picture has this title, by someone else ([distinctSongs]): the artist is part of the [key].
+  final bool sharesTitle;
+
+  /// The same candidate however it was written: folded title, with the artist where the title alone names two songs.
+  String get key => ImageNoise.fold(title) + (sharesTitle && artist != null ? '|${ImageNoise.fold(artist!)}' : '');
+
+  /// Read by a rule that guesses ([ImageNoise.isWeak]): big letters with
+  /// nothing under them, or one Latin word with no artist. Shown only once a
+  /// search finds it ([ImageSongJudge.keeps]); a keyboard's "qhe" never is.
+  bool get weak => ImageNoise.isWeak(this);
+
+  SongCandidate copyWith({
+    String? title,
+    String? artist,
+    List<int>? lines,
+    bool? swappable,
+    bool? doubtful,
+    bool? sharesTitle,
+  }) => SongCandidate(
     title ?? this.title,
-    clearArtist ? null : (artist ?? this.artist),
+    artist ?? this.artist,
     rule,
-    lines: lines,
-    swappable: swappable,
+    lines: lines ?? this.lines,
+    swappable: swappable ?? this.swappable,
     album: album,
+    doubtful: doubtful ?? this.doubtful,
+    sharesTitle: sharesTitle ?? this.sharesTitle,
   );
+
+  /// As it is kept beside its picture: a look-up that failed is tried again without asking a model again.
+  Map<String, Object?> toJson() => {
+    'title': title,
+    'artist': ?artist,
+    'album': ?album,
+    'rule': rule.name,
+    if (lines.isNotEmpty) 'lines': lines,
+    if (swappable) 'swappable': true,
+    if (doubtful) 'doubtful': true,
+    if (sharesTitle) 'sharesTitle': true,
+  };
+
+  static SongCandidate? fromJson(Object? json) {
+    if (json is! Map || json['title'] is! String) return null;
+    String? s(String k) => json[k] is String ? json[k] as String : null;
+    final lines = json['lines'];
+    return SongCandidate(
+      json['title'] as String,
+      s('artist'),
+      CandidateRule.values.where((r) => r.name == json['rule']).firstOrNull ?? CandidateRule.model,
+      lines: [if (lines is List) for (final l in lines) if (l is num) l.toInt()],
+      swappable: json['swappable'] == true,
+      album: s('album'),
+      doubtful: json['doubtful'] == true,
+      sharesTitle: json['sharesTitle'] == true,
+    );
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -78,10 +132,13 @@ final class SongCandidate {
       other.rule == rule &&
       listEquals(other.lines, lines) &&
       other.swappable == swappable &&
-      other.album == album;
+      other.album == album &&
+      other.doubtful == doubtful &&
+      other.sharesTitle == sharesTitle;
 
   @override
-  int get hashCode => Object.hash(title, artist, rule, Object.hashAll(lines), swappable, album);
+  int get hashCode =>
+      Object.hash(title, artist, rule, Object.hashAll(lines), swappable, album, doubtful, sharesTitle);
 
   @override
   String toString() => 'SongCandidate($title, $artist, ${rule.name})';
@@ -92,28 +149,60 @@ abstract interface class SongCandidateExtractor {
   List<SongCandidate> extract(OcrText text);
 }
 
-/// Several extractors in turn, each title once (the first extractor's reading of it), at most [limit].
+/// Each song once, by its title: the first reading of it stays, with the lines
+/// of the others. The same title again is another song when it stands somewhere
+/// else in the picture and both say who sings it, differently (a list with two
+/// songs called 花火). One read without its artist takes it from the other.
+List<SongCandidate> distinctSongs(Iterable<SongCandidate> candidates) {
+  final kept = <SongCandidate>[];
+  List<int> both(SongCandidate a, SongCandidate b) => {...a.lines, ...b.lines}.toList()..sort();
+  for (final candidate in candidates) {
+    final title = ImageNoise.fold(candidate.title);
+    final same = [
+      for (var i = 0; i < kept.length; i++)
+        if (ImageNoise.fold(kept[i].title) == title) i,
+    ];
+    final only = same.length == 1 ? kept[same.single] : null;
+    if (only != null && only.artist == null && candidate.artist != null) {
+      kept[same.single] = only.copyWith(
+        artist: candidate.artist,
+        lines: both(only, candidate),
+        swappable: candidate.swappable,
+        doubtful: only.doubtful && candidate.doubtful,
+      );
+    } else if (same.isEmpty) {
+      kept.add(candidate.copyWith(sharesTitle: false));
+    } else if (same.every((i) => _isAnotherThan(kept[i], candidate))) {
+      kept.add(candidate.copyWith(sharesTitle: true));
+    } else if (only != null) {
+      kept[same.single] = only.copyWith(lines: both(only, candidate));
+    }
+  }
+  return kept;
+}
+
+bool _isAnotherThan(SongCandidate a, SongCandidate b) {
+  if (a.artist == null || b.artist == null) return false;
+  final mine = ImageNoise.fold(a.artist!);
+  final theirs = ImageNoise.fold(b.artist!);
+  if (theirs.contains(mine) || mine.contains(theirs)) return false;
+  return a.lines.isNotEmpty && b.lines.isNotEmpty && !a.lines.any(b.lines.contains);
+}
+
+/// Several extractors in turn, each song once (the first extractor's reading of it), at most [limit].
 final class CombinedExtractor implements SongCandidateExtractor {
   const CombinedExtractor(this._extractors, {this.limit = maxCandidates});
 
   final List<SongCandidateExtractor> _extractors;
   final int limit;
 
-  /// No more than this many names from one picture go to search (Rebecca: 3–5).
-  static const maxCandidates = 5;
+  /// No more than this many names from one picture go to search: a top 30
+  /// comes in whole (YOI-226). What a model is asked for is less ([SongNamePrompt.maxSongs]).
+  static const maxCandidates = 30;
 
   @override
   List<SongCandidate> extract(OcrText text) =>
-      distinctByKey([for (final e in _extractors) ...e.extract(text)]).take(limit).toList();
-}
-
-/// [candidates] with each [SongCandidate.key] once, the first kept (Kotlin's distinctBy).
-List<SongCandidate> distinctByKey(Iterable<SongCandidate> candidates) {
-  final seen = <String>{};
-  return [
-    for (final c in candidates)
-      if (seen.add(c.key)) c,
-  ];
+      distinctSongs([for (final e in _extractors) ...e.extract(text)]).take(limit).toList();
 }
 
 /// Kotlin Float arithmetic: [x] rounded to 32 bits (the rules' layout sums were written in Float).
@@ -127,32 +216,42 @@ final class RuleSongExtractor implements SongCandidateExtractor {
 
   static const instance = RuleSongExtractor();
 
+  /// At most [CombinedExtractor.maxCandidates]; a chart's rows before what else is named.
   @override
   List<SongCandidate> extract(OcrText text) {
-    final lines = text.lines;
-    final found = <SongCandidate>[];
-    found.addAll(_labeled(lines));
+    final (:names, :rows) = read(text);
+    const limit = CombinedExtractor.maxCandidates;
+    if (names.length <= limit) return names;
+    final first = rows.take(limit);
+    final kept = {...first, ...names.where((n) => !rows.contains(n)).take(limit - first.length)};
+    return names.where(kept.contains).toList();
+  }
+
+  /// The names in a picture's text, and those of them that are a chart's rows ([OcrRanks]).
+  static ({List<SongCandidate> names, List<SongCandidate> rows}) read(OcrText text) {
+    // A dash misread as 一 or ー ("海阔天空 一 Beyond") is a dash again first, and a chart's places are no names.
+    final chart = OcrRanks.chart(text.dashesNormalized().lines);
+    final lines = chart.lines;
     // "Also try “Winter” by Iris Kade.": the quotes say which words are the title and "by" says who sang it, so
     // it goes before the looser rules (which would take "try" for the artist).
-    final byLines = <(SongCandidate, bool)>[
-      for (var i = 0; i < lines.length; i++) ?_by(lines[i].text, i),
+    final byLines = <(SongCandidate, bool)>[for (final (i, l) in lines.indexed) ?_by(l.text, i)];
+    final found = [
+      ..._labeled(lines),
+      ..._ranked(chart),
+      for (final b in byLines)
+        if (b.$2) b.$1,
+      for (final (i, l) in lines.indexed) ..._possessive(l.text, i),
+      // The chart's first row isn't who sings its heading.
+      ..._layout(lines, chart.rows.keys.toSet()),
+      for (final (i, l) in lines.indexed) ..._bracketed(l.text, i),
+      for (final (i, l) in lines.indexed) ?_dash(l.text, i),
+      for (final b in byLines)
+        if (!b.$2) b.$1,
+      // A title split over two lines inside one bracket ("《さよーならまた\nいつか！》"): read across the break.
+      ..._bracketedAcross(lines),
     ];
-    found.addAll([for (final b in byLines) if (b.$2) b.$1]);
-    for (var i = 0; i < lines.length; i++) {
-      found.addAll(_possessive(lines[i].text, i));
-    }
-    found.addAll(_layout(lines));
-    for (var i = 0; i < lines.length; i++) {
-      found.addAll(_bracketed(lines[i].text, i));
-    }
-    for (var i = 0; i < lines.length; i++) {
-      final d = _dash(lines[i].text, i);
-      if (d != null) found.add(d);
-    }
-    found.addAll([for (final b in byLines) if (!b.$2) b.$1]);
-    // A title split over two lines inside one bracket ("《さよーならまた\nいつか！》"): read across the break.
-    found.addAll(_bracketedAcross(lines));
-    return distinctByKey([for (final c in found) ?_cleaned(c)]).take(CombinedExtractor.maxCandidates).toList();
+    final names = distinctSongs([for (final c in found) ?_cleaned(c)]);
+    return (names: names, rows: names.where((n) => n.lines.any(chart.rows.containsKey)).toList());
   }
 
   // ── Labelled lines ──────────────────────────────────────────────────────────────────────────
@@ -198,7 +297,7 @@ final class RuleSongExtractor implements SongCandidateExtractor {
 
   /// Words that end what came before the artist in a sentence ("随机到米津玄師的《…》": the artist after 到).
   static const _leadIns = [
-    '听到', '听了', '听', '到', '是', '了', '在', '放', '播', '唱', '推荐', '安利', '还有', '和', '跟', '与', '及', //
+    '听到', '听了', '听', '到', '是', '了', '在', '放', '播', '唱', '循环', '循環', '推荐', '安利', '还有', '和', '跟', '与', '及', //
     '說', '说', '给', '把', '首', '被', '起', 'で', 'は', 'が', 'も', 'と', 'を', 'に', //
   ];
 
@@ -210,8 +309,12 @@ final class RuleSongExtractor implements SongCandidateExtractor {
 
   static final _latinTail = RegExp(r"[A-Za-z0-9][A-Za-z0-9 .&'$!_-]*$");
   static final _katakanaTail = RegExp(r'[゠-ヿ]+$');
+  static final _hanTail = RegExp(r'[\u4E00-\u9FFF々]+$');
   static final _hangulTail = RegExp(r'[가-힣]+$');
   static const _maxHanArtist = 8;
+
+  /// A name's Chinese characters before its katakana ("宇多田ヒカル").
+  static const _maxHanName = 4;
 
   /// The artist at the end of [before]: a Latin or kana run as it is; a run of
   /// Chinese characters from the last lead-in word on ("下班路上随机到米津玄師" →
@@ -224,7 +327,17 @@ final class RuleSongExtractor implements SongCandidateExtractor {
     final latin = _latinTail.firstMatch(trimmed)?[0]?.trim();
     if (latin != null && anyLetter(latin) && latin.length >= 2) return latin;
     final katakana = _katakanaTail.firstMatch(trimmed)?[0];
-    if (katakana != null && katakana.length >= 2) return katakana;
+    if (katakana != null && katakana.length >= 2) {
+      // "水野ハル", "宇多田ヒカル": the Chinese characters before it are the name's too, from the last lead-in word on.
+      final han = _hanTail.firstMatch(trimmed.substring(0, trimmed.length - katakana.length))?[0] ?? '';
+      var said = -1;
+      for (final lead in _leadIns) {
+        final at = han.lastIndexOf(lead);
+        if (at >= 0 && at + lead.length > said) said = at + lead.length;
+      }
+      final name = said < 0 ? '' : han.substring(said);
+      return withParticle && name.isNotEmpty && name.length <= _maxHanName ? name + katakana : katakana;
+    }
     if (!withParticle) return null;
     // Korean spaces its words: the last one, Hangul, before 의 ("출근길에 아이유의 ‘…’" → "아이유").
     final hangul = _hangulTail.firstMatch(trimmed)?[0];
@@ -241,10 +354,31 @@ final class RuleSongExtractor implements SongCandidateExtractor {
 
   // ── The layout: a big title, a smaller artist just below ───────────────────────────────────────
 
+  static const _titleMarks = '《》「」『』〈〉';
+
+  /// A chart's rows with the artist under the title; one that has both on a line is read as any such line is.
+  static List<SongCandidate> _ranked(OcrChart chart) {
+    final found = <SongCandidate>[];
+    for (final MapEntry(key: at, value: below) in chart.rows.entries) {
+      final title = chart.lines[at].text.trim();
+      if (title.isEmpty || ImageNoise.isNoise(title) || _dash(title, at) != null || _by(title, at) != null) continue;
+      final artist = below == null ? null : ktTrimChars(chart.lines[below].text, ' |｜');
+      found.add(
+        SongCandidate(
+          title,
+          artist == null || artist.isEmpty ? null : artist,
+          CandidateRule.layout,
+          lines: [at, ?below],
+        ),
+      );
+    }
+    return found;
+  }
+
   /// A line this much taller than the middle line's letters is a title.
   static const _bigLine = 1.3;
 
-  static List<SongCandidate> _layout(List<OcrLine> lines) {
+  static List<SongCandidate> _layout(List<OcrLine> lines, Set<int> rows) {
     final usable = <(int, OcrLine)>[
       for (var i = 0; i < lines.length; i++)
         if (!ImageNoise.isNoise(lines[i].text) && lines[i].text.length <= _maxTitle) (i, lines[i]),
@@ -254,17 +388,18 @@ final class RuleSongExtractor implements SongCandidateExtractor {
     final median = heights[heights.length ~/ 2];
     final bigLine = _times(median, _bigLine);
     final big = stableSortedBy<(int, OcrLine)>(
-      [for (final u in usable) if (u.$2.height >= bigLine) u],
+      // One with a title's brackets in it is a sentence that names one.
+      [for (final u in usable) if (u.$2.height >= bigLine && !u.$2.text.split('').any(_titleMarks.contains)) u],
       (u) => u.$2.height,
       descending: true,
     ).take(2);
     return [
       for (final (i, title) in big)
-        _withArtistBelow(lines, i, title),
+        _withArtistBelow(lines, i, title, rows),
     ];
   }
 
-  static SongCandidate _withArtistBelow(List<OcrLine> lines, int i, OcrLine big) {
+  static SongCandidate _withArtistBelow(List<OcrLine> lines, int i, OcrLine big, Set<int> rows) {
     final floor = _f32(_f32(big.bottom.toDouble()) - _times(big.height, 0.2));
     final reach = _times(big.height, 1.2);
     final low = _times(big.height, 0.4).toInt();
@@ -273,6 +408,7 @@ final class RuleSongExtractor implements SongCandidateExtractor {
     for (var j = 0; j < lines.length; j++) {
       final l = lines[j];
       if (j != i &&
+          !rows.contains(j) &&
           l.top >= floor &&
           l.top - big.bottom <= reach &&
           l.height >= low &&
@@ -331,11 +467,19 @@ final class RuleSongExtractor implements SongCandidateExtractor {
     for (var i = 0; i < lines.length - 1; i++) {
       final a = lines[i].text;
       final b = lines[i + 1].text;
-      final open = _lastIndexWhere(a, _open.contains);
+      var open = _lastIndexWhere(a, _open.contains);
+      if (open < 0) {
+        // A text reader takes 《 for a parenthesis at times: one that only the next line's 》 closes.
+        final at = _lastIndexWhere(a, '(（'.contains);
+        final next = _firstIndexWhere(b, '《「『(（》」』)）'.contains);
+        if (at >= 0 && a.indexOf(RegExp('[)）]'), at) < 0 && next >= 0 && '》」』'.contains(b[next])) open = at;
+      }
       if (open < 0 || _firstIndexWhere(a, _close.contains) > open) continue;
       final close = _firstIndexWhere(b, _close.contains);
       if (close < 0) continue;
-      final title = a.substring(open + 1) + b.substring(0, close);
+      final before = a.substring(open + 1).trimRight();
+      final after = b.substring(0, close).trimLeft();
+      final title = before + (SongNamePrompt.spaced(before, after) ? ' ' : '') + after;
       final particle = a.substring(0, open).trimRight();
       final artist = particle.endsWith('的') || particle.endsWith('の') || particle.endsWith('의')
           ? artistBefore(particle.substring(0, particle.length - 1), withParticle: true)
@@ -354,7 +498,17 @@ final class RuleSongExtractor implements SongCandidateExtractor {
 
   // ── "A - B", "title by artist" ─────────────────────────────────────────────────────────────────
 
-  static final _dashRe = RegExp(r'^(.{1,40}?)\s*(?:\s[-－]\s|[–—―]|\s/\s)\s*(.{1,40})$');
+  /// Han, kana and Hangul, as a regex class's insides: the scripts whose lines go without spaces in OCR.
+  static const _cjk =
+      r'\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3041-\u309F\u30A1-\u30FA\u30FC-\u30FF\uFF66-\uFF9F'
+      r'\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF';
+
+  /// "A - B": a dash with a space on at least one side ("晴天 -周杰伦"); a wide or long dash needs none, nor does a
+  /// hyphen between Han, kana or Hangul ("夜曲黄昏-周杰伦"); a slash with a space on at least one side; a bar. A hyphen
+  /// inside a Latin word never splits it (Jay-Z, K-pop).
+  static final _dashRe = ktRegExp(
+    '^(.{1,40}?)\\s*(?:\\s[-－–—―]|[-－–—―]\\s|[－–—―]|(?<=[$_cjk])-(?=[$_cjk])|\\s/|/\\s|[|｜])\\s*(.{1,40})\$',
+  );
   static final _byRe = RegExp(r'^(.{1,40}?)\s+by\s+(.{1,40})$', caseSensitive: false);
 
   static SongCandidate? _dash(String text, int line) {
@@ -398,11 +552,14 @@ final class RuleSongExtractor implements SongCandidateExtractor {
 
   static const _maxTitle = 40;
 
-  /// Trimmed of the marks around it; null when what is left is noise.
+  /// Trimmed of the marks around it; null when what is left is noise or junk (a keyboard's keys).
   static SongCandidate? _cleaned(SongCandidate c) {
     final t = _trimMarks(c.title.trim());
     final rawArtist = c.artist == null ? null : _withoutSentenceEnd(_trimMarks(c.artist!.trim()));
-    final a = rawArtist != null && rawArtist.isNotEmpty && !ImageNoise.isNoise(rawArtist) ? rawArtist : null;
+    final a =
+        rawArtist != null && rawArtist.isNotEmpty && !ImageNoise.isNoise(rawArtist) && !ImageNoise.isJunk(rawArtist)
+        ? rawArtist
+        : null;
     // A single character is a title only when it was put in brackets (《糸》).
     final bracketed = c.rule == CandidateRule.bracketed || c.rule == CandidateRule.possessive;
     if (t.isEmpty ||
@@ -410,6 +567,7 @@ final class RuleSongExtractor implements SongCandidateExtractor {
         (ImageNoise.isNoise(t) && !(bracketed && ImageNoise.isSingleSyllable(t)))) {
       return null;
     }
+    if (c.rule != CandidateRule.labeled && ImageNoise.isJunk(t)) return null;
     return SongCandidate(t, a, c.rule, lines: c.lines, swappable: c.swappable, album: c.album);
   }
 
@@ -478,6 +636,75 @@ abstract final class ImageNoise {
     return false;
   }
 
+  // ── Junk: what a photo of a keyboard, a code or a smudge reads as ────────────────────────────
+
+  /// A keyboard's rows (QWERTY, AZERTY, QWERTZ): three or more keys in a row are never a song.
+  static const _keyRows = [
+    'qwertyuiop', 'asdfghjkl', 'zxcvbnm', 'azertyuiop', 'qsdfghjklm', 'wxcvbn', 'qwertzuiop', 'yxcvbnm', //
+  ];
+  static final _vowel = RegExp('[aeiouyàáâãäåèéêëìíîïòóôõöùúûüý]');
+  static final _oddQ = RegExp('q[bcdfghjklmnpqrstvwxz]');
+
+  static bool _isLatin(int c) =>
+      (c >= 0x61 && c <= 0x7A) || (c >= 0x41 && c <= 0x5A) || (c >= 0x00C0 && c <= 0x024F);
+
+  /// Latin letters no song is called: three or more keys of a keyboard's row
+  /// ("asdf"), single letters spaced out ("q w e"), a lowercase word with no
+  /// vowel ("hjkl"), or a q before a consonant ("qhe"). Words in capitals keep
+  /// their letters (MGMT, BTS). Only Latin text is judged.
+  static bool isJunk(String text) {
+    final t = text.trim();
+    if (t.isEmpty || t.codeUnits.any((c) => isLetterUnit(c) && !_isLatin(c))) return false;
+    final words = t.split(_spaces);
+    final letters = String.fromCharCodes(t.codeUnits.where(isLetterUnit)).toLowerCase();
+    if (letters.isEmpty) return false;
+    if (words.length >= 3 && words.every((w) => w.length == 1)) return true;
+    if (letters.length >= 3 &&
+        letters.length == t.replaceAll(_spaces, '').length &&
+        _keyRows.any((row) => row.contains(letters))) {
+      return true;
+    }
+    if (words.length != 1) return false;
+    final word = words.single;
+    if (word.length < 2 || !word.codeUnits.every(isLetterUnit)) return false;
+    final lower = word.toLowerCase();
+    if (word.toUpperCase() == word && word != lower) return false;
+    return _oddQ.hasMatch(lower) || lower.length >= 3 && !_vowel.hasMatch(lower);
+  }
+
+  /// Whether [candidate] was read by a rule that guesses: big letters with
+  /// nothing named under them, or a single Latin word with no artist, from
+  /// anything but a label or a language model. Such a name shows only once a
+  /// search finds it ([ImageSongJudge.keeps]).
+  static bool isWeak(SongCandidate candidate) {
+    if (candidate.doubtful) return true;
+    // Hangul a recognizer made up out of other letters ("1커 - 몸☆1"): only a search can vouch for it.
+    if (isGarbledHangul(candidate.title) || candidate.artist != null && isGarbledHangul(candidate.artist!)) return true;
+    if (candidate.rule == CandidateRule.labeled || candidate.rule == CandidateRule.model) return false;
+    if (candidate.artist != null) return false;
+    if (candidate.rule == CandidateRule.layout) return true;
+    final t = candidate.title.trim();
+    return t.isNotEmpty &&
+        t.codeUnits.every((c) => isLetterUnit(c) && _isLatin(c) || isDigitUnit(c) || c == 0x27 || c == 0x2019 || c == 0x2D);
+  }
+
+  /// Numbers Korean writes right after its digits ("3월", "2002년", "1위"): a digit before them is no smudge.
+  static const _koreanCounters = '년월일시분초위번개명살집회부장곡화층호차주편';
+
+  /// Marks that sit in real names beside Hangul ("봄날 (Spring Day)", "Love, Me!").
+  static const _nameMarks = "'’-.,!?&~·:()[]";
+
+  /// Hangul glued to digits or symbols in one word, as a Korean recognizer
+  /// writes Chinese or Japanese it can't read ("1커", "몸☆1").
+  static bool isGarbledHangul(String text) => text.trim().split(_spaces).any((word) {
+    final first = word.split('').indexWhere(OcrMerge.hasHangul);
+    if (first < 0) return false;
+    final symbol = word.split('').any((c) => !isLetterOrDigitUnit(c.codeUnitAt(0)) && !_nameMarks.contains(c));
+    final digitAfter = word.codeUnits.skip(first + 1).any(isDigitUnit);
+    final digitBefore = first > 0 && isDigitUnit(word.codeUnitAt(first - 1)) && !_koreanCounters.contains(word[first]);
+    return symbol || digitAfter || digitBefore;
+  });
+
   static bool isSingleHan(String text) => text.length == 1 && scriptOf(text.codeUnitAt(0)) == TextScript.han;
 
   /// One Chinese character or one Hangul syllable: a whole title when it is bracketed (《糸》, ‘봄’).
@@ -488,4 +715,7 @@ abstract final class ImageNoise {
 
   /// Case, width and spaces folded: the same name however it was typed or read.
   static String fold(String text) => nfkcLite(text).toLowerCase().replaceAll(_spaces, ' ').trim();
+
+  /// [fold]'s letters and digits alone: marks and spaces aside.
+  static String letters(String text) => String.fromCharCodes(fold(text).codeUnits.where(isLetterOrDigitUnit));
 }
