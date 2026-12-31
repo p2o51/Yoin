@@ -37,7 +37,7 @@ import '../library/library_views.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/component/spring_placement.dart';
 import '../ui/navigation/yoin_push_route.dart';
-import '../data/inbox/image/inbox_image_models.dart';
+import '../data/inbox/image/inbox_pictures.dart';
 import '../data/source/music_source.dart';
 import '../platform/inbox/inbox_host.dart';
 import '../platform/openin/open_in_host.dart' show InboxPaste;
@@ -220,9 +220,9 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     final text = Theme.of(context).textTheme;
     // Clear of the shell's bottom group, as the collection's own end and its New playlist button are.
     final bottom = libraryBottomPadding(context);
-    final images = {
-      for (final MapEntry(key: id, value: pictures) in repository.listedPictures.entries)
-        if (pictures.shown.isNotEmpty) id: pictures.shown.first,
+    final pictures = {
+      for (final MapEntry(key: id, :value) in repository.listedPictures.entries)
+        if (value.shown.isNotEmpty) id: value,
     };
     final source = ref.watch(activeSourceProvider).value;
     final host = ref.watch(inboxHostProvider);
@@ -275,7 +275,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
                 label: inboxDayLabel(imageStrings, day.day, today),
                 count: day.items.length,
               ),
-              _dayLanes(day.items, images, profiles, now, source),
+              _dayLanes(day.items, pictures, profiles, now, source),
             ],
           ),
         ),
@@ -323,7 +323,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   /// albums and the rest as stickers; the one opened spans the lanes as its full row, the lanes going on under it.
   Widget _dayLanes(
     List<InboxItem> items,
-    Map<String, InboxImage> images,
+    Map<String, InboxPictures> pictures,
     (List<Profile>, String?) profiles,
     int now,
     MusicSource? source,
@@ -334,13 +334,13 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
       final id = item.entry.id;
       // Pieces tuck under the one above, never the first two of a day (they sit under the header).
       final first = index < 2;
-      final image = item.entry.kind == InboxKind.image ? images[id] : null;
-      final opened = image == null && id == _openedId;
+      final kept = item.entry.kind == InboxKind.image ? pictures[id] : null;
+      final opened = kept == null && id == _openedId;
       if (opened) fullLine.add(ValueKey(id));
-      final piece = image != null
+      final piece = kept != null
           ? InboxImagePiece(
               entry: item.entry,
-              image: image,
+              pictures: kept,
               nowMs: now,
               activeProfileId: profiles.$2,
               source: source,
