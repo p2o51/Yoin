@@ -489,6 +489,23 @@ internal class FeatureGraph(
         )
     }
 
+    private fun appleMusicLinksOn(): Boolean =
+        storage.openInSettingsStore.isServiceEnabled(com.gpo.yoin.shared.openin.YoinMusicLinkService.AppleMusic)
+
+    /** The tide code a share card prints for its song (YOI-246). */
+    val shareTideCodes: com.gpo.yoin.data.tidecode.ShareTideCodes by lazy {
+        network.shareTideCodes(::appleMusicLinksOn) { id ->
+            val playing = playbackManager().playbackState.value.currentTrack?.takeIf { it.id == id }
+            // Spotify's player leaves out the ISRC its Web API gives.
+            val whole = playing != null &&
+                (id.provider != MediaId.PROVIDER_SPOTIFY || com.gpo.yoin.data.model.Track.EXTRA_ISRC in playing.extras)
+            if (whole) playing else repository.getTrack(id) ?: playing
+        }
+    }
+
+    /** What a tide code read off a card opens. */
+    val tideCodeLinks: com.gpo.yoin.data.tidecode.TideCodeLinks by lazy { network.tideCodeLinks(::appleMusicLinksOn) }
+
     /** Share to Yoin: a shared link kept in the Inbox, then read (YOI-46). */
     val shareToInbox: com.gpo.yoin.data.inbox.ShareToInbox by lazy {
         com.gpo.yoin.data.inbox.ShareToInbox(
@@ -505,6 +522,9 @@ internal class FeatureGraph(
             ownHosts = ::ownServerHosts,
             audioFiles = inboxAudioFiles,
             images = { inboxImages },
+            tideLink = { image ->
+                com.gpo.yoin.data.inbox.image.InboxPictureCodes(context).tideCode(image)?.let { tideCodeLinks.find(it) }?.url
+            },
             artistLine = { artists ->
                 val distinct = artists.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase() }
                 when (distinct.size) {

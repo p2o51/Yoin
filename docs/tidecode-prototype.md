@@ -5,7 +5,47 @@
 2026-12-21 · **format v2** (51 picked option A): [the Yoin mark is the anchor](#v2-the-yoin-mark-is-the-anchor-2026-12-21); no rings, no lead dot. Cards print v2; the reader still reads v1.
 2026-12-21 · the anchor (and the cards' mark) is the themed icon's **line drawing**, not a solid silhouette (51): [results](#the-line-drawing-as-the-anchor-2026-12-21).
 2026-12-22 · the mark is **1.2× larger** (51), as tall as the dots; the code is 211.7 × 44: [results](#the-mark-12-larger-2026-12-22).
+2026-12-31 · **live on Android** (YOI-246): a code names its song or album by Apple Music's public catalogue number, with no server: [what the ID means](#what-the-id-means-2026-12-31).
 Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
+
+## What the ID means (2026-12-31)
+
+**No server (51).** The 40 bits say what they open; nothing is registered when a card is shared, and a card works as long as Apple Music's catalogue has the song. Only Yoin has to read it (51), so a card carries no QR code and no line about it.
+
+| Bits (highest first) | Meaning |
+|---|---|
+| 5 | Kind: 1 song, 2 album. 0 and 3–31 are reserved |
+| 35 | The item's number in Apple Music's catalogue, 1 to 34,359,738,367 (numbers take 33 bits today) |
+
+- `TideCodeContent` in `:shared` reads and writes it. A reserved kind or the number 0 is "no code Yoin knows" and is treated as no code at all, which also turns away 15 of 16 random misreads.
+- Golden values for every platform: `shared/src/commonTest/resources/golden/tide-code-content.json` (each ID with its kind, number and 75 slots, and IDs that must be refused).
+
+### Which number a card prints
+
+- An Apple Music song, and the cards of an Apple Music album, have their number: no look-up. Another service's album cards have no code.
+- Any other song is looked for in the public catalogue (`ShareTideCodes`, `TideSongMatcher`): by ISRC, else by title and artist. Without the ISRC a song counts only with the same title, artist and version words (live, remix, sped up…) and a length at most 3 s off. A wrong song is worse than no code, so in doubt there is none. A file without a real artist, or with neither length nor ISRC, is not looked for.
+- Only the title, the artist and the ISRC are sent; the length and the album are compared on the device. Settings › Smart assist › Magic links › Apple Music off: nothing is looked up, and a read code opens nothing.
+- **One recording on several releases** (single, album, compilation) has several numbers. Fixed rule: the clean or explicit version that plays (explicit when the service doesn't say), then the album that plays, then the earliest release, then the lowest number.
+- **Stores:** the listener's own first, then up to three more picked by the title's script.
+- **It never holds the sheet up.** The image shows the mark until the number is there, then the code; an image being saved or shared, or just saved, stays as it is. Offline, refused or slower than 8 s: no code, and the card is the one from before codes. Answers, "none" too, are kept while the app runs; a look-up that didn't go through is tried again next time.
+- Every layout prints it, as card and as story. The lyrics Poster has it at the end of the song's row, or under the song when the title needs that room; Vertical has it in place of the mark and "Yoin".
+
+### What a read code does
+
+- It is an Apple Music link of that song or album (`TideCodeLinks`): the same button, states and Inbox entry as a pasted link. A number belongs to one country's store, so the reader's own store is asked for its counterpart (`filter[equivalents]`), then us, jp, cn, tw, hk, kr and gb for the number itself. The entry has the title and the artist either way and is matched by them in the reader's accounts, so a song their country's Apple Music lacks still opens where they have it.
+- **A picture with a code and a song's words: the code wins.** It names exactly one song, while the words are lyrics or a note about it; they aren't read. When the code can't be looked up or no store has it, the picture is kept as a picture and its words are read as before.
+- One picture picked, pasted or shared to Yoin is read for a code. Several shared together stay pictures. A photo kept with 保存 is a picture too.
+
+### Every layout with a real number (2026-12-31)
+
+`YOIN_TIDECODE_SET=songs` renders two traditional songs with their own numbers on all ten layouts, card and story, light and dark, twice with the tones and five palettes taking turns: 80 images with a code. Through the 45 pipelines below: chat apps and screenshots 1,758 of 1,760 read (the two misses: stories in a 360 px chat bubble sent on, the code 12 px tall), **no wrong ID** and no code read off a card without one. It called for two changes:
+
+- The Poster and Vertical cards draw a foot of their own and printed no code. They do now.
+- The clipping's dot paper had its dots among the code's, and two of its cards failed in 15 of the 44 chat and screenshot runs. The paper is now blank behind the code (`CodeClearing`), and all of them read. Without a code every image is the same to the pixel as before.
+
+### Match test (2026-12-31)
+
+128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
@@ -172,7 +212,7 @@ Below 16 px the rings' hole closes up and nothing reads. Nothing ever reads wron
 - Cards with no code (all four backgrounds, clean and through the share chain): **0 reads in 400**.
 - Decoys with real rings and a real lead dot but random slot dots, the worst case for the check: **0 reads in 200**.
 - The RS check alone, fed random 75-bit words through all three decode attempts, passes **6 in 100,000** (≈ 6 × 10⁻⁵). That is the rate for a garbage candidate that has already passed the ring, lead-dot and dot-alignment gates, and passing those is rare (0 in the 600 images above).
-- In the app, two more things cut the risk further: the camera can require the same ID in 2 frames, and a wrong 40-bit ID almost never exists on the server (1 M snapshots fill ~10⁻⁶ of the ID space).
+- In the app, two more things cut the risk further: the camera can require the same ID in 2 frames, and a wrong ID mostly says nothing: 15 of 16 have a reserved kind ([what the ID means](#what-the-id-means-2026-12-31)).
 
 **What the bench says**
 - Where the code is located, the dot reads are nearly perfect (RS fixes ~0 symbols in every non-damage condition). Failures are all-or-nothing localisation failures at small sizes or heavy blur. RS earns its keep against physical damage (1–2 symbols fixed on average).
@@ -344,7 +384,7 @@ The simulated real-image test holds for files and screenshots. Before the card U
 3. **Scanner design:** analyse a ≥ 1440 px frame (or a full-resolution centre crop) so the code clears 32 px at a comfortable distance; measure decode time on a phone (the JVM now takes ~70–150 ms on a whole code-less frame).
 4. **Layout:** decide where the code goes on stories whose foot has a long sign.
 
-Then the card UI, then the snapshot server.
+(Done since: the card UI, and the codes' meaning without a server.)
 
 ## Run it
 
@@ -366,6 +406,8 @@ python3 -I scripts/tidecode/real_pipelines.py build/tidecode-real --jobs 4
 python3 -I scripts/tidecode/real_report.py build/tidecode-real
 # v2 renders: the cards print the code themselves (3 IDs a case; YOIN_TIDECODE_IDS changes it)
 YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-real-v2/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*' --rerun
+# what shared cards really carry: two traditional songs with their own numbers, on every layout
+YOIN_TIDECODE_SET=songs YOIN_TIDECODE_CARD_DIR=$PWD/build/tidecode-songs/cards ./gradlew :app:testDebugUnitTest --tests '*TideCodeCardRenders*' --rerun
 # a reader trace for given images
 ./gradlew :shared:jvmTest --tests '*TideRealImageTest.traceImages*' --rerun -i -Pyoin.tidecodeTrace=<image>[,<image>…]
 ```

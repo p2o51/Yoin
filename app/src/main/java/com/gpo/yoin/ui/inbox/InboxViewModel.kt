@@ -44,8 +44,10 @@ import com.gpo.yoin.data.recognition.SongRecognition
 import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.tidecode.TideCodeItem
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.tidecode.TideCodeContent
 import com.gpo.yoin.shared.openin.YoinCopiedTextReader
 import com.gpo.yoin.shared.openin.YoinTextSongRule
 import com.gpo.yoin.ui.common.AppNotice
@@ -140,6 +142,8 @@ class InboxViewModel internal constructor(
     private val keepPhoto: (suspend (InboxImages.SharedImage, InboxOrigin, InboxImages.Look?) -> InboxImages.Imported)? = null,
     /** What a music link names, read before it is kept (a QR code in the viewfinder). */
     private val readLink: suspend (String) -> MusicLinkMetadata? = { null },
+    /** The song or album a read tide code names ([com.gpo.yoin.data.tidecode.TideCodeLinks.find]); throws when it couldn't be looked up. */
+    private val tideItem: suspend (TideCodeContent) -> TideCodeItem? = { null },
     /** How long what left the wall can be called back (longer where the listener asked for more time). */
     private val undoMs: () -> Long = { UNDO_MS },
     /** The accounts' emblems, by profile. */
@@ -183,6 +187,7 @@ class InboxViewModel internal constructor(
                 ?.let { container.musicLinkLookup.resolve(it) }
                 ?.let { container.musicLinkLookup.metadata(it) }
         },
+        tideItem = container.tideCodeLinks::find,
         undoMs = { inboxUndoMillis(container.appContext, UNDO_MS) },
         faces = inboxAccountFaces(container),
         readSongsAhead = container.shareToInbox::prefetchPlaylist,
@@ -897,14 +902,24 @@ class InboxViewModel internal constructor(
             } catch (_: Exception) {
                 null
             }
+            if (origin == InboxOrigin.Pasted && code !is InboxPictureCode.Tide) return@launch saveShot()
             when (code) {
                 is InboxPictureCode.Barcode -> onBarcode(code.code, origin)
                 // A QR code with a music link is that link pasted.
                 is InboxPictureCode.Link -> pasteLink(code.text)
-                // Nothing says yet what a tide code stands for: kept as a picture.
-                is InboxPictureCode.Tide, null -> saveShot()
+                // So is a tide code its song's link; none found, or offline: kept as a picture.
+                is InboxPictureCode.Tide -> tideLink(code)?.let(::pasteLink) ?: saveShot()
+                null -> saveShot()
             }
         }
+    }
+
+    private suspend fun tideLink(code: InboxPictureCode.Tide): String? = try {
+        tideItem(code.content)?.url
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -1004,12 +1019,11 @@ class InboxViewModel internal constructor(
         }
     }
 
-    /** A picture on the clipboard (粘贴): it goes in as one, and flies from the panel to its place. */
-    fun pastePicture(image: InboxImages.SharedImage) {
-        pictureJob?.cancel()
-        _sheet.update { it.copy(mode = InboxSheetMode.Picture, shot = InboxShot(image, image.uri, InboxOrigin.Pasted)) }
-        saveShot()
-    }
+    /**
+     * A picture on the clipboard (粘贴): a card's tide code opens its song, as in a picked one; any other goes in as a
+     * picture, and flies from the panel to its place.
+     */
+    fun pastePicture(image: InboxImages.SharedImage) = takePictures(listOf(image), InboxOrigin.Pasted)
 
     /** What the panel put in since it opened ([listedKeys] follows a moment later). */
     private val added = HashSet<String>()
@@ -1039,10 +1053,6 @@ class InboxViewModel internal constructor(
             _sheet.update { it.copy(sight = before) }
             return
         }
-        if (code is InboxPictureCode.Tide) {
-            _sheet.update { it.copy(sight = InboxSight.Seen(code)) }
-            return
-        }
         _sheet.update { it.copy(sight = InboxSight.Looking(code)) }
         sightJob = viewModelScope.launch {
             val hit = try {
@@ -1063,7 +1073,7 @@ class InboxViewModel internal constructor(
     private suspend fun hitFor(code: InboxPictureCode): InboxHitUi? = when (code) {
         is InboxPictureCode.Barcode -> barcodeLookup(code.code)?.let { barcodeHit(code.code, it) }
         is InboxPictureCode.Link -> linkHit(code.text, readLink(code.text))
-        is InboxPictureCode.Tide -> null
+        is InboxPictureCode.Tide -> tideItem(code.content)?.let { linkHit(it.url, it.metadata) }
     }
 
     /** The shutter while the viewfinder holds something: its album or song goes in and flies to its place, or 重试. */
@@ -1121,7 +1131,13 @@ class InboxViewModel internal constructor(
             } catch (_: Exception) {
                 null
             }
-            val coded = tried { pictureCodes.read(shot.image) }?.let { code -> tried { hitFor(code) } }
+            val code = tried { pictureCodes.read(shot.image) }
+            val coded = code?.let { tried { hitFor(it) } }
+            if (coded != null && code is InboxPictureCode.Tide) {
+                // A share card: the code names its song, and the words beside it are its lyrics or notes.
+                show { it.copy(hits = listOf(coded), looking = false) }
+                return@launch
+            }
             if (coded != null) show { it.copy(hits = listOf(coded)) }
             val look = lookAtPicture?.let { read -> tried { read(shot.image) } }
             val active = activeProfileId.value

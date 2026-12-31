@@ -19,7 +19,12 @@ import com.gpo.yoin.data.inbox.image.NamesBy
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.tidecode.TideCodeItem
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
@@ -78,6 +83,7 @@ class InboxViewModelPasteTest {
     private var namesBy: NamesBy? = null
     private val searchedInYoin = mutableListOf<String>()
     private var pictureCode: InboxPictureCode? = null
+    private var tideItem: suspend (TideCodeContent) -> TideCodeItem? = { null }
     private val kept = mutableListOf<Pair<Int, InboxOrigin>>()
     private val barcodes = mutableListOf<String>()
 
@@ -116,6 +122,7 @@ class InboxViewModelPasteTest {
             },
             songsInText = songsInText?.let { find -> { text -> InboxImages.Look(null, namesBy?.let { ImageNameReader.Read(emptyList(), it) }, find(text)) } },
             pictureCodes = InboxPictureCodeReader { pictureCode },
+            tideItem = { tideItem(it) },
             searchInYoin = { searchedInYoin += it },
         )
     }
@@ -326,6 +333,39 @@ class InboxViewModelPasteTest {
         assertEquals(InboxSheetMode.Barcode, vm.sheet.value.mode)
         assertTrue("not kept as a picture", kept.isEmpty())
         assertFalse(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_pasteTheLinkOfAPickedPicturesTideCode() = runTest {
+        pictureCode = InboxPictureCode.Tide(TideCodeContent(TideCodeKind.Song, 1440316771))
+        val url = "https://music.apple.com/jp/song/9001"
+        tideItem = { TideCodeItem(url, MusicLinkMetadata(YoinMusicLinkKind.Track, "Ajala", "Ezra Collective")) }
+        answer = { MutableStateFlow(ShareToInboxState.Kept("e1", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false)) }
+        val vm = viewModel(backgroundScope)
+        backgroundScope.launch { vm.sheet.collect {} }
+        vm.openSheet()
+
+        vm.takePictures(listOf(picture("card.jpg")), InboxOrigin.Picked)
+        advanceUntilIdle()
+        assertEquals(listOf(url), shared)
+        assertEquals(InboxSheetMode.Link, vm.sheet.value.mode)
+        assertTrue("not kept as a picture", kept.isEmpty())
+    }
+
+    @Test
+    fun should_keepThePicture_when_itsTideCodeOpensNothing_orCouldntBeLookedUp() = runTest {
+        pictureCode = InboxPictureCode.Tide(TideCodeContent(TideCodeKind.Song, 1440316771))
+        for (none in listOf<suspend (TideCodeContent) -> TideCodeItem?>({ null }, { throw java.io.IOException("offline") })) {
+            kept.clear()
+            tideItem = none
+            val vm = viewModel(backgroundScope)
+            backgroundScope.launch { vm.sheet.collect {} }
+            vm.openSheet()
+            vm.takePictures(listOf(picture("card.jpg")), InboxOrigin.Picked)
+            advanceUntilIdle()
+            assertEquals(listOf(1 to InboxOrigin.Picked), kept)
+            assertTrue(shared.isEmpty())
+        }
     }
 
     @Test

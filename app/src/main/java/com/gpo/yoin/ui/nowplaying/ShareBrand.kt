@@ -16,14 +16,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -35,10 +46,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.data.tidecode.ShareCodeSource
 import com.gpo.yoin.shared.tidecode.TideCode
 import com.gpo.yoin.shared.tidecode.TideMark
 import com.gpo.yoin.ui.component.drawYoinShareMark
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import kotlinx.coroutines.flow.first
 
 /*
  * Yoin's brand on share images: the mark, the 潮汐码 (v2: the mark is its anchor), "Yoin" and "From Yoin".
@@ -58,14 +71,69 @@ internal fun ShareMark(tint: Color, height: Dp = FootCodeHeight) {
     }
 }
 
-/** The share's code ID, when the image has one (a shared snapshot's); none: the mark alone, as before codes. */
+/** The share's code ID ([shareTideCode]); none: the mark alone, as before codes. */
 internal val LocalShareTideCode = staticCompositionLocalOf<Long?> { null }
+
+/**
+ * The code the open sheet's image prints for [song]: at once when it is known, else as soon as it is found ([source] looks
+ * it up while the image shows the mark). It comes in only while [free]: an image being saved or shared, or just
+ * saved, stays the one on show.
+ */
+@Composable
+internal fun shareTideCode(source: ShareCodeSource?, song: ShareSong, free: () -> Boolean): Long? {
+    if (source == null) return null
+    val isFree by rememberUpdatedState(free)
+    var code by remember(source, song) { mutableStateOf(source.known(song)) }
+    LaunchedEffect(source, song) {
+        if (code != null) return@LaunchedEffect
+        val found = source.codeFor(song) ?: return@LaunchedEffect
+        snapshotFlow { isFree() }.first { it }
+        code = found
+    }
+    return code
+}
+
+/** Where an image's code stands on its dot paper ([box], in the paper's pixels; null without a code): the paper is blank there. */
+@Stable
+internal class CodeClearing {
+    var box by mutableStateOf<Rect?>(null)
+        private set
+    private var paper: LayoutCoordinates? = null
+    private var code: LayoutCoordinates? = null
+
+    fun placePaper(at: LayoutCoordinates) {
+        paper = at
+        measure()
+    }
+
+    /** Null when the code is gone. */
+    fun placeCode(at: LayoutCoordinates?) {
+        code = at
+        measure()
+    }
+
+    private fun measure() {
+        val on = paper?.takeIf { it.isAttached }
+        val of = code?.takeIf { it.isAttached }
+        box = if (on != null && of != null) on.localBoundingBoxOf(of, clipBounds = false) else null
+    }
+}
+
+/** The image's own ([ShareImage]); null outside one. */
+internal val LocalCodeClearing = staticCompositionLocalOf<CodeClearing?> { null }
 
 /** The v2 潮汐码 for [id]: the mark, then its dots, [height] tall ([TideCode.V2_WIDTH] / [TideCode.HEIGHT] as wide). */
 @Composable
 internal fun ShareTideCode(id: Long, ink: Color, height: Dp = FootCodeHeight) {
     val layout = remember(id) { TideCode.encode(id) }
-    Canvas(Modifier.size(width = height * (layout.width / layout.height).toFloat(), height = height).testTag(ShareTideCodeTag)) {
+    val clearing = LocalCodeClearing.current
+    DisposableEffect(clearing) { onDispose { clearing?.placeCode(null) } }
+    Canvas(
+        Modifier
+            .size(width = height * (layout.width / layout.height).toFloat(), height = height)
+            .onGloballyPositioned { clearing?.placeCode(it) }
+            .testTag(ShareTideCodeTag),
+    ) {
         val s = size.height / layout.height.toFloat()
         layout.mark?.let { m -> translate(m.x.toFloat() * s, m.y.toFloat() * s) { drawYoinShareMark(m.size.toFloat() * s, ink) } }
         for (d in layout.dots) drawCircle(ink, d.diameter.toFloat() / 2 * s, Offset(d.x.toFloat() * s, d.y.toFloat() * s))
@@ -245,6 +313,9 @@ internal val StoryCodeHeight = 28.dp
 
 /** The v2 潮汐码's width at [FootCodeHeight]: the mark's box and the dots after it (~106dp). */
 internal val FootCodeWidth = FootCodeHeight * (TideCode.V2_WIDTH / TideCode.HEIGHT).toFloat()
+
+/** The dot paper's blank around the code: about the distance between two of its dots. */
+internal val CodeClearingMargin = 4.dp
 
 /** At least this between the brand and the sign (or "From Yoin"). */
 internal val SignGap = 16.dp

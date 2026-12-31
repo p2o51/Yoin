@@ -24,7 +24,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
+import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.shared.tidecode.TideCode
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
@@ -50,6 +53,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * `YOIN_TIDECODE_CASES` (comma-separated case names) renders only those; `YOIN_TIDECODE_IDS` sets the codes a case;
  * `YOIN_TIDECODE_STORY_BRAND=MarkOnly` draws the stories without "From Yoin" ([StoryBrand]).
+ *
+ * `YOIN_TIDECODE_SET=songs` (YOI-246) renders what a shared card really carries instead: a folk song whose words
+ * nobody owns, with that recording's own catalogue number in the code, on every layout, as card and as story, light
+ * and dark, twice over with the tones and the cover seeds taking turns.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -79,7 +86,7 @@ class TideCodeCardRenders(
         val format = LyricsShareFormat.valueOf(formatName)
         val tone = ShareTone.valueOf(toneName)
         val scheme: ColorScheme? = SEEDS[seed]?.let { ExpressiveColorSchemeFactory.fromSeed(it, isDark = dark) }
-        val content = ShareRenderTest.longCreditsContent(lang)
+        val content = if (REAL_SONGS) folkContent(lang) else ShareRenderTest.longCreditsContent(lang)
 
         val brand = System.getenv("YOIN_TIDECODE_STORY_BRAND")?.takeIf { it.isNotBlank() }?.let(StoryBrand::valueOf) ?: StoryBrandDefault
         var code by mutableStateOf<Long?>(null)
@@ -101,7 +108,8 @@ class TideCodeCardRenders(
         }
         val rnd = Random(case.hashCode())
         val count = System.getenv("YOIN_TIDECODE_IDS")?.toIntOrNull() ?: IDS_PER_CASE
-        val ids = listOf<Long?>(null) + List(count) { rnd.nextLong(0, TideCode.MAX_ID + 1) }
+        val ids = listOf<Long?>(null) +
+            if (REAL_SONGS) listOf(folkId(lang)) else List(count) { rnd.nextLong(0, TideCode.MAX_ID + 1) }
         for (id in ids) {
             rule.runOnIdle { code = id }
             rule.onRoot().captureToImage()
@@ -176,6 +184,66 @@ class TideCodeCardRenders(
 
         private val TONES = listOf("Soft", "Deep", "Vivid", "Mist", "Paper")
 
+        private val REAL_SONGS = System.getenv("YOIN_TIDECODE_SET") == "songs"
+
+        /** The number in Apple Music's public catalogue of the recording [folkContent] names. */
+        private fun folkId(lang: String): Long =
+            TideCodeContent(TideCodeKind.Song, if (lang == "zh") 1865243643L else 363228908L).id
+
+        /** A traditional song (words: public domain) with an About and a note made up for the picture. */
+        private fun folkContent(lang: String): ShareContent {
+            val zh = lang == "zh"
+            val words = if (zh) {
+                listOf("好一朵美丽的茉莉花", "芬芳美丽满枝桠") // i18n-allow: test data
+            } else {
+                listOf("Amazing grace, how sweet the sound", "That saved a wretch like me")
+            }
+            return PreviewShareContent.copy(
+                song = PreviewShareContent.song.copy(
+                    title = if (zh) "茉莉花" else "Amazing Grace", // i18n-allow: test data
+                    artist = if (zh) "莫文蔚" else "Johnny Cash", // i18n-allow: test data
+                    albumName = if (zh) "回蔚" else "Johnny Cash Sings Precious Memories", // i18n-allow: test data
+                    durationMs = if (zh) 228_000L else 146_000L,
+                ),
+                lyrics = LyricsSharePick(lines = words.mapIndexed { i, text -> LyricLine(startMs = 31_000L + i * 6_000L, text = text) }),
+                about = AboutSharePick(
+                    credits = if (zh) {
+                        listOf(ShareCredit("作词", "民歌"), ShareCredit("作曲", "民歌"), ShareCredit("年份", "2009")) // i18n-allow: test data
+                    } else {
+                        listOf(ShareCredit("Lyricist", "John Newton"), ShareCredit("Composer", "Traditional"), ShareCredit("Year", "1975"))
+                    },
+                    heading = if (zh) "关于" else "About", // i18n-allow: test data
+                    paragraph = if (zh) {
+                        "流传很广的江南小调，唱一个人看见满枝的花，想摘，又怕看花的人骂。" // i18n-allow: test data
+                    } else {
+                        "A hymn from 1779, set to the tune everybody knows half a century later."
+                    },
+                ),
+                note = PreviewShareContent.note?.copy(
+                    content = if (zh) {
+                        "第二段弦乐进来的时候，**整个屋子都安静了**。" // i18n-allow: test data
+                    } else {
+                        "The second verse is almost spoken. **The room goes quiet.**"
+                    },
+                    positionMs = 62_000L,
+                ),
+            )
+        }
+
+        /** Every layout, card and story, light and dark; tones and cover seeds take turns, two of each a case. */
+        private fun songCases(): List<String> = buildList {
+            val seeds = listOf("default") + SEEDS.keys
+            var turn = 0
+            repeat(2) { round ->
+                for (layout in ShareLayout.entries) for (format in LyricsShareFormat.entries) for (theme in listOf("light", "dark")) {
+                    val tones = YoinShareCards.tones(layout.tab).map { it.name }
+                    val lang = if (layout == ShareLayout.LyricsVertical || (turn + round) % 2 == 0) "zh" else "en"
+                    add("${layout.name}-${format.name}-${tones[(turn + round) % tones.size]}-$theme-${seeds[(turn + 2 * round) % seeds.size]}-$lang")
+                    turn++
+                }
+            }
+        }
+
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun params(): List<Array<Any>> {
@@ -190,7 +258,7 @@ class TideCodeCardRenders(
                 listOf("Soft", "Deep", "Vivid").forEach { add("LyricsClassic-Card-$it-light-orange-zh") }
             }
             val only = System.getenv("YOIN_TIDECODE_CASES")?.takeIf { it.isNotBlank() }?.split(',')
-            return (only ?: cases).map { arrayOf<Any>(it) }
+            return (only ?: if (REAL_SONGS) songCases() else cases).map { arrayOf<Any>(it) }
         }
     }
 }

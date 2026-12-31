@@ -9,14 +9,20 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.data.tidecode.ShareCodeSource
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,11 +44,23 @@ class ShareSheetTest {
 
     private var shown by mutableStateOf(true)
 
+    /** Answers when it is told to; [known] at once. */
+    private class Codes(var known: Long? = null) : ShareCodeSource {
+        val answer = CompletableDeferred<Long?>()
+        override fun known(song: ShareSong): Long? = known
+        override suspend fun codeFor(song: ShareSong): Long? = answer.await()
+    }
+
+    private val code = TideCodeContent(TideCodeKind.Song, 1_440_316_771).id
+
+    private fun codesOnShow(): Int = rule.onAllNodesWithTag(ShareTideCodeTag, useUnmergedTree = true).fetchSemanticsNodes().size
+
     private fun show(
         content: ShareContent,
         tab: ShareTab,
         store: ShareLayoutStore,
         ui: ShareSheetUi = ShareSheetUi(),
+        tideCodes: ShareCodeSource? = null,
     ) {
         rule.setContent {
             YoinTheme {
@@ -55,6 +73,7 @@ class ShareSheetTest {
                             onDismiss = { shown = false },
                             onMessage = {},
                             ui = ui,
+                            tideCodes = tideCodes,
                         )
                     }
                 }
@@ -66,6 +85,47 @@ class ShareSheetTest {
     private fun previewBoxHeight(): Float {
         val box = rule.onNodeWithTag(SharePreviewBoxTag).getBoundsInRoot()
         return (box.bottom - box.top).value
+    }
+
+    @Test
+    fun should_printTheCode_onceItIsFound_withoutWaitingForIt() {
+        val codes = Codes()
+        show(PreviewShareContent, ShareTab.Lyrics, ShareLayoutStore.InMemory(), tideCodes = codes)
+        rule.onNodeWithTag(SharePreviewBoxTag).assertExists()
+        assertEquals("the card as ever meanwhile", 0, codesOnShow())
+        codes.answer.complete(code)
+        rule.waitForIdle()
+        assertTrue(codesOnShow() > 0)
+    }
+
+    @Test
+    fun should_printTheCodeAtOnce_when_itIsKnown_andNone_when_noneIsFound() {
+        show(PreviewShareContent, ShareTab.Lyrics, ShareLayoutStore.InMemory(), tideCodes = Codes(known = code))
+        assertTrue(codesOnShow() > 0)
+    }
+
+    @Test
+    fun should_keepTheMark_when_theSongIsNotFound() {
+        val codes = Codes()
+        show(PreviewShareContent, ShareTab.Lyrics, ShareLayoutStore.InMemory(), tideCodes = codes)
+        codes.answer.complete(null)
+        rule.waitForIdle()
+        assertEquals(0, codesOnShow())
+    }
+
+    /** What was saved or shared is what the sheet shows: a code found meanwhile waits. */
+    @Test
+    fun should_notChangeTheImage_whileItIsExported() {
+        val codes = Codes()
+        var exporting by mutableStateOf(true)
+        var shownCode: Long? = null
+        rule.setContent { shownCode = shareTideCode(codes, PreviewShareContent.song) { !exporting } }
+        codes.answer.complete(code)
+        rule.waitForIdle()
+        assertNull(shownCode)
+        exporting = false
+        rule.waitForIdle()
+        assertEquals(code, shownCode)
     }
 
     @Test

@@ -259,8 +259,9 @@ private class SightReader(private val scanner: BarcodeScanner) {
             }
             val gray = frame.gray(view, turned)
             val reading = tide.offer(gray) ?: return null
+            val code = InboxPictureCode.tide(reading.id) ?: return null
             val corners = reading.corners.chunked(2).map { (x, y) -> Offset((x / gray.width).toFloat(), (y / gray.height).toFloat()) }
-            InboxSighting(InboxPictureCode.Tide(reading.id.toString()), corners)
+            InboxSighting(code, corners)
         }.getOrNull()
     }
 

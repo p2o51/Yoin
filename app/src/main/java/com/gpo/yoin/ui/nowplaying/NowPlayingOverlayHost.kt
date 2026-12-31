@@ -199,6 +199,7 @@ fun NowPlayingOverlayHost(
             notes = { latestShareNotes },
             positionMs = { viewModel.positionMs.value },
             aiProvider = { container.aiProviderStore.prefs.value.provider },
+            tideCodes = container.shareTideCodes,
         )
     }
     // A long-pressed About row's sheet (LocalAboutEntryActions): the row in
@@ -1207,6 +1208,7 @@ private fun RequestedShareSheet(
         onDismiss = host::close,
         onMessage = onMessage,
         ui = host.ui,
+        tideCodes = sources.tideCodes,
         onKept = {
             content.lyrics?.let { pick ->
                 container.lyricHighlightProcessor.keepUserPick(

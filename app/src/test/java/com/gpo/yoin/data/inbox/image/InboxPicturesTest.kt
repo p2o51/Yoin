@@ -8,6 +8,7 @@ import com.gpo.yoin.data.inbox.InboxAccounts
 import com.gpo.yoin.data.inbox.InboxCapacity
 import com.gpo.yoin.data.inbox.InboxCoordinator
 import com.gpo.yoin.data.inbox.InboxEntitlement
+import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
@@ -189,31 +190,52 @@ class InboxPicturesTest {
         assertEquals("nothing else in the folder", 26, dir.listFiles()!!.size)
     }
 
+    private fun shareToInbox(tideLink: suspend (InboxImages.SharedImage) -> String? = { null }) = ShareToInbox(
+        scope = scope,
+        repository = repository,
+        coordinator = InboxCoordinator(scope, repository, accounts, InboxMatcher(), InboxLibraryWriter { _, _, _ -> Result.success(Unit) }),
+        lookup = object : MusicLinkLookup {
+            override suspend fun resolve(link: YoinMusicLink): YoinMusicLink = link
+            override suspend fun metadata(link: YoinMusicLink) = MusicLinkMetadata(link.kind, "Lemon", "米津玄師")
+        },
+        serviceName = { it.name },
+        images = { images },
+        tideLink = tideLink,
+    )
+
+    private suspend fun ShareToInbox.receipt(vararg shared: InboxImages.SharedImage) = withTimeout(10_000) {
+        shareImages(shared.toList(), "Weibo", null).first { it is ShareToInboxState.Kept && !it.resolving } as ShareToInboxState.Kept
+    }
+
     @Test
     fun should_sayHowManyWereKept_onTheReceiptOfTheOneEntry() = runBlocking {
-        val share = ShareToInbox(
-            scope = scope,
-            repository = repository,
-            coordinator = InboxCoordinator(scope, repository, accounts, InboxMatcher(), InboxLibraryWriter { _, _, _ -> Result.success(Unit) }),
-            lookup = object : MusicLinkLookup {
-                override suspend fun resolve(link: YoinMusicLink): YoinMusicLink? = null
-                override suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata? = null
-            },
-            serviceName = { it.name },
-            images = { images },
-        )
-        suspend fun receipt(vararg shared: InboxImages.SharedImage) = withTimeout(10_000) {
-            share.shareImages(shared.toList(), "Weibo", null).first { it is ShareToInboxState.Kept } as ShareToInboxState.Kept
-        }
+        val share = shareToInbox()
         val broken = InboxImages.SharedImage("notes.txt", "text/plain", 3L) { "abc".byteInputStream() }
-        val first = receipt(picture(100), broken, picture(101), picture(100))
+        val first = share.receipt(picture(100), broken, picture(101), picture(100))
         assertEquals("one that isn't a picture keeps none of the others out", 2, first.count)
         assertFalse(first.alreadyListed)
         assertEquals(listOf(100, 101), widths(first.entryId))
-        val again = receipt(picture(101), picture(100))
+        val again = share.receipt(picture(101), picture(100))
         assertEquals(first.entryId, again.entryId)
         assertTrue(again.alreadyListed)
         assertEquals(1, repository.items.first().size)
+    }
+
+    @Test
+    fun should_keepTheSong_when_theOnePictureSharedHasATideCode() = runBlocking {
+        val url = "https://music.apple.com/jp/song/9001"
+        val kept = shareToInbox { url }.receipt(picture(100))
+        assertEquals("Lemon", kept.title)
+        assertEquals(url, repository.entry(kept.entryId)?.linkUrl)
+        assertEquals("the picture isn't kept beside it", 0, dir.listFiles()!!.size)
+    }
+
+    @Test
+    fun should_keepThePictures_when_severalAreShared_orTheTideCodeOpensNothing() = runBlocking {
+        val several = shareToInbox { "https://music.apple.com/jp/song/9001" }.receipt(picture(100), picture(101))
+        assertEquals(InboxKind.Image, several.kind)
+        val offline = shareToInbox { throw java.io.IOException("offline") }.receipt(picture(102))
+        assertEquals(InboxKind.Image, offline.kind)
     }
 
     @Test
