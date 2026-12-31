@@ -149,6 +149,32 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse, reason: 'out of focus the field stops');
   });
 
+  testWidgets('should_holdTheFieldStillAndAskForNoFrames_when_focusedUnderReducedMotion', (tester) async {
+    final signal = NowPlayingTransportSignal();
+    final focus = ValueNotifier<double>(0);
+    final anim = _ValueAnimation(focus);
+    Widget host({required bool reduced}) =>
+        _Host(signal: signal, field: _field, pulseKey: _playing, focus: anim, reduced: reduced);
+    await tester.pumpWidget(host(reduced: true));
+    focus.value = 1;
+    await tester.pump();
+    // The field's own fade in.
+    await tester.pump(const Duration(seconds: 2));
+    signal.lyricLineChanged();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    await tester.pumpWidget(host(reduced: false));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.binding.hasScheduledFrame, isTrue, reason: 'it drifts again');
+
+    await tester.pumpWidget(host(reduced: true));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
   group('screen', () {
     Future<NowPlayingOverlayController> pumpPhone(WidgetTester tester, Size size, {Lyrics? lyrics}) async {
       tester.view.physicalSize = size;
