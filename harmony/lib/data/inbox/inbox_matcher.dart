@@ -116,7 +116,7 @@ class InboxMatcher {
         detail: hit.artist,
         year: hit.year,
         trackCount: hit.songCount,
-        inLibrary: hit.isStarred,
+        inLibrary: await _albumInLibrary(hit, source),
       ),
       artworkUrl: _url(hit.coverArt),
     );
@@ -127,6 +127,13 @@ class InboxMatcher {
     final adds = source.libraryAdds;
     if (adds == null) return false;
     return await _quietly(() => adds.libraryMembership(track.id)) == LibraryMembership.added;
+  }
+
+  Future<bool> _albumInLibrary(Album album, MusicSource source) async {
+    if (album.isStarred) return true;
+    final saves = source.albumSaves;
+    if (saves == null) return false;
+    return (await _quietly(() => saves.albumInLibrary(album.id)))?.membership == LibraryMembership.added;
   }
 
   static String? _url(CoverRef? cover) => cover is CoverUrl ? cover.url : null;
@@ -154,16 +161,14 @@ class InboxMatcher {
 /// favorited, an album is saved), by what the service can do: a song is
 /// favorited ([favorite]: Subsonic's star) or, on a service whose songs go
 /// into a library instead, added ([addToLibrary]: Apple Music); an album is
-/// starred ([favorite]) or, where only songs can be added, has its songs
-/// added ([addAlbumTracks]: Apple Music). HarmonyOS has no Spotify account,
-/// so Android's SaveAlbum has no case here.
-enum InboxLibraryRoute { favorite, addToLibrary, addAlbumTracks, unsupported }
+/// starred ([favorite]) or put in the library whole ([saveAlbum]: Apple Music).
+enum InboxLibraryRoute { favorite, addToLibrary, saveAlbum, unsupported }
 
 InboxLibraryRoute inboxLibraryRoute(InboxKind kind, Set<Capability> capabilities) => switch (kind) {
   InboxKind.song when capabilities.contains(Capability.favorites) => InboxLibraryRoute.favorite,
   InboxKind.song when capabilities.contains(Capability.libraryAdd) => InboxLibraryRoute.addToLibrary,
   InboxKind.album when capabilities.contains(Capability.favorites) => InboxLibraryRoute.favorite,
-  InboxKind.album when capabilities.contains(Capability.libraryAdd) => InboxLibraryRoute.addAlbumTracks,
+  InboxKind.album when capabilities.contains(Capability.albumSave) => InboxLibraryRoute.saveAlbum,
   _ => InboxLibraryRoute.unsupported,
 };
 
@@ -174,13 +179,8 @@ Future<void> addInboxEntryTo(MusicSource source, InboxKind kind, MediaId id) asy
       await source.writeActions.setFavorite(id, true);
     case InboxLibraryRoute.addToLibrary:
       _landed(await source.libraryAdds!.addToLibrary(id));
-    case InboxLibraryRoute.addAlbumTracks:
-      final tracks = (await source.library.getAlbum(id))?.tracks ?? const <Track>[];
-      if (tracks.isEmpty) throw StateError('The album has no songs to add');
-      // One by one, stopping at the first that fails: an expired login doesn't send the rest.
-      for (final t in tracks) {
-        _landed(await source.libraryAdds!.addToLibrary(t.id));
-      }
+    case InboxLibraryRoute.saveAlbum:
+      _landed((await source.albumSaves!.saveAlbum(id)).membership);
     case InboxLibraryRoute.unsupported:
       throw const UnsupportedSourceOperation('addToLibrary');
   }

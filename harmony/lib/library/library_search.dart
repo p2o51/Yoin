@@ -14,6 +14,7 @@ import '../data/search/memory_search.dart';
 import '../data/search/search_filter.dart';
 import '../data/search/search_page.dart' show SearchPageBest;
 import '../data/source/music_source.dart';
+import 'album_library.dart';
 import 'library_search_memories.dart';
 
 /// Search type chips (Android LibrarySearchFilter, :shared SearchFilter), in
@@ -292,6 +293,14 @@ class LibrarySearchNotifier extends Notifier<LibrarySearchState> {
     final sameSource = identical(source, _source);
     _source = source;
     ref.onDispose(() => _timer?.cancel());
+    // An album went in whole: its songs on show are in the library too.
+    ref.listen(libraryRevisionProvider, (_, next) {
+      final there = next.songs.where(state.membership.containsKey);
+      if (there.isEmpty) return;
+      state = state.copyWith(
+        membership: {...state.membership, for (final id in there) id: LibraryMembership.added},
+      );
+    });
     if (before != null && sameSource) return before;
     _generation++;
     _timer?.cancel();

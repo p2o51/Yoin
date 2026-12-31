@@ -77,6 +77,10 @@ class DetailStrings {
   String get menuAddToQueue => zh ? '加入队列' : 'Add to queue'; // detail_menu_add_to_queue
   String get albumGoToArtist => zh ? '前往艺术家' : 'Go to artist'; // detail_album_go_to_artist
   String get menuAddToPlaylist => zh ? '添加到播放列表' : 'Add to playlist'; // detail_menu_add_to_playlist
+  String get menuSaveToLibrary => zh ? '保存到资料库' : 'Save to library'; // detail_menu_save_to_library
+  String get menuSavingToLibrary => zh ? '正在保存到资料库…' : 'Saving to library…'; // detail_menu_saving_to_library
+  String get menuInLibrary => zh ? '已在资料库' : 'In library'; // player_action_in_library
+  String get albumSaveFailed => zh ? '无法保存到资料库' : "Couldn't save to library"; // detail_album_save_failed
   String get menuOpenSpotify => zh ? '在 Spotify 中打开' : 'Open in Spotify'; // detail_menu_open_spotify
   String get menuOpenAppleMusic => zh ? '在 Apple Music 中打开' : 'Open in Apple Music'; // detail_menu_open_apple_music
   String get share => zh ? '分享' : 'Share'; // detail_album_share / detail_artist_share / detail_playlist_share

@@ -942,9 +942,29 @@ class BarPlaySplitState extends State<BarPlaySplit> with TickerProviderStateMixi
   Color? _toContainer;
   Color? _toContent;
 
+  /// The open menu's rows: they follow the page's while it is open (an album's library row).
+  ValueNotifier<List<YoinMenuItem<VoidCallback>>>? _menuItems;
+
+  List<YoinMenuItem<VoidCallback>> _itemsNow(VoidCallback? onShuffle, NowPlayingStrings strings) => [
+    if (onShuffle != null) YoinMenuItem(value: onShuffle, label: strings.playMenuShuffle, icon: YoinSymbols.shuffle),
+    for (final item in widget.menuRows)
+      YoinMenuItem(value: item.onTap, label: item.label, icon: item.icon, enabled: item.enabled),
+  ];
+
+  void _syncMenu() {
+    if (_menuItems == null) return;
+    // The menu is a route elsewhere in the tree: it can't be told to rebuild during this build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final onShuffle = widget.shuffleInMenu ? widget.actions.onShuffle : null;
+      _menuItems?.value = _itemsNow(onShuffle, NowPlayingStrings.of(context));
+    });
+  }
+
   @override
   void didUpdateWidget(BarPlaySplit oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.actions, widget.actions)) _syncMenu();
     if (oldWidget.actions.playContainer != widget.actions.playContainer ||
         oldWidget.actions.playContent != widget.actions.playContent) {
       final t = _color.value.clamp(0.0, 1.0);
@@ -972,25 +992,18 @@ class BarPlaySplitState extends State<BarPlaySplit> with TickerProviderStateMixi
       glyph.right + _splitTrailingPadding,
       split.bottom,
     );
+    final items = _menuItems = ValueNotifier(_itemsNow(onShuffle, strings));
     setState(() => _menuOpen = true);
-    final pageItems = widget.menuRows;
-    // Shuffle is row −1; the page's rows follow by index.
-    final chosen = await showYoinDropdownMenu<int>(
+    final chosen = await showYoinDropdownMenu<VoidCallback>(
       context: navigatorContext,
       anchor: anchor,
-      items: [
-        if (onShuffle != null) YoinMenuItem(value: -1, label: strings.playMenuShuffle, icon: YoinSymbols.shuffle),
-        for (final (i, item) in pageItems.indexed) YoinMenuItem(value: i, label: item.label, icon: item.icon),
-      ],
+      items: items.value,
+      live: items,
     );
+    _menuItems = null;
     if (!mounted) return;
     setState(() => _menuOpen = false);
-    if (chosen == null) return;
-    if (chosen < 0) {
-      onShuffle?.call();
-    } else if (chosen < pageItems.length) {
-      pageItems[chosen].onTap();
-    }
+    chosen?.call();
   }
 
   @override

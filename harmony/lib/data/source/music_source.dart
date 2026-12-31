@@ -56,6 +56,11 @@ enum Capability {
   /// LIBRARY_ADD; [MusicLibraryAdds]).
   libraryAdd,
 
+  /// A whole album can be put in the user's library, which says later whether
+  /// it has it (Android ALBUM_SAVE; [MusicAlbumSaves]). Apple Music, which has
+  /// no way to take one out again (Android's ALBUM_REMOVE).
+  albumSave,
+
   /// The library lists songs of its own (Android LIBRARY_SONGS;
   /// [MusicLibraryCollection.librarySongs]): Library has a Songs tab of them.
   librarySongs,
@@ -363,6 +368,45 @@ abstract interface class MusicLibraryAdds {
   Future<LibraryMembership> addToLibrary(MediaId trackId);
 }
 
+/// What the library has of an album (Android AlbumInLibrary):
+/// [LibraryMembership.added] only for all of it. [songs]: those of it that are
+/// there, by the ids the album's page lists them under.
+@immutable
+final class AlbumInLibrary {
+  const AlbumInLibrary(this.membership, [this.songs = const {}]);
+  final LibraryMembership membership;
+  final Set<MediaId> songs;
+}
+
+/// Whole albums into the library (Android MusicWriteActions.saveAlbum), gated
+/// by [Capability.albumSave].
+abstract interface class MusicAlbumSaves {
+  /// What the library has of [albumId] now.
+  Future<AlbumInLibrary> albumInLibrary(MediaId albumId);
+
+  /// Puts the whole of [albumId] in, one that is partly there too.
+  /// [LibraryMembership.added] only once the library shows all of it;
+  /// [LibraryMembership.pending] when the service took it and the library
+  /// can't be asked just now. Throws [LibraryAddUnconfirmed] when it took it
+  /// and the library never had it, [AlbumNotSavable] when it won't take it.
+  Future<AlbumInLibrary> saveAlbum(MediaId albumId);
+}
+
+/// The service accepted an addition, and the library didn't show it.
+final class LibraryAddUnconfirmed implements Exception {
+  const LibraryAddUnconfirmed();
+  @override
+  String toString() => 'LibraryAddUnconfirmed';
+}
+
+/// The service doesn't put this album in a library.
+final class AlbumNotSavable implements Exception {
+  const AlbumNotSavable([this.cause]);
+  final Object? cause;
+  @override
+  String toString() => 'AlbumNotSavable';
+}
+
 /// A source's library collection: null when it has none. Gate the UI on the capability too.
 extension MusicSourceLibraryCollection on MusicSource {
   MusicLibraryCollection? get libraryCollection => switch (library) {
@@ -374,6 +418,14 @@ extension MusicSourceLibraryCollection on MusicSource {
     if (!capabilities.contains(Capability.libraryAdd)) return null;
     return switch (writeActions) {
       final MusicLibraryAdds a => a,
+      _ => null,
+    };
+  }
+
+  MusicAlbumSaves? get albumSaves {
+    if (!capabilities.contains(Capability.albumSave)) return null;
+    return switch (writeActions) {
+      final MusicAlbumSaves a => a,
       _ => null,
     };
   }
