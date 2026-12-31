@@ -46,7 +46,7 @@ class MemoriesDensityChangeTest {
                     album = "Blue Hour Sessions",
                     artist = "Mira Kade",
                     year = "2021",
-                    lastHeard = "Last heard Sep 28",
+                    lastHeard = "Sep 28",
                     dotCount = 6,
                     relative = { 0f },
                     diaryProgress = progress,

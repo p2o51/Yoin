@@ -527,9 +527,9 @@ class _MemoriesSurfaceState extends ConsumerState<MemoriesSurface> with TickerPr
                     // Nothing kept yet: the blank polaroid, waiting; couldn't load: the cut cable. Each
                     // over the empty and error pages' one quiet line (MemoriesEmptyState / MemoriesErrorState).
                     child: Padding(
-                      padding: MediaQuery.paddingOf(context).add(
-                        const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
-                      ),
+                      padding: MediaQuery.paddingOf(
+                        context,
+                      ).add(const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH)),
                       child: SpringCrossFade(
                         childKey: state.runtimeType,
                         child: switch (state) {
@@ -811,9 +811,7 @@ class _MemoryPage extends ConsumerWidget {
     final playingId = ref.watch(playerSnapshotProvider.select((s) => s.track?.id));
     // The account in use plays: another account's notes never light (Android memoriesPlayhead).
     final playingHere =
-        playingId != null &&
-        !memory.isFromOtherProfile &&
-        memory.diaryTracks.any((t) => t.track.trackId == playingId);
+        playingId != null && !memory.isFromOtherProfile && memory.diaryTracks.any((t) => t.track.trackId == playingId);
     final litNote = playingHere
         ? ref.watch(playheadProvider.select((h) => memoryLitNoteId(memory, playingId, h.positionMs)))
         : null;
@@ -1049,6 +1047,37 @@ class _MemoryPage extends ConsumerWidget {
   }
 }
 
+/// "Last heard Nov 23" on the bar's one line. Where the words don't fit beside the dots (a phone, another year's date,
+/// large type), the day alone, smaller if it has to be: never cut. It is read out whole.
+class _LastHeard extends StatelessWidget {
+  const _LastHeard({required this.sentence, required this.day, required this.style});
+
+  final String sentence;
+  final String day;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final words = TextPainter(
+        text: TextSpan(text: sentence, style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxLines: 1,
+      )..layout();
+      final fits = words.width <= constraints.maxWidth;
+      words.dispose();
+      if (fits) return Text(sentence, style: style, maxLines: 1);
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(day, style: style, maxLines: 1, semanticsLabel: sentence),
+      );
+    },
+  );
+}
+
 /// Where the bar's page slots end, from the right: clear of the page dots.
 double memoriesBarSlotEnd(MemoriesLayout layout, int count) {
   final dotsWidth = count <= 1 ? 0.0 : MemoriesTokens.dotBox + (count - 1) * MemoriesTokens.dotPitch;
@@ -1201,9 +1230,7 @@ class _TopBar extends ConsumerWidget {
                               reducedMotion: reducedMotion,
                               lastHeard: memories[i].lastHeardAt == null
                                   ? null
-                                  : strings.topbarLastHeard(
-                                      strings.chromeDate(dayOf(memories[i].lastHeardAt!), dayOf(now)),
-                                    ),
+                                  : strings.chromeDate(dayOf(memories[i].lastHeardAt!), dayOf(now)),
                               onCloseDiary: onCloseDiary,
                             ),
                       ],
@@ -1346,6 +1373,8 @@ class _PageSlots extends StatelessWidget {
   /// The Home pill's trailing edge right now (it narrows with the diary).
   final double pillEnd;
   final bool reducedMotion;
+
+  /// The day it was last heard, as the bar writes it.
   final String? lastHeard;
   final VoidCallback onCloseDiary;
 
@@ -1407,17 +1436,16 @@ class _PageSlots extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.clip,
                             ),
-                            if (lastHeard != null)
-                              Text(
-                                lastHeard!,
+                            if (lastHeard case final day?)
+                              _LastHeard(
+                                sentence: strings.topbarLastHeard(day),
+                                day: day,
                                 style: gsf(
                                   12,
                                   weight: 500,
                                   height: 1.35,
                                   letterSpacing: 0,
                                 ).copyWith(color: colors.onSurfaceVariant),
-                                maxLines: 1,
-                                overflow: TextOverflow.clip,
                               ),
                           ],
                         ),

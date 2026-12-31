@@ -1162,6 +1162,7 @@ abstract final class MemoriesTokens {
   static const double diaryRunOut = 28;
   static const double diaryRunOutBottom = 22;
   static const double diaryStatGap = 48;
+  static const double diaryStatRunGap = 16;
   static const double diaryGoTop = 32;
   static const double diaryBottomFade = 40;
   static const double diaryLinerColumn = 40;
@@ -1774,6 +1775,9 @@ abstract final class MemoryLedgerTokens {
   static const double monthTop = 36;
   static const double monthTopWide = 48;
 
+  /// The least rule left on either side of the quiet months' line.
+  static const double quietRuleMin = 24;
+
   /// A timeline album's cover: this share of the column on a phone, capped.
   static const double timelineCoverShare = 0.66;
   static const double timelineCoverMax = 300;
@@ -2319,6 +2323,7 @@ abstract final class DesktopShellTokens {
   static const double albumHeaderBackGap = 8;
   static const double albumCountInset = 8;
   static const double albumCountBottom = 10;
+
   /// The album page's one-time floating hint pill (D8, 3 s, bottom-centred).
   static const int albumHintMs = 3000;
   static const double albumHintBottomInset = 16;

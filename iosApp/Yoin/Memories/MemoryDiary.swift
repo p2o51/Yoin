@@ -40,6 +40,7 @@ enum MemoryDiaryTokens {
     static let runOutBottom: CGFloat = 22
     static let runOutAlpha: CGFloat = 0.45
     static let statGap: CGFloat = 48
+    static let statRunGap: CGFloat = 16
     static let goTop: CGFloat = 32
     static let linerColumn: CGFloat = 36
     static let separatorTop: CGFloat = 28
@@ -463,11 +464,7 @@ struct DiaryBlocks: View {
     private func foot(_ footer: (plays: Int, days: Int)?) -> some View {
         VStack(spacing: 0) {
             if let footer, let first = card.firstPlayedAt {
-                HStack(spacing: MemoryDiaryTokens.statGap) {
-                    stat("\(footer.plays)", footer.plays == 1 ? String(localized: "play") : String(localized: "plays"))
-                    stat("\(footer.days)", footer.days == 1 ? String(localized: "day since \(MemoryDiaryFormat.day(first))")
-                                                            : String(localized: "days since \(MemoryDiaryFormat.day(first))"))
-                }
+                MemoryDiaryStats(plays: footer.plays, days: footer.days, since: MemoryDiaryFormat.day(first), scheme: scheme)
             }
             if showGo {
                 let anchor = MemorySwitchAnchor.album(.diary, card)
@@ -515,11 +512,31 @@ struct DiaryBlocks: View {
         }
         .frame(maxWidth: .infinity)
     }
+}
+
+/// The two numerals, side by side, or one under the other where another year's date or large type needs the width.
+struct MemoryDiaryStats: View {
+    var plays: Int
+    var days: Int
+    var since: String
+    var scheme: CoverScheme
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: MemoryDiaryTokens.statGap) { stats }
+            VStack(spacing: MemoryDiaryTokens.statRunGap) { stats }
+        }
+    }
+
+    @ViewBuilder private var stats: some View {
+        stat("\(plays)", plays == 1 ? String(localized: "play") : String(localized: "plays"))
+        stat("\(days)", days == 1 ? String(localized: "day since \(since)") : String(localized: "days since \(since)"))
+    }
 
     private func stat(_ numeral: String, _ caption: String) -> some View {
         VStack(spacing: 2) {
             Text(numeral).font(.gsf(28, .medium)).monospacedDigit().foregroundStyle(scheme.onSurface)
-            Text(caption).font(.gsf(12, .medium)).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+            Text(caption).font(.gsf(12, .medium)).foregroundStyle(scheme.onSurfaceVariant).multilineTextAlignment(.center)
         }
         .accessibilityElement(children: .combine)
     }

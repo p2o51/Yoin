@@ -18,6 +18,8 @@
 /// memory_grid_lift.dart). Scrolling back down they come home.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
@@ -903,14 +905,26 @@ class _QuietMonths extends StatelessWidget {
     final dash = theme.colorScheme.outlineVariant;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 14),
-      child: Row(
-        children: [
-          Expanded(child: _DashedRule(color: dash)),
-          const SizedBox(width: 10),
-          Text(text, style: theme.textTheme.labelMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-          const SizedBox(width: 10),
-          Expanded(child: _DashedRule(color: dash)),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            Expanded(child: _DashedRule(color: dash)),
+            const SizedBox(width: 10),
+            // Two months with their years run onto a second line on a phone; some rule stays on either side.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: math.max(0, constraints.maxWidth - 2 * (10 + MemoryLedgerTokens.quietRuleMin)),
+              ),
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: _DashedRule(color: dash)),
+          ],
+        ),
       ),
     );
   }
@@ -1395,18 +1409,23 @@ class _CardFoot extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(child: score == null ? const SizedBox.shrink() : _ScoreLine(score: score!, size: 20)),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 3),
-            child: Text(
-              MemoryLedgerStrings.of(context).shortDay(state.dayOf(at), state.today),
-              style: theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.outline),
+      child: SizedBox(
+        width: double.infinity,
+        // The day drops under the score where a narrow card has no room for both (large type, another year's date).
+        child: Wrap(
+          alignment: score == null ? WrapAlignment.end : WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          children: [
+            if (score case final score?) _ScoreLine(score: score, size: 20),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                MemoryLedgerStrings.of(context).shortDay(state.dayOf(at), state.today),
+                style: theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.outline),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

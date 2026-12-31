@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -253,6 +254,7 @@ internal object MemoryDiaryTokens {
     val RunOutBottom = 22.dp
     const val RunOutAlpha = 0.45f
     val StatGap = 48.dp
+    val StatRunGap = 16.dp
     val GoTop = 32.dp
     val BottomFade = 40.dp
 
@@ -956,16 +958,7 @@ private fun DiaryFoot(
                 LocalConfiguration.current.locales[0],
                 zone,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(MemoryDiaryTokens.StatGap, Alignment.CenterHorizontally)) {
-                Stat(
-                    history.plays.toString(),
-                    pluralStringResource(R.plurals.mem_footer_plays, history.plays),
-                )
-                Stat(
-                    history.days.toString(),
-                    pluralStringResource(R.plurals.mem_footer_days_since, history.days, since),
-                )
-            }
+            DiaryStats(history, since)
         }
         if (memory.entityType == MemoryEntityType.ALBUM) {
             if (showGo) {
@@ -1010,6 +1003,18 @@ private fun DiaryFoot(
                 )
             }
         }
+    }
+}
+
+/** The two numerals, side by side, or one under the other where another year's date or large type needs the width. */
+@Composable
+internal fun DiaryStats(history: MemoryFooterStats, since: String) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(MemoryDiaryTokens.StatGap, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(MemoryDiaryTokens.StatRunGap),
+    ) {
+        Stat(history.plays.toString(), pluralStringResource(R.plurals.mem_footer_plays, history.plays))
+        Stat(history.days.toString(), pluralStringResource(R.plurals.mem_footer_days_since, history.days, since))
     }
 }
 
@@ -1156,8 +1161,7 @@ private fun Stat(numeral: String, caption: String) {
             text = caption,
             style = diaryUiText(12.sp, FontWeight.Medium, 1.3f).copy(letterSpacing = 0.1.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
+            textAlign = TextAlign.Center,
             modifier = Modifier.seamFade(12.sp),
         )
     }
