@@ -289,14 +289,14 @@ struct InboxPane: View {
                      palette: palette, tracks: [])
     }
 
-    /// [node] let go of to a side: into the Library (-1), or out of the way (1). A playlist with songs still missing
-    /// opens them to be looked at, and springs home.
+    /// [node] let go of to a side: into the Library (-1), or out of the way (1). A playlist with songs still missing and
+    /// a picture open their songs to be looked at, and spring home.
     private func leave(_ node: InboxWallNode, _ way: Int, _ velocity: CGFloat) {
         let piece = node.piece
         if way < 0 {
-            if piece.playlistAdd == .review {
+            if piece.checksSongs {
                 UISelectionFeedbackGenerator().selectionChanged()
-                songsPage = InboxPlaylistPageRequest(entryId: piece.id)
+                if piece.isPrint { open(node) } else { songsPage = InboxPlaylistPageRequest(entryId: piece.id) }
                 return
             }
             guard piece.canAddHere else { return }

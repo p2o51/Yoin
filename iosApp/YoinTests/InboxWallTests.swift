@@ -432,6 +432,22 @@ final class InboxWallTests: XCTestCase {
         XCTAssertEqual(awake.back, [1, 2])
     }
 
+    func test_should_checkItsSongs_andAddNothing_when_aPictureIsPulledToTheStart() {
+        let b = bench()
+        let id = b.store.keepImages([InboxNewPicture(hash: "h") { id in
+            InboxImage(entryId: id, fileName: "h.png", mimeType: "image/png", width: 400, height: 800, sizeBytes: 1, contentHash: "h",
+                       screenshot: true, appName: nil, textState: .read, text: "", readAt: 1, songsState: .checked, songs: [], checkedAt: 1)
+        }], origin: .picked, appName: nil, copyExists: { _ in true }).result.entryId
+        let picture = piece(id, b)
+        XCTAssertTrue(picture.checksSongs)
+        XCTAssertTrue(picture.addable, "the pull does something")
+        XCTAssertFalse(picture.canAddHere, "but nothing goes into the Library")
+        XCTAssertEqual(picture.page, .picture, "its page opens")
+        let song = keep("A", in: b)
+        XCTAssertFalse(song.checksSongs)
+        XCTAssertTrue(song.addable)
+    }
+
     func test_should_keepEverythingOfADeletedOne_untilItsTimeIsOver() async {
         let b = bench(unlimited: true)
         let gone = keep("A", in: b)

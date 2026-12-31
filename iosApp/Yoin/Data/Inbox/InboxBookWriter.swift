@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Writes the Inbox's book to its file, off the main thread. What changes within [window] of the first change is one
+/// Writes the Inbox's book to its file (and what came back to its pictures to the one beside it), off the main thread. What changes within [window] of the first change is one
 /// write, of the newest book. Every write goes through one serial queue and takes the newest book as it starts, so an
 /// older book never lands on a newer one. A write that failed waits for the next one ([save], [flush], [written]).
 final class InboxBookWriter: Sendable {
@@ -15,6 +15,8 @@ final class InboxBookWriter: Sendable {
         var waiting: InboxBook?
         /// A write is on its way at the window's end.
         var timed = false
+        /// What came back to the pictures, as it was last written; nil: not since Yoin started.
+        var copied: InboxCopiedFile?
     }
 
     private let url: URL
@@ -61,6 +63,13 @@ final class InboxBookWriter: Sendable {
         }) else { return }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // First, so that no song of a text is ever on disk without it.
+            let copied = InboxCopiedFile(book), file = InboxCopiedFile.url(beside: url)
+            let known = state.withLock { $0.copied }
+            if copied != known, known != nil || !copied.isEmpty || FileManager.default.fileExists(atPath: file.path) {
+                try write(JSONEncoder().encode(copied), file)
+                state.withLock { $0.copied = copied }
+            }
             try write(JSONEncoder().encode(book), url)
         } catch {
             // Kept for the next write, unless a newer one came meanwhile.

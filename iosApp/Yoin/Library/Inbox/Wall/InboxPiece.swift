@@ -100,8 +100,10 @@ struct InboxPiece: Equatable, Identifiable {
 
     /// The account in use has it: 加入资料库 is on.
     var canAddHere: Bool { playlistAdd == .original || playlistAdd == .whole || row.canAddHere }
-    /// A pull to the start does something: 加入资料库, or a playlist's songs to look at first.
-    var addable: Bool { pictures == nil && (canAddHere || playlistAdd == .review) }
+    /// Its songs are looked at before any is kept: a playlist with some still open, and every picture (YOI-243).
+    var checksSongs: Bool { pictures != nil || playlistAdd == .review }
+    /// A pull to the start does something: 加入资料库, or 核对歌曲 on the entry's own page.
+    var addable: Bool { checksSongs || canAddHere }
     /// Being read or on its way: the name is known, or not even that, and no cover to show.
     var seeking: Bool { row.entry.pending && palette.cover == nil }
 

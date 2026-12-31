@@ -73,13 +73,13 @@ final class InboxTextListTests: XCTestCase {
         var draft = try XCTUnwrap(InboxTextListDraft.parse("周末循环：\n周杰伦 - 晴天\n刘若英 - 后来\n1. 红豆"))
         XCTAssertEqual(draft.name, "周末循环")
         XCTAssertEqual(draft.picked, 3)
-        draft.swap(0)
+        draft.text = draft.text.swapped(1)
         XCTAssertEqual(draft.songs[0].title, "晴天")
         XCTAssertEqual(draft.songs[0].artist, "周杰伦")
-        draft.swapAll()
+        draft.text = draft.text.swapped()
         XCTAssertEqual(draft.songs[0].title, "周杰伦")
         XCTAssertEqual(draft.songs[2].title, "红豆", "a song with no artist stays as it is")
-        draft.toggle(1)
+        draft.text = draft.text.toggled(2)
         XCTAssertEqual(draft.picked, 2)
         XCTAssertEqual(draft.tracks.map(\.title), ["周杰伦", "红豆"])
         XCTAssertEqual(draft.tracks.last?.artists, [])
@@ -88,7 +88,7 @@ final class InboxTextListTests: XCTestCase {
 
     func test_should_nameTheFirstTwoArtists_inTheRowsLine() {
         func line(_ artists: [String?]) -> String {
-            InboxTextListDraft(name: nil, songs: artists.map { InboxTextSong(title: "t", artist: $0) }).artistLine
+            InboxTextListDraft(name: nil, text: CopiedText(text: "", lines: artists.map { CopiedLine(text: "t", title: "t", artist: $0) })).artistLine
         }
         XCTAssertEqual(line([nil, nil]), "")
         XCTAssertEqual(line(["周杰伦", "周杰伦 "]), "周杰伦")
@@ -136,7 +136,7 @@ final class InboxTextListTests: XCTestCase {
         XCTAssertNil(sheet.problem)
         XCTAssertEqual(sheet.textList?.name, "今晚的歌单")
         XCTAssertTrue(share.coordinator.store.items.isEmpty, "nothing is kept before it is confirmed")
-        sheet.textList?.toggle(1)
+        sheet.textList.map { sheet.textList?.text = $0.text.toggled(2) }
         sheet.keepTextList(name: "今晚", artistLine: "周杰伦")
         XCTAssertFalse(sheet.open, "done: the panel goes")
         XCTAssertEqual(kept().count, 1)
@@ -153,8 +153,7 @@ final class InboxTextListTests: XCTestCase {
         let (sheet, _, kept) = makeSheet()
         sheet.paste("1. 晴天\n2. 后来")
         XCTAssertEqual(sheet.mode, .textList)
-        sheet.textList?.toggle(0)
-        sheet.textList?.toggle(1)
+        sheet.textList.map { sheet.textList?.text = $0.text.toggled(0).toggled(1) }
         sheet.keepTextList(name: "x", artistLine: "")
         XCTAssertTrue(sheet.open)
         XCTAssertTrue(kept().isEmpty)

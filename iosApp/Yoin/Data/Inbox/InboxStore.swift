@@ -27,6 +27,9 @@ struct InboxBook: Codable, Hashable, Sendable {
     /// entry has one or more (YOI-226). They follow their entry and go once it leaves the list for good
     /// (`InboxImages.sweep`). In the file they are kept so that an older build still reads them (`InboxPictureFile`).
     var images: [String: InboxImage] = [:]
+    /// The texts and links copied in another app and brought back to an entry's pictures (YOI-243), by their id. They go with
+    /// the pictures, and are kept in a file of their own (`InboxCopiedFile`).
+    var copied: [String: InboxCopied] = [:]
 
     private enum CodingKeys: String, CodingKey {
         case entries, matches, playlists, playlistMatches, originals, images
@@ -43,16 +46,16 @@ struct InboxBook: Codable, Hashable, Sendable {
         self.images = images
     }
 
-    /// A file an older build wrote has no playlists, originals or pictures: read as none (every key may be missing).
+    /// A file an older build wrote has no playlists, originals or pictures: read as none (every key may be missing). One
+    /// thing that can't be read loses only itself (`InboxRead` keeps the file then).
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        entries = try c.decodeIfPresent([String: InboxEntry].self, forKey: .entries) ?? [:]
-        matches = try c.decodeIfPresent([String: [String: InboxMatch]].self, forKey: .matches) ?? [:]
-        playlists = (try? c.decodeIfPresent([String: InboxPlaylist].self, forKey: .playlists)) ?? [:]
-        playlistMatches = (try? c.decodeIfPresent([String: [String: InboxPlaylistMatch]].self,
-                                                  forKey: .playlistMatches)) ?? [:]
-        originals = (try? c.decodeIfPresent([String: InboxOriginal].self, forKey: .originals)) ?? [:]
-        images = InboxPictureFile.read((try? c.decodeIfPresent([String: InboxImage].self, forKey: .images)) ?? [:])
+        entries = c.byId(InboxEntry.self, .entries, decoder)
+        matches = c.byIds(InboxMatch.self, .matches, decoder)
+        playlists = c.byId(InboxPlaylist.self, .playlists, decoder)
+        playlistMatches = c.byIds(InboxPlaylistMatch.self, .playlistMatches, decoder)
+        originals = c.byId(InboxOriginal.self, .originals, decoder)
+        images = InboxPictureFile.read(c.byId(InboxImage.self, .images, decoder))
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -479,25 +482,54 @@ final class InboxStore {
     @ObservationIgnored var stayAwake: @MainActor () -> InboxAwake = { InboxAwake() }
     @ObservationIgnored private var awake: InboxAwake?
     @ObservationIgnored private var changedAway = false
+    /// False while the file is there and can't be read yet (Yoin started before the first unlock): [book] is only what was
+    /// added since, and nothing is written.
+    @ObservationIgnored private(set) var isRead = true
+    @ObservationIgnored private var writes = true
+    @ObservationIgnored private var damaged = false
+    @ObservationIgnored private let unlocked: @MainActor () -> Bool
+    /// Whether what [book] doesn't hold is nobody's: not when the file couldn't be read, or not all of it.
+    var knowsItsFiles: Bool { isRead && !damaged }
 
     /// [fileURL] nil: memory only (tests, the demo). The file is read here, on the main thread: read later, the Inbox
     /// would show empty first, and an add made meanwhile would have to be merged into what was read.
     init(fileURL: URL? = InboxStore.defaultURL, entitlement: InboxEntitlement = InboxEntitlement(),
-         write: @escaping InboxBookWriter.Write = InboxBookWriter.toDisk, center: NotificationCenter = .default) {
+         write: @escaping InboxBookWriter.Write = InboxBookWriter.toDisk, center: NotificationCenter = .default,
+         unlocked: @escaping @MainActor () -> Bool = InboxStore.isUnlocked) {
         self.fileURL = fileURL
         self.entitlement = entitlement
         writer = fileURL.map { InboxBookWriter(url: $0, write: write) }
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let read = try? JSONDecoder().decode(InboxBook.self, from: data) {
-            book = read
-        }
-        guard let writer else { return }
+        self.unlocked = unlocked
+        guard let writer, let fileURL else { return }
+        if let read = InboxRead.from(fileURL, unlocked: unlocked) { take(read) } else { isRead = false }
         // On its way out: written now, so that nothing is left to wait for in the background, but surely there by then.
         observers = InboxObservers(center, [
             (UIApplication.willResignActiveNotification, { @Sendable in Task { await writer.written() } }),
             (UIApplication.didEnterBackgroundNotification, { @Sendable in writer.flush() }),
             (UIApplication.willTerminateNotification, { @Sendable in writer.flush() }),
-        ])
+        ] + (isRead ? [] : [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification].map { name in
+            (name, { @Sendable [weak self] in Task { @MainActor in self?.readAgain() } })
+        }))
+    }
+
+    private func take(_ read: InboxRead) {
+        book = read.book
+        (damaged, writes) = (read.damaged, read.writes)
+        if read.stale, writes { writer?.save(book) }
+    }
+
+    /// The phone was unlocked: what the file has, and what was added before.
+    private func readAgain() {
+        guard !isRead, let fileURL, let read = InboxRead.from(fileURL, unlocked: unlocked) else { return }
+        isRead = true
+        let added = book
+        take(read)
+        mutate { $0.takeIn(added) }
+    }
+
+    /// Asked before there is an application, it isn't known: then the file is read once Yoin is in front.
+    static func isUnlocked() -> Bool {
+        (UIApplication.value(forKey: "sharedApplication") as? UIApplication)?.isProtectedDataAvailable ?? false
     }
 
     nonisolated static var defaultURL: URL? {
@@ -662,7 +694,7 @@ final class InboxStore {
     }
 
     private func persist() {
-        guard let writer else { return }
+        guard let writer, isRead, writes else { return }
         writer.save(book)
         guard isAway() else { return }
         changedAway = true

@@ -2,7 +2,7 @@ import SwiftUI
 import YoinShared
 
 /// A held piece's menu (Android InboxPieceMenu.kt, YOI-170), in the app's own hold-menu look: 加入资料库 (or a
-/// playlist's songs to look at first), 归档, 删除. What is chosen happens once the menu has gone, so the cover's own
+/// playlist's or a picture's songs to look at first), 归档, 删除. What is chosen happens once the menu has gone, so the cover's own
 /// way out is seen.
 struct InboxPieceMenu: View {
     var piece: InboxPiece
@@ -11,7 +11,7 @@ struct InboxPieceMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if piece.addable {
-                if piece.playlistAdd == .review {
+                if piece.checksSongs {
                     row("playlist", InboxPlaylistCopy.check) { $0.leave($1, -1, 0) }
                 } else {
                     row("library_add", InboxCopy.addToLibrary) { $0.leave($1, -1, 0) }

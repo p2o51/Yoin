@@ -352,6 +352,8 @@ struct InboxImageFinder {
     var search: @MainActor @Sendable (InboxAccount, String) async throws -> [ImageSearchHit] = { account, query in
         try await InboxImageFinder.appSearch(account, query)
     }
+    /// One account's songs of a recording, by its code; none where the service has no such search.
+    var byCode: @MainActor @Sendable (InboxAccount, String) async -> [ImageSearchHit] = { await InboxImageFinder.appByCode($0, $1) }
     var sleep: @MainActor (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     /// Every picture's questions, and the page's: a few at a time to each account, none while it wants to be left alone.
     var asking = InboxAccountAsking()
@@ -442,11 +444,12 @@ struct InboxImageFinder {
     /// the words it was added with, or the name read. Nil when that account couldn't be asked, or rests.
     func answer(in profileId: String, for song: ImageSong, readText: String) async -> ImageMatch? {
         guard let account = accounts().first(where: { $0.id == profileId }) else { return nil }
+        if let link = song.link, !song.answers.values.contains(where: \.fixed) { return await answer(in: account, for: link) }
         let known = song.answers.sorted { $0.key < $1.key }.map(\.value).filter { $0.found && $0.title != nil }
         let told = known.first(where: \.fixed) ?? known.first
         let answer = await asking.ask(profileId, sleep: sleep) { () async throws -> ImageMatch in
-            func named(_ title: String, _ artist: String?) async throws -> ImageMatch {
-                let name = InboxImageCandidate(title: title, artist: artist, key: song.key)
+            func named(_ title: String, _ artist: String?, swappable: Bool = false) async throws -> ImageMatch {
+                let name = InboxImageCandidate(title: title, artist: artist, swappable: swappable, key: song.key)
                 return try await judge(name, readText: readText, in: account).match
             }
             var byName: ImageMatch?
@@ -456,7 +459,33 @@ struct InboxImageFinder {
                 return try await judgeWords(words, lineBreaks: song.wordsPerLine, readText: readText, in: account).match
             }
             if let byName { return byName }
-            return try await named(song.candidateTitle, song.candidateArtist)
+            return try await named(song.candidateTitle, song.candidateArtist, swappable: song.swappable)
+        }
+        if case .given(let match) = answer { return match }
+        return nil
+    }
+
+    /// The song a [link] names: on the link's own service that very one, on another by its recording, else by its names.
+    private func answer(in account: InboxAccount, for link: SongLink) async -> ImageMatch? {
+        if let own = link.answer(on: account.provider) { return own }
+        let matcher = TrackMatcher.shared
+        let wanted = MatchTrack(id: "link", title: link.title, artist: link.artist, album: link.album,
+                                durationSec: link.durationSec.map { KotlinInt(int: Int32($0)) }, isrc: link.isrc)
+        func pick(_ hits: [ImageSearchHit], byCode: Bool = false) -> ImageMatch? {
+            let tracks = hits.map {
+                MatchTrack(id: $0.mediaId, title: $0.title, artist: $0.artist, album: $0.album,
+                           durationSec: $0.durationSec.map { KotlinInt(int: Int32($0)) }, isrc: byCode ? link.isrc : nil)
+            }
+            let chosen = byCode ? matcher.chooseByIsrc(source: wanted, candidates: tracks) : matcher.choose(source: wanted, candidates: tracks)
+            guard let id = (chosen as? MatchDecisionMatched)?.track.id else { return nil }
+            return hits.first { $0.mediaId == id }.map { ImageMatch($0, state: .found) }
+        }
+        let answer = await asking.ask(account.id, sleep: sleep) { [search, byCode] () async throws -> ImageMatch in
+            if let code = link.isrc, let found = pick(await byCode(account, code), byCode: true) { return found }
+            let query = matcher.searchQuery(track: wanted)
+            if let query, let found = pick(try await search(account, query)) { return found }
+            if let title = matcher.titleQuery(track: wanted), title != query, let found = pick(try await search(account, title)) { return found }
+            return .none
         }
         if case .given(let match) = answer { return match }
         return nil
@@ -589,11 +618,19 @@ struct InboxImageFinder {
     static func appSearch(_ account: InboxAccount, _ query: String) async throws -> [ImageSearchHit] {
         guard let catalog = MemoryCatalogs.make(target: account.id, source: nil) else { throw InboxTextReadError() }
         defer { catalog.close() }
-        return try await catalog.searchTracksOrThrow(query).map { t in
-            ImageSearchHit(profileId: account.id, provider: t.provider.isEmpty ? account.provider : t.provider,
-                           mediaId: t.rawId, title: t.track.title, artist: t.track.artist, album: t.track.album,
-                           artworkUrl: t.artwork, coverKey: t.coverId,
-                           durationSec: t.track.durationSec.map { Int($0.int32Value) })
-        }
+        return try await catalog.searchTracksOrThrow(query).map { hit(account, $0) }
+    }
+
+    static func appByCode(_ account: InboxAccount, _ isrc: String) async -> [ImageSearchHit] {
+        guard let catalog = MemoryCatalogs.make(target: account.id, source: nil) else { return [] }
+        defer { catalog.close() }
+        return await (catalog.tracksByIsrc([isrc])[isrc] ?? []).map { hit(account, $0) }
+    }
+
+    private static func hit(_ account: InboxAccount, _ t: CatalogTrack) -> ImageSearchHit {
+        ImageSearchHit(profileId: account.id, provider: t.provider.isEmpty ? account.provider : t.provider,
+                       mediaId: t.rawId, title: t.track.title, artist: t.track.artist, album: t.track.album,
+                       artworkUrl: t.artwork, coverKey: t.coverId,
+                       durationSec: t.track.durationSec.map { Int($0.int32Value) })
     }
 }

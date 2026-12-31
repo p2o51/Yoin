@@ -23,17 +23,16 @@ struct InboxFound: Hashable, Sendable {
 
 /// How 加入资料库 lands in one service (Android inboxLibraryRoute, owner 2026-12-04: a song is favorited, an album
 /// saved): a song is favorited (Spotify's Liked Songs, Subsonic's star) or, on Apple Music, added to the library;
-/// an album is saved (Spotify), starred (Subsonic) or, on Apple Music, has its songs added one by one.
+/// an album is saved whole (Spotify, Apple Music) or starred (Subsonic).
 enum InboxLibraryRoute: Equatable, Sendable {
-    case favorite, addToLibrary, saveAlbum, addAlbumTracks, unsupported
+    case favorite, addToLibrary, saveAlbum, unsupported
 
     static func of(_ kind: InboxKind, provider: String) -> InboxLibraryRoute {
         switch (kind, provider) {
         case (.song, SpotifyMapping.provider), (.song, MediaRef.companion.PROVIDER_SUBSONIC): .favorite
         case (.song, AppleMusicMapping.provider): .addToLibrary
-        case (.album, SpotifyMapping.provider): .saveAlbum
+        case (.album, SpotifyMapping.provider), (.album, AppleMusicMapping.provider): .saveAlbum
         case (.album, MediaRef.companion.PROVIDER_SUBSONIC): .favorite
-        case (.album, AppleMusicMapping.provider): .addAlbumTracks
         default: .unsupported
         }
     }
@@ -42,13 +41,6 @@ enum InboxLibraryRoute: Equatable, Sendable {
 struct InboxWriteError: LocalizedError {
     var message: String
     var errorDescription: String? { message }
-}
-
-/// Adds an album's songs one by one where only songs can be added (Apple Music), stopping at the first that fails
-/// (Android addEveryTrack): an expired login or a lost connection on the first song doesn't send the rest.
-@MainActor func inboxAddEveryTrack<T: Sendable>(_ tracks: [T], add: @MainActor (T) async throws -> Void) async throws {
-    guard !tracks.isEmpty else { throw InboxWriteError(message: "The album has no songs to add") }
-    for t in tracks { try await add(t) }
 }
 
 /// The Inbox's app-wide work (Android InboxCoordinator): adding (then finding the new entry in every account, in
@@ -279,11 +271,10 @@ extension InboxCoordinator {
             let apple = model.store.appleMusic
             guard apple.isAuthorized else { throw InboxWriteError(message: "Apple Music access is off") }
             try await apple.addToLibrary(mediaId)
-        case (.appleMusic, .addAlbumTracks):
+        case (.appleMusic, .saveAlbum):
             let apple = model.store.appleMusic
             guard apple.isAuthorized else { throw InboxWriteError(message: "Apple Music access is off") }
-            let tracks = try await apple.album(mediaId)?.tracks ?? []
-            try await inboxAddEveryTrack(tracks) { try await apple.addToLibrary($0.id.rawId) }
+            if try await apple.saveAlbum(mediaId) == .added { model.store.appleLibraryChanged() }
         default:
             // Plex: its library is the files on the server, and it has no favorites.
             throw InboxWriteError(message: "This service can't add it to its library")

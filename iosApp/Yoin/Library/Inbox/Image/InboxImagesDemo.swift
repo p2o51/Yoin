@@ -1,11 +1,15 @@
 import SwiftUI
 import UIKit
+import YoinShared
 
 /// Debug: `-inboxDemo pictures` (with `-screen library-inbox`) is the `few` demo with pictures kept beside it, made up and
 /// drawn here so that nothing needs a file: three of one thing already read, one very long, a desktop window with two
 /// others, a photo with no words, and what is not read. Songs and accounts are made up too: looked for in `DemoSongs`, and
 /// played by a player that makes no sound. `-inboxImageOpen <id>` (`YES`: the three) opens one, `-inboxImageWords YES` with
-/// it 分词, `-inboxImageOffline YES` leaves the names not looked for (no account answers). Release builds never read them.
+/// it 分词, `-inboxImageOffline YES` leaves the names not looked for (no account answers). `-inboxImageCopied YES`: a text and
+/// links came back to the three; with it `-inboxImageText YES` opens the text, and `-inboxTextLine <n>` that line in it.
+/// `-inboxImageClip YES`: something was just copied; `-inboxImagePaste text` (`links`, or any words) is what Paste gives a
+/// moment later. Release builds never read them.
 @MainActor
 enum InboxImagesDemo {
     static var on: Bool { InboxDemo.mode == "pictures" }
@@ -42,7 +46,59 @@ enum InboxImagesDemo {
         return MockLibrary.allAlbums[i].palette
     }
 
+    /// What `-inboxImageClip`, `-inboxImageText` and `-inboxImagePaste` ask of the page that came up.
+    static func after(_ page: InboxImagePageModel) async {
+        #if DEBUG
+        guard on else { return }
+        let asked = UserDefaults.standard
+        if asked.bool(forKey: "inboxImageText"), let text = page.state.copied.first(where: { $0.kind == .text }) { page.openText(text.id) }
+        if asked.bool(forKey: "inboxImageClip") { page.offerPaste() }
+        guard let paste = asked.string(forKey: "inboxImagePaste") else { return }
+        try? await Task.sleep(for: .milliseconds(1_800))
+        page.pasted(paste == "text" ? pastedText : paste == "links" ? pastedLinks : paste)
+        #endif
+    }
+
     #if DEBUG
+    static let pastedText = "今晚的歌\n1. 群青の坂 / ミナトノオト\n2. 向日葵通り / あおいろ\n3. Postcards / 灯台守\n4. 遠雷 / 海と鹿"
+    static let pastedLinks = "https://music.apple.com/jp/album/0/900000001\nhttps://music.apple.com/jp/artist/0/900000002"
+    private static let copiedText = "冬の終わりに聴く5曲\nCitron - 水野ハル\nPostcards / 灯台守 more than rain / 月の裏庭\n遠雷 - 海と鹿\n電車の窓から"
+
+    /// What the made-up links name.
+    private final class Lookup: MusicLinkLookup {
+        func resolve(_ link: OpenInLink) async -> OpenInLink? { link }
+        func metadata(_ link: OpenInLink) async -> MusicLinkMetadata? {
+            try? await Task.sleep(for: .milliseconds(500))
+            return switch link.kind {
+            case .album: MusicLinkMetadata(kind: .album, title: "待合室の灯り", artist: "小雨書房")
+            case .artist: MusicLinkMetadata(kind: .artist, title: "水野ハル", artist: nil)
+            default: nil
+            }
+        }
+    }
+
+    /// A text and links beside the songs of [entry].
+    private static func addCopied(to book: inout InboxBook, _ entry: String, _ account: InboxAccount, _ now: Int64) {
+        let list = YoinCopiedTextReader.shared.split(text: copiedText, rule: .auto_)
+        let text = InboxCopied(id: "demo-copied-text", entryId: entry, at: now - 2_000, text: CopiedText(copiedText, list))
+        let songs = text.songs.map { song in
+            DemoSongs.search(song.query, in: account).first { !($0.title ?? "").hasSuffix("(Live)") }
+                .map { song.withAnswer(account.id, ImageMatch($0, state: .found)) } ?? song.withAnswer(account.id, .none)
+        }
+        book.images[entry]?.songs.insert(contentsOf: songs, at: 0)
+        var things = [text]
+        for (i, one) in [("https://music.apple.com/jp/album/0/900000001", "待合室の灯り", "小雨書房"),
+                         ("https://music.163.com/playlist?id=900000003", "夜行列車のための音楽", "Mina"),
+                         ("https://music.apple.com/jp/artist/0/900000002", "水野ハル", ""), ("https://notes.example/winter", "", "")].enumerated() {
+            guard var link = YoinCopiedTextReader.shared.read(text: one.0).links.first.map({ CopiedLink($0) }) else { continue }
+            link.title = one.1.isEmpty ? nil : one.1
+            link.artist = one.2.isEmpty ? nil : one.2
+            link.read = true
+            things.append(InboxCopied(id: "demo-copied-\(i)", entryId: entry, at: now - 3_000, position: i, link: link))
+        }
+        for thing in things { book.copied[thing.id] = thing }
+    }
+
     private static let silent = DemoImagePlayer()
     static var player: (any ImagePlayer)? { on ? silent : nil }
     private static var offline: Bool { UserDefaults.standard.bool(forKey: "inboxImageOffline") }
@@ -50,6 +106,7 @@ enum InboxImagesDemo {
     /// The made-up accounts answer after a moment.
     static func install(_ images: InboxImages) {
         guard on else { return }
+        images.copied.lookup = Lookup()
         images.finder.search = { account, query in
             try await Task.sleep(for: .milliseconds(700))
             if offline { throw URLError(.notConnectedToInternet) }
@@ -93,6 +150,7 @@ enum InboxImagesDemo {
                          song("糸車", [line(note, "糸車")], .review), song("片道切符", [line(note, "片道切符")], .notFound)])
         set(threeId, 2, [song("Paper Moonrise", [line(chart, "Paper Moonrise")]), song("踊る影法師", [line(chart, "踊る影法師")], saved: true),
                          song("満ちる潮", [line(chart, "満ちる潮")]), song("7 Lanterns", [line(chart, "7 Lanterns")])])
+        if UserDefaults.standard.bool(forKey: "inboxImageCopied") { addCopied(to: &book, threeId, nav, now) }
         set(longId, 0, [song("夜明けの自転車", [line(long, "夜明けの自転車")])])
         #endif
     }

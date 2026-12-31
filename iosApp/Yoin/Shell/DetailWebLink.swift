@@ -91,9 +91,16 @@ final class DetailWebLinkState {
     func load(_ target: DetailLinkTarget?, apple: AppleMusicSource?) async {
         guard let target else { url = nil; return }
         var shop: String?
-        if target.id.provider == AppleMusicMapping.provider { shop = await apple?.webStorefront() }
+        var id = target.id
+        if id.provider == AppleMusicMapping.provider {
+            shop = await apple?.webStorefront()
+            // One opened from the library has no page of its own; the catalog album it stands for has (YOI-242).
+            if target.kind == .album, let catalog = await apple?.catalogAlbumId(id.rawId) {
+                id = MediaId(provider: id.provider, rawId: catalog)
+            }
+        }
         guard !Task.isCancelled else { return }
-        url = WebLinks.url(kind: target.kind, id: target.id, appleStorefront: shop)
+        url = WebLinks.url(kind: target.kind, id: id, appleStorefront: shop)
     }
 }
 
