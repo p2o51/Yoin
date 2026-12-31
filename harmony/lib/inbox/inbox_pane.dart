@@ -17,7 +17,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
@@ -34,7 +33,6 @@ import '../detail/playlist_row_presence.dart';
 import '../settings/account_identity.dart';
 import '../settings/settings_components.dart' show SpringReveal;
 import '../library/library_views.dart';
-import '../theme/motion.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/component/spring_placement.dart';
 import '../ui/navigation/yoin_push_route.dart';
@@ -50,6 +48,7 @@ import 'inbox_actions.dart';
 import 'inbox_add_sheet.dart';
 import 'inbox_capacity_page.dart';
 import 'inbox_playlist_page.dart';
+import 'inbox_pull.dart';
 import 'inbox_strings.dart';
 import 'inbox_texts.dart';
 
@@ -343,7 +342,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
               source: source,
               first: first,
               onOpen: () => openInboxImage(context, id),
-              onArchive: () => unawaited(InboxActions.of(context, ref).archive(context, id)),
+              onArchive: () => archiveFromWall(context, ref, id),
             )
           : InboxRow(
               item: item,
@@ -487,6 +486,16 @@ class _ArchivedSection extends ConsumerWidget {
   }
 }
 
+/// Archives [id] once its piece is off the wall; answers false when it is still listed.
+Future<bool> Function() archiveFromWall(BuildContext context, WidgetRef ref, String id) {
+  final actions = InboxActions.of(context, ref);
+  final repository = ref.read(inboxRepositoryProvider);
+  return () async {
+    await actions.archive(context, id);
+    return !(repository.entry(id)?.listed ?? false);
+  };
+}
+
 /// One entry: the row, its pull to add or archive, and its opened lines.
 class InboxRow extends ConsumerStatefulWidget {
   const InboxRow({
@@ -521,21 +530,9 @@ class InboxRow extends ConsumerStatefulWidget {
   ConsumerState<InboxRow> createState() => _InboxRowState();
 }
 
-class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMixin {
-  late final SpringValue _dx = SpringValue(vsync: this, initial: 0, spring: YoinSprings.fastSpatial);
+class _InboxRowState extends ConsumerState<InboxRow> {
+  final _pull = GlobalKey<InboxPullState>();
   bool _open = false;
-  double _width = 1;
-  bool _passed = false;
-
-  /// Sliding off to be archived: what archives it, until it is off.
-  VoidCallback? _archive;
-  bool _archiving = false;
-
-  static const _threshold = 0.38;
-  static const _flingVelocity = 900.0;
-
-  /// Far enough off to archive it, before the spring has quite settled (Android FoldStartFraction).
-  static const _offFraction = 0.97;
 
   InboxEntry get _entry => widget.item.entry;
 
@@ -557,145 +554,44 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
     return _entry.matchable && m != null && m.found && !m.inLibrary;
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _dx.animation.addListener(() {
-      if (_archive != null && _dx.value.abs() >= _width * _offFraction) _commitArchive();
-    });
-  }
-
-  @override
-  void dispose() {
-    // Left mid-slide: still archived, once the tree has settled.
-    if (_archive case final archive?) scheduleMicrotask(archive);
-    _dx.dispose();
-    super.dispose();
-  }
-
-  /// 归档: the row slides off toward the end from where it is, then leaves the list (Android InboxSwipeState.commit).
-  void _slideOffAndArchive() {
-    if (_archiving) return;
-    _archiving = true;
-    // Kept apart from the State: the row may be gone by the time it is archived.
-    final context = this.context;
-    final actions = InboxActions.of(context, ref);
-    final repository = ref.read(inboxRepositoryProvider);
-    final id = _entry.id;
-    _archive = () => unawaited(
-      actions.archive(context, id).whenComplete(() {
-        // Still listed (the write failed): the row comes back.
-        if (!mounted || !(repository.entry(id)?.listed ?? false)) return;
-        _archiving = false;
-        _dx.animateTo(0);
-      }),
-    );
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return _commitArchive();
-    // Pulled all the way off already: the spring has nowhere to go.
-    if (_dx.value.abs() >= _width * _offFraction) return _commitArchive();
-    _dx.animateTo(Directionality.of(context) == TextDirection.rtl ? -_width : _width);
-  }
-
-  void _commitArchive() {
-    final archive = _archive;
-    _archive = null;
-    archive?.call();
-  }
-
-  void _onUpdate(DragUpdateDetails d) {
-    if (_archiving) return;
-    final next = (_dx.value + d.delta.dx).clamp(_canAdd ? -_width : -_width * 0.12, _width);
-    _dx.snapTo(next);
-    final passed = next.abs() > _width * _threshold;
-    if (passed != _passed) setState(() => _passed = passed);
-  }
-
-  void _onEnd(DragEndDetails d) {
-    if (_archiving) return;
-    final v = d.primaryVelocity ?? 0;
-    final dx = _dx.value;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    // Toward the end (archive) is right in LTR, left in RTL; toward the start (add) the other way.
-    final towardEnd = rtl ? -dx : dx;
-    final velocityEnd = rtl ? -v : v;
-    _passed = false;
-    if (towardEnd > _width * _threshold || velocityEnd > _flingVelocity) {
-      _slideOffAndArchive();
-    } else if (_canAdd && (towardEnd < -_width * _threshold || velocityEnd < -_flingVelocity)) {
-      _dx.animateTo(rtl ? _width : -_width);
-      unawaited(
-        InboxActions.of(context, ref).addToLibrary(_entry.id).then((ok) {
-          if (!ok && mounted) _dx.animateTo(0);
-        }),
-      );
-    } else {
-      _dx.animateTo(0);
-    }
-    setState(() {});
-  }
+  void _slideOffAndArchive() => _pull.currentState?.archive();
 
   @override
   Widget build(BuildContext context) {
     final strings = InboxStrings.of(context);
     final colors = Theme.of(context).colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        _width = constraints.maxWidth;
-        return Semantics(
-          customSemanticsActions: {
-            CustomSemanticsAction(label: strings.archive): _slideOffAndArchive,
-            if (_canAdd)
-              CustomSemanticsAction(label: strings.addToLibrary): () =>
-                  unawaited(InboxActions.of(context, ref).addToLibrary(_entry.id)),
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onHorizontalDragUpdate: _onUpdate,
-            onHorizontalDragEnd: _onEnd,
-            child: AnimatedBuilder(
-              animation: _dx.animation,
-              builder: (context, child) {
-                final dx = _dx.value;
-                return Stack(
+    return InboxPull(
+      key: _pull,
+      archiveLabel: strings.archive,
+      onArchive: () => archiveFromWall(context, ref, _entry.id),
+      start: _canAdd
+          ? InboxPullStart.keep(
+              label: strings.addToLibrary,
+              keep: () => InboxActions.of(context, ref).addToLibrary(_entry.id),
+            )
+          : null,
+      child: widget.sticker && !_isOpen
+          ? _sticker(context, strings)
+          : _framed(
+              context,
+              Material(
+                color: colors.surface.withValues(alpha: 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (dx != 0)
-                      Positioned.fill(
-                        child: _SwipeBackdrop(
-                          archive: dx > 0,
-                          passed: dx.abs() > _width * _threshold,
-                          label: dx > 0 ? strings.archive : strings.addToLibrary,
-                        ),
-                      ),
-                    Transform.translate(offset: Offset(dx, 0), child: child),
-                  ],
-                );
-              },
-              child: widget.sticker && !_isOpen
-                  ? _sticker(context, strings)
-                  : _framed(
-                      context,
-                      Material(
-                        color: colors.surface.withValues(alpha: 0),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            InkWell(onTap: _toggle, child: _mainLine(context, strings)),
-                            AnimatedSize(
-                              duration: const Duration(milliseconds: 260),
-                              curve: Curves.easeOutCubic,
-                              alignment: Alignment.topCenter,
-                              child: _isOpen
-                                  ? _OpenedLines(row: widget, onArchive: _slideOffAndArchive)
-                                  : const SizedBox(width: double.infinity),
-                            ),
-                          ],
-                        ),
-                      ),
+                    InkWell(onTap: _toggle, child: _mainLine(context, strings)),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: _isOpen
+                          ? _OpenedLines(row: widget, onArchive: _slideOffAndArchive)
+                          : const SizedBox(width: double.infinity),
                     ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        );
-      },
     );
   }
 
@@ -981,50 +877,6 @@ class _InboxRowState extends ConsumerState<InboxRow> with TickerProviderStateMix
       return Tooltip(message: strings.matchInLibrary, child: const Icon(YoinSymbols.libraryAdded));
     }
     return SizedBox(width: compact ? 0 : 48, height: compact ? 40 : null);
-  }
-}
-
-class _SwipeBackdrop extends StatelessWidget {
-  const _SwipeBackdrop({required this.archive, required this.passed, required this.label});
-
-  final bool archive;
-  final bool passed;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final fill = passed ? (archive ? colors.primary : colors.tertiary) : colors.surfaceContainerHighest;
-    final ink = passed ? (archive ? colors.onPrimary : colors.onTertiary) : colors.onSurfaceVariant;
-    return ColoredBox(
-      color: colors.surfaceContainerLow,
-      child: Align(
-        alignment: archive ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: ShapeDecoration(color: fill, shape: const StadiumBorder()),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(archive ? YoinSymbols.check : YoinSymbols.libraryAdd, size: 18, color: ink),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: ink),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

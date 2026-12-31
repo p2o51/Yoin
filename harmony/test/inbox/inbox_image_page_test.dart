@@ -236,6 +236,68 @@ void main() {
     expect(find.text('后来'), findsOneWidget);
   });
 
+  // YOI-226: nothing of a picture goes into the Library from the wall; its songs are looked at first.
+  for (final rtl in [false, true]) {
+    testWidgets('should_openThePicture_when_itIsPulledToTheStart_${rtl ? 'rtl' : 'ltr'}', (tester) async {
+      final (repository, _) = (await tester.runAsync(() => _fill(dir)))!;
+      final account = InboxFakeSource();
+      tester.view.physicalSize = _phone * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _app(
+          repository,
+          Directionality(
+            textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+            child: const Scaffold(body: InboxPane()),
+          ),
+          account: account,
+        ),
+      );
+      await settle(tester);
+      final piece = find.text('网易云音乐 screenshot');
+      final at = tester.getCenter(piece);
+      final finger = await tester.startGesture(at);
+      for (var i = 0; i < 12; i++) {
+        await finger.moveBy(Offset(rtl ? 14 : -14, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.text('Check songs'), findsOneWidget);
+      await finger.up();
+      await settle(tester);
+      expect(find.byType(InboxImagePage), findsOneWidget);
+      expect(account.favorited, isEmpty);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect((tester.getCenter(piece) - at).distance, lessThan(1), reason: 'it sprang home under the page');
+      expect(repository.items.length, 3);
+    });
+  }
+
+  testWidgets('should_offerCheckSongsAndArchive_when_aPictureIsHeld', (tester) async {
+    final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
+    tester.view.physicalSize = _phone * 2;
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(repository, const Scaffold(body: InboxPane())));
+    await settle(tester);
+    final piece = find.text('网易云音乐 screenshot');
+    await tester.longPress(piece);
+    await settle(tester);
+    expect(find.text('Add to Library'), findsNothing);
+    await tester.tap(find.text('Check songs'));
+    await settle(tester);
+    expect(find.byType(InboxImagePage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.longPress(piece);
+    await settle(tester);
+    await tester.tap(find.text('Archive'));
+    await settle(tester);
+    expect(piece, findsNothing);
+    expect(repository.entry(found)?.listed ?? false, isFalse);
+  });
+
   testWidgets('should_groupTheSongs_andOpenThePickedWordsIntoTiles', (tester) async {
     final (repository, found) = (await tester.runAsync(() => _fill(dir)))!;
     tester.view.physicalSize = _phone * 2;

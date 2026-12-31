@@ -102,6 +102,7 @@ class InboxStrings {
   String get debugUnlimited => zh ? '调试 · 无限收件箱' : 'Debug · Unlimited Inbox'; // inbox_debug_unlimited
 
   String get addFailed => zh ? '未能加入资料库' : "Couldn't add to Library"; // inbox_add_failed
+  String get playlistCheck => zh ? '核对歌曲' : 'Check songs'; // inbox_playlist_check
   String get archive => zh ? '归档' : 'Archive'; // inbox_archive
   String get archived => zh ? '已归档' : 'Archived'; // inbox_archived
   String get unarchive => zh ? '移回收件箱' : 'Back to Inbox'; // inbox_unarchive

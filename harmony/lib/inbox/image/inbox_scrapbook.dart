@@ -7,6 +7,7 @@
 /// is the drop area on top: 什么都可以丢进来.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -24,6 +25,8 @@ import '../../theme/tokens.dart';
 import '../../ui/component/lane_presence.dart';
 import '../../ui/component/media_artwork.dart';
 import '../../ui/component/spring_placement.dart';
+import '../inbox_menu.dart';
+import '../inbox_pull.dart';
 import '../inbox_strings.dart';
 import '../inbox_texts.dart';
 import 'inbox_image_page.dart';
@@ -421,8 +424,9 @@ final class InboxSticker {
 
 /// A screenshot or photo, taped down: the picture (a long screenshot shows its top), its found songs stuck on the
 /// corner (two, then "+n"), and a quiet caption (where it's from, and how reading it went). A tap opens it; a pull
-/// toward the end archives it, as a row's does.
-class InboxImagePiece extends StatelessWidget {
+/// toward the end archives it, as a row's does; one toward the start, or 核对歌曲 in its menu, opens its songs to check
+/// (YOI-226): nothing of a picture goes into the Library from the wall.
+class InboxImagePiece extends StatefulWidget {
   const InboxImagePiece({
     super.key,
     required this.entry,
@@ -444,12 +448,20 @@ class InboxImagePiece extends StatelessWidget {
   final String? activeProfileId;
   final MusicSource? source;
   final VoidCallback onOpen;
-  final VoidCallback onArchive;
+  final Future<bool> Function() Function() onArchive;
 
   static const _maxStickers = 2;
 
   @override
+  State<InboxImagePiece> createState() => _InboxImagePieceState();
+}
+
+class _InboxImagePieceState extends State<InboxImagePiece> {
+  final _pull = GlobalKey<InboxPullState>();
+
+  @override
   Widget build(BuildContext context) {
+    final InboxImagePiece(:entry, :image, :first, :nowMs, :activeProfileId, :source, :onOpen, :onArchive) = widget;
     final s = InboxImageStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final lean = ScrapLean.of(entry.id, first: first);
@@ -471,6 +483,34 @@ class InboxImagePiece extends StatelessWidget {
     final aspect = image.width <= 0 || image.height <= 0 ? 1.0 : (image.height / image.width).clamp(0.6, 1.35);
     final paper = colors.brightness == Brightness.dark ? colors.surfaceContainerHigh : colors.surfaceContainerLowest;
     final name = inboxImageName(s, image);
+    final strings = InboxStrings.of(context);
+    void menu() => unawaited(
+      showInboxMenu(
+        context,
+        title: name,
+        subtitle: _stateLine(s, reading, image, stickers.length, reviewCount),
+        cover: ClipRRect(
+          borderRadius: BorderRadius.circular(ShapeTokens.thumb),
+          child: Image.file(
+            File(image.filePath),
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            cacheWidth: inboxDecodeWidth(SheetTokens.trackMenuCover * MediaQuery.devicePixelRatioOf(context)),
+            errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
+          ),
+        ),
+        groups: [
+          [
+            InboxMenuAction(label: strings.playlistCheck, icon: YoinSymbols.playlist, onTap: onOpen),
+            InboxMenuAction(
+              label: strings.archive,
+              icon: YoinSymbols.folder,
+              onTap: () => _pull.currentState?.archive(),
+            ),
+          ],
+        ],
+      ),
+    );
     final piece = Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 12, 10, 8),
       child: Transform.rotate(
@@ -483,6 +523,8 @@ class InboxImagePiece extends StatelessWidget {
               label: '${s.open}: $name',
               child: GestureDetector(
                 onTap: onOpen,
+                onLongPress: menu,
+                onSecondaryTap: menu,
                 child: Container(
                   decoration: BoxDecoration(
                     color: paper,
@@ -542,14 +584,12 @@ class InboxImagePiece extends StatelessWidget {
         ),
       ),
     );
-    return Dismissible(
-      key: ValueKey('inbox-piece-${entry.id}'),
-      direction: Directionality.of(context) == TextDirection.rtl
-          ? DismissDirection.endToStart
-          : DismissDirection.startToEnd,
-      onDismissed: (_) => onArchive(),
-      // No fold of its own: once it is off, the pieces around travel into its room.
-      resizeDuration: null,
+    return InboxPull(
+      key: _pull,
+      archiveLabel: strings.archive,
+      onArchive: onArchive,
+      start: InboxPullStart.check(label: strings.playlistCheck, check: onOpen),
+      backdrop: false,
       child: Transform.translate(offset: Offset(0, -lean.tuck), child: piece),
     );
   }
