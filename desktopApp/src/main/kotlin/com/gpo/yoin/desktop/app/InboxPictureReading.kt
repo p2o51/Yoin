@@ -1,17 +1,20 @@
 package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.Account
+import com.gpo.yoin.desktop.data.InboxCodeSong
 import com.gpo.yoin.desktop.data.InboxEntryRecord
 import com.gpo.yoin.desktop.data.InboxImageRecord
 import com.gpo.yoin.desktop.data.InboxImageSongRecord
 import com.gpo.yoin.desktop.data.LibraryException
 import com.gpo.yoin.desktop.data.MusicLibrary
+import com.gpo.yoin.desktop.data.PictureTideCodes
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.mac.MacPictures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.inbox_image_copied
 import com.gpo.yoin.desktop.spotify.SpotifyRateLimitException
 import com.gpo.yoin.shared.inbox.image.AccountAsking
+import com.gpo.yoin.shared.inbox.image.CandidateRule
 import com.gpo.yoin.shared.inbox.image.ImageSongJudge
 import com.gpo.yoin.shared.inbox.image.ImageVerdict
 import com.gpo.yoin.shared.inbox.image.JudgedSong
@@ -22,6 +25,9 @@ import com.gpo.yoin.shared.inbox.image.RuleSongExtractor
 import com.gpo.yoin.shared.inbox.image.SongCandidate
 import com.gpo.yoin.shared.inbox.image.WordTile
 import com.gpo.yoin.shared.inbox.image.WordTiles
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
+import java.io.IOException
 import java.net.URI
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -37,6 +43,7 @@ import org.jetbrains.compose.resources.getString
  * rules alone. The text is read on this computer (Vision on a Mac; there is no reader on Windows, where the picture's
  * search is the way), the names are picked out by Android's rules (RuleSongExtractor, in :shared) and looked up in the
  * listener's accounts, the one in use first, with Android's verdicts (ImageSongJudge): found, to check, not found.
+ * A picture with a tide code (YOI-246) names its song by that instead, on Windows too: its words are not read.
  * No language model reads the names on the desktop (desktop 0.8 has no AI).
  */
 
@@ -74,18 +81,51 @@ private val judge = ImageSongJudge()
 val YoinApp.readsPictures: Boolean get() = pictureText != null
 
 /**
- * Reads the pictures not read yet and looks up the names in those read but not looked up (Android `InboxImages.workAll`):
- * one picture at a time, in the background. A look-up no account answered is left for later.
+ * Reads the pictures not read yet (a tide code first, else the words) and looks up the names in those read but not looked
+ * up (Android `InboxImages.workAll`): one picture at a time, in the background. A look-up no account answered is left for
+ * later.
  */
 fun YoinApp.inboxReadPictures() {
-    if (pictureText == null) return
+    if (pictureText == null && tideCodePages == null) return
     launch {
         pictureWork.withLock {
             store.data.value.inbox.filter { it.image != null }.forEach { e ->
-                if (e.image?.textState == null) readPicture(e.id)
+                if (e.image?.codeChecked == false && e.image.textState != InboxImageRecord.TEXT_CLEARED) readCode(e.id)
+                if (entryOf(e.id)?.image?.textState == null) readPicture(e.id)
                 val now = entryOf(e.id)?.image ?: return@forEach
-                if (now.textState == InboxImageRecord.TEXT_READ && !now.songsChecked) checkPicture(e.id)
+                if ((now.textState == InboxImageRecord.TEXT_READ || now.codeSong != null) && !now.songsChecked) checkPicture(e.id)
             }
+        }
+    }
+}
+
+/** The tide code in a kept picture; null without one, or where codes aren't read. */
+internal suspend fun YoinApp.tideCodeIn(image: InboxImageRecord): TideCodeContent? {
+    if (tideCodePages == null) return null
+    return withContext(Dispatchers.Default) { runCatching { PictureTideCodes.read(Path.of(URI(image.fileUrl))) }.getOrNull() }
+}
+
+/**
+ * Looks through [entryId] for a tide code. Its song takes the words' place; an album's code, or one no store has, leaves
+ * the picture as it is. Offline, the words are read and the code is asked about again next time.
+ */
+private suspend fun YoinApp.readCode(entryId: String) {
+    val pages = tideCodePages ?: return
+    val image = entryOf(entryId)?.image ?: return
+    val code = tideCodeIn(image)?.takeIf { it.kind == TideCodeKind.Song }
+    val page = try {
+        code?.let { pages.find(it) }
+    } catch (_: IOException) {
+        return
+    }
+    updatePicture(entryId) {
+        if (page == null) {
+            it.copy(codeChecked = true)
+        } else {
+            it.copy(
+                codeChecked = true, codeSong = InboxCodeSong(page.title, page.artist), textState = InboxImageRecord.TEXT_NONE,
+                lines = emptyList(), songsChecked = false,
+            )
         }
     }
 }
@@ -186,8 +226,10 @@ internal suspend fun lookUpNames(
 /** Picks the names out of [entryId]'s words and looks for them (Android `InboxImages.check`, the rules alone). */
 private suspend fun YoinApp.checkPicture(entryId: String) {
     val image = entryOf(entryId)?.image ?: return
-    val text = OcrText(image.lines).dashesNormalized()
-    val candidates = RuleSongExtractor.extract(OcrText(image.lines))
+    val coded = image.codeSong
+    val text = coded?.let { listOfNotNull(it.title, it.artist).joinToString("\n") } ?: OcrText(image.lines).dashesNormalized().text
+    val candidates = coded?.let { listOf(SongCandidate(it.title, it.artist, CandidateRule.Labeled)) }
+        ?: RuleSongExtractor.extract(OcrText(image.lines))
     if (candidates.isEmpty()) {
         updatePicture(entryId) { it.copy(songsChecked = true) }
         return
@@ -197,7 +239,7 @@ private suspend fun YoinApp.checkPicture(entryId: String) {
     inboxLookingIds += entryId
     try {
         val earlier = pictureRounds[entryId].orEmpty()
-        val looked = lookUpNames(candidates.filterNot { it in earlier }, text.text, accounts, pictureAsking) { id, search -> withAccountLibrary(id, search) }
+        val looked = lookUpNames(candidates.filterNot { it in earlier }, text, accounts, pictureAsking) { id, search -> withAccountLibrary(id, search) }
         val settled = earlier + looked.settled
         // Not answered (or an account wants to be left alone): not "not found", but looked for again, those alone.
         val done = candidates.all { it in settled }
@@ -215,17 +257,21 @@ private suspend fun YoinApp.checkPicture(entryId: String) {
             val before = now.songs.associateBy { it.key }
             val kept = songs.map { s -> before[s.key]?.takeIf { it.saved || it.dismissed || it.fixed } ?: s }
             val keys = kept.map { it.key }.toSet()
-            now.copy(songs = kept + now.songs.filter { it.fixed && it.key !in keys }, songsChecked = done)
+            // Those of the words stay beside a code's song once put in a library, too.
+            val byHand = now.songs.filter { (it.fixed || coded != null && it.saved) && it.key !in keys }
+            now.copy(songs = kept + byHand, songsChecked = done)
         }
     } finally {
         inboxLookingIds -= entryId
     }
 }
 
-/** 重新识别: read again from the start (after Clear, or a read that failed); the songs found go too, as on the phone. */
+/** 重新识别: read again from the start (after Clear, or a read that failed), a code first; the songs found go too, as on the phone. */
 fun YoinApp.inboxRereadPicture(entryId: String) {
     pictureRounds -= entryId
-    updatePicture(entryId) { it.copy(textState = null, lines = emptyList(), songs = emptyList(), songsChecked = false) }
+    updatePicture(entryId) {
+        it.copy(textState = null, lines = emptyList(), songs = emptyList(), songsChecked = false, codeChecked = false, codeSong = null)
+    }
     inboxReadPictures()
 }
 
@@ -233,7 +279,10 @@ fun YoinApp.inboxRereadPicture(entryId: String) {
 fun YoinApp.inboxClearPicture(entryId: String) {
     pictureRounds -= entryId
     updatePicture(entryId) {
-        it.copy(textState = InboxImageRecord.TEXT_CLEARED, lines = emptyList(), songs = emptyList(), songsChecked = false)
+        it.copy(
+            textState = InboxImageRecord.TEXT_CLEARED, lines = emptyList(), songs = emptyList(), songsChecked = false,
+            codeChecked = true, codeSong = null,
+        )
     }
 }
 

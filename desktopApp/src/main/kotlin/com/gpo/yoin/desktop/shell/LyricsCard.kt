@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,7 @@ import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.image.CoverImages
+import com.gpo.yoin.desktop.share.LocalShareTideCode
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.action_close
@@ -134,6 +136,7 @@ fun LyricsCardPopover(app: YoinApp, p: Popover.LyricsCard, anchor: Rect, visible
     var format by remember(p) { mutableStateOf(ShareFormat.Card) }
     var tone by remember(p) { mutableStateOf(ShareRole.Lyrics.defaultTone) }
     var busy by remember(p) { mutableStateOf(false) }
+    val code = songTideCode(app, p.card.item) { !busy }
     val copied = stringResource(Res.string.share_image_copied)
     val saved = stringResource(Res.string.share_image_saved)
     val failed = stringResource(Res.string.share_image_failed)
@@ -148,8 +151,9 @@ fun LyricsCardPopover(app: YoinApp, p: Popover.LyricsCard, anchor: Rect, visible
         val t = tone
         val s = seed
         val art = cover
+        val printed = code
         scope.launch {
-            val png = runCatching { ShareCardExport.render(f, s, dark) { LyricsShareImage(p.card, art, f, t) } }.getOrNull()
+            val png = runCatching { ShareCardExport.render(f, s, dark, printed) { LyricsShareImage(p.card, art, f, t) } }.getOrNull()
             busy = false
             if (png == null) {
                 app.showSnack(failed)
@@ -189,7 +193,9 @@ fun LyricsCardPopover(app: YoinApp, p: Popover.LyricsCard, anchor: Rect, visible
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
                 ShareFitPreview(maxHeight = 420.dp) {
                     ShareCardTheme(seed, dark) {
-                        Box(Modifier.clip(YoinShapeTokens.Medium)) { LyricsShareImage(p.card, cover, format, tone) }
+                        CompositionLocalProvider(LocalShareTideCode provides code) {
+                            Box(Modifier.clip(YoinShapeTokens.Medium)) { LyricsShareImage(p.card, cover, format, tone) }
+                        }
                     }
                 }
             }

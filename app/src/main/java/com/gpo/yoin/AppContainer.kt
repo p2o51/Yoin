@@ -297,7 +297,7 @@ class AppContainer(private val context: Context) {
     val memoriesDeckCoordinator: MemoriesDeckCoordinator get() = featureGraph.memoriesDeckCoordinator
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill get() = featureGraph.libraryAlbumDateBackfill
     val echoesRepository: EchoesRepository get() = featureGraph.echoesRepository
-    val shareTideCodes: com.gpo.yoin.data.tidecode.ShareTideCodes get() = featureGraph.shareTideCodes
+    val shareTideCodes: com.gpo.yoin.shared.tidecode.SongTideCodes get() = featureGraph.shareTideCodes
     val tideCodeLinks: com.gpo.yoin.data.tidecode.TideCodeLinks get() = featureGraph.tideCodeLinks
     val inboxCoordinator: com.gpo.yoin.data.inbox.InboxCoordinator get() = featureGraph.inboxCoordinator
     val inboxPlaylistMatcher: com.gpo.yoin.data.inbox.InboxPlaylistMatcher get() = featureGraph.inboxPlaylistMatcher

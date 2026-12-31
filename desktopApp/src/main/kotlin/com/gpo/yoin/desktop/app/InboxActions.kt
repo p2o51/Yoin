@@ -7,6 +7,7 @@ import com.gpo.yoin.desktop.data.InboxAudioFiles
 import com.gpo.yoin.desktop.data.InboxEntries
 import com.gpo.yoin.desktop.data.InboxEntryRecord
 import com.gpo.yoin.desktop.data.InboxImageFiles
+import com.gpo.yoin.desktop.data.InboxImageRecord
 import com.gpo.yoin.desktop.data.InboxImageSongRecord
 import com.gpo.yoin.desktop.data.InboxLinkReader
 import com.gpo.yoin.desktop.data.InboxMatchRecord
@@ -505,7 +506,7 @@ suspend fun YoinApp.inboxAddFiles(paths: List<Path>, origin: String = InboxEntri
     paths.take(InboxImageFiles.MAX_AT_ONCE).forEach { path ->
         val name = path.fileName?.toString().orEmpty()
         when {
-            InboxImageFiles.isImageName(name) -> inboxAddImage(path, origin)
+            InboxImageFiles.isImageName(name) -> inboxAddImage(path, origin, alone = paths.size == 1)
             InboxAudioFiles.formatOf(name) != null -> inboxAddFile(path)
             else -> refused = true
         }
@@ -513,23 +514,49 @@ suspend fun YoinApp.inboxAddFiles(paths: List<Path>, origin: String = InboxEntri
     if (refused) showSnack(getString(Res.string.inbox_drop_not_kept))
 }
 
-/** A picture file from this computer kept in the Inbox (copied into Yoin's folder). Returns the entry's id. */
-suspend fun YoinApp.inboxAddImage(path: Path, origin: String = InboxEntries.ORIGIN_PICKED): String? =
-    keepImage { inboxImages.import(path, origin, clock()) }
+/**
+ * A picture file from this computer kept in the Inbox (copied into Yoin's folder); [alone], one with a tide code is the
+ * code's song or album instead ([codeEntry]). Returns the entry's id.
+ */
+suspend fun YoinApp.inboxAddImage(path: Path, origin: String = InboxEntries.ORIGIN_PICKED, alone: Boolean = true): String? =
+    keepImage(alone) { inboxImages.import(path, origin, clock()) }
 
-/** A picture's bytes (pasted, or dropped from an app) kept in the Inbox. Returns the entry's id. */
+/** A picture's bytes (pasted, or dropped from an app) kept in the Inbox, or its tide code's song or album. Returns the entry's id. */
 suspend fun YoinApp.inboxAddImageBytes(bytes: ByteArray, name: String?, origin: String): String? =
-    keepImage { inboxImages.importBytes(bytes, name, origin, clock()) }
+    keepImage(alone = true) { inboxImages.importBytes(bytes, name, origin, clock()) }
 
-private suspend fun YoinApp.keepImage(read: () -> InboxImageFiles.Imported): String? {
+private suspend fun YoinApp.keepImage(alone: Boolean, read: () -> InboxImageFiles.Imported): String? {
     when (val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { read() }) {
-        is InboxImageFiles.Imported.Kept -> return inboxAdd(r.entry).also { inboxReadPictures() }
+        is InboxImageFiles.Imported.Kept -> {
+            val image = r.entry.image!!
+            val coded = if (alone) codeEntry(image) else null
+            if (coded == null) return inboxAdd(r.entry).also { inboxReadPictures() }
+            // Nothing refers to the picture's copy: the code's page is what was put in.
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { inboxImages.delete(image.fileUrl) }
+            return inboxAdd(coded)
+        }
         InboxImageFiles.Imported.NotImage -> showSnack(getString(Res.string.inbox_image_not_image))
         InboxImageFiles.Imported.Unsupported -> showSnack(getString(Res.string.inbox_image_unsupported))
         InboxImageFiles.Imported.TooLarge -> showSnack(getString(Res.string.inbox_image_too_large))
         InboxImageFiles.Imported.Failed -> showSnack(getString(Res.string.inbox_drop_kept_failed))
     }
     return null
+}
+
+/**
+ * The song or album the tide code in [image] names (YOI-246), as if its Apple Music link had been pasted. Null without a
+ * code, for one no store has, or offline: the picture is then kept as a picture.
+ */
+private suspend fun YoinApp.codeEntry(image: InboxImageRecord): InboxEntryRecord? {
+    val code = tideCodeIn(image) ?: return null
+    inboxPasting = true
+    return try {
+        tideCodePages?.find(code)?.let { InboxLinkReader(inboxHttp).read(it.link, clock()) }
+    } catch (_: java.io.IOException) {
+        null
+    } finally {
+        inboxPasting = false
+    }
 }
 
 /**

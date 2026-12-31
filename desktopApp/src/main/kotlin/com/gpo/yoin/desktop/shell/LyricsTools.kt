@@ -304,6 +304,7 @@ fun DesktopLyrics.cardContent(item: TrackItem): LyricsCardContent? {
         title = item.track.title,
         artist = item.track.artist,
         coverUrl = item.track.coverUrl,
+        item = item,
     )
 }
 
