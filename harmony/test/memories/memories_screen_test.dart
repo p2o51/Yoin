@@ -81,6 +81,7 @@ void main() {
           keyValueStoreProvider.overrideWithValue(InMemoryStore()),
           playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
           activeSourceProvider.overrideWith((ref) async => null),
+          memoriesClockProvider.overrideWithValue(() => DateTime(2026, 12, 14, 12).millisecondsSinceEpoch),
           memoriesViewModelProvider.overrideWith(() => deck ?? _FixedDeck(state)),
         ],
         child: MaterialApp(

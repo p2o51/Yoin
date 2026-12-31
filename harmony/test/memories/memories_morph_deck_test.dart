@@ -109,6 +109,7 @@ void main() {
           keyValueStoreProvider.overrideWithValue(InMemoryStore()),
           playbackEngineProvider.overrideWithValue(FakePlaybackEngine()),
           activeSourceProvider.overrideWith((ref) async => null),
+          memoriesClockProvider.overrideWithValue(() => DateTime(2026, 12, 14, 12).millisecondsSinceEpoch),
           memoriesViewModelProvider.overrideWith(() => _FixedDeck(MemoriesContent(memories))),
         ],
         child: const MaterialApp(home: Scaffold(body: _Host())),
