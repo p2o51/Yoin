@@ -39,13 +39,30 @@ class ClipboardLinks extends Notifier<PasteOffer?> {
 
   int _serial = 0;
   bool _checking = false;
+  final _holds = <bool Function()>{};
+
+  /// While [held] says so the card stays away, and a new clip isn't taken for
+  /// seen: a page with a Paste key of its own (an opened Inbox picture) is in front. Returns what ends it.
+  void Function() hold(bool Function() held) {
+    _holds.add(held);
+    return () => _holds.remove(held);
+  }
+
+  /// The clip as it is now was pasted elsewhere in Yoin: nothing to offer for it.
+  Future<void> took() async {
+    final host = ref.read(openInHostProvider);
+    final store = ref.read(keyValueStoreProvider);
+    final probe = await host.probe();
+    if (probe == null || probe.changeCount < 0) return;
+    await store.write(lastSeenChangeCountKey, '${probe.changeCount}');
+  }
 
   @override
   PasteOffer? build() => null;
 
   /// Yoin came to the front (or started): offer the Paste card for a new clip holding a link.
   Future<void> check() async {
-    if (_checking) return;
+    if (_checking || _holds.any((held) => held())) return;
     _checking = true;
     try {
       final host = ref.read(openInHostProvider);

@@ -247,6 +247,8 @@ final class InboxLeavings {
     /// The app went while something was held: an add that never got to its library is back in the list; a delete is
     /// finished.
     private func finishLeftovers() {
+        // Not known yet what the Inbox holds: at the next launch.
+        guard store.isRead else { return }
         let added = defaults.stringArray(forKey: Self.addsKey) ?? []
         added.forEach(store.restoreHeld)
         let deleted = defaults.stringArray(forKey: Self.deletesKey) ?? []

@@ -87,7 +87,7 @@ void main() {
       });
       await repository.ready();
       expect(repository.items.single.entry.title, '晴天');
-      expect(repository.listedImages, isEmpty);
+      expect(repository.listedPictures, isEmpty);
     });
 
     test('should_keepThePictureAndWhatWasRead_acrossARestart', () async {
@@ -139,19 +139,19 @@ void main() {
     });
 
     test('should_forgetThePicture_when_itsAddIsUndone', () async {
-      final result = await repository.keepImage(
-        hash: 'h',
-        origin: InboxOrigin.picked,
-        appName: null,
-        image: (id) => InboxImage(
-          entryId: id,
+      final result = await repository.keepImages(
+        [InboxNewPicture('h', (id, entryId) => InboxImage(
+          id: id,
+          entryId: entryId,
           filePath: '/x.png',
           width: 1,
           height: 1,
           sizeBytes: 1,
           contentHash: 'h',
           screenshot: false,
-        ),
+        ))],
+        origin: InboxOrigin.picked,
+        appName: null,
         copyExists: (_) => true,
       );
       expect(repository.image(result.entryId), isNotNull);
@@ -245,6 +245,7 @@ void main() {
         },
       );
       await images.recheck(kept.entryId);
+      await images.idle();
       final song = repository.image(kept.entryId)!.songList.single;
       expect(song.state, ImageSong.found);
       expect(song.profileId, 'p2');
@@ -287,10 +288,10 @@ void main() {
       await images.idle();
       await repository.archive(kept.entryId);
       await images.sweep();
-      expect(File(path).existsSync(), isTrue, reason: 'Undo still has its time');
+      expect(File(kept.filePath).existsSync(), isTrue, reason: 'Undo still has its time');
       clock += InboxImages.graceMs + 1;
       await images.sweep();
-      expect(File(path).existsSync(), isFalse);
+      expect(File(kept.filePath).existsSync(), isFalse);
       expect(stray.existsSync(), isFalse);
       expect(repository.image(kept.entryId), isNull);
       images.dispose();

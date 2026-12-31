@@ -98,7 +98,7 @@ class ShareReceipt extends ConsumerWidget {
               onPressed: () {
                 onDone();
                 final navigator = appNavigatorKey.currentContext;
-                if (navigator != null) unawaited(openInboxTextList(navigator, list));
+                if (navigator != null) unawaited(openInboxTextList(navigator, shared));
               },
               child: Text('${strings.textListTitle} · ${strings.matchTracks(list.songs.length)}'),
             ),

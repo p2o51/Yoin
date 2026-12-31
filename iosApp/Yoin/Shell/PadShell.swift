@@ -674,7 +674,7 @@ private struct PadDetailPlay: View {
             }
             .animation(Yoin.spatial, value: sharePromoted)
             .transition(.opacity.animation(Yoin.effects))
-            .task(id: album.id) { await AlbumLibraryState.shared.load(album, store: model.store) }
+            .readsAlbumLibrary(album, store: model.store)
             .task(id: detailTarget) { await webLink.load(detailTarget, apple: model.store.apple) }
         }
     }

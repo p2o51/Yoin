@@ -74,23 +74,31 @@ enum InboxImageOut {
     }
 }
 
-/// Google Lens has no door of its own on iOS: the picture goes through the system's sheet, where the Google app's own row
-/// takes it. What was copied there is known by the clipboard having changed since.
+/// The listener away from the page: in another app, or in the system's sheet, where the Google app's own row takes the
+/// picture (Google Lens has no door of its own on iOS). What was copied there is known by the clipboard having changed since.
 @MainActor
 struct ImageLensTrip {
     private var left: Int?
+    /// The system's sheet is up with the picture: they may come and go while it is.
+    private(set) var sheet = false
     /// The clipboard as it is: how often it changed, and whether there are words on it. Neither asks for leave to paste.
-    var clipboard: () -> (changes: Int, words: Bool) = { (UIPasteboard.general.changeCount, UIPasteboard.general.hasStrings) }
+    var clipboard: () -> (changes: Int, words: Bool) = {
+        (UIPasteboard.general.changeCount, UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs)
+    }
 
     var away: Bool { left != nil }
-    mutating func leaves() { left = clipboard().changes }
 
-    /// True, once, when words were copied since it left.
-    mutating func back() -> Bool {
+    mutating func leaves(sheet: Bool = false) {
+        if left == nil { left = clipboard().changes }
+        if sheet { self.sheet = true }
+    }
+
+    /// True, once, when words or a link were copied since they left. `closed`: the sheet has gone.
+    mutating func back(closed: Bool = false) -> Bool {
+        if closed { sheet = false }
         guard let was = left else { return false }
         let now = clipboard()
-        guard now.changes != was else { return false }
-        left = nil
-        return now.words
+        left = sheet ? now.changes : nil
+        return now.changes != was && now.words
     }
 }

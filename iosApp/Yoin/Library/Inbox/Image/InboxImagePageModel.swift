@@ -33,7 +33,9 @@ final class InboxImagePageModel {
     private var added: Set<String> = []
     /// The picture in view; nil: the first.
     private var at: String?
-    private(set) var clip: String?
+    private(set) var clip = false
+    /// One of the texts beside the songs, opened to be split another way.
+    var split: InboxTextListDraft?
     private(set) var landed: String?
     private(set) var dropped: ImageBeat?
     private(set) var nudged: ImageBeat?
@@ -53,6 +55,8 @@ final class InboxImagePageModel {
     @ObservationIgnored var canAdd: @MainActor (InboxAccount) -> Bool
     @ObservationIgnored var needsReconnect: @MainActor () -> Bool
     @ObservationIgnored var offline: @MainActor () -> Bool = { NetworkPresence.shared.offline }
+    /// Yoin's own prompt for a copied link keeps out of it: the page takes that.
+    @ObservationIgnored var takesClip: @MainActor () -> Void
     @ObservationIgnored var searchPause: Duration = .milliseconds(250)
     @ObservationIgnored let onArchive: () -> Void
 
@@ -71,6 +75,7 @@ final class InboxImagePageModel {
                 : account.provider == MediaRef.companion.PROVIDER_SUBSONIC || account.provider == SpotifyMapping.provider
         }
         needsReconnect = { app.activeNeedsReconnect }
+        takesClip = { app.clipboardWatcher.taken() }
     }
 
     var pictures: InboxPictures { images.store.pictures(entryId) }
@@ -142,6 +147,7 @@ final class InboxImagePageModel {
         state.playlists = lists
         state.listed = listed
         state.clip = clip
+        state.copied = copied(accounts, source)
         state.landed = landed
         state.dropped = dropped
         state.nudged = nudged
@@ -155,11 +161,16 @@ final class InboxImagePageModel {
     }
 
     private func songUI(_ row: ItemSong, _ song: ImageSong, _ state: ImageSongState, _ active: String?) -> ImageSongUI {
-        ImageSongUI(key: song.key, state: state, words: song.query, title: song.title ?? song.query,
-                    artist: song.mediaId == nil ? nil : song.artist,
-                    palette: song.mediaId == nil ? nil : ImageSongCovers.palette(song, store: app.store, activeId: active),
+        ImageSongUI(key: song.key, state: state, words: song.query.isEmpty ? song.calledTitle : song.query, title: song.title ?? song.calledTitle,
+                    artist: song.mediaId == nil ? song.calledArtist : song.artist, palette: palette(song, active),
                     saved: song.saved,
                     places: Dictionary(uniqueKeysWithValues: Set(row.copies.filter(\.shown).map(\.picture)).map { ($0, row.places(on: $0)) }))
+    }
+
+    /// Its cover in the account looked at; else the one its link came with.
+    private func palette(_ song: ImageSong, _ active: String?) -> CoverPalette? {
+        if song.mediaId != nil { return ImageSongCovers.palette(song, store: app.store, activeId: active) }
+        return song.link?.coverUrl.flatMap(URL.init(string:)).map { AppleMusicMapping.palette($0, key: song.key) }
     }
 
     /// Why songs couldn't be looked for: no account here, no network, the one in use needs signing in again, or else.
@@ -208,7 +219,10 @@ final class InboxImagePageModel {
     }
 
     /// A read that failed is tried again as the page opens.
-    func opened() { images.opened(entryId) }
+    func opened() {
+        images.opened(entryId)
+        Task { await images.copied.read(entryId) }
+    }
 
     /// A song put on the list was there already: that one stirs.
     func same(_ same: InboxLookUps.Same?) {
@@ -363,10 +377,15 @@ final class InboxImagePageModel {
         }
     }
 
-    /// 从图片中移除, with Undo.
+    /// 从图片中移除, with Undo. The line of a text it came from goes with it.
     func remove(_ key: String) {
+        let from = pictures.song(key)?.song.from
         guard let torn = images.remove(entryId, key: key) else { return }
-        notify(InboxImageCopy.removed, .init(label: InboxCopy.undo) { [images, entryId] in images.putBack(entryId, torn) })
+        if let from { images.copied.tick(from, key: key, on: false) }
+        notify(InboxImageCopy.removed, .init(label: InboxCopy.undo) { [images, entryId] in
+            images.putBack(entryId, torn)
+            if let from { images.copied.tick(from, key: key, on: true) }
+        })
     }
 
     // MARK: 分词: words chosen on the picture, each time one more song
@@ -533,15 +552,16 @@ final class InboxImagePageModel {
 
     @ObservationIgnored private var beats = 0
 
-    private func beat(_ key: String, _ words: String = "") -> ImageBeat {
+    private func beat(_ key: String, _ words: String = "", keys: [String]? = nil) -> ImageBeat {
         beats += 1
-        return ImageBeat(key: key, n: beats, words: words)
+        return ImageBeat(key: key, n: beats, words: words, keys: keys)
     }
 
     private func nudge(_ key: String) { nudged = beat(key) }
 
-    /// On top of the list, and looked for at once; what is there already stirs instead.
-    private func put(_ song: ImageSong, on: [String: [ImageSpan]]? = nil) {
+    /// On top of the list, and looked for at once; what is there already stirs instead (false).
+    @discardableResult
+    private func put(_ song: ImageSong, on: [String: [ImageSpan]]? = nil) -> Bool {
         dropped = beat(song.key, song.query)
         landed = nil
         let there = images.add(entryId, song, on: on ?? here.map { [$0.id: []] } ?? [:])
@@ -551,6 +571,7 @@ final class InboxImagePageModel {
         } else {
             nudge(there.key)
         }
+        return there.isNew
     }
 
     /// 完成: the words still chosen are the last song.
@@ -559,21 +580,173 @@ final class InboxImagePageModel {
         showSongs()
     }
 
-    /// The most that is taken from the clipboard: a name, not a page.
-    static let clipMost = 60
+    // MARK: What was copied in another app
 
-    /// Back from Google Lens with something copied there: it is offered to the list. What it is, is only known once the
-    /// system's own Paste is pressed ([pasted]); reading it before that makes iOS ask.
-    func offerPaste() { clip = "" }
-
-    /// What was copied in Google Lens is a song of the list, or the words that are being chosen.
-    func pasted(_ text: String) {
-        clip = nil
-        let said = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !said.isEmpty else { return }
-        let name = String(said.prefix(Self.clipMost))
-        if words != nil { setQuery(name) } else { put(.added(name)) }
+    /// Back from another app with something copied there: the system's own Paste is offered. What it is, is only known once
+    /// that is pressed ([pasted]); reading it before makes iOS ask. The playlists make way: the offer stands on the list.
+    func offerPaste(after wait: Duration? = nil) {
+        takesClip()
+        if let wait {
+            Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                self?.offerPaste()
+            }
+            return
+        }
+        if listing != nil, listing?.written == nil { showSongs() }
+        clip = true
     }
+
+    /// What was copied goes where it belongs by itself (`YoinCopiedTextReader`), with one Undo for all of it; a name goes
+    /// into the field while that is open.
+    func pasted(_ text: String) {
+        clip = false
+        let copied = YoinCopiedTextReader.shared.read(text: text)
+        switch copied.kind {
+        case .songs, .links: bring(copied, text)
+        case .name:
+            let name = copied.name.joined(separator: " ")
+            if words != nil { return setQuery(name) }
+            let song = ImageSong.added(name, wordsPerLine: copied.name.map { $0.split(separator: " ").count })
+            if put(song) {
+                notify(InboxImageCopy.inList, undo { [images, entryId] in _ = images.remove(entryId, key: song.key) })
+            } else {
+                // Said too: a row that stirs while the page is still coming back isn't seen.
+                notify(InboxImageCopy.there, nil)
+            }
+        default: notify(InboxImageCopy.noSongInText, nil)
+        }
+    }
+
+    private func undo(_ does: @escaping @MainActor () -> Void) -> PlaylistActions.ToastAction { .init(label: InboxCopy.undo, run: does) }
+
+    private func bring(_ copied: YoinCopiedText, _ text: String) {
+        // One song put right, or the playlists: the list is wanted now.
+        if words?.target != nil || listing != nil { showSongs() }
+        let arrival = images.copied.bring(entryId, copied, text: text, on: here?.id)
+        guard arrival.isNew else {
+            if let first = arrival.there.first { nudge(first) }
+            return notify(InboxImageCopy.there, nil)
+        }
+        if let first = arrival.songs.first {
+            dropped = beat(first, copied.list.songs.first?.title ?? copied.links.first?.host ?? "", keys: arrival.songs)
+            landed = nil
+            added.formUnion(arrival.songs)
+        }
+        let songs = copied.list.songs.count
+        notify(copied.kind == .songs ? InboxImageCopy.textCame(songs) : InboxImageCopy.inList, undo { [images] in images.copied.takeBack(arrival) })
+        Task { await images.copied.read(entryId) }
+        lookUp(arrival.songs)
+    }
+
+    private func lookUp(_ keys: [String]) {
+        guard !keys.isEmpty, let source = sourceId else { return }
+        Task { await images.lookUp(keys.map { ask($0, source) }, justAdded: true) }
+    }
+
+    /// The texts and links beside the songs, the newest first.
+    private func copied(_ accounts: [InboxAccount], _ source: String?) -> [ImageCopiedUI] {
+        images.store.copied(of: entryId).sorted { ($1.at, $0.position) < ($0.at, $1.position) }.compactMap { thing in
+            if let text = thing.text { return ImageCopiedUI(id: thing.id, kind: .text, songs: text.picked) }
+            return thing.link.map { linkUI(thing.id, $0, accounts, source) }
+        }
+    }
+
+    private func linkUI(_ id: String, _ link: CopiedLink, _ accounts: [InboxAccount], _ source: String?) -> ImageCopiedUI {
+        let music = link.music
+        let kind: ImageCopiedKind = switch music?.kind {
+        case .album: .album
+        case .artist: .artist
+        case .playlist: .playlist
+        default: .other
+        }
+        let name = link.title ?? link.host
+        let own = kind != .album ? [] : accounts.filter { $0.provider == music?.service.provider }
+        return ImageCopiedUI(id: id, kind: kind, name: name, artist: link.artist,
+                             palette: kind == .other ? nil : InboxImagesDemo.palette(link.key)
+                                 ?? AppleMusicMapping.palette(link.coverUrl.flatMap(URL.init(string:)), key: link.key, letterName: kind == .playlist ? name : nil),
+                             url: link.url, saveIn: (own.first { $0.id == source } ?? own.first)?.id)
+    }
+
+    /// Tapped: a text opens to be split another way. An album or an artist of the account in use opens as its page; any
+    /// other link goes the way every kept link does, and what nothing in Yoin opens goes [outside].
+    func open(_ thing: ImageCopiedUI, outside: (URL) -> Void) {
+        guard let address = thing.url else { return openText(thing.id) }
+        guard let link = OpenInLink.parse(address) else {
+            if let url = URL(string: address) { outside(url) }
+            return
+        }
+        if case .external(let address) = OpenInRouting.way(link, profiles: app.profiles.profiles, activeId: app.profiles.activeId) {
+            if let url = URL(string: address) { outside(url) }
+            return
+        }
+        leave = true
+        let here = coordinator.accounts().contains { $0.id == coordinator.activeId() && $0.provider == link.service.provider }
+        if here, link.kind == .album {
+            app.open(Album(id: MediaId(provider: link.service.provider, rawId: link.id), title: thing.name, artist: thing.artist ?? "", year: 0,
+                           palette: thing.palette ?? AppleMusicMapping.palette(nil, key: link.key), tracks: []))
+        } else if here, link.kind == .artist {
+            app.openArtist(thing.name, id: link.id)
+        } else {
+            app.openIn.open(link)
+        }
+    }
+
+    func openText(_ id: String) {
+        guard let text = images.store.book.copied[id]?.text else { return }
+        split = InboxTextListDraft(name: nil, text: text, id: id)
+    }
+
+    /// The list follows the text as it is now; with no song taken from it, it goes.
+    func saveText(_ draft: InboxTextListDraft) {
+        split = nil
+        guard let id = draft.id else { return }
+        if draft.picked == 0 { removeCopied(id) } else { lookUp(images.copied.split(id, draft.text)) }
+    }
+
+    /// A text with its songs, or a link, taken off the page, with Undo.
+    func removeCopied(_ id: String) {
+        guard let thing = images.store.book.copied[id] else { return }
+        if thing.text != nil {
+            guard let again = images.copied.removeText(id) else { return }
+            notify(InboxImageCopy.removed, undo { [weak self] in
+                let keys = again()
+                self?.lookUp(keys)
+            })
+        } else if let again = images.copied.removeLink(id) {
+            notify(InboxImageCopy.removed, undo(again))
+        }
+    }
+
+    @ObservationIgnored private var savingAlbum = false
+
+    /// The album a link leads to, into its account's library.
+    func saveAlbum(_ id: String) {
+        guard !savingAlbum, let album = state.copied.first(where: { $0.id == id }), let account = album.saveIn,
+              let link = album.url.flatMap(OpenInLink.parse) else { return }
+        savingAlbum = true
+        Task {
+            defer { savingAlbum = false }
+            do {
+                try await coordinator.write(account, .album, link.service.provider, link.id)
+                notify(InboxImageCopy.saved, nil)
+            } catch {
+                notify(InboxImageCopy.saveFailed, nil)
+            }
+        }
+    }
+
+    /// The Inbox takes the link as an entry of its own.
+    func keepsLink(_ thing: ImageCopiedUI) -> Bool {
+        thing.kind != .other && thing.url.flatMap(OpenInLink.parse).map { OpenInSettings.shared.isServiceEnabled($0.service) } == true
+    }
+
+    func keepLink(_ thing: ImageCopiedUI) {
+        guard let url = thing.url, case .saved(_, let again) = keep(url) else { return }
+        notify(again ? InboxCopy.quickMoved : InboxCopy.quickAdded, nil)
+    }
+
+    @ObservationIgnored var keep: @MainActor (String) -> ShareToInbox.Outcome = { ShareToInbox.shared.keep($0).outcome }
 
     // MARK: 换一首: one song put right
 

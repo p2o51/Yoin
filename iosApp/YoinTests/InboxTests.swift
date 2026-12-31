@@ -410,24 +410,8 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(InboxLibraryRoute.of(.song, provider: AppleMusicMapping.provider), .addToLibrary)
         XCTAssertEqual(InboxLibraryRoute.of(.album, provider: SpotifyMapping.provider), .saveAlbum)
         XCTAssertEqual(InboxLibraryRoute.of(.album, provider: MediaRef.companion.PROVIDER_SUBSONIC), .favorite)
-        XCTAssertEqual(InboxLibraryRoute.of(.album, provider: AppleMusicMapping.provider), .addAlbumTracks)
+        XCTAssertEqual(InboxLibraryRoute.of(.album, provider: AppleMusicMapping.provider), .saveAlbum)
         XCTAssertEqual(InboxLibraryRoute.of(.song, provider: "mock"), .unsupported)
-    }
-
-    func test_should_stopAtTheFirstSongThatFails_when_addingAnAlbumSongBySong() async {
-        var sent: [Int] = []
-        do {
-            try await inboxAddEveryTrack([1, 2, 3]) { n in
-                sent.append(n)
-                if n == 1 { throw Unreachable() }
-            }
-            XCTFail("the first song failed")
-        } catch {}
-        XCTAssertEqual(sent, [1])
-        do {
-            try await inboxAddEveryTrack([Int]()) { _ in }
-            XCTFail("an album with no songs fails")
-        } catch {}
     }
 
     // MARK: Rows

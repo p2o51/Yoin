@@ -5,6 +5,7 @@ extension AppModel {
     func configureOpenIn() {
         let store = store
         openIn.lookup = MusicLinkResolver(activeSpotify: { store.spotify })
+        InboxImages.shared.copied.lookup = openIn.lookup
         openIn.profiles = { [weak self] in self?.profiles.profiles ?? [] }
         openIn.activeId = { [weak self] in self?.profiles.activeId }
         openIn.serviceEnabled = { OpenInSettings.shared.isServiceEnabled($0) }

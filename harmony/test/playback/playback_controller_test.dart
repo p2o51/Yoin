@@ -540,6 +540,44 @@ void main() {
         expect(st().queue.map((t) => t.id.rawId), ['t0', 't1']);
       });
 
+      group('a picture\'s song put right', () {
+        const picture = PicturePlaybackContext('p1');
+        List<String> queue() => [for (final t in st().queue) t.id.rawId];
+        final right = playbackTracks(1, prefix: 'right').single;
+        Future<bool> replace(String old, {PlaybackContext from = picture}) =>
+            ctl().replaceInQueue(from, MediaId.subsonic(old), right);
+
+        test('should_changeItInItsPlace_andLeaveTheOnePlaying', () async {
+          await ctl().playTracks(playbackTracks(3), startIndex: 1, context: picture);
+          await echo(1);
+          expect(await replace('t0'), isTrue);
+          expect(queue(), ['right0', 't1', 't2']);
+          expect(st().current!.id.rawId, 't1');
+          expect(engine.calls.where((x) => !x.startsWith('setFavorite')), ['startQueue', 'insert:0:1', 'removeAt:1']);
+          expect(st().userQueued, isEmpty);
+        });
+
+        test('should_goOnWithTheRightOne_when_theWrongOnePlays', () async {
+          await ctl().playTracks(playbackTracks(3), startIndex: 1, context: picture, startPaused: true);
+          await ctl().replaceInQueue(picture, MediaId.subsonic('t1'), right);
+          expect(queue(), ['t0', 'right0', 't2']);
+          expect(st().current!.id.rawId, 'right0');
+          expect(engine.playWhenReady, isFalse, reason: 'paused it stays');
+          expect(st().context, picture);
+        });
+
+        test('should_leaveAnotherQueueAlone', () async {
+          await ctl().playTracks(playbackTracks(3));
+          await echo(0);
+          expect(await replace('t1'), isFalse);
+          await ctl().playTracks(playbackTracks(3), context: picture);
+          await echo(0);
+          expect(await replace('t9'), isFalse);
+          expect(await replace('t1', from: const PicturePlaybackContext('p2')), isFalse);
+          expect(queue(), ['t0', 't1', 't2']);
+        });
+      });
+
       test('should_goIdle_when_clearQueue', () async {
         await ctl().playTracks(playbackTracks(2));
         await echo(0);

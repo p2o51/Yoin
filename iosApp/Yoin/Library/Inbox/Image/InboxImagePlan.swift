@@ -1,6 +1,7 @@
 import CoreGraphics
 
-/// Where an opened picture's parts lie: the picture, the keys under it, the list (Android `InboxImagePlan`). The list gets
+/// Where an opened picture's parts lie: the picture, the keys under it, what came back from another app, the list (Android
+/// `InboxImagePlan`). The list gets
 /// what it needs and the picture the rest, so one screen shows every song; what is done most is at the bottom, under the
 /// thumb. While words are chosen it is the other way round: the pictures have the room, whole, and the list is there only
 /// where it takes none.
@@ -8,6 +9,8 @@ enum ImageLook {
     static let barHeight: CGFloat = 64
     static let barFoot: CGFloat = 8
     static let air: CGFloat = 16
+    /// Between the texts and links and the list.
+    static let copiedAir: CGFloat = 8
     /// Between the picture and its keys; where the dots stand between them, too.
     static let toolsAir: CGFloat = 12
     static let dotsAir: CGFloat = 24
@@ -94,6 +97,9 @@ struct ImagePlan: Equatable {
     var toolsHeight: CGFloat
     var columnLeft: CGFloat
     var columnWidth: CGFloat
+    /// The texts and links stand at the head of the list's column.
+    var copiedTop: CGFloat
+    var copiedHeight: CGFloat
     var rowsTop: CGFloat
     var rowsHeight: CGFloat
     var barTop: CGFloat
@@ -118,13 +124,14 @@ struct ImagePlan: Equatable {
     static func sane(_ ratio: CGFloat) -> CGFloat { ratio.isFinite && ratio > 0 ? ratio : 1 }
 }
 
-/// What the page has to show: `rows` of `rowHeight` with `extra` (the prints) under them, its keys `tools` high (0: none),
-/// and whether there is a `bar`. `big`: the picture has all the room the list would take; `words`: so it has while its words
+/// What the page has to show: `rows` of `rowHeight` with `extra` (the prints) under them, the texts and links over them
+/// `copied` high (0: none), its keys `tools` high (0: none), and whether there is a `bar`. `big`: the picture has all the room the list would take; `words`: so it has while its words
 /// are chosen, and it is whole. `dots`: there are several pictures.
 struct ImageWants: Equatable {
     var rows: Int
     var rowHeight: CGFloat
     var extra: CGFloat = 0
+    var copied: CGFloat = 0
     var tools: CGFloat = 56
     var bar = true
     var big = false
@@ -132,6 +139,7 @@ struct ImageWants: Equatable {
     var dots = false
 
     var list: CGFloat { CGFloat(rows) * rowHeight + extra }
+    var overList: CGFloat { copied > 0 ? copied + ImageLook.copiedAir : 0 }
     var air: CGFloat { dots ? ImageLook.dotsAir : ImageLook.toolsAir }
     var underPicture: CGFloat { tools > 0 ? air + tools : (dots ? ImageLook.dotsAir : 0) }
     var pictureLeast: CGFloat { rowHeight > ImageLook.largeRow ? ImageLook.pictureLeastLarge : ImageLook.pictureLeast }
@@ -160,7 +168,10 @@ extension ImagePlan {
     private static func under(_ space: ImageSpace, _ ratios: [CGFloat], _ wants: ImageWants) -> ImagePlan {
         let edge = space.edge
         let top = space.top + ImageLook.head
-        let most = max(0, space.foot(bar: wants.bar) - top - wants.underPicture)
+        // With the list under them they stand closer to it than it would to the keys.
+        let copied = wants.copied > 0
+            ? ImageLook.air + wants.copied - (wants.list > 0 && !wants.big && !wants.words ? ImageLook.air - ImageLook.copiedAir : 0) : 0
+        let most = max(0, space.foot(bar: wants.bar) - top - wants.underPicture - copied)
         let inner = max(0, space.width - space.left - space.right - 2 * edge)
         let width = min(ImageLook.portraitMost, inner)
         let tallest = ratios.max() ?? 1
@@ -177,8 +188,9 @@ extension ImagePlan {
             middle: middle, pictureTop: top, pictureHeight: height, fit: fit, ratio: tallest,
             toolsLeft: middle - tools / 2, toolsTop: top + height + wants.air, toolsWidth: tools, toolsHeight: wants.tools,
             columnLeft: middle - width / 2, columnWidth: width,
+            copiedTop: top + height + wants.underPicture + ImageLook.air, copiedHeight: wants.copied,
             // Folded away, it goes down into the bar.
-            rowsTop: wants.words ? space.barTop - ImageLook.air : top + height + wants.underPicture + ImageLook.air,
+            rowsTop: wants.words ? space.barTop - ImageLook.air : top + height + wants.underPicture + ImageLook.air + wants.overList,
             rowsHeight: listHeight, barTop: space.barTop, step: tools + edge, dotsY: top + height + ImageLook.dotsAir / 2,
             big: wants.big, folds: wants.words)
     }
@@ -203,12 +215,13 @@ extension ImagePlan {
         let tools = max(fit.widest(ratios, room: height), min(ImageLook.toolsLeast, inner * 0.5))
         let column = min(ImageLook.columnMost, inner - ImageLook.columnGap - tools)
         let left = space.left + edge + (inner - tools - ImageLook.columnGap - column) / 2
-        let most = max(0, space.foot(bar: wants.bar) - top)
+        let rowsTop = top + wants.overList
+        let most = max(0, space.foot(bar: wants.bar) - rowsTop)
         return ImagePlan(
             middle: left + tools / 2, pictureTop: top, pictureHeight: height, fit: fit, ratio: tallest,
             toolsLeft: left, toolsTop: top + height + wants.air, toolsWidth: tools, toolsHeight: wants.tools,
-            columnLeft: left + tools + ImageLook.columnGap, columnWidth: column,
-            rowsTop: top, rowsHeight: min(wants.listHeight(most), most), barTop: space.barTop,
+            columnLeft: left + tools + ImageLook.columnGap, columnWidth: column, copiedTop: top, copiedHeight: wants.copied,
+            rowsTop: rowsTop, rowsHeight: min(wants.listHeight(most), most), barTop: space.barTop,
             step: tools + ImageLook.columnGap, dotsY: top + height + ImageLook.dotsAir / 2)
     }
 
@@ -227,7 +240,8 @@ extension ImagePlan {
             toolsLeft: middle - line / 2,
             toolsTop: min(bar + (ImageLook.barHeight - wants.tools) / 2, bar + ImageLook.barHeight - wants.tools),
             toolsWidth: line - ImageLook.air - done, toolsHeight: wants.tools,
-            columnLeft: middle + line / 2 - done, columnWidth: done, rowsTop: bar - ImageLook.air, rowsHeight: 0, barTop: bar,
+            columnLeft: middle + line / 2 - done, columnWidth: done, copiedTop: top, copiedHeight: 0,
+            rowsTop: bar - ImageLook.air, rowsHeight: 0, barTop: bar,
             step: max(line, fit.widest(ratios, room: height)) + ImageLook.columnGap,
             dotsY: top + height + ImageLook.dotsAir / 2, folds: true)
     }

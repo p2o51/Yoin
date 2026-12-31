@@ -38,9 +38,10 @@ extension InboxBook {
 
     /// Keeps [pictures], shared or picked together, as one image entry on top of the list, in their order, each of them
     /// once. The same ones again are the same entry brought to the top, and so are some of one that is listed: it holds
-    /// them all already. When a copy is still there ([copyExists]) that copy and what was read off it stay and the new row
-    /// isn't used. Otherwise it is a new entry, whatever others hold of them: those stay as they are, and what they have
-    /// read isn't read again. The cap applies as for any add.
+    /// them all already. What was read off one that is there and what the listener did stay, whether its copy is still
+    /// there ([copyExists]) or gone (a new phone has the backup's list and none of the pictures): then it takes the new
+    /// copy, and nothing else of the new row. Otherwise it is a new entry, whatever others hold of them: those stay as they
+    /// are, and what they have read isn't read again. The cap applies as for any add.
     mutating func keepImages(_ pictures: [InboxNewPicture], origin: InboxOrigin, appName: String?,
                              copyExists: (InboxImage) -> Bool, limit: Int?, now: Int64, newId: () -> String) -> InboxImageKept {
         let hashes = pictures.map(\.hash).uniqued()
@@ -78,14 +79,18 @@ extension InboxBook {
         for new in pictures where seen.insert(new.hash).inserted {
             var row = new.row(entryId)
             if let there = before.first(where: { $0.contentHash == new.hash }) {
+                var now = there
                 if !copyExists(there) {
-                    row.id = there.id
-                    row.position = there.position
-                    images[there.id] = row
-                } else if there.takenOutAt != nil {
-                    images[there.id]?.takenOutAt = nil
+                    (now.fileName, now.mimeType) = (row.fileName, row.mimeType)
+                    (now.width, now.height, now.sizeBytes) = (row.width, row.height, row.sizeBytes)
+                    // Read in vain while there was nothing to read.
+                    if now.textState == .failed { now.textState = .pending }
+                }
+                if there.takenOutAt != nil {
+                    now.takenOutAt = nil
                     fresh.insert(new.hash)
                 }
+                images[there.id] = now
             } else {
                 end += 1
                 row.id = images[entryId] == nil ? entryId : "\(entryId)+\(newId())"
@@ -130,7 +135,10 @@ extension InboxBook {
         for (id, songs) in edits { images[id]?.songs = songs }
     }
 
-    mutating func deleteImages(of entryId: String) { images = images.filter { $0.value.entryId != entryId } }
+    mutating func deleteImages(of entryId: String) {
+        images = images.filter { $0.value.entryId != entryId }
+        copied = copied.filter { $0.value.entryId != entryId }
+    }
 
     /// The listed entries' pictures, those taken out left out.
     var listedImages: [InboxImage] { images.values.filter { $0.takenOutAt == nil && entries[$0.entryId]?.state == .inbox } }
@@ -237,7 +245,22 @@ extension InboxBook {
         return !failed.isEmpty
     }
 
-    mutating func deleteImage(_ id: String) { images[id] = nil }
+    mutating func deleteImage(_ id: String) {
+        guard let entryId = images.removeValue(forKey: id)?.entryId else { return }
+        if !images.values.contains(where: { $0.entryId == entryId }) { copied = copied.filter { $0.value.entryId != entryId } }
+    }
+
+    // MARK: What was copied in another app and brought back to them (YOI-243)
+
+    /// The texts and links brought back to [entryId]'s pictures, the oldest first.
+    func copied(of entryId: String) -> [InboxCopied] {
+        copied.values.filter { $0.entryId == entryId }.sorted { ($0.at, $0.position, $0.id) < ($1.at, $1.position, $1.id) }
+    }
+
+    /// Nothing when the entry's pictures have gone meanwhile.
+    mutating func keepCopied(_ things: [InboxCopied]) {
+        for thing in things where images.values.contains(where: { $0.entryId == thing.entryId }) { copied[thing.id] = thing }
+    }
 }
 
 extension InboxStore {
@@ -315,6 +338,8 @@ extension InboxStore {
     func retryImages(_ entryId: String) -> Bool { mutate { $0.retryImages(entryId) } }
 
     func deleteImage(_ id: String) { mutate { $0.deleteImage(id) } }
+
+    func copied(of entryId: String) -> [InboxCopied] { book.copied(of: entryId) }
 
     /// Every picture with its entry as it is now (nil: the entry is gone), for the file sweep.
     var imagesWithEntries: [(InboxImage, InboxEntry?)] {

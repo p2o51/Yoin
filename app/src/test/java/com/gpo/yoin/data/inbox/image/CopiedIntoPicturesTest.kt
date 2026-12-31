@@ -23,6 +23,8 @@ import com.gpo.yoin.testutil.testProfile
 import com.gpo.yoin.testutil.testTrack
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,9 +75,17 @@ class CopiedIntoPicturesTest {
         }
     }
 
+    /** What a short link leads to, once [follow] opens. */
+    private var leadsTo = YoinMusicLinkKind.Album
+    private var follow: CompletableDeferred<Unit>? = null
+    private val following = CompletableDeferred<Unit>()
+
     private val lookup = object : MusicLinkLookup {
-        override suspend fun resolve(link: YoinMusicLink): YoinMusicLink? = link.takeIf { online }
-            ?.copy(kind = YoinMusicLinkKind.Album, id = "7g8H9i0JkL1a2B3c4D5e6F")
+        override suspend fun resolve(link: YoinMusicLink): YoinMusicLink? {
+            following.complete(Unit)
+            follow?.await()
+            return link.takeIf { online }?.copy(kind = leadsTo, id = "7g8H9i0JkL1a2B3c4D5e6F")
+        }
         override suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata? = if (!online) {
             null
         } else {
@@ -310,6 +320,32 @@ class CopiedIntoPicturesTest {
     }
 
     @Test
+    fun should_leaveAShortLinkGone_when_itWasTakenBackWhileItWasFollowed() = runBlocking {
+        leadsTo = YoinMusicLinkKind.Track
+        val gate = CompletableDeferred<Unit>().also { follow = it }
+        val id = picture()
+        val arrival = bring(id, SHORT)
+        val reading = launch { images.copied.read(id) }
+        following.await()
+        images.copied.takeBack(arrival)
+        gate.complete(Unit)
+        reading.join()
+        assertEquals(emptyList<Pair<String, String?>>(), names(id))
+        assertEquals(emptyList<InboxCopiedRow>(), repository.copiedOf(id))
+    }
+
+    @Test
+    fun should_takeBackTheSongAShortLinkLedTo() = runBlocking {
+        leadsTo = YoinMusicLinkKind.Track
+        val id = picture()
+        val arrival = bring(id, SHORT)
+        images.copied.read(id)
+        assertEquals(listOf("Track name" to "Otto Vale"), names(id))
+        images.copied.takeBack(arrival)
+        assertEquals(emptyList<Pair<String, String?>>(), names(id))
+    }
+
+    @Test
     fun should_putALineRight_when_itIsJoinedCutOrTurnedRound() {
         val text = CopiedText("", lines = emptyList()).copy(text = list).by(YoinTextSongRule.Auto)
         assertEquals(listOf(null, "夜の庭", "Citron", "Glass Harbour"), text.lines.map { it.title })
@@ -340,5 +376,9 @@ class CopiedIntoPicturesTest {
 
         images.copied.takeBack(arrival)
         assertEquals(0, names(id).size)
+    }
+
+    private companion object {
+        const val SHORT = "https://spotify.link/AbCdEf12"
     }
 }

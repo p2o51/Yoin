@@ -25,6 +25,9 @@ class InboxFakeSource implements MusicSource, MusicLibrary, MusicWriteActions {
   final searches = <String>[];
   final favorited = <MediaId>[];
   Object? failSearch;
+
+  /// Answers every search instead, when there.
+  Future<SearchResults> Function(String query)? onSearch;
   Object? failFavorite;
   bool disposed = false;
 
@@ -46,6 +49,7 @@ class InboxFakeSource implements MusicSource, MusicLibrary, MusicWriteActions {
   Future<SearchResults> search(String query, {int trackCount = 20, int albumCount = 20, int artistCount = 20}) async {
     searches.add(query);
     if (failSearch != null) throw failSearch!;
+    if (onSearch case final answer?) return answer(query);
     return byQuery[query] ?? results;
   }
 

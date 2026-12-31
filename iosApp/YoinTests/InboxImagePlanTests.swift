@@ -142,6 +142,31 @@ final class InboxImagePlanTests: XCTestCase {
         XCTAssertLessThan(wide.pictureTop + wide.pictureHeight, wide.toolsTop)
     }
 
+    // MARK: What came back from another app
+
+    func test_should_standBetweenTheKeysAndTheSongs_when_textsAndLinksCameBack() {
+        for space in [phone, tablet, lying, onItsSide] {
+            let before = plan(space, rows: 12)
+            let plan = ImagePlan.of(space, [600 / 320], ImageWants(rows: 12, rowHeight: row, copied: 56))
+            XCTAssertEqual(plan.copiedTop + 56 + 8, plan.rowsTop, accuracy: 0.1, "the songs right under them")
+            XCTAssertEqual(before.rowsTop - (before.toolsTop - plan.toolsTop), plan.copiedTop, accuracy: 0.1, "where the songs would be")
+            XCTAssertLessThanOrEqual(plan.rowsTop + plan.rowsHeight, plan.barTop - 15.9, "nothing reaches into the bar")
+        }
+        let alone = ImagePlan.of(phone, [600 / 320], ImageWants(rows: 0, rowHeight: row, copied: 56))
+        XCTAssertLessThanOrEqual(alone.copiedTop + 56, alone.barTop - 15.9, "with no song either")
+        XCTAssertEqual(plan(phone).copiedHeight, 0)
+    }
+
+    func test_should_fallTogether_intoTheirRows_orAsOneIntoDone() {
+        let beat = ImageBeat(key: "a", n: 3, words: "A", keys: (0..<20).map { "\($0)" })
+        let rows = ImageFalling.drops(beat, toList: true)
+        XCTAssertEqual(rows.count, 12, "no screen shows more")
+        XCTAssertEqual(rows.map(\.order), Array(0..<12))
+        XCTAssertEqual(ImageFalling(drops: rows).rows.count, 12)
+        XCTAssertEqual(ImageFalling.drops(beat, toList: false).map(\.key), ["a"])
+        XCTAssertTrue(ImageFalling(drops: ImageFalling.drops(beat, toList: false)).rows.isEmpty)
+    }
+
     func test_should_goOnToTheNext_afterAFlickOrAGoodPull_andNoFurther() {
         XCTAssertEqual(ImageStage.turned(from: 1, gone: 0.1, velocity: -900), 2, "a flick to the start goes on")
         XCTAssertEqual(ImageStage.turned(from: 1, gone: -0.1, velocity: 900), 0)

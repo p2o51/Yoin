@@ -153,6 +153,117 @@ final class InboxDiskTests: XCTestCase {
         XCTAssertEqual(writtenWhenBack, ["Song 1", "Song 2"])
     }
 
+    // MARK: A file that can't be read
+
+    /// The Inbox's folder with an entry of one picture, its text and a song from it, and one song; all of it on disk.
+    private func filled() async throws -> (id: String, pictures: URL) {
+        let store = store()
+        let id = store.add(song(1)).entryId
+        store.add(song(2))
+        let pictures = dir.appendingPathComponent("Inbox/images")
+        try FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+        try put("p.jpg", in: pictures)
+        store.mutate {
+            var image = InboxImage(entryId: id, fileName: "p.jpg", mimeType: "image/jpeg", width: 1, height: 1, sizeBytes: 1,
+                                   contentHash: "h", screenshot: false, appName: nil)
+            image.position = 0
+            image.songs = [.copied("Glass Harbour", "Half Lantern", from: "t")]
+            $0.images[id] = image
+            $0.copied["t"] = InboxCopied(id: "t", entryId: id, at: 1, text: CopiedText(text: "Glass Harbour - Half Lantern", lines: [
+                CopiedLine(text: "Glass Harbour - Half Lantern", title: "Glass Harbour", artist: "Half Lantern")]))
+        }
+        await store.written()
+        return (id, pictures)
+    }
+
+    private var copiedFile: URL { dir.appendingPathComponent("Inbox/copied.json") }
+
+    /// What was put aside of the file [stem], as it was.
+    private func aside(_ stem: String) throws -> [Data] {
+        let folder = file.deletingLastPathComponent()
+        return try names(folder).filter { $0.hasPrefix("\(stem).unreadable-") }.sorted().map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+    }
+
+    func test_should_putAnUnreadableInboxAside_andKeepEveryPicture() async throws {
+        let (_, pictures) = try await filled()
+        let bad = Data(try Data(contentsOf: file).dropLast(20)), copied = try Data(contentsOf: copiedFile)
+        try bad.write(to: file)
+        let store = store()
+        await InboxImages(store: store, directory: pictures).sweep().value
+        store.add(song(3))
+        await store.written()
+        await InboxImages(store: store, directory: pictures).sweep().value
+        XCTAssertEqual(try names(pictures), ["p.jpg"])
+        XCTAssertEqual(try aside("inbox"), [bad])
+        XCTAssertEqual(try aside("copied"), [copied], "with what belongs to it")
+        XCTAssertEqual(onDisk(), ["Song 3"], "and goes on")
+    }
+
+    func test_should_loseOnlyWhatCantBeRead_ofAnInbox() async throws {
+        let (id, pictures) = try await filled()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var entries = try XCTUnwrap(json["entries"] as? [String: [String: Any]])
+        entries["bad"] = ["id": 7]
+        json["entries"] = entries
+        var images = try XCTUnwrap(json["images"] as? [String: [String: Any]])
+        images["bad"] = ["entryId": "bad"]
+        json["images"] = images
+        let bad = try JSONSerialization.data(withJSONObject: json)
+        try bad.write(to: file)
+        let store = store()
+        XCTAssertEqual(Set(store.items.map(\.entry.title)), ["Song 1", "Song 2"])
+        XCTAssertEqual(store.pictures(id).songs.count, 1)
+        XCTAssertEqual(store.copied(of: id).count, 1)
+        try put("bad.jpg", in: pictures)
+        await InboxImages(store: store, directory: pictures).sweep().value
+        XCTAssertEqual(try names(pictures), ["p.jpg", "bad.jpg"])
+        await store.written()
+        XCTAssertEqual(try aside("inbox"), [bad])
+        // Written whole again: the next start has nothing to put aside.
+        await self.store().written()
+        XCTAssertEqual(try aside("inbox"), [bad])
+    }
+
+    func test_should_putUnreadableTextsAside_andKeepTheInbox() async throws {
+        let (id, _) = try await filled()
+        let bad = Data(try Data(contentsOf: copiedFile).dropLast(9))
+        try bad.write(to: copiedFile)
+        let store = store()
+        XCTAssertEqual(store.items.count, 2)
+        XCTAssertEqual(store.pictures(id).songs.count, 1)
+        store.add(song(3))
+        await store.written()
+        XCTAssertEqual(try aside("copied"), [bad])
+        XCTAssertEqual(try aside("inbox"), [])
+    }
+
+    /// Started before the first unlock: the files are there, and can't be read yet.
+    func test_should_waitForTheInbox_when_thePhoneWasNotUnlockedYet() async throws {
+        let (_, pictures) = try await filled()
+        let was = try Data(contentsOf: file), copied = try Data(contentsOf: copiedFile)
+        for url in [file, copiedFile] { try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path) }
+        let center = NotificationCenter()
+        let defaults = UserDefaults(suiteName: "inbox-disk-\(UUID().uuidString)")!
+        let store = InboxStore(fileURL: file, entitlement: InboxEntitlement(defaults: defaults, mode: .unlimited), center: center, unlocked: { false })
+        XCTAssertTrue(store.items.isEmpty)
+        store.add(song(2))
+        store.add(song(3))
+        await store.written()
+        await InboxImages(store: store, directory: pictures).sweep().value
+        for url in [file, copiedFile] { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+        XCTAssertEqual(try Data(contentsOf: file), was)
+        XCTAssertEqual(try Data(contentsOf: copiedFile), copied)
+        XCTAssertEqual(try names(pictures), ["p.jpg"])
+
+        center.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
+        for _ in 0..<200 where store.items.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(store.items.map(\.entry.title).sorted(), ["Song 1", "Song 2", "Song 3"], "and what was added meanwhile, once")
+        XCTAssertEqual(store.book.copied.count, 1)
+        await store.written()
+        XCTAssertEqual(onDisk(), ["Song 1", "Song 2", "Song 3"])
+        XCTAssertEqual(try aside("inbox"), [])
+    }
+
     // MARK: Cleaning up
 
     private func old(_ url: URL) throws {

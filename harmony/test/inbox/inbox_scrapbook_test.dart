@@ -9,6 +9,7 @@ import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/inbox/inbox_models.dart';
 import 'package:yoin/data/inbox/inbox_providers.dart';
 import 'package:yoin/data/inbox/inbox_repository.dart';
+import 'package:yoin/inbox/image/inbox_image_pictures.dart' show inboxDecodeWidth;
 import 'package:yoin/inbox/image/inbox_scrapbook.dart';
 import 'package:yoin/inbox/inbox_add_sheet.dart';
 import 'package:yoin/inbox/inbox_pane.dart';

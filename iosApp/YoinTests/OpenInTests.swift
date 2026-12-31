@@ -329,6 +329,32 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(settings.lastSeenChangeCount, 8, "with the setting off the clip isn't even looked at")
     }
 
+    /// An opened Inbox picture took the clip (YOI-243): Yoin doesn't offer it as well; the next one it does.
+    func testWatcherLeavesAClipAloneThatAPictureTook() async {
+        let suite = "OpenInTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = OpenInSettings(defaults: defaults)
+        let watcher = ClipboardLinkWatcher(settings: settings, probe: FakeProbe(changeCount: 7))
+        watcher.taken()
+        let same = await watcher.check(hasAccounts: true, landingOpen: false)
+        XCTAssertFalse(same)
+        let next = await ClipboardLinkWatcher(settings: settings, probe: FakeProbe(changeCount: 8)).check(hasAccounts: true, landingOpen: false)
+        XCTAssertTrue(next)
+        // Taken while the clipboard was being asked.
+        final class Slow: PasteboardProbe {
+            var changeCount = 9
+            var mayHoldLink = true
+            var asked: () -> Void = {}
+            func probablyWebURL() async -> Bool { asked(); return true }
+        }
+        let slow = Slow()
+        let late = ClipboardLinkWatcher(settings: settings, probe: slow)
+        slow.asked = { late.taken() }
+        let then = await late.check(hasAccounts: true, landingOpen: false)
+        XCTAssertFalse(then)
+    }
+
     /// The probe's bridge to UIKit, answered the way UIKit answers `detectPatterns`: on a queue of its own
     /// (`com.apple.UIKit.pasteboard.completion-queue`), awaited from the main actor as the shell awaits it.
     /// The closure handed over must not be main-actor isolated: it was, and Swift 6's isolation check trapped

@@ -1,17 +1,19 @@
-/// A screenshot or photo kept in the Inbox (YOI-97; Android
-/// data/local/InboxImageRow.kt and data/inbox/image/ImageSongs.kt's
-/// ImageSong): one per image entry ([InboxKind.image]), kept beside the
-/// entries in the Inbox's JSON book (`images`; a book without it reads as
-/// none). The picture itself is a copy in the app's own Inbox image folder;
-/// the text read off it on the device and the songs that text named are kept
-/// here so neither is worked out twice. Local to this device, like the rest
-/// of the Inbox.
+/// A screenshot or photo kept in the Inbox (YOI-97, YOI-226; Android
+/// data/local/InboxImageRow.kt): one or several per image entry
+/// ([InboxKind.image]), kept beside the entries in the Inbox's files. The
+/// picture itself is a copy in the app's own Inbox image folder; the text read
+/// off it on the device and the songs that text named are kept here so neither
+/// is worked out twice. Local to this device, like the rest of the Inbox.
 library;
 
 import 'package:flutter/foundation.dart';
 
 import '../inbox_models.dart';
+import 'image_song.dart';
 import 'image_text.dart';
+import 'song_candidates.dart';
+
+export 'image_song.dart';
 
 /// How reading a picture's text went ([InboxImage.textState]).
 abstract final class ImageTextState {
@@ -34,144 +36,17 @@ abstract final class ImageTextState {
 abstract final class ImageSongsState {
   static const pending = 'pending';
   static const checked = 'checked';
+
+  /// They were picked out but no account could be asked (offline, signed out,
+  /// too slow, resting): the names show ([ImageSong.unlooked]) and are looked for again later.
+  static const unreached = 'unreached';
 }
 
-/// A name read off an Inbox picture and what Yoin's search made of it. Every
-/// candidate keeps a state the listener can see: [found], [review], [notFound].
-/// The song is the one in [profileId]'s account ([provider], [mediaId]);
-/// [coverKey] is its cover there ([CoverRef.storageKey]). [saved]: put in that
-/// library from here; [dismissed]: torn off (✕); [fixed]: picked by hand (改).
-@immutable
-final class ImageSong {
-  const ImageSong({
-    required this.key,
-    required this.candidateTitle,
-    required this.state,
-    this.candidateArtist,
-    this.lines = const [],
-    this.profileId,
-    this.provider,
-    this.mediaId,
-    this.title,
-    this.artist,
-    this.album,
-    this.coverKey,
-    this.durationSec,
-    this.saved = false,
-    this.dismissed = false,
-    this.fixed = false,
-  });
-
-  // ImageVerdict's codes.
-  static const found = 'found';
-  static const review = 'review';
-  static const notFound = 'not_found';
-
-  final String key;
-  final String candidateTitle;
-  final String? candidateArtist;
-  final String state;
-  final List<int> lines;
-  final String? profileId;
-  final String? provider;
-  final String? mediaId;
-  final String? title;
-  final String? artist;
-  final String? album;
-  final String? coverKey;
-  final int? durationSec;
-  final bool saved;
-  final bool dismissed;
-  final bool fixed;
-
-  bool get isFound => state == found && mediaId != null;
-
-  /// What to search for it again (改): the words read.
-  String get query => [candidateTitle, ?candidateArtist].join(' ');
-
-  ImageSong copyWith({
-    String? state,
-    String? profileId,
-    String? provider,
-    String? mediaId,
-    String? title,
-    String? artist,
-    String? album,
-    String? coverKey,
-    int? durationSec,
-    bool? saved,
-    bool? dismissed,
-    bool? fixed,
-  }) => ImageSong(
-    key: key,
-    candidateTitle: candidateTitle,
-    candidateArtist: candidateArtist,
-    state: state ?? this.state,
-    lines: lines,
-    profileId: profileId ?? this.profileId,
-    provider: provider ?? this.provider,
-    mediaId: mediaId ?? this.mediaId,
-    title: title ?? this.title,
-    artist: artist ?? this.artist,
-    album: album ?? this.album,
-    coverKey: coverKey ?? this.coverKey,
-    durationSec: durationSec ?? this.durationSec,
-    saved: saved ?? this.saved,
-    dismissed: dismissed ?? this.dismissed,
-    fixed: fixed ?? this.fixed,
-  );
-
-  Map<String, Object?> toJson() => {
-    'key': key,
-    'candidateTitle': candidateTitle,
-    'candidateArtist': ?candidateArtist,
-    'state': state,
-    'lines': lines,
-    'profileId': ?profileId,
-    'provider': ?provider,
-    'mediaId': ?mediaId,
-    'title': ?title,
-    'artist': ?artist,
-    'album': ?album,
-    'coverKey': ?coverKey,
-    'durationSec': ?durationSec,
-    if (saved) 'saved': true,
-    if (dismissed) 'dismissed': true,
-    if (fixed) 'fixed': true,
-  };
-
-  static ImageSong? fromJson(Object? json) {
-    if (json is! Map) return null;
-    String? s(String k) => json[k] is String ? json[k] as String : null;
-    final key = s('key');
-    final candidate = s('candidateTitle');
-    final state = s('state');
-    if (key == null || candidate == null || state == null) return null;
-    return ImageSong(
-      key: key,
-      candidateTitle: candidate,
-      candidateArtist: s('candidateArtist'),
-      state: state,
-      lines: [for (final l in (json['lines'] as List?) ?? const []) if (l is num) l.toInt()],
-      profileId: s('profileId'),
-      provider: s('provider'),
-      mediaId: s('mediaId'),
-      title: s('title'),
-      artist: s('artist'),
-      album: s('album'),
-      coverKey: s('coverKey'),
-      durationSec: json['durationSec'] is num ? (json['durationSec'] as num).toInt() : null,
-      saved: json['saved'] == true,
-      dismissed: json['dismissed'] == true,
-      fixed: json['fixed'] == true,
-    );
-  }
-}
-
-/// One image entry's picture and what was read off it.
+/// One picture of an image entry and what was read off it.
 @immutable
 final class InboxImage {
   const InboxImage({
+    String? id,
     required this.entryId,
     required this.filePath,
     required this.width,
@@ -189,8 +64,13 @@ final class InboxImage {
     this.songs,
     this.checkedAt,
     this.namesBy,
-  });
+    this.names,
+    this.position = 0,
+    this.takenOutAt,
+  }) : id = id ?? entryId;
 
+  /// The picture's own id. One kept before an entry could have several goes by its entry's.
+  final String id;
   final String entryId;
 
   /// The copy in the app's Inbox image folder (absolute path).
@@ -200,7 +80,7 @@ final class InboxImage {
   final int height;
   final int sizeBytes;
 
-  /// SHA-256 of the copy's bytes: the same picture shared twice is one entry.
+  /// SHA-256 of the copy's bytes: the same picture shared twice is one entry, and once in it.
   final String contentHash;
 
   /// Looks like a screenshot (its name, its shape) rather than a photo.
@@ -220,98 +100,140 @@ final class InboxImage {
   final List<ImageSong>? songs;
   final int? checkedAt;
 
-  /// Who picked the names out of [text] (NamesBy's code); null until checked.
+  /// Who picked the names out of [text] (NamesBy's code); null until picked out.
   final String? namesBy;
+
+  /// The names picked out of [text] by [namesBy]: kept so they are looked for
+  /// again without asking a model again. Null until picked out, and again once the text is read anew.
+  final List<SongCandidate>? names;
+
+  /// Its place among the entry's pictures, as they were shared. Gaps mean nothing.
+  final int position;
+
+  /// Taken out of the entry then: it shows nowhere, and its row and copy wait for the Undo to be over.
+  final int? takenOutAt;
+
+  bool get shown => takenOutAt == null;
 
   List<ImageSong> get songList => songs ?? const [];
 
-  /// The same picture, [entryId] another entry's (two pending links that turned out one).
-  InboxImage forEntry(String id) => _copy(entryId: id);
+  /// The same picture in another entry (two pending links that turned out one).
+  InboxImage forEntry(String entryId) => InboxImage._from(this, entryId: entryId);
 
-  InboxImage withText(String state, String? text, List<OcrLine> lines, int at) => InboxImage(
-    entryId: entryId,
-    filePath: filePath,
-    mimeType: mimeType,
-    width: width,
-    height: height,
-    sizeBytes: sizeBytes,
-    contentHash: contentHash,
-    screenshot: screenshot,
-    appName: appName,
-    textState: state,
-    text: text,
-    lines: lines,
-    readAt: at,
+  /// This picture in the place of [other], as another Yoin has it.
+  InboxImage inPlaceOf(InboxImage other) => InboxImage._from(this, id: other.id, position: other.position);
+
+  InboxImage at(int position, {String? id}) => InboxImage._from(this, id: id, position: position);
+
+  /// This picture, its copy gone, with the copy [other] brings: it shows, and is read now if it couldn't be without.
+  InboxImage withFileOf(InboxImage other) => InboxImage._(
+    this,
+    id,
+    entryId,
+    position,
+    textState == ImageTextState.failed ? withStates(text: ImageTextState.pending)._reading : _reading,
+    (null,),
+    file: other,
   );
 
-  /// Back to not read ([state] pending: read again; cleared: left until asked).
-  InboxImage cleared(String state) => InboxImage(
-    entryId: entryId,
-    filePath: filePath,
-    mimeType: mimeType,
-    width: width,
-    height: height,
-    sizeBytes: sizeBytes,
-    contentHash: contentHash,
-    screenshot: screenshot,
-    appName: appName,
-    textState: state,
+  /// [songs]: the ones that outlive a new reading (the listener's own).
+  InboxImage withText(String state, String? text, List<OcrLine> lines, int? at, List<ImageSong>? songs) =>
+      InboxImage._from(this, reading: (state, text, lines, at, ImageSongsState.pending, songs, null, null, null));
+
+  /// Back to not read ([state] pending: read again; cleared: left until asked); [songs] stay.
+  InboxImage cleared(String state, List<ImageSong>? songs) => withText(state, null, const [], null, songs);
+
+  /// What was read off [other], the same picture in another entry: its text and the songs found there.
+  InboxImage readAs(InboxImage? other) {
+    if (other == null || readAt != null) return this;
+    return InboxImage._from(
+      this,
+      reading: (
+        other.textState,
+        other.text,
+        other.lines,
+        other.readAt,
+        other.songsState,
+        other.songs?.where((s) => !s.byHand && !s.dismissed).toList(),
+        other.checkedAt,
+        other.namesBy,
+        other.names,
+      ),
+    );
+  }
+
+  InboxImage withSongs(String state, List<ImageSong>? songs, int at) =>
+      InboxImage._from(this, reading: (textState, text, lines, readAt, state, songs, at, namesBy, names));
+
+  /// The songs changed one by one: a look-up of all of them still to come stays to come.
+  InboxImage withSongsOnly(List<ImageSong> songs, {bool none = false}) => InboxImage._from(
+    this,
+    reading: (textState, text, lines, readAt, songsState, none ? null : songs, checkedAt, namesBy, names),
   );
 
-  InboxImage withSongs(List<ImageSong>? songs, int at) =>
-      _copy(songsState: ImageSongsState.checked, songs: songs, checkedAt: at, keepSongs: false);
-
-  /// The names looked for again: the songs dropped, the check pending.
-  InboxImage songsPending() => InboxImage(
-    entryId: entryId,
-    filePath: filePath,
-    mimeType: mimeType,
-    width: width,
-    height: height,
-    sizeBytes: sizeBytes,
-    contentHash: contentHash,
-    screenshot: screenshot,
-    appName: appName,
-    textState: textState,
-    text: text,
-    lines: lines,
-    readAt: readAt,
+  InboxImage withStates({String? text, String? songs}) => InboxImage._from(
+    this,
+    reading: (text ?? textState, this.text, lines, readAt, songs ?? songsState, this.songs, checkedAt, namesBy, names),
   );
 
-  InboxImage withTextState(String state) => _copy(textState: state);
+  InboxImage withNames(String? by, List<SongCandidate> names) =>
+      InboxImage._from(this, reading: (textState, text, lines, readAt, songsState, songs, checkedAt, by, names));
 
-  InboxImage withNamesBy(String? namesBy) => _copy(namesBy: namesBy, keepNamesBy: false);
+  InboxImage withNamesKept(List<SongCandidate>? names) =>
+      InboxImage._from(this, reading: (textState, text, lines, readAt, songsState, songs, checkedAt, namesBy, names));
 
-  InboxImage _copy({
-    String? entryId,
-    String? textState,
-    String? songsState,
-    List<ImageSong>? songs,
-    int? checkedAt,
-    bool keepSongs = true,
-    String? namesBy,
-    bool keepNamesBy = true,
-  }) => InboxImage(
-    entryId: entryId ?? this.entryId,
-    filePath: filePath,
-    mimeType: mimeType,
-    width: width,
-    height: height,
-    sizeBytes: sizeBytes,
-    contentHash: contentHash,
-    screenshot: screenshot,
-    appName: appName,
-    textState: textState ?? this.textState,
-    text: text,
-    lines: lines,
-    readAt: readAt,
-    songsState: songsState ?? this.songsState,
-    songs: keepSongs ? this.songs : songs,
-    checkedAt: checkedAt ?? this.checkedAt,
-    namesBy: keepNamesBy ? this.namesBy : namesBy,
-  );
+  InboxImage takenOut(int? at) => InboxImage._from(this, out: (at,));
+
+  InboxImage._from(InboxImage it, {String? id, String? entryId, int? position, _Reading? reading, (int?,)? out})
+    : this._(
+        it,
+        id ?? it.id,
+        entryId ?? it.entryId,
+        position ?? it.position,
+        reading ?? it._reading,
+        out ?? (it.takenOutAt,),
+      );
+
+  InboxImage._(InboxImage it, this.id, this.entryId, this.position, _Reading reading, (int?,) out, {InboxImage? file})
+    : filePath = (file ?? it).filePath,
+      mimeType = (file ?? it).mimeType,
+      width = (file ?? it).width,
+      height = (file ?? it).height,
+      sizeBytes = (file ?? it).sizeBytes,
+      contentHash = it.contentHash,
+      screenshot = it.screenshot,
+      appName = it.appName,
+      textState = reading.$1,
+      text = reading.$2,
+      lines = reading.$3,
+      readAt = reading.$4,
+      songsState = reading.$5,
+      songs = reading.$6,
+      checkedAt = reading.$7,
+      namesBy = reading.$8,
+      names = reading.$9,
+      takenOutAt = out.$1;
+
+  _Reading get _reading => (textState, text, lines, readAt, songsState, songs, checkedAt, namesBy, names);
 
   Map<String, Object?> toJson() => {
+    ..._json(songsState, songs, (s) => s.toJson()),
+    'id': id,
+    'position': position,
+    'takenOutAt': ?takenOutAt,
+    if (names != null) 'names': [for (final n in names!) n.toJson()],
+  };
+
+  /// As a Yoin from before an entry could have several pictures reads and
+  /// writes it: one row an entry. A look-up no account answered is one still
+  /// to come there, and songs not looked for yet are left out: it knows neither.
+  Map<String, Object?> toBookJson() => _json(
+    songsState == ImageSongsState.unreached ? ImageSongsState.pending : songsState,
+    songs?.where((s) => s.state != ImageSong.unlooked).toList(),
+    (s) => s.toBookJson(),
+  );
+
+  Map<String, Object?> _json(String songsState, List<ImageSong>? songs, Object? Function(ImageSong) song) => {
     'entryId': entryId,
     'filePath': filePath,
     'mimeType': ?mimeType,
@@ -326,7 +248,7 @@ final class InboxImage {
     if (lines.isNotEmpty) 'lines': [for (final l in lines) l.toJson()],
     'readAt': ?readAt,
     'songsState': songsState,
-    if (songs != null) 'songs': [for (final s in songs!) s.toJson()],
+    if (songs != null) 'songs': [for (final s in songs) song(s)],
     'checkedAt': ?checkedAt,
     'namesBy': ?namesBy,
   };
@@ -340,7 +262,9 @@ final class InboxImage {
     final hash = s('contentHash');
     if (entryId == null || path == null || hash == null) return null;
     final songs = json['songs'];
+    final names = json['names'];
     return InboxImage(
+      id: s('id'),
       entryId: entryId,
       filePath: path,
       mimeType: s('mimeType'),
@@ -358,20 +282,52 @@ final class InboxImage {
       songs: songs is List ? [for (final x in songs) ?ImageSong.fromJson(x)] : null,
       checkedAt: n('checkedAt'),
       namesBy: s('namesBy'),
+      names: names is List ? [for (final x in names) ?SongCandidate.fromJson(x)] : null,
+      position: n('position') ?? 0,
+      takenOutAt: n('takenOutAt'),
     );
   }
 }
 
-/// What keeping a picture did ([InboxRepository.keepImage]): the add, and
-/// whether the copy kept before (and what was read off it) was reused.
+typedef _Reading = (
+  String textState,
+  String? text,
+  List<OcrLine> lines,
+  int? readAt,
+  String songsState,
+  List<ImageSong>? songs,
+  int? checkedAt,
+  String? namesBy,
+  List<SongCandidate>? names,
+);
+
+/// A picture handed in to be kept: the [hash] of its bytes, and its row in the entry it goes to.
+@immutable
+final class InboxNewPicture {
+  const InboxNewPicture(this.hash, this.row);
+
+  final String hash;
+  final InboxImage Function(String id, String entryId) row;
+}
+
+/// What keeping pictures did ([InboxRepository.keepImages]): the add, and the entry's pictures by their hash.
 @immutable
 final class InboxImageKept {
-  const InboxImageKept({required this.result, required this.reusedCopy});
+  const InboxImageKept({required this.result, required this.pictures});
 
   final InboxAddResult result;
-  final bool reusedCopy;
+  final Map<String, InboxImage> pictures;
 
   String get entryId => result.entryId;
   bool get created => result.created;
   bool get wasListed => result.wasListed;
+}
+
+/// What adding pictures to an entry did ([InboxRepository.addImages]); [fresh]: the hashes of those that weren't there.
+@immutable
+final class InboxImagesAdded {
+  const InboxImagesAdded({required this.pictures, required this.fresh});
+
+  final Map<String, InboxImage> pictures;
+  final Set<String> fresh;
 }

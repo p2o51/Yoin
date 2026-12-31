@@ -7,6 +7,7 @@
 /// is the drop area on top: 什么都可以丢进来.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -15,6 +16,7 @@ import 'package:flutter/rendering.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../data/inbox/image/inbox_image_models.dart';
+import '../../data/inbox/image/inbox_pictures.dart';
 import '../../data/inbox/inbox_models.dart';
 import '../../data/source/music_source.dart';
 import '../../platform/openin/open_in_host.dart' show InboxPaste;
@@ -24,9 +26,13 @@ import '../../theme/tokens.dart';
 import '../../ui/component/lane_presence.dart';
 import '../../ui/component/media_artwork.dart';
 import '../../ui/component/spring_placement.dart';
+import '../inbox_menu.dart';
+import '../inbox_pull.dart';
 import '../inbox_strings.dart';
 import '../inbox_texts.dart';
 import 'inbox_image_page.dart';
+import 'inbox_image_pictures.dart' show inboxDecodeWidth;
+import 'inbox_image_state.dart';
 import 'inbox_image_strings.dart';
 import 'inbox_paste_slot.dart';
 
@@ -258,10 +264,6 @@ class _RenderMasonry extends RenderBox
   void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
 }
 
-/// The width a kept picture is read at to fill [pixels]: in steps, so a column that slides wider reads it again
-/// once or twice and not on every frame.
-int inboxDecodeWidth(double pixels) => math.max(1, (pixels / 240).ceil()) * 240;
-
 /// 什么都可以丢进来: the drop area on top of the Inbox, in place of the "+". 粘贴 the system Paste button where there
 /// is one (a picture kept, else the text into the sheet), else the sheet's paste;
 /// 选图片 the photo picker, 更多方式 the whole sheet (scan, search, a link typed in).
@@ -421,12 +423,14 @@ final class InboxSticker {
 
 /// A screenshot or photo, taped down: the picture (a long screenshot shows its top), its found songs stuck on the
 /// corner (two, then "+n"), and a quiet caption (where it's from, and how reading it went). A tap opens it; a pull
-/// toward the end archives it, as a row's does.
-class InboxImagePiece extends StatelessWidget {
+/// toward the end archives it, as a row's does; one toward the start, or 核对歌曲 in its menu, opens its songs to check
+/// (YOI-226): nothing of a picture goes into the Library from the wall. Several pictures are a small pile: the next ones
+/// lie under the first, each turned a little further, and the songs of all of them stick on it.
+class InboxImagePiece extends StatefulWidget {
   const InboxImagePiece({
     super.key,
     required this.entry,
-    required this.image,
+    required this.pictures,
     required this.nowMs,
     required this.activeProfileId,
     required this.source,
@@ -436,7 +440,9 @@ class InboxImagePiece extends StatelessWidget {
   });
 
   final InboxEntry entry;
-  final InboxImage image;
+
+  /// At least one is shown ([InboxPictures.shown]).
+  final InboxPictures pictures;
 
   /// One of its day's first two pieces: it sits under the header, tucked under nothing.
   final bool first;
@@ -444,20 +450,31 @@ class InboxImagePiece extends StatelessWidget {
   final String? activeProfileId;
   final MusicSource? source;
   final VoidCallback onOpen;
-  final VoidCallback onArchive;
+  final Future<bool> Function() Function() onArchive;
 
   static const _maxStickers = 2;
 
+  /// How many of an entry's other pictures lie behind the first: enough to say there are several.
+  static const _behind = 2;
+
+  @override
+  State<InboxImagePiece> createState() => _InboxImagePieceState();
+}
+
+class _InboxImagePieceState extends State<InboxImagePiece> {
+  final _pull = GlobalKey<InboxPullState>();
+
   @override
   Widget build(BuildContext context) {
+    final InboxImagePiece(:entry, :pictures, :first, :nowMs, :activeProfileId, :source, :onOpen, :onArchive) = widget;
     final s = InboxImageStrings.of(context);
     final colors = Theme.of(context).colorScheme;
     final lean = ScrapLean.of(entry.id, first: first);
-    final reading = readingOf(image);
-    final songs = [
-      for (final x in image.songList)
-        if (!x.dismissed) x,
-    ];
+    final image = pictures.shown.first;
+    final songs = [for (final x in pictures.songs) x.song];
+    // The wall waits for all of them: more may be found.
+    final each = [for (final x in pictures.shown) readingOf(x)];
+    final reading = each.where((r) => r.working).firstOrNull ?? readingTogether(each, songs: songs.isNotEmpty);
     final stickers = [
       for (final x in songs)
         if (x.isFound)
@@ -470,7 +487,36 @@ class InboxImagePiece extends StatelessWidget {
     final polaroid = reading == InboxImageReading.noText || !image.screenshot;
     final aspect = image.width <= 0 || image.height <= 0 ? 1.0 : (image.height / image.width).clamp(0.6, 1.35);
     final paper = colors.brightness == Brightness.dark ? colors.surfaceContainerHigh : colors.surfaceContainerLowest;
-    final name = inboxImageName(s, image);
+    final name = pictures.shown.length > 1 ? s.pictures(pictures.shown.length) : inboxImageName(s, image);
+    final state = _stateLine(s, reading, stickers.length, reviewCount);
+    final strings = InboxStrings.of(context);
+    void menu() => unawaited(
+      showInboxMenu(
+        context,
+        title: name,
+        subtitle: state,
+        cover: ClipRRect(
+          borderRadius: BorderRadius.circular(ShapeTokens.thumb),
+          child: Image.file(
+            File(image.filePath),
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            cacheWidth: inboxDecodeWidth(SheetTokens.trackMenuCover * MediaQuery.devicePixelRatioOf(context)),
+            errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
+          ),
+        ),
+        groups: [
+          [
+            InboxMenuAction(label: strings.playlistCheck, icon: YoinSymbols.playlist, onTap: onOpen),
+            InboxMenuAction(
+              label: strings.archive,
+              icon: YoinSymbols.folder,
+              onTap: () => _pull.currentState?.archive(),
+            ),
+          ],
+        ],
+      ),
+    );
     final piece = Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 12, 10, 8),
       child: Transform.rotate(
@@ -478,11 +524,18 @@ class InboxImagePiece extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
+            for (final (i, under) in pictures.shown.skip(1).take(InboxImagePiece._behind).indexed.toList().reversed)
+              Positioned.fill(
+                key: ValueKey('inbox-print-under-${under.id}'),
+                child: _Under(under, index: i, paper: paper),
+              ),
             Semantics(
               button: true,
               label: '${s.open}: $name',
               child: GestureDetector(
                 onTap: onOpen,
+                onLongPress: menu,
+                onSecondaryTap: menu,
                 child: Container(
                   decoration: BoxDecoration(
                     color: paper,
@@ -517,7 +570,7 @@ class InboxImagePiece extends StatelessWidget {
                         image: image,
                         name: name,
                         age: inboxAge(InboxStrings.of(context), entry.listedAt, nowMs),
-                        state: _stateLine(s, reading, image, stickers.length, reviewCount),
+                        state: state,
                         found: reading == InboxImageReading.done && (stickers.isNotEmpty || reviewCount > 0),
                       ),
                     ],
@@ -542,27 +595,70 @@ class InboxImagePiece extends StatelessWidget {
         ),
       ),
     );
-    return Dismissible(
-      key: ValueKey('inbox-piece-${entry.id}'),
-      direction: Directionality.of(context) == TextDirection.rtl
-          ? DismissDirection.endToStart
-          : DismissDirection.startToEnd,
-      onDismissed: (_) => onArchive(),
-      // No fold of its own: once it is off, the pieces around travel into its room.
-      resizeDuration: null,
+    return InboxPull(
+      key: _pull,
+      archiveLabel: strings.archive,
+      onArchive: onArchive,
+      start: InboxPullStart.check(label: strings.playlistCheck, check: onOpen),
+      backdrop: false,
       child: Transform.translate(offset: Offset(0, -lean.tuck), child: piece),
     );
   }
 
-  static String _stateLine(InboxImageStrings s, InboxImageReading reading, InboxImage image, int found, int review) =>
+  static String _stateLine(InboxImageStrings s, InboxImageReading reading, int found, int review) =>
       switch (reading) {
-        InboxImageReading.working => found == 0 && review == 0 && image.text == null ? s.reading : s.looking,
+        InboxImageReading.reading => s.reading,
+        InboxImageReading.looking => s.looking,
+        InboxImageReading.unreached => s.unlooked,
         InboxImageReading.noText => s.noText,
         InboxImageReading.notRead => s.notRead,
         InboxImageReading.done when found > 0 => s.found(found),
         InboxImageReading.done when review > 0 => s.reviewCount(review),
         InboxImageReading.done => s.noSong,
       };
+}
+
+/// One of the next pictures, its edges out from under the first: a little deeper in the dark, as paper on paper is one sheet.
+class _Under extends StatelessWidget {
+  const _Under(this.picture, {required this.index, required this.paper});
+
+  final InboxImage picture;
+  final int index;
+  final Color paper;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: IgnorePointer(
+        child: Transform.rotate(
+          angle: (index.isEven ? 3 : -2.7) * math.pi / 180,
+          child: Container(
+            decoration: BoxDecoration(
+              color: paper,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.6), width: 0.5),
+            ),
+            foregroundDecoration: BoxDecoration(
+              color: colors.shadow.withValues(alpha: 0.1 * (index + 1)),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            padding: const EdgeInsets.all(7),
+            child: LayoutBuilder(
+              builder: (context, c) => Image.file(
+                File(picture.filePath),
+                fit: BoxFit.cover,
+                alignment: Alignment.topCenter,
+                cacheWidth: inboxDecodeWidth(c.maxWidth * MediaQuery.devicePixelRatioOf(context)),
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Caption extends StatelessWidget {

@@ -12,6 +12,20 @@ final class NoPlaybackContext extends PlaybackContext {
   const NoPlaybackContext();
 }
 
+/// The songs of an opened Inbox picture as one list (Android's queue origin
+/// "picture:id"): only its own page asks for it, to know that what plays is
+/// its list. Everywhere else it is no place to go back to.
+final class PicturePlaybackContext extends NoPlaybackContext {
+  const PicturePlaybackContext(this.entryId);
+  final String entryId;
+
+  @override
+  bool operator ==(Object other) => other is PicturePlaybackContext && other.entryId == entryId;
+
+  @override
+  int get hashCode => entryId.hashCode;
+}
+
 final class AlbumPlaybackContext extends PlaybackContext {
   const AlbumPlaybackContext({required this.albumId, required this.name, this.artist, this.artistId, this.cover});
   final MediaId albumId;

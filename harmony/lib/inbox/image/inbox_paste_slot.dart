@@ -65,7 +65,8 @@ class _InboxPasteSlotState extends ConsumerState<InboxPasteSlot> with WidgetsBin
     if (!_host.supportsPaste) return;
     WidgetsBinding.instance.addObserver(this);
     _pasted = _host.inboxPasted.listen((paste) {
-      if (mounted) widget.onPasted(paste);
+      // The one on top: the wall has a slot of its own under an opened picture's.
+      if (mounted && (_route?.isCurrent ?? true)) widget.onPasted(paste);
     });
   }
 

@@ -74,3 +74,72 @@ String ktSubstringAfter(String s, String delimiter, {String? missing}) {
 String ktRemovePrefix(String s, String prefix) => s.startsWith(prefix) ? s.substring(prefix.length) : s;
 
 String ktRemoveSuffix(String s, String suffix) => s.endsWith(suffix) ? s.substring(0, s.length - suffix.length) : s;
+
+/// `trimStart(*chars)`.
+String ktTrimStart(String s, String chars) {
+  var start = 0;
+  while (start < s.length && chars.contains(s[start])) {
+    start++;
+  }
+  return s.substring(start);
+}
+
+/// `trim(*chars)`.
+String ktTrimChars(String s, String chars) => ktTrimStart(ktTrimEnd(s, chars), chars);
+
+final _letterOrDigit = RegExp(r'[\p{L}\p{Nd}]', unicode: true);
+
+/// `count(Char::isLetterOrDigit)`: UTF-16 units, as Kotlin counts them.
+int ktLettersOrDigits(String s) {
+  var n = 0;
+  for (var i = 0; i < s.length; i++) {
+    if (_letterOrDigit.hasMatch(s[i])) n++;
+  }
+  return n;
+}
+
+bool ktHasLetterOrDigit(String s) {
+  for (var i = 0; i < s.length; i++) {
+    if (_letterOrDigit.hasMatch(s[i])) return true;
+  }
+  return false;
+}
+
+/// A Kotlin (Java) pattern as Dart reads it, so that a port keeps the Kotlin's own text: `\s` and `\S` are ASCII
+/// whitespace, `\b` takes a letter or digit of any script as part of a word, `(?i)` is the flag, a `]` outside a
+/// class needs no escape.
+RegExp ktRegExp(String pattern) {
+  const space = r'\t\n\x0B\f\r ';
+  const word = r'[\p{L}\p{Nd}_]';
+  final ignoreCase = pattern.contains('(?i)');
+  final p = pattern.replaceAll('(?i)', '');
+  final out = StringBuffer();
+  var inClass = false;
+  for (var i = 0; i < p.length; i++) {
+    final c = p[i];
+    if (c == r'\' && i + 1 < p.length) {
+      final next = p[++i];
+      out.write(switch (next) {
+        's' => inClass ? space : '[$space]',
+        'S' => '[^$space]',
+        'b' => '(?:(?<=$word)(?!$word)|(?<!$word)(?=$word))',
+        _ => '\\$next',
+      });
+    } else if (c == '[' && !inClass) {
+      inClass = true;
+      out.write(c);
+    } else if (c == ']') {
+      out.write(inClass ? c : r'\]');
+      inClass = false;
+    } else {
+      out.write(c);
+    }
+  }
+  return RegExp(out.toString(), caseSensitive: !ignoreCase, unicode: true);
+}
+
+/// `Regex.matches(s)`: the whole of it.
+bool ktMatches(RegExp re, String s) {
+  final m = re.firstMatch(s);
+  return m != null && m.start == 0 && m.end == s.length;
+}

@@ -14,8 +14,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { InboxAudioIntake } from '../inbox/InboxAudioIntake';
 import { InboxImageIntake } from '../inbox/InboxImageIntake';
 
-/** Most pictures taken in from one share (Android InboxImages.MAX_PER_SHARE: the free Inbox holds ten things). */
-const MAX_IMAGES_PER_SHARE = 10;
+/** Most pictures taken in from one share (Android InboxImages.MAX_PER_SHARE): they are one thing in the Inbox. */
+const MAX_IMAGES_PER_SHARE = 30;
 
 const CHANNEL = 'yoin/open_in';
 const DOMAIN = 0x590a;

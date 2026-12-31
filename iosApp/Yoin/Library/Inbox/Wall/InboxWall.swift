@@ -315,7 +315,7 @@ struct InboxWallPieceView: View {
                 Button(piece.row.playState == .playing ? InboxOriginalCopy.pause : InboxOriginalCopy.play) { actions.play(node) }
             }
             if piece.addable {
-                Button(piece.playlistAdd == .review ? InboxPlaylistCopy.check : InboxCopy.addToLibrary) { actions.leave(node, -1, 0) }
+                Button(piece.checksSongs ? InboxPlaylistCopy.check : InboxCopy.addToLibrary) { actions.leave(node, -1, 0) }
             }
             Button(InboxCopy.archive) { actions.leave(node, 1, 0) }
             Button(InboxWallCopy.delete) { actions.delete(node) }

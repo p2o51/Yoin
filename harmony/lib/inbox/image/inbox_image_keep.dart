@@ -27,18 +27,20 @@ final class ImagesKept {
   final int failed;
 }
 
-/// Keeps [files] (the platform's intake maps, at most [InboxImages.maxPerShare]) as image entries.
+/// Keeps [files] (the platform's intake maps, at most [InboxImages.maxPerShare]) as one image entry, or with the entry [into]'s.
 Future<ImagesKept> keepInboxImages(
   InboxImages images,
   List<Map<Object?, Object?>> files, {
   required InboxOrigin origin,
   String? appName,
+  String? into,
 }) async {
   final kept = <ImageKept>[];
   var notImages = 0;
   var failed = 0;
-  for (final file in files.take(InboxImages.maxPerShare)) {
-    switch (await images.keep(ImageIntake.fromMap(file), origin: origin, appName: appName)) {
+  final intakes = [for (final file in files.take(InboxImages.maxPerShare)) ImageIntake.fromMap(file)];
+  for (final one in await images.keepTogether(intakes, origin: origin, appName: appName, into: into)) {
+    switch (one) {
       case final ImageKept k:
         kept.add(k);
       case ImageNotImage():
