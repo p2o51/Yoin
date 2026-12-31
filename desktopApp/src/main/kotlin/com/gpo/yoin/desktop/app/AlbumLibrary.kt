@@ -84,7 +84,8 @@ fun YoinApp.refreshAlbumSaved(item: LibraryItem) {
     if (item.key in albumSaved) return
     launch {
         val saved = runCatching { lib.isFavorite(ItemKind.ALBUM, item.id) }.getOrNull() ?: return@launch
-        if (library.value === lib) albumSaved[item.key] = if (saved) LibraryMembership.ADDED else LibraryMembership.NOT_ADDED
+        // Not over what a tap has changed since another question was answered.
+        if (library.value === lib && item.key !in albumSaved) albumSaved[item.key] = if (saved) LibraryMembership.ADDED else LibraryMembership.NOT_ADDED
     }
 }
 

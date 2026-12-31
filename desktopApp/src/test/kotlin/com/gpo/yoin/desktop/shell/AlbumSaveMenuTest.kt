@@ -83,8 +83,9 @@ class AlbumSaveMenuTest {
         val album = LibraryItem("alb-hotfuss", ItemKind.ALBUM, DesktopSource.SPOTIFY_CONNECT, "Hot Fuss", "The Killers")
         fun actions() = itemMenu(app, labels, Offset.Zero, album, scope).groups.flatten()
 
-        // Not known yet: the menu asks Spotify, and offers the action once it knows.
-        assertTrue(actions().none { it.label == labels.saveToLibrary || it.label == labels.removeFromLibrary })
+        // Not known yet: the menu asks Spotify, and offers the action once it knows (which may be at once).
+        assertNull(app.albumLibraryRow(album))
+        actions()
         waitFor("asked Spotify") { app.albumLibraryRow(album) == AlbumLibraryRow.SAVE }
         actions().single { it.label == labels.saveToLibrary }.onClick()
         waitFor("saved in Your Library") { "spotify:album:alb-hotfuss" in server.saved }
