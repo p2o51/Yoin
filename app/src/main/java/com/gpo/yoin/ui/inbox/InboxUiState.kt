@@ -16,6 +16,8 @@ import com.gpo.yoin.data.inbox.InboxPlaylistMatchProgress
 import com.gpo.yoin.data.inbox.InboxSearchKey
 import com.gpo.yoin.data.inbox.InboxUnsavable
 import com.gpo.yoin.data.inbox.ShareToInboxState
+import com.gpo.yoin.data.inbox.image.CopiedLine
+import com.gpo.yoin.data.inbox.image.CopiedText
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.InboxPictures
 import com.gpo.yoin.data.inbox.originalOn
@@ -308,9 +310,13 @@ data class InboxRowUi(
         get() = playlistAdd == InboxPlaylistAdd.Original || playlistAdd == InboxPlaylistAdd.Whole ||
             accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
 
-    /** A pull to the start does something: 加入资料库, or a playlist's songs to look at first. */
+    /** Its songs are looked at before any is kept: a playlist with some still open, and every picture (YOI-226). */
+    val checksSongs: Boolean
+        get() = image != null || playlistAdd == InboxPlaylistAdd.Review
+
+    /** A pull to the start does something: 加入资料库, or 核对歌曲 on the entry's own page. */
     val addable: Boolean
-        get() = image == null && (canAddHere || playlistAdd == InboxPlaylistAdd.Review)
+        get() = checksSongs || canAddHere
 
     /** Opened from its link, at the row's end: no account to add it in (a playlist, an artist, a link not read). */
     val opensFromLink: Boolean
@@ -421,23 +427,15 @@ sealed interface InboxTextState {
 }
 
 /**
- * A song list split from pasted or shared text (#yoin:#120, Inbox phase 1), on the confirm page before it is kept:
- * [name] the heading the text had (null: the page offers 文本歌单 · date), every song ticked to begin with.
+ * A text split into songs, on the page where that can be put right (#yoin:#120, Inbox phase 1; YOI-226): [text] with its
+ * lines as they are read now, and [name], the heading it had (null: the page offers 文本歌单 · date). [id]: it is on an opened
+ * picture's list already ([com.gpo.yoin.data.local.InboxCopiedRow]), which has no name; else it is kept as one playlist.
  */
 @Immutable
-data class InboxTextListDraft(
-    val name: String?,
-    val songs: List<InboxTextSongUi>,
-) {
-    val picked: Int get() = songs.count { it.picked }
+data class InboxTextListDraft(val name: String?, val text: CopiedText, val id: String? = null) {
+    val songs: List<CopiedLine> get() = text.lines.filter { it.isSong }
+    val picked: Int get() = text.picked
 }
-
-@Immutable
-data class InboxTextSongUi(
-    val title: String,
-    val artist: String?,
-    val picked: Boolean = true,
-)
 
 /** Why the paste field opened, or what was wrong with what was pasted into it. */
 enum class InboxPasteProblem {

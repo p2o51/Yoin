@@ -136,6 +136,10 @@ class InboxWallRenders {
             settle()
             save("pill-$name-$frame")
         }
+        again(wall())
+        rule.runOnIdle { stage!!.pullOnWall!!.invoke("img-weibo", -0.6f) }
+        settle()
+        save("pill-check-picture-$frame")
         openOnce("e2", "card-$frame")
         openOnce("e6", "card-nothing-$frame")
         again(wall().take(2))

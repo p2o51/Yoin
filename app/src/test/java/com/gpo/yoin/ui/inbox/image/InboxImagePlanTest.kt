@@ -39,6 +39,20 @@ class InboxImagePlanTest {
     }
 
     @Test
+    fun should_standBetweenTheKeysAndTheSongs_when_textsAndLinksCameBack() {
+        val fold = 440f..460f
+        for (space in listOf(phone, ImageSpace(1280f, 800f, top = 24f), ImageSpace(674f, 841f, hinge = fold))) {
+            val before = at(space, rows = 12)
+            val plan = placeImage(space, 600f / 320f, ImageWants(12, row, copied = 56f))
+            assertEquals("the songs right under them: $space", plan.copiedTop + 56f + 8f, plan.rowsTop, .1f)
+            assertEquals("where the songs would be", before.rowsTop - (before.toolsTop - plan.toolsTop), plan.copiedTop, .1f)
+            assertTrue("nothing reaches into the bar", plan.rowsTop + plan.rowsHeight <= plan.barTop - 15.9f)
+        }
+        val alone = placeImage(phone, 600f / 320f, ImageWants(0, row, copied = 56f))
+        assertTrue("with no song either", alone.copiedTop + 56f <= alone.barTop - 15.9f)
+    }
+
+    @Test
     fun should_giveThePictureAllTheRoom_when_enlarged() {
         val plan = at(phone, big = true)
         assertEquals(0f, plan.rowsHeight)

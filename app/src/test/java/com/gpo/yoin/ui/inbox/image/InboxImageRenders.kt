@@ -45,7 +45,34 @@ import com.gpo.yoin.ui.inbox.InboxImageReading
 import com.gpo.yoin.ui.inbox.InboxInspection
 import com.gpo.yoin.ui.inbox.InboxPlaylistAccountTab
 import com.gpo.yoin.ui.inbox.InboxRenders
+import com.gpo.yoin.ui.inbox.InboxTextListActions
+import com.gpo.yoin.ui.inbox.InboxTextListContent
+import com.gpo.yoin.ui.inbox.InboxTextListDraft
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.data.inbox.image.CopiedText
+import com.gpo.yoin.shared.openin.YoinCopiedTextReader
+import com.gpo.yoin.shared.openin.YoinTextSongRule
+import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.common.asString
+import com.gpo.yoin.ui.component.YoinSnackbarHost
+import com.gpo.yoin.ui.component.showYoinSnackbar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -73,12 +100,13 @@ class InboxImageRenders {
 
     enum class Screen {
         Found, Playing, Waiting, Menu, Sources, Big,
-        Words, WordsNone, WordsMenu, Drop, Dropped, Zoomed, Clip,
+        Words, WordsNone, WordsMenu, Drop, Dropped, Zoomed,
         Fix, FixMissing, PullKeep, PullSwap,
         Unsure, Other, Many, ManyBig, Broken, Chart, Playlists, Listed,
         NoSong, NoWords, Typing,
         Three, ThreeSwipe, ThreeWords, ThreeDrop, ThreeCount, ThreeDone, WordsLong, WordsLongEnd, WordsWide, WordsMixed,
         Reading, Downloading, NoAccount, Reconnect, Offline, Cleared, Gone,
+        Twenty, TwentyFall, TwentyLooking, Album, Mixed, NoSongIn, Split, SplitOpen, Paste,
     }
 
     private sealed interface Phase {
@@ -123,11 +151,38 @@ class InboxImageRenders {
     @Config(qualifiers = "zh-rCN-w674dp-h841dp-notnight-xxhdpi")
     @Test fun severalHalfFolded() = render("many-fold", "light", 674, 841, several, hinge = 420f)
 
+    /** What came back from Google Lens (YOI-226): a text's songs, links beside them, and the text to be split again. */
+    private val copied = Screen.entries.filter { it >= Screen.Twenty }
+
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries - several.toSet())
+    @Test fun copiedPhone() = render("copied-phone", "light", 412, 915, copied)
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
-    @Test fun phoneDark() = render("phone", "dark", 412, 915, Screen.entries - several.toSet())
+    @Test fun copiedPhoneDark() = render("copied-phone", "dark", 412, 915, copied)
+
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight-xhdpi")
+    @Test fun copiedTablet() = render("copied-tablet", "light", 800, 1280, copied)
+
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-night-xhdpi")
+    @Test fun copiedTabletDark() = render("copied-tablet", "dark", 800, 1280, copied)
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-xhdpi")
+    @Test fun copiedTabletLandscape() = render("copied-tablet-land", "light", 1280, 800, copied)
+
+    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi", fontScale = 1.5f)
+    @Test fun copiedPhoneEnglishLarge() = render("copied-phone-150-en", "light", 412, 915, copied)
+
+    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi", fontScale = 2f)
+    @Test fun copiedPhoneEnglishLargest() = render("copied-phone-200-en", "light", 412, 915, copied)
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi", fontScale = 2f)
+    @Test fun copiedPhoneLargest() = render("copied-phone-200", "light", 412, 915, copied)
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
+    @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries - several.toSet() - copied.toSet())
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
+    @Test fun phoneDark() = render("phone", "dark", 412, 915, Screen.entries - several.toSet() - copied.toSet())
 
     @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight-xhdpi")
     @Test fun tabletLight() = render("tablet", "light", 800, 1280, few + Screen.ManyBig)
@@ -169,6 +224,7 @@ class InboxImageRenders {
                         is Phase.Draw -> key(shown.picture) { Shot(shown.picture) { name, at -> lines[name] = at } }
                         is Phase.Show -> key(shown.screen) {
                             InboxImageScreen(turned ?: state(shown.screen), object : InboxImageActions {}, onBack = {}, onLens = {}, does = ImageMenuDoes({}, {}, {}, {}))
+                            Over(shown.screen)
                         }
                         Phase.Blank -> Unit
                     }
@@ -208,6 +264,15 @@ class InboxImageRenders {
                     rule.mainClock.autoAdvance = false
                     rule.runOnUiThread { turned = dropped() }
                     repeat(DropFrames) {
+                        rule.mainClock.advanceTimeByFrame()
+                        rule.waitForIdle()
+                    }
+                    moving = true
+                }
+                Screen.TwentyFall -> {
+                    rule.mainClock.autoAdvance = false
+                    rule.runOnUiThread { turned = twenty(looking = 20).let { s -> s.copy(dropped = ImageBeat(s.songs.first().key, 1, "", s.songs.map { it.key })) } }
+                    repeat(DropFrames + 4) {
                         rule.mainClock.advanceTimeByFrame()
                         rule.waitForIdle()
                     }
@@ -270,7 +335,6 @@ class InboxImageRenders {
         Screen.Words, Screen.WordsMenu, Screen.Drop -> post().let { s -> s.copy(songs = s.songs.take(1), words = picking(s, Idol)) }
         Screen.WordsNone, Screen.Zoomed -> post().let { s -> s.copy(words = picking(s, null)) }
         Screen.Dropped -> dropped()
-        Screen.Clip -> post().copy(clip = "Paper Moonrise 白瀬ナギ")
         Screen.Fix -> post().let { s ->
             s.copy(
                 words = picking(s, Idol, target = "idol").copy(
@@ -312,6 +376,64 @@ class InboxImageRenders {
         Screen.Offline -> unasked(ImageLookupTrouble.Offline)
         Screen.Cleared -> shown("weibo", emptyList()).read(InboxImageReading.NotRead)
         Screen.Gone -> InboxImageScreenState(loaded = true, gone = true)
+        Screen.Twenty, Screen.Split, Screen.SplitOpen, Screen.Paste -> twenty()
+        Screen.TwentyLooking -> twenty(looking = 17)
+        Screen.TwentyFall, Screen.NoSongIn -> post()
+        Screen.Album -> post().copy(copied = links().take(1))
+        Screen.Mixed -> twenty().let { s -> s.copy(copied = links() + s.copied) }
+    }
+
+    /** An answer about songs, as it is copied: invented, like every song here. */
+    private val answer = "Here are 20 songs with a quiet, late-night feeling:\n\n" +
+        CopiedSongs.mapIndexed { i, (title, artist) -> "${i + 1}. $title / $artist" }.joinToString("\n") + "\n\nWould you like more songs like these?"
+
+    /** Its songs on the list, the last [looking] of them still being looked for. */
+    private fun twenty(looking: Int = 0): InboxImageScreenState = post().let { s ->
+        val read = YoinCopiedTextReader.read(answer).list.songs
+        val new = read.mapIndexed { i, one ->
+            val waits = i >= read.size - looking
+            song("t$i", one.title, one.artist.orEmpty(), 80 + i * 5, emptyList(), if (waits) ImageSongState.Looking else ImageSongState.Found)
+                .let { if (waits) it.copy(coverUrl = null) else it }
+        }
+        s.copy(songs = new + s.songs, copied = listOf(ImageCopiedUi("text", ImageCopiedKind.Text, songs = new.size)), sources = accounts(new.size))
+    }
+
+    private fun links() = listOf(
+        ImageCopiedUi("album", ImageCopiedKind.Album, "Paper Harbour", "Half Lantern", cover("album", 90), url = "https://open.spotify.com/album/x"),
+        ImageCopiedUi("artist", ImageCopiedKind.Artist, "水野ハル", null, cover("artist", 97)),
+        ImageCopiedUi("playlist", ImageCopiedKind.Playlist, "夜の散歩", null, cover("playlist", 104)),
+        ImageCopiedUi("page", ImageCopiedKind.Other, "music.example.org"),
+    )
+
+    /** What stands over the page: what it says, or the text line by line. */
+    @Composable
+    private fun Over(screen: Screen) {
+        val said = when (screen) {
+            Screen.Twenty -> UiText.Plural(R.plurals.inbox_image_text_came, CopiedSongs.size, listOf(CopiedSongs.size))
+            Screen.Album -> UiText.Res(R.string.inbox_image_in_list)
+            Screen.NoSongIn -> UiText.Res(R.string.inbox_image_no_song)
+            else -> null
+        }
+        if (said != null) {
+            val host = remember { SnackbarHostState() }
+            val words = said.asString()
+            val undo = stringResource(R.string.np_msg_playlist_undo).takeIf { screen != Screen.NoSongIn }
+            LaunchedEffect(Unit) { host.showYoinSnackbar(words, undo, duration = SnackbarDuration.Indefinite) }
+            Box(Modifier.fillMaxSize()) { YoinSnackbarHost(host, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)) }
+        }
+        if (screen >= Screen.Split) {
+            val text = CopiedText.of(answer, YoinCopiedTextReader.split(answer, YoinTextSongRule.Auto), YoinTextSongRule.Auto)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .32f)), contentAlignment = Alignment.BottomCenter) {
+                Surface(Modifier.widthIn(max = 640.dp).fillMaxHeight(.94f), shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    InboxTextListContent(
+                        InboxTextListDraft(null, text.swapped(2).toggled(4), id = "text".takeIf { screen != Screen.Paste }),
+                        InboxTextListActions(),
+                        Modifier.padding(top = 32.dp, bottom = 16.dp),
+                        opened = if (screen == Screen.SplitOpen) 2 else -1,
+                    )
+                }
+            }
+        }
     }
 
     /** The second song's words sent to the list: it is there, being looked for, and the field is empty again. */
@@ -462,6 +584,13 @@ class InboxImageRenders {
 
     private companion object {
         const val Idol = "夜明けの自転車"
+
+        val CopiedSongs = listOf(
+            "Glass Harbour" to "Half Lantern", "Slow Ferry" to "Marlow Pines", "Paper Moonrise" to "白瀬ナギ", "Kites Over Tin Roofs" to "The Quiet Engines",
+            "夜を渡る傘" to "柊そら", "Seven Lamps" to "NORTH LAMP", "Warm Static" to "Ida Fenn", "雨粒のワルツ" to "こまち座", "Last Tram Home" to "Osprey Lane",
+            "Tidewater" to "Marlow Pines", "灯台の手紙" to "水野ハル", "Cedar Smoke" to "June Alder", "Postcards from Elm" to "Half Lantern", "Low Cloud" to "Vera Sund",
+            "月と自販機" to "ミナトノオト", "Blue Kettle" to "Tobin Marsh", "Snow on the Antenna" to "The Quiet Engines", "真夜中の本屋" to "春日レン", "Harbour Lights Out" to "Ida Fenn", "Goodnight, Weather" to "Osprey Lane",
+        )
 
         /** From ↓ to where the song is well on its way. */
         const val DropFrames = 9

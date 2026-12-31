@@ -1199,6 +1199,7 @@ object YoinDatabaseMigrations {
         MIGRATION_INBOX_IMAGE_NAMES,
         MIGRATION_PLAY_HISTORY_INDEX,
         MIGRATION_INBOX_PICTURES,
+        MIGRATION_INBOX_COPIED,
     )
 
     private fun migratePrivateDataToProfileScope(db: SupportSQLiteDatabase) {

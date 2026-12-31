@@ -42,11 +42,14 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -55,6 +58,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,6 +85,7 @@ class InboxImageViewModelTest {
     private lateinit var repository: InboxRepository
     private lateinit var entryId: String
     private val opened = mutableListOf<InboxImageViewModel>()
+    private val appJobs = mutableSetOf<Job>()
 
     /** Every state the page had, in order: the test clock runs ahead while a test waits. */
     private val seen = CopyOnWriteArrayList<InboxImageScreenState>()
@@ -158,8 +163,18 @@ class InboxImageViewModelTest {
 
     @After
     fun tearDown() {
-        // A page still reading must be gone before its database is.
+        // A page still reading, and what it left to the app, must be gone before its database is: being cancelled isn't
+        // enough, what runs off the test scheduler goes on until it notices.
         opened.forEach { it.viewModelScope.cancel() }
+        val going = opened.map { it.viewModelScope.coroutineContext.job } + appJobs
+        runBlocking {
+            withTimeoutOrNull(10_000) {
+                while (going.any { !it.isCompleted }) {
+                    mainDispatcherRule.dispatcher.scheduler.runCurrent()
+                    delay(1)
+                }
+            }
+        }
         database.close()
     }
 
@@ -269,6 +284,7 @@ class InboxImageViewModelTest {
             online = { online },
         )
         opened += vm
+        appJobs += backgroundScope.coroutineContext.job
         backgroundScope.launch(main) { vm.state.collect { seen += it } }
         backgroundScope.launch(main) { posted.notices.collect { notices += it } }
         until { vm.state.value.loaded && !vm.state.value.gone }
@@ -553,18 +569,142 @@ class InboxImageViewModelTest {
         assertNull(vm.state.value.lookupTrouble)
     }
 
+    // ---- Back from Google Lens (YOI-226) ----
+
+    private val copiedList = "Here are some songs:\n1. Glass Harbour / Half Lantern\n2. 夜を渡る傘 / 柊そら\n3. Slow Ferry / Marlow Pines"
+    private val albumLink = "https://open.spotify.com/album/1a2B3c4D5e6F7g8H9i0JkL"
+
+    private suspend fun undo() = notices.last().action!!.onClick()
+
     @Test
-    fun should_offerTheCopiedWords_when_backFromLens() = runTest(UnconfinedTestDispatcher()) {
+    fun should_putTheOneNameOnTheList_when_backFromLens() = runTest(UnconfinedTestDispatcher()) {
         finds(blueRev)
         val vm = page()
-        vm.onClipboard("   ")
-        assertNull(vm.state.value.clip)
         vm.onClipboard("  Blue\n Rev ")
-        until { vm.state.value.clip == "Blue Rev" }
-        assertTrue("not a song before it is taken", vm.state.value.songs.isEmpty())
-        vm.takeClip()
         until { vm.state.value.found.size == 1 }
-        assertNull(vm.state.value.clip)
+        assertEquals("Blue Rev", vm.state.value.found.single().title)
+        until { notices.isNotEmpty() }
+        undo()
+        until { vm.state.value.songs.isEmpty() }
+    }
+
+    @Test
+    fun should_sayItIsOnTheList_when_theNameCopiedIsThereAlready() = runTest(UnconfinedTestDispatcher()) {
+        finds(blueRev)
+        val vm = page()
+        vm.onClipboard("Blue Rev")
+        until { vm.state.value.found.size == 1 && said.size == 1 }
+        vm.onClipboard("Blue Rev")
+        until { said.size == 2 }
+        assertEquals(UiText.Res(R.string.inbox_image_there), said.last())
+        assertEquals(1, vm.state.value.songs.size)
+    }
+
+    @Test
+    fun should_sayThereIsNoSong_andPutNothingIn_when_theTextHasNone() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.onClipboard("I couldn't tell you much about this picture, but it looks like a quiet evening street somewhere near the coast.")
+        until { said.isNotEmpty() }
+        assertEquals(listOf<UiText>(UiText.Res(R.string.inbox_image_no_song)), said)
+        assertEquals(listOf("lemon"), vm.state.value.songs.map { it.key })
+        vm.onClipboard(null)
+        until { said.size == 2 }
+    }
+
+    @Test
+    fun should_putEverySongOfTheTextOnTheList_andTakeAllOfItBackAtOnce() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.onClipboard(copiedList)
+        until { vm.state.value.songs.size == 4 && vm.state.value.copied.isNotEmpty() }
+        assertEquals(listOf("Glass Harbour" to "Half Lantern", "夜を渡る傘" to "柊そら", "Slow Ferry" to "Marlow Pines"), vm.state.value.songs.take(3).map { it.title to it.artist })
+        assertEquals(3, vm.state.value.dropped!!.keys.size)
+        assertEquals(listOf(ImageCopiedKind.Text to 3), vm.state.value.copied.map { it.kind to it.songs })
+        until { notices.isNotEmpty() }
+        assertEquals(UiText.Plural(R.plurals.inbox_image_text_came, 3, listOf(3)), said.single())
+        undo()
+        until { vm.state.value.songs.map { it.key } == listOf("lemon") && vm.state.value.copied.isEmpty() }
+    }
+
+    @Test
+    fun should_sayItIsThere_andAddNothing_when_aTextWithALineLeftOutIsCopiedAgain() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.onClipboard(copiedList)
+        until { vm.state.value.copied.isNotEmpty() }
+        val text = vm.state.value.copied.single().id
+        vm.openText(text)
+        until { vm.state.value.split != null }
+        vm.changeText(vm.state.value.split!!.text.toggled(3))
+        vm.saveText()
+        until { vm.state.value.songs.size == 3 && vm.state.value.copied.single().songs == 2 }
+        vm.onClipboard(copiedList)
+        until { said.last() == UiText.Res(R.string.inbox_image_there) && vm.state.value.nudged?.key == text }
+        assertEquals(listOf("Glass Harbour", "夜を渡る傘"), vm.state.value.songs.take(2).map { it.title })
+        assertEquals(3, vm.state.value.songs.size)
+        assertEquals(listOf(text to 2), vm.state.value.copied.map { it.id to it.songs })
+    }
+
+    @Test
+    fun should_keepALinkBesideTheSongs_andNotTwice() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.onClipboard("Have a look: $albumLink?si=abc")
+        until { vm.state.value.copied.isNotEmpty() }
+        val album = vm.state.value.copied.single()
+        assertEquals(ImageCopiedKind.Album to "open.spotify.com", album.kind to album.name)
+        assertEquals("no account on its service", null, album.saveIn)
+        assertEquals(listOf("lemon"), vm.state.value.songs.map { it.key })
+        vm.onClipboard(albumLink)
+        until { vm.state.value.nudged?.key == album.id }
+        assertEquals(1, vm.state.value.copied.size)
+        vm.removeCopied(album.id)
+        until { vm.state.value.copied.isEmpty() }
+        until { said.last() == UiText.Res(R.string.inbox_image_removed) }
+        undo()
+        until { vm.state.value.copied.size == 1 }
+    }
+
+    @Test
+    fun should_putANameIntoTheField_andAListOnTheList_while_wordsAreChosen() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.openWords()
+        vm.onClipboard("Blue Rev")
+        until { vm.state.value.words?.query == "Blue Rev" }
+        assertEquals(1, vm.state.value.songs.size)
+        vm.onClipboard(copiedList)
+        until { vm.state.value.added.size == 3 }
+        assertEquals("the field is left as it is", "Blue Rev", vm.state.value.words?.query)
+        vm.openWords("lemon")
+        until { vm.state.value.mode == ImageMode.Fix }
+        vm.onClipboard("$copiedList\n4. Cedar Smoke / June Alder")
+        until { vm.state.value.mode == ImageMode.Songs && vm.state.value.songs.size == 5 }
+    }
+
+    @Test
+    fun should_followTheText_when_itIsSplitAgain() = runTest(UnconfinedTestDispatcher()) {
+        val vm = page(lemon)
+        vm.onClipboard(copiedList)
+        until { vm.state.value.copied.isNotEmpty() }
+        vm.openText(vm.state.value.copied.single().id)
+        until { vm.state.value.split != null }
+        val text = vm.state.value.split!!.text
+        assertEquals("its lines, the one about the list too", 4, text.lines.size)
+        vm.changeText(text.swapped(1).toggled(3))
+        vm.saveText()
+        until { vm.state.value.songs.size == 3 }
+        assertEquals(listOf("Half Lantern" to "Glass Harbour", "夜を渡る傘" to "柊そら"), vm.state.value.songs.take(2).map { it.title to it.artist })
+        assertNull(vm.state.value.split)
+        until { vm.state.value.copied.single().songs == 2 }
+        // One of its songs torn off by itself: the text knows.
+        vm.remove(vm.state.value.songs.first().key)
+        until { vm.state.value.copied.single().songs == 1 }
+        // None taken: the text goes.
+        vm.openText(vm.state.value.copied.single().id)
+        until { vm.state.value.split != null }
+        vm.changeText(vm.state.value.split!!.text.toggled(2))
+        vm.saveText()
+        until { vm.state.value.copied.isEmpty() && vm.state.value.songs.map { it.key } == listOf("lemon") }
+        until { said.last() == UiText.Res(R.string.inbox_image_removed) }
+        undo()
+        until { vm.state.value.copied.isNotEmpty() && vm.state.value.songs.size == 2 }
     }
 
     // ---- 换一首: one song put right ----

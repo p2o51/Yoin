@@ -43,7 +43,6 @@ import com.gpo.yoin.data.inbox.image.sharedImageOf
 import com.gpo.yoin.ui.inbox.image.InboxImageActivity
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxAudioFiles
-import com.gpo.yoin.data.inbox.InboxPlaylistTrack
 import com.gpo.yoin.data.inbox.ShareToInbox
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.openin.OpenInWay
@@ -56,9 +55,9 @@ import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.inbox.InboxTextListActions
 import com.gpo.yoin.ui.inbox.InboxTextListContent
 import com.gpo.yoin.ui.inbox.InboxTextListDraft
-import com.gpo.yoin.ui.inbox.InboxTextSongUi
 import com.gpo.yoin.ui.inbox.openKeptElsewhere
 import com.gpo.yoin.ui.inbox.textListDraft
+import com.gpo.yoin.ui.inbox.tracks
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -177,7 +176,7 @@ class ShareToInboxActivity : ComponentActivity() {
      * in each account in the background (the app's scope: the sheet is already leaving).
      */
     private fun keepText(draft: InboxTextListDraft, name: String, artistLine: String) {
-        val tracks = draft.songs.filter { it.picked }.map { InboxPlaylistTrack(title = it.title, artists = listOfNotNull(it.artist)) }
+        val tracks = draft.tracks()
         if (tracks.isEmpty()) return
         val container = (application as YoinApplication).container
         container.backgroundScope.launch {
@@ -430,15 +429,10 @@ internal fun ShareToInboxHost(
     ) {
         val draft = textList
         if (draft != null) {
-            fun change(songs: (List<InboxTextSongUi>) -> List<InboxTextSongUi>) {
-                textList = draft.copy(songs = songs(draft.songs))
-            }
             InboxTextListContent(
                 draft = draft,
                 actions = InboxTextListActions(
-                    toggle = { i -> change { l -> l.mapIndexed { j, s -> if (j == i) s.copy(picked = !s.picked) else s } } },
-                    swap = { i -> change { l -> l.mapIndexed { j, s -> if (j == i) s.swappedSong() else s } } },
-                    swapAll = { change { l -> l.map { it.swappedSong() } } },
+                    change = { textList = draft.copy(text = it) },
                     save = { name, artistLine ->
                         onKeepText(draft, name, artistLine)
                         leave()
@@ -512,5 +506,3 @@ private fun rememberReducedMotion(): Boolean {
 
 /** A fixed state, for previews, renders and tests. */
 internal fun fixedShareState(state: ShareToInboxState): StateFlow<ShareToInboxState> = MutableStateFlow(state)
-
-private fun InboxTextSongUi.swappedSong() = if (artist == null) this else copy(title = artist, artist = title)

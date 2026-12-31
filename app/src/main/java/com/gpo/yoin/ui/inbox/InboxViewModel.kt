@@ -25,6 +25,7 @@ import com.gpo.yoin.data.inbox.inboxSongDraft
 import com.gpo.yoin.data.inbox.resolveRecognized
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.data.inbox.image.CopiedText
 import com.gpo.yoin.data.inbox.image.ImageSong
 import com.gpo.yoin.data.inbox.image.InboxImages
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
@@ -45,7 +46,8 @@ import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
-import com.gpo.yoin.shared.openin.YoinTextSongListParser
+import com.gpo.yoin.shared.openin.YoinCopiedTextReader
+import com.gpo.yoin.shared.openin.YoinTextSongRule
 import com.gpo.yoin.ui.common.AppNotice
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.common.UiText
@@ -744,23 +746,9 @@ class InboxViewModel internal constructor(
 
     // ── Text split into a song list (#yoin:#120, Inbox phase 1) ───────────────────────────────────────
 
-    /** Ticks or unticks song [index] on the confirm page. */
-    fun toggleTextSong(index: Int) = updateTextSongs { songs ->
-        songs.mapIndexed { i, s -> if (i == index) s.copy(picked = !s.picked) else s }
-    }
-
-    /** Swaps song [index]'s title and artist. */
-    fun swapTextSong(index: Int) = updateTextSongs { songs ->
-        songs.mapIndexed { i, s -> if (i == index) s.swapped() else s }
-    }
-
-    /** Swaps title and artist on every song that has both (全部互换). */
-    fun swapAllTextSongs() = updateTextSongs { songs -> songs.map { it.swapped() } }
-
-    private fun InboxTextSongUi.swapped() = if (artist == null) this else copy(title = artist, artist = title)
-
-    private fun updateTextSongs(change: (List<InboxTextSongUi>) -> List<InboxTextSongUi>) =
-        _sheet.update { sheet -> sheet.textList?.let { sheet.copy(textList = it.copy(songs = change(it.songs))) } ?: sheet }
+    /** The confirm page's text as it was put right there: lines left out, turned round, joined or cut. */
+    fun changeTextList(text: CopiedText) =
+        _sheet.update { sheet -> sheet.textList?.let { sheet.copy(textList = it.copy(text = text)) } ?: sheet }
 
     /**
      * Keeps the ticked songs as one playlist entry named [name] (the page's field, or its 文本歌单 · date), [artistLine]
@@ -768,9 +756,7 @@ class InboxViewModel internal constructor(
      */
     fun saveTextList(name: String, artistLine: String) {
         val draft = _sheet.value.textList ?: return
-        val tracks = draft.songs.filter { it.picked }.map { song ->
-            InboxPlaylistTrack(title = song.title, artists = listOfNotNull(song.artist))
-        }
+        val tracks = draft.tracks()
         if (tracks.isEmpty()) return
         viewModelScope.launch {
             coordinator.repository.keepTextPlaylist(name = name, artistLine = artistLine, tracks = tracks)
@@ -1554,10 +1540,14 @@ private fun pasteProblemOf(reason: ShareToInboxState.Refused.Reason): InboxPaste
 
 /** [text] as a song list for the confirm page; null when it doesn't read as one (fewer than two songs). */
 internal fun textListDraft(text: String): InboxTextListDraft? {
-    val list = YoinTextSongListParser.parse(text)
+    val list = YoinCopiedTextReader.split(text, YoinTextSongRule.Auto)
     if (!list.isList) return null
-    return InboxTextListDraft(name = list.title, songs = list.songs.map { InboxTextSongUi(it.title, it.artist) })
+    return InboxTextListDraft(name = list.title, text = CopiedText.of(text, list, YoinTextSongRule.Auto))
 }
+
+/** The songs taken, as a playlist entry keeps them. */
+internal fun InboxTextListDraft.tracks(): List<InboxPlaylistTrack> =
+    songs.map { InboxPlaylistTrack(title = it.title.orEmpty(), artists = listOfNotNull(it.artist)) }
 
 /** 下载到手机文件 for [entryId]: the name the file picker suggests. */
 data class InboxDownloadRequest(val entryId: String, val fileName: String)

@@ -131,12 +131,7 @@ internal fun rememberInboxAddActions(viewModel: InboxViewModel, sources: InboxAd
             addRecognized = viewModel::addRecognized,
             linkSeen = viewModel::leaveWithLink,
             landed = viewModel::onLandingFlown,
-            textList = InboxTextListActions(
-                toggle = viewModel::toggleTextSong,
-                swap = viewModel::swapTextSong,
-                swapAll = viewModel::swapAllTextSongs,
-                save = viewModel::saveTextList,
-            ),
+            textList = InboxTextListActions(change = viewModel::changeTextList, save = viewModel::saveTextList),
         )
     }
 }

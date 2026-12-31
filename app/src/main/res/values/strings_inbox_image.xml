@@ -105,8 +105,17 @@
     <string name="inbox_image_next">Next picture</string>
     <string name="inbox_image_previous">Previous picture</string>
     <plurals name="inbox_image_done_with">
-        <item quantity="one">Done · %d song</item>
-        <item quantity="other">Done · %d songs</item>
+        <item quantity="one">Done (%d song)</item>
+        <item quantity="other">Done (%d songs)</item>
     </plurals>
     <string name="inbox_image_there">On the list already</string>
+    <!-- What was copied in Google Lens and came back (YOI-226). -->
+    <string name="inbox_image_text">Copied text</string>
+    <plurals name="inbox_image_text_came">
+        <item quantity="one">Text detected, %d song found</item>
+        <item quantity="other">Text detected, %d songs found</item>
+    </plurals>
+    <string name="inbox_image_no_song">No songs found in text</string>
+    <string name="inbox_image_link">Link</string>
+    <string name="inbox_image_link_menu">Link options</string>
 </resources>

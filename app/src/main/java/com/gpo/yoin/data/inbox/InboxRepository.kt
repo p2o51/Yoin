@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.gpo.yoin.data.inbox.image.InboxPictures
 import com.gpo.yoin.data.inbox.image.readAs
 import com.gpo.yoin.data.local.InboxEntryRow
+import com.gpo.yoin.data.local.InboxCopiedRow
 import com.gpo.yoin.data.local.InboxImageRow
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.openin.SharedPlaylist
@@ -803,6 +804,26 @@ class InboxRepository(
 
     /** The picture [id]'s row goes. */
     suspend fun deleteImage(id: String) = dao.deleteImage(id)
+
+    // ── What was copied in another app and brought back to the pictures (YOI-226) ───────────────────────
+
+    /** The texts and links brought back to [entryId]'s pictures, the oldest first. */
+    fun observeCopied(entryId: String): Flow<List<InboxCopiedRow>> = dao.observeCopied(entryId).distinctUntilChanged()
+
+    suspend fun copiedOf(entryId: String): List<InboxCopiedRow> = dao.copiedOf(entryId)
+
+    suspend fun copied(id: String): InboxCopiedRow? = dao.copied(id)
+
+    suspend fun entriesWithCopiedLinks(): List<String> = dao.entriesWithCopied(InboxCopiedRow.LINK)
+
+    /** Nothing when the entry's pictures have gone meanwhile. */
+    suspend fun keepCopied(entryId: String, rows: List<InboxCopiedRow>) = database.withTransaction {
+        if (rows.isNotEmpty() && dao.imagesOf(entryId).isNotEmpty()) dao.upsertCopied(rows)
+    }
+
+    suspend fun setCopiedContent(id: String, contentJson: String) = dao.setCopiedContent(id, contentJson)
+
+    suspend fun deleteCopied(ids: List<String>) = dao.deleteCopied(ids)
 
     /** Listed entries kept from a link whose title isn't read yet, oldest first. */
     suspend fun pendingLinks(): List<InboxEntry> = dao.listedPendingLinks().map { it.toEntry() }

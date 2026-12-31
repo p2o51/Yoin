@@ -98,8 +98,9 @@ class InboxImageKeysTest {
     }
 
     @Test
-    fun should_offerTheCopiedWordsFirst() {
-        assertEquals(listOf("Clip", "Song"), kinds(picture(ImageSongState.Found).copy(clip = "Citron")))
+    fun should_keepTextsAndLinksOutOfTheSongs() {
+        val album = ImageCopiedUi("a", ImageCopiedKind.Album, "Paper Harbour")
+        assertEquals(listOf("Song"), kinds(picture(ImageSongState.Found).copy(copied = listOf(album))))
     }
 
     @Test

@@ -344,6 +344,7 @@ interface InboxDao {
         val entryId = image(id)?.entryId ?: return
         deleteImageRow(id)
         indexImageWords(entryId)
+        if (imagesOf(entryId).isEmpty()) deleteCopiedOf(entryId)
     }
 
     @Query("DELETE FROM inbox_images WHERE entryId = :entryId")
@@ -353,7 +354,35 @@ interface InboxDao {
     suspend fun deleteImagesOf(entryId: String) {
         deleteImageRowsOf(entryId)
         deleteImageWords(entryId)
+        deleteCopiedOf(entryId)
     }
+
+    // ── What was copied in another app and brought back to the pictures (YOI-226) ───────────────────────
+
+    @Query("SELECT * FROM inbox_copied WHERE entryId = :entryId ORDER BY at ASC, position ASC, id ASC")
+    fun observeCopied(entryId: String): Flow<List<InboxCopiedRow>>
+
+    @Query("SELECT * FROM inbox_copied WHERE entryId = :entryId ORDER BY at ASC, position ASC, id ASC")
+    suspend fun copiedOf(entryId: String): List<InboxCopiedRow>
+
+    @Query("SELECT * FROM inbox_copied WHERE id = :id")
+    suspend fun copied(id: String): InboxCopiedRow?
+
+    /** Every entry something of this [kind] was brought back to. */
+    @Query("SELECT DISTINCT entryId FROM inbox_copied WHERE kind = :kind")
+    suspend fun entriesWithCopied(kind: String): List<String>
+
+    @Upsert
+    suspend fun upsertCopied(rows: List<InboxCopiedRow>)
+
+    @Query("UPDATE inbox_copied SET contentJson = :contentJson WHERE id = :id")
+    suspend fun setCopiedContent(id: String, contentJson: String)
+
+    @Query("DELETE FROM inbox_copied WHERE id IN (:ids)")
+    suspend fun deleteCopied(ids: List<String>)
+
+    @Query("DELETE FROM inbox_copied WHERE entryId = :entryId")
+    suspend fun deleteCopiedOf(entryId: String)
 
     @Query("UPDATE inbox_images SET takenOutAt = :at WHERE id = :id")
     suspend fun setImageTakenOutRow(id: String, at: Long?)
