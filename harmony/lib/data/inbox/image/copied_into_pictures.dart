@@ -51,6 +51,14 @@ class CopiedIntoPictures {
 
   void took(String from, List<SongCopy> copies) => (_taken[from] ??= []).addAll(copies);
 
+  /// The keys the songs of [copied] will have on the list.
+  static List<String> songKeys(CopiedReading copied) => {
+    if (copied.kind == CopiedKind.songs)
+      for (final s in copied.list.songs) ImageSong.copied(s.title, s.artist).key,
+    for (final l in copied.links)
+      if (l.isSong) ImageSong.linked(l.key, l.url).key,
+  }.toList();
+
   /// Puts [copied], read from [text], with [entryId]'s pictures; its songs go
   /// with the picture [on] (null: the first). A text that is there already stays
   /// as the listener left it, lines left out or put right included: nothing comes.

@@ -55,7 +55,7 @@ bool anyLetter(String text) => text.codeUnits.any(isLetterUnit);
 /// while merging readings and never stored.
 @immutable
 final class OcrLine {
-  const OcrLine(this.text, this.left, this.top, this.right, this.bottom, {this.confidence = 1});
+  const OcrLine(this.text, this.left, this.top, this.right, this.bottom, {this.confidence = 1, this.angle = 0});
 
   final String text;
   final int left;
@@ -64,7 +64,11 @@ final class OcrLine {
   final int bottom;
   final double confidence;
 
-  OcrLine withText(String text) => OcrLine(text, left, top, right, bottom, confidence: confidence);
+  /// How far the line leans, in degrees clockwise: the picture was taken at an angle.
+  final double angle;
+
+  OcrLine withText(String text) =>
+      OcrLine(text, left, top, right, bottom, confidence: confidence, angle: angle);
 
   int get height => math.max(bottom - top, 1);
   int get width => math.max(right - left, 1);
@@ -80,7 +84,14 @@ final class OcrLine {
     return (w * h) / smaller;
   }
 
-  Map<String, Object?> toJson() => {'text': text, 'left': left, 'top': top, 'right': right, 'bottom': bottom};
+  Map<String, Object?> toJson() => {
+    'text': text,
+    'left': left,
+    'top': top,
+    'right': right,
+    'bottom': bottom,
+    if (angle != 0) 'angle': angle,
+  };
 
   static OcrLine? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -88,15 +99,26 @@ final class OcrLine {
     int? n(String k) => json[k] is num ? (json[k] as num).toInt() : null;
     final left = n('left'), top = n('top'), right = n('right'), bottom = n('bottom');
     if (text is! String || left == null || top == null || right == null || bottom == null) return null;
-    return OcrLine(text, left, top, right, bottom);
+    final angle = json['angle'];
+    return OcrLine(text, left, top, right, bottom, angle: angle is num ? angle.toDouble() : 0);
   }
 
-  /// The platform's reading of one line: {text, left, top, right, bottom, confidence?}.
+  /// The platform's reading of one line: {text, left, top, right, bottom, confidence?, angle?}.
   static OcrLine? fromPlatform(Object? map) {
     final line = fromJson(map);
     if (line == null || map is! Map) return line;
     final c = map['confidence'];
-    return c is num ? OcrLine(line.text, line.left, line.top, line.right, line.bottom, confidence: c.toDouble()) : line;
+    return c is num
+        ? OcrLine(
+            line.text,
+            line.left,
+            line.top,
+            line.right,
+            line.bottom,
+            confidence: c.toDouble(),
+            angle: line.angle,
+          )
+        : line;
   }
 
   // The stored shape (kotlinx's data class equality): the confidence is not part of it.
@@ -107,10 +129,11 @@ final class OcrLine {
       other.left == left &&
       other.top == top &&
       other.right == right &&
-      other.bottom == bottom;
+      other.bottom == bottom &&
+      other.angle == angle;
 
   @override
-  int get hashCode => Object.hash(text, left, top, right, bottom);
+  int get hashCode => Object.hash(text, left, top, right, bottom, angle);
 
   @override
   String toString() => 'OcrLine($text, $left, $top, $right, $bottom)';

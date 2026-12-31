@@ -220,6 +220,12 @@ export default class YoinInboxPlugin implements FlutterPlugin, MethodCallHandler
     map.set('top', Math.round(top + offsetY));
     map.set('right', Math.round(right));
     map.set('bottom', Math.round(bottom + offsetY));
+    // How far the line leans: its upper edge, from the first corner to the next.
+    if (line.cornerPoints.length > 1) {
+      const from = line.cornerPoints[0];
+      const to = line.cornerPoints[1];
+      map.set('angle', Math.round(Math.atan2(to.y - from.y, to.x - from.x) * 1800 / Math.PI) / 10);
+    }
     return map;
   }
 

@@ -311,8 +311,8 @@ void main() {
     expect(find.text('待确认'), findsOneWidget);
     expect(find.text('就是这首'), findsOneWidget);
     // A model read the names: the songs lead, 选词 follows them.
-    await tester.scrollUntilVisible(find.text('选词'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.text('选词'));
+    await tester.scrollUntilVisible(find.text('分词'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('分词'));
     await settle(tester, 10);
     expect(find.text('逐字'), findsOneWidget);
     expect(find.text('晴天'), findsWidgets);
@@ -327,11 +327,11 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(repository, InboxImagePage(entryId: found), lang: 'zh'));
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('选词'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(find.text('分词'), 200, scrollable: find.byType(Scrollable).first);
     await settle(tester, 5);
-    final surface = find.ancestor(of: find.text('选词'), matching: find.byType(SpringHeight)).first;
+    final surface = find.ancestor(of: find.text('分词'), matching: find.byType(SpringHeight)).first;
     expect(tester.getSize(surface).height, 56);
-    await tester.tap(find.text('选词'));
+    await tester.tap(find.text('分词'));
     await tester.pump();
     expect(tester.getSize(surface).height, closeTo(56, 0.5));
     await tester.pump(const Duration(milliseconds: 16));
