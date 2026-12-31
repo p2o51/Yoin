@@ -230,6 +230,15 @@ void main() {
     expect(repo.original(kept.entryId), isNull);
   });
 
+  test('should_leaveTheCopies_when_theBookCouldNotBeRead', () async {
+    final copy = File('${dir.path}/song.mp3')
+      ..writeAsBytesSync([1, 2, 3])
+      ..setLastModifiedSync(DateTime(2020));
+    final damaged = InboxRepository(MemoryInboxBookStorage('{"version":1,"entries":[{"id'), debug: false);
+    await InboxAudioFiles(repository: damaged, directory: () async => dir).sweep();
+    expect(copy.existsSync(), isTrue);
+  });
+
   test('should_keepAnM4aAsM4a_whateverItWasSharedAs', () async {
     // YOI-97: a tiny MP4 audio header ('ftyp' of brand "M4A "), shared as "voice.aac".
     final mp4 = [0, 0, 0, 0x1C, ...'ftypM4A '.codeUnits, 0, 0, 2, 0, ...'M4A isomiso2'.codeUnits, ...List.filled(64, 0)];

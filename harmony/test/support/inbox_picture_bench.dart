@@ -23,8 +23,13 @@ enum Reach { yes, no, hangs }
 /// The Inbox with pictures whose words are told ([said]) and accounts held in
 /// memory: the real repository, worker and look-ups over them.
 class PictureBench implements InboxTextReader, InboxAccounts {
-  PictureBench({InboxReleaseMode mode = InboxReleaseMode.unlimited, MemoryInboxBookStorage? storage, this.links})
-    : storage = storage ?? MemoryInboxBookStorage() {
+  PictureBench({
+    InboxReleaseMode mode = InboxReleaseMode.unlimited,
+    MemoryInboxBookStorage? storage,
+    this.links,
+    Directory? dir,
+  }) : storage = storage ?? MemoryInboxBookStorage(),
+       dir = dir ?? Directory.systemTemp.createTempSync('inbox-pictures') {
     repository = InboxRepository(
       this.storage,
       clock: () => ++now,
@@ -40,7 +45,7 @@ class PictureBench implements InboxTextReader, InboxAccounts {
   final MusicLinkLookup? links;
   late final InboxRepository repository;
   late InboxImages images;
-  final dir = Directory.systemTemp.createTempSync('inbox-pictures');
+  final Directory dir;
 
   /// Moves by itself, and by hand.
   int now = 1000;
@@ -48,6 +53,9 @@ class PictureBench implements InboxTextReader, InboxAccounts {
   /// What is written on the picture of this file name.
   final said = <String, List<String>>{};
   int reads = 0;
+
+  /// Held: a picture is read once it opens.
+  Completer<void>? readGate;
 
   final sources = <String, InboxFakeSource>{'nav': InboxFakeSource()};
   Reach reach = Reach.yes;
@@ -136,6 +144,7 @@ class PictureBench implements InboxTextReader, InboxAccounts {
   @override
   Future<OcrText> read(String path) async {
     reads++;
+    await readGate?.future;
     final name = path.split(Platform.pathSeparator).last;
     final lines = said[name.substring(0, name.lastIndexOf('-'))]!;
     return OcrText(ocr(lines));

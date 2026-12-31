@@ -38,7 +38,7 @@ part 'inbox_repository_images.dart';
 
 /// Where the book is kept, and beside it the pictures' own file ([InboxRepositoryImages]).
 abstract interface class InboxBookStorage {
-  /// The saved text, or null when there is none (or it can't be read).
+  /// The saved text, or null when there is none. Throws when there is one and it can't be read.
   Future<String?> read();
 
   Future<void> write(String json);
@@ -46,10 +46,18 @@ abstract interface class InboxBookStorage {
   Future<String?> readPictures();
 
   Future<void> writePictures(String json);
+
+  /// The book laid aside just as it is, out of the way of the next [write]: it couldn't be read.
+  Future<void> setAside();
+
+  Future<void> setPicturesAside();
+
+  /// Whether something was laid aside, now or before.
+  Future<bool> hasAside();
 }
 
 /// In memory (tests, previews, a build that keeps no files).
-final class MemoryInboxBookStorage implements InboxBookStorage {
+class MemoryInboxBookStorage implements InboxBookStorage {
   MemoryInboxBookStorage([this.text]);
 
   String? text;
@@ -66,6 +74,23 @@ final class MemoryInboxBookStorage implements InboxBookStorage {
 
   @override
   Future<void> writePictures(String json) async => pictures = json;
+
+  final aside = <String?>[];
+
+  @override
+  Future<void> setAside() async {
+    aside.add(text);
+    text = null;
+  }
+
+  @override
+  Future<void> setPicturesAside() async {
+    aside.add(pictures);
+    pictures = null;
+  }
+
+  @override
+  Future<bool> hasAside() async => aside.isNotEmpty;
 }
 
 /// `<filesDir>/inbox/inbox.json` and `pictures.json`, written atomically (a temp file renamed over each).
@@ -96,12 +121,29 @@ final class FileInboxBookStorage implements InboxBookStorage {
   Future<String?> _read(String name, Future<String?> Function() inMemory) async {
     final file = await _file(name);
     if (file == null) return inMemory();
-    try {
-      return await file.exists() ? await file.readAsString() : null;
-    } catch (e) {
-      debugPrint('inbox: $name unreadable (${e.runtimeType})');
-      return null;
-    }
+    return await file.exists() ? await file.readAsString() : null;
+  }
+
+  static const _aside = '.unreadable-';
+
+  @override
+  Future<void> setAside() => _setAside('inbox.json', _memory.setAside);
+
+  @override
+  Future<void> setPicturesAside() => _setAside('pictures.json', _memory.setPicturesAside);
+
+  Future<void> _setAside(String name, Future<void> Function() inMemory) async {
+    final file = await _file(name);
+    if (file == null) return inMemory();
+    await file.rename('${file.path}$_aside${DateTime.now().millisecondsSinceEpoch}');
+  }
+
+  @override
+  Future<bool> hasAside() async {
+    final folder = (await _file('inbox.json'))?.parent;
+    if (folder == null) return _memory.hasAside();
+    if (!await folder.exists()) return false;
+    return folder.list().any((f) => f.path.split(Platform.pathSeparator).last.contains(_aside));
   }
 
   Future<void> _write(String name, String json, Future<void> Function(String json) inMemory) async {
@@ -151,8 +193,16 @@ class InboxRepository {
   final _pictures = <String, InboxPictures>{};
   final _copied = <String, InboxCopied>{};
 
-  /// The pictures' file as it was last read or written.
+  /// The pictures' file as it lies there: as it was read, or written last.
   String? _picturesSaved;
+
+  /// There is a pictures' file, or a save on its way to it.
+  bool _picturesKept = false;
+
+  /// A file that can't be read and couldn't be laid aside either: it isn't written over.
+  bool _bookHeld = false;
+  bool _picturesHeld = false;
+  bool _holdsMore = false;
   bool _archiveNoteSeen = false;
   bool? _debugUnlimited;
 
@@ -179,47 +229,79 @@ class InboxRepository {
   /// Reads the book once; every call after waits for that read.
   Future<void> ready() => _loading ??= _load();
 
+  /// Something kept couldn't be read, now or at an earlier start, and lies
+  /// aside: a file in the Inbox's folders that nothing here names may be its.
+  bool get holdsMore => _holdsMore;
+
   Future<void> _load() async {
-    final text = await _storage.read();
-    if (text == null || text.isEmpty) return;
+    Object? images;
+    final book = await _open(_storage.read, _storage.setAside, () => _bookHeld = true, (root) {
+      images = root['images'];
+      _takeBook(root);
+    });
+    await _loadImages(images, bookRead: book != null);
     try {
-      final root = jsonDecode(text);
-      if (root is! Map) return;
-      for (final e in (root['entries'] as List?) ?? const []) {
-        final entry = InboxEntry.fromJson(e);
-        if (entry != null) _entries[entry.id] = entry;
-      }
-      final matches = root['matches'];
-      if (matches is Map) {
-        for (final MapEntry(:key, :value) in matches.entries) {
-          if (key is! String || value is! Map) continue;
-          _matches[key] = {
-            for (final m in value.entries)
-              if (m.key is String && InboxMatch.fromJson(m.value) != null)
-                m.key as String: InboxMatch.fromJson(m.value)!,
-          };
-        }
-      }
-      for (final p in (root['playlists'] as List?) ?? const []) {
-        final playlist = InboxPlaylist.fromJson(p);
-        if (playlist != null) _playlists[playlist.entryId] = playlist;
-      }
-      for (final p in (root['playlistMatches'] as List?) ?? const []) {
-        final match = InboxPlaylistMatch.fromJson(p);
-        if (match != null) (_playlistMatches[match.entryId] ??= {})[match.profileId] = match;
-      }
-      for (final o in (root['originals'] as List?) ?? const []) {
-        final original = InboxOriginal.fromJson(o);
-        if (original != null) _originals[original.entryId] = original;
-      }
-      // A book from before pictures (YOI-97) has no `images`: none kept.
-      _picturesSaved = await _storage.readPictures();
-      _loadImages(root['images'], _picturesSaved);
-      _archiveNoteSeen = root['archiveNoteSeen'] == true;
-      _debugUnlimited = root['debugUnlimited'] is bool ? root['debugUnlimited'] as bool : null;
-    } catch (e) {
-      debugPrint('inbox: book unreadable (${e.runtimeType})');
+      _holdsMore = _holdsMore || await _storage.hasAside();
+    } catch (_) {
+      _holdsMore = true;
     }
+  }
+
+  /// One of the two files, [take]n in; its text. Null when there is none, or
+  /// it makes no sense: then it is laid aside, or [held] as it is.
+  Future<String?> _open(
+    Future<String?> Function() read,
+    Future<void> Function() setAside,
+    void Function() held,
+    void Function(Map<dynamic, dynamic> root) take,
+  ) async {
+    try {
+      final text = await read();
+      if (text == null) return null;
+      take(jsonDecode(text) as Map);
+      return text;
+    } catch (e) {
+      debugPrint('inbox: unreadable, laid aside (${e.runtimeType})');
+      _holdsMore = true;
+      try {
+        await setAside();
+      } catch (e) {
+        debugPrint('inbox: not laid aside (${e.runtimeType})');
+        held();
+      }
+      return null;
+    }
+  }
+
+  void _takeBook(Map<dynamic, dynamic> root) {
+    for (final e in (root['entries'] as List?) ?? const []) {
+      final entry = InboxEntry.fromJson(e);
+      if (entry != null) _entries[entry.id] = entry;
+    }
+    final matches = root['matches'];
+    if (matches is Map) {
+      for (final MapEntry(:key, :value) in matches.entries) {
+        if (key is! String || value is! Map) continue;
+        _matches[key] = {
+          for (final m in value.entries)
+            if (m.key is String && InboxMatch.fromJson(m.value) != null) m.key as String: InboxMatch.fromJson(m.value)!,
+        };
+      }
+    }
+    for (final p in (root['playlists'] as List?) ?? const []) {
+      final playlist = InboxPlaylist.fromJson(p);
+      if (playlist != null) _playlists[playlist.entryId] = playlist;
+    }
+    for (final p in (root['playlistMatches'] as List?) ?? const []) {
+      final match = InboxPlaylistMatch.fromJson(p);
+      if (match != null) (_playlistMatches[match.entryId] ??= {})[match.profileId] = match;
+    }
+    for (final o in (root['originals'] as List?) ?? const []) {
+      final original = InboxOriginal.fromJson(o);
+      if (original != null) _originals[original.entryId] = original;
+    }
+    _archiveNoteSeen = root['archiveNoteSeen'] == true;
+    _debugUnlimited = root['debugUnlimited'] is bool ? root['debugUnlimited'] as bool : null;
   }
 
   String _encode() => jsonEncode({
@@ -240,17 +322,18 @@ class InboxRepository {
     'debugUnlimited': ?_debugUnlimited,
   });
 
-  /// The change is in memory: tell the listeners and save, one save after another.
+  /// The change is in memory: tell the listeners and save, one save after
+  /// another. One that fails is made up for by the next.
   void _changed() {
     _revision++;
     final text = _encode();
     final pictures = _encodeImages();
-    final before = _picturesSaved;
-    _picturesSaved = pictures ?? before;
     _saving = _saving
         .then((_) async {
-          await _storage.write(text);
-          if (pictures != null && pictures != before) await _storage.writePictures(pictures);
+          if (!_bookHeld) await _storage.write(text);
+          if (pictures == null || pictures == _picturesSaved || _picturesHeld) return;
+          await _storage.writePictures(pictures);
+          _picturesSaved = pictures;
         })
         .catchError((Object e) {
           debugPrint('inbox: not saved (${e.runtimeType})');

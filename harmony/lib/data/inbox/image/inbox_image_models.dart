@@ -120,10 +120,21 @@ final class InboxImage {
   /// The same picture in another entry (two pending links that turned out one).
   InboxImage forEntry(String entryId) => InboxImage._from(this, entryId: entryId);
 
-  /// This picture in the place of [other], a row whose copy is gone.
+  /// This picture in the place of [other], as another Yoin has it.
   InboxImage inPlaceOf(InboxImage other) => InboxImage._from(this, id: other.id, position: other.position);
 
-  InboxImage at(int position) => InboxImage._from(this, position: position);
+  InboxImage at(int position, {String? id}) => InboxImage._from(this, id: id, position: position);
+
+  /// This picture, its copy gone, with the copy [other] brings: it shows, and is read now if it couldn't be without.
+  InboxImage withFileOf(InboxImage other) => InboxImage._(
+    this,
+    id,
+    entryId,
+    position,
+    textState == ImageTextState.failed ? withStates(text: ImageTextState.pending)._reading : _reading,
+    (null,),
+    file: other,
+  );
 
   /// [songs]: the ones that outlive a new reading (the listener's own).
   InboxImage withText(String state, String? text, List<OcrLine> lines, int? at, List<ImageSong>? songs) =>
@@ -183,12 +194,12 @@ final class InboxImage {
         out ?? (it.takenOutAt,),
       );
 
-  InboxImage._(InboxImage it, this.id, this.entryId, this.position, _Reading reading, (int?,) out)
-    : filePath = it.filePath,
-      mimeType = it.mimeType,
-      width = it.width,
-      height = it.height,
-      sizeBytes = it.sizeBytes,
+  InboxImage._(InboxImage it, this.id, this.entryId, this.position, _Reading reading, (int?,) out, {InboxImage? file})
+    : filePath = (file ?? it).filePath,
+      mimeType = (file ?? it).mimeType,
+      width = (file ?? it).width,
+      height = (file ?? it).height,
+      sizeBytes = (file ?? it).sizeBytes,
       contentHash = it.contentHash,
       screenshot = it.screenshot,
       appName = it.appName,

@@ -248,14 +248,16 @@ extension InboxPicturesEdits on InboxPictures {
     return [...rest, there.copies.first.song.copyWith(lines: own.lines, spans: own.spans, also: const [])];
   });
 
-  /// The listener's own songs of [gone], a picture that goes for good, on one that stays: they stand on no words any more.
+  /// The listener's own songs of [gone], a picture that goes for good, on one
+  /// that stays: they stand on no words any more. One torn off there before is wanted after all.
   SongEdits handedOn(InboxImage gone) {
     final heir = shown.where((r) => r.id != gone.id).firstOrNull;
     if (heir == null) return const {};
     final staying = {
       for (final r in rows)
         if (r.id != gone.id)
-          for (final s in r.songList) s.key,
+          for (final s in r.songList)
+            if (!s.dismissed) s.key,
     };
     final own = [
       for (final s in gone.songList)
@@ -263,7 +265,15 @@ extension InboxPicturesEdits on InboxPictures {
           s.copyWith(lines: const [], spans: const [], also: const []),
     ];
     if (own.isEmpty) return const {};
-    return _edited([heir.id], (_, songs) => [...own.where((s) => s.added), ...songs, ...own.where((s) => !s.added)]);
+    final keys = {for (final s in own) s.key};
+    return _edited(
+      [heir.id],
+      (_, songs) => [
+        ...own.where((s) => s.added),
+        ...songs.where((s) => !keys.contains(s.key)),
+        ...own.where((s) => !s.added),
+      ],
+    );
   }
 
   /// The [songs] of the text [from] on the list, together and in their order:

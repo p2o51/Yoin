@@ -191,6 +191,10 @@ class InboxImages {
   /// How long a copy outlives its entry leaving the list: the archive's Undo has had its time.
   static const graceMs = 30000;
 
+  /// How long a file no picture has is left alone: the platform copies a share
+  /// of many in one by one, and only then hands them over.
+  static const strayMs = 600000;
+
   /// How long after a failed round the worker tries again: once after each,
   /// until one goes through or the network or the accounts change.
   static const defaultRetryDelays = [
@@ -239,6 +243,27 @@ class InboxImages {
   /// them to the entry [into]; [appName] is the app they came from as it names
   /// itself. What became of each: one that can't be kept keeps none of the others out.
   Future<List<ImageImported>> keepTogether(
+    List<ImageIntake> intakes, {
+    required InboxOrigin origin,
+    String? appName,
+    String? into,
+  }) async {
+    final coming = {
+      for (final i in intakes)
+        if (i.status == ImageIntake.kept) _nameOf(i.path!),
+    };
+    _coming.addAll(coming);
+    try {
+      return await _keepTogether(intakes, origin: origin, appName: appName, into: into);
+    } finally {
+      _coming.removeAll(coming);
+    }
+  }
+
+  /// The copies on their way to a row: not [sweep]'s.
+  final _coming = <String>{};
+
+  Future<List<ImageImported>> _keepTogether(
     List<ImageIntake> intakes, {
     required InboxOrigin origin,
     String? appName,
@@ -460,9 +485,11 @@ class InboxImages {
   Future<void> _read(InboxImage image) async {
     // The listener's own songs stay on the list, in the lines as they are read now.
     Future<void> keep(String state, [OcrText? text]) => _locked(() {
+      final now = _repository.image(image.id);
+      // Gone meanwhile, or its reading cleared: nobody waits for this any more.
+      if (now == null || now.textState != ImageTextState.pending) return Future.value();
       final own = [
-        for (final s in _repository.image(image.id)?.songList ?? const <ImageSong>[])
-          s.added ? s.readAgain(text?.lines ?? const []) : s.copyWith(also: const []),
+        for (final s in now.songList) s.added ? s.readAgain(text?.lines ?? const []) : s.copyWith(also: const []),
       ];
       return _repository.setImageText(image.id, state, text?.text, text?.lines ?? const [], own.isEmpty ? null : own);
     });
@@ -484,10 +511,17 @@ class InboxImages {
   /// to be left alone) keeps them as [ImageSong.unlooked] and is tried again
   /// with them, never asking the model again, nor the accounts for a name that was answered ([_rounds]).
   Future<void> _check(InboxImage image) async {
+    // Its reading may be cleared, or started over, while the names are looked for: then they are of nothing any more.
+    InboxImage? still() {
+      final now = _repository.image(image.id);
+      return now != null && now.textState == ImageTextState.read && now.readAt == image.readAt ? now : null;
+    }
+
     final text = OcrText(image.lines);
     var candidates = image.names;
     if (candidates == null) {
       final read = await _names.read(text);
+      if (still() == null) return;
       candidates = read.candidates;
       await _repository.setImageNames(image.id, read.by.code, candidates);
     }
@@ -500,6 +534,7 @@ class InboxImages {
       text.text,
       timeout: lookupTimeout,
     );
+    if (still() == null) return;
     final settled = {...earlier, ...looked.settled};
     if (looked.left.isNotEmpty) {
       _rounds[image.id] = settled;
@@ -518,7 +553,7 @@ class InboxImages {
     }
     final names = candidates;
     await _locked(() {
-      final now = _repository.image(image.id);
+      final now = still();
       if (now == null) return Future.value();
       final before = now.songList;
       final others = [
@@ -931,7 +966,8 @@ class InboxImages {
 
   /// Deletes the copies of entries neither listed nor archived (an archived one
   /// comes back as it was) once [grace] ms have passed since they left, and so
-  /// those of pictures taken out of their entry; and anything else in the folder that old no entry holds.
+  /// those of pictures taken out of their entry; and anything else in the folder
+  /// older than [strayMs] that no entry holds, unless something of the Inbox's couldn't be read ([InboxRepository.holdsMore]).
   Future<void> sweep({int grace = graceMs}) async {
     await _repository.ready();
     final now = _clock();
@@ -964,11 +1000,20 @@ class InboxImages {
         final name = _nameOf(f.path);
         if (keep.contains(name)) continue;
         try {
-          if (drop.contains(name) || now - (await f.lastModified()).millisecondsSinceEpoch >= grace) await f.delete();
+          if (drop.contains(name) ||
+              !_repository.holdsMore &&
+                  now - (await f.lastModified()).millisecondsSinceEpoch >= strayMs &&
+                  !_isHeld(name)) {
+            await f.delete();
+          }
         } catch (_) {}
       }
     }
   }
+
+  /// Whether [name] is on its way to a row, or has one by now.
+  bool _isHeld(String name) =>
+      _coming.contains(name) || _repository.imagesWithEntries.any((i) => _nameOf(i.$1.filePath) == name);
 
   static String _nameOf(String path) {
     final i = path.lastIndexOf(RegExp(r'[/\\]'));

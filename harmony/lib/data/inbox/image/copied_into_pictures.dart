@@ -49,6 +49,9 @@ class CopiedIntoPictures {
   /// The songs read off the pictures that a text's songs took in, by that text, while its Undo is on offer.
   final _taken = <String, List<SongCopy>>{};
 
+  /// The song a followed short link turned out to be, by the link's row: its Undo takes that.
+  final _became = <String, String>{};
+
   void took(String from, List<SongCopy> copies) => (_taken[from] ??= []).addAll(copies);
 
   /// The keys the songs of [copied] will have on the list.
@@ -132,6 +135,7 @@ class CopiedIntoPictures {
   Future<void> takeBack(CopiedArrival arrival) async {
     final id = arrival.id;
     await _images.edit(arrival.entryId, (pictures) {
+      final songs = {...arrival.songs, for (final l in arrival.links) ?_became.remove(l)};
       final edits = id == null
           ? {for (final r in pictures.rows) r.id: r.songList}
           : pictures.withoutText(id, _taken.remove(id) ?? const []);
@@ -140,7 +144,7 @@ class CopiedIntoPictures {
         for (final e in edits.entries)
           e.key: [
             for (final s in e.value)
-              if (s.link == null || !arrival.songs.contains(s.key)) s,
+              if (s.link == null || !songs.contains(s.key)) s,
           ],
       };
     });
@@ -155,6 +159,8 @@ class CopiedIntoPictures {
     if (row == null) return const [];
     var fresh = const <String>[];
     await _images.edit(row.entryId, (pictures) {
+      // Taken away meanwhile.
+      if (_repository.copied(id) == null) return const {};
       final arrived = pictures.arrived(id, _songsOf(now, id), row.at, null);
       fresh = arrived.fresh;
       return arrived.edits;
@@ -287,11 +293,29 @@ class CopiedIntoPictures {
     if (row == null || link == null || link.read || found == null) return true;
     final item = found.needsRedirectResolution ? await _asked((l) => l.resolve(found)) : found;
     if (item == null) return false;
+    // Taken back while it was followed.
+    if (_repository.copied(id) == null) return true;
     if (item.kind == MusicLinkKind.track) {
       // A short link that leads to a song: it is one.
-      await _repository.deleteCopied([id]);
       final song = ImageSong.linked(item.key, item.canonicalUrl);
+      final isNew = _repository.pictures(row.entryId).song(song.key) == null;
+      if (isNew) _became[id] = song.key;
       await _images.add(row.entryId, song);
+      if (isNew && !_became.containsKey(id)) {
+        // Taken back at that very moment.
+        await _images.edit(
+          row.entryId,
+          (pictures) => {
+            for (final r in pictures.rows)
+              r.id: [
+                for (final s in r.songList)
+                  if (s.key != song.key) s,
+              ],
+          },
+        );
+        return true;
+      }
+      await _repository.deleteCopied([id]);
       return readSong(row.entryId, song.key);
     }
     final meta = await _metadata(item);

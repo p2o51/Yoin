@@ -61,7 +61,7 @@ extension InboxRepositoryImages on InboxRepository {
   /// holds them all already. When a copy is still there (its entry was listed,
   /// or left only lately) that copy and what was read off it stay and the new
   /// row isn't used. Otherwise it is a new entry, whatever others hold of them,
-  /// and what they have read isn't read again ([InboxImage.readAs]). The cap applies as for any add.
+  /// and what they have read isn't read again ([InboxImage.readAs]). One whose copy has gone gets the new one. The cap applies as for any add.
   Future<InboxImageKept> keepImages(
     List<InboxNewPicture> pictures, {
     required InboxOrigin origin,
@@ -125,7 +125,9 @@ extension InboxRepositoryImages on InboxRepository {
         _putImage(p.row(id, entryId).at(++end).readAs(read));
         fresh.add(p.hash);
       } else if (!copyExists(there)) {
-        _putImage(p.row(there.id, entryId).inPlaceOf(there));
+        // Everything known of it holds for the new copy.
+        _putImage(there.withFileOf(p.row(there.id, entryId)));
+        if (!there.shown) fresh.add(p.hash);
       } else if (!there.shown) {
         _putImage(there.takenOut(null));
         fresh.add(p.hash);
@@ -300,7 +302,8 @@ extension InboxRepositoryImages on InboxRepository {
   /// knows the book alone, with one row an entry; what it changes there is
   /// taken in when this one opens again ([_loadImages]), and what it can't know is still here.
   String? _encodeImages() {
-    if (_images.isEmpty && _copied.isEmpty && _picturesSaved == null) return null;
+    if (_images.isEmpty && _copied.isEmpty && !_picturesKept) return null;
+    _picturesKept = true;
     return jsonEncode({
       'version': 1,
       'images': [for (final i in _images.values) i.toJson()],
@@ -321,39 +324,79 @@ extension InboxRepositoryImages on InboxRepository {
 
   static String _stampOf(InboxImage image) => sha1.convert(utf8.encode(jsonEncode(image.toBookJson()))).toString();
 
-  void _loadImages(Object? book, String? own) {
+  /// The pictures, from their own file and the rows of the [book]. [bookRead]
+  /// false: the book is gone or can't be read, and the pictures bring back the entries they are of.
+  Future<void> _loadImages(Object? book, {required bool bookRead}) async {
     final here = <String, InboxImage>{
-      for (final i in (book as List?) ?? const []) ?InboxImage.fromJson(i)?.entryId: InboxImage.fromJson(i)!,
+      for (final i in book is List ? book : const []) ?InboxImage.fromJson(i)?.entryId: InboxImage.fromJson(i)!,
     };
-    Map<dynamic, dynamic>? kept;
-    try {
-      final root = own == null || own.isEmpty ? null : jsonDecode(own);
-      if (root is Map) kept = root;
-    } catch (e) {
-      debugPrint('inbox: pictures unreadable (${e.runtimeType})');
-    }
-    final stands = kept?['book'];
-    for (final json in (kept?['images'] as List?) ?? const []) {
-      final image = InboxImage.fromJson(json);
-      final entry = image == null ? null : _entries[image.entryId];
-      if (image == null || entry == null) continue;
-      // An older Yoin let the entry's picture go once it had left the list.
-      if (!here.containsKey(entry.id) && !entry.listed && entry.state != InboxState.archived) continue;
-      _images[image.id] = image;
-    }
-    for (final row in here.values) {
-      final at = stands is Map ? stands[row.entryId] : null;
-      final was = at is Map ? _images[at['id']] : null;
-      if (was == null) {
-        // From before, or kept by an older Yoin meanwhile.
-        if (!_images.values.any((i) => i.entryId == row.entryId)) _images[row.id] = row;
-      } else if (at is Map && at['row'] != InboxRepositoryImages._stampOf(row)) {
-        _images[was.id] = InboxRepositoryImages._changedInTheBook(was, row);
+    Object? stands;
+    final copied = <InboxCopied>[];
+    _picturesSaved = await _open(_storage.readPictures, _storage.setPicturesAside, () => _picturesHeld = true, (root) {
+      stands = root['book'];
+      for (final json in (root['images'] as List?) ?? const []) {
+        final image = InboxImage.fromJson(json);
+        if (image == null) continue;
+        if (bookRead) {
+          final entry = _entries[image.entryId];
+          if (entry == null) continue;
+          // An older Yoin let the entry's picture go once it had left the list.
+          if (!here.containsKey(entry.id) && !entry.listed && entry.state != InboxState.archived) continue;
+        }
+        _images[image.id] = image;
       }
+      copied.addAll([for (final json in (root['copied'] as List?) ?? const []) ?InboxCopied.fromJson(json)]);
+    });
+    _picturesKept = _picturesSaved != null;
+    for (final row in here.values) {
+      _takeBookRow(row, stands is Map ? (stands as Map)[row.entryId] : null);
     }
-    for (final json in (kept?['copied'] as List?) ?? const []) {
-      final row = InboxCopied.fromJson(json);
-      if (row != null && _images.values.any((i) => i.entryId == row.entryId)) _copied[row.id] = row;
+    if (!bookRead) _entriesFromPictures();
+    for (final row in copied) {
+      if (_images.values.any((i) => i.entryId == row.entryId)) _copied[row.id] = row;
+    }
+  }
+
+  /// The [row] an entry has in the book, which is written first: [at] is what
+  /// stood there when the pictures' own file was written. It may be another of
+  /// the entry's pictures by now (Yoin was stopped between the two): what it is goes by its bytes.
+  void _takeBookRow(InboxImage row, Object? at) {
+    final own = _images.values.where((i) => i.entryId == row.entryId).toList();
+    final was = own.where((i) => i.contentHash == row.contentHash).firstOrNull;
+    if (was == null) {
+      // From before, kept by an older Yoin meanwhile, or new when Yoin was stopped.
+      final id = _images.containsKey(row.id) ? '${row.entryId}+${_newId()}' : row.id;
+      final last = own.fold(-1, (last, i) => max(last, i.position));
+      _images[id] = row.at(last + 1, id: id);
+    } else if (at is! Map || at['id'] != was.id) {
+      // The book has the first that shows: it does.
+      _images[was.id] = InboxRepositoryImages._changedInTheBook(was, row).takenOut(null);
+    } else if (at['row'] != InboxRepositoryImages._stampOf(row)) {
+      _images[was.id] = InboxRepositoryImages._changedInTheBook(was, row);
+    }
+  }
+
+  /// An entry on the list for the pictures that have none.
+  void _entriesFromPictures() {
+    for (final id in {for (final i in _images.values) i.entryId}) {
+      if (_entries.containsKey(id)) continue;
+      final own = pictures(id);
+      final shown = own.shown.isEmpty ? own.rows : own.shown;
+      final key = _imageKey([for (final i in shown) i.contentHash]);
+      final at = shown.map((i) => i.readAt).nonNulls.fold(_clock(), min);
+      _entries[id] = InboxEntry(
+        id: id,
+        kind: InboxKind.image,
+        title: '',
+        artist: '',
+        origin: InboxOrigin.shared,
+        originService: shown.first.appName,
+        dedupeKey: _byDedupeKey(key) == null ? key : '$key|$id',
+        state: InboxState.inbox,
+        addedAt: at,
+        listedAt: at,
+        updatedAt: at,
+      );
     }
   }
 
