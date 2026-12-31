@@ -10,9 +10,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.collectLatest
 /**
  * Single-line text that scrolls when it doesn't fit, with soft fades at its clip edges.
  * [running] = false holds an overflowing line at its start until its page has settled.
+ * With the system's animations removed it never scrolls and ends in "…" ([marqueeOverflow]).
  * [fillWidth] = false takes only the width of a line that fits, for a caller that centres it.
  */
 @Composable
@@ -58,7 +61,7 @@ internal fun MarqueeText(
             color = color,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Clip,
+            overflow = marqueeOverflow(),
             modifier = modifier
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .fadingMarquee(
@@ -71,17 +74,32 @@ internal fun MarqueeText(
 }
 
 /**
+ * The system's "remove animations". Asked for by name because basicMarquee runs at a duration scale of its own
+ * and scrolls on under it, where Compose's other animations stop by themselves.
+ */
+@Composable
+internal fun rememberAnimationsRemoved(): Boolean =
+    rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
+/** How a line under [fadingMarquee] ends: cut, for the fade to soften, or in "…" where it can't scroll (iOS's too). */
+@Composable
+internal fun marqueeOverflow(): TextOverflow =
+    if (rememberAnimationsRemoved()) TextOverflow.Ellipsis else TextOverflow.Clip
+
+/**
  * [basicMarquee] with [MarqueeText]'s soft edges, for a single-line Text that keeps its own layout (the
  * Now Playing pill's title, which wraps its text for its shared bounds): an edge fades only while the line
  * overflows — the end while it waits at its start, both while it scrolls. A fitting line draws unchanged.
  * The phase restarts with the marquee's (both follow the measured widths); a caller whose text can change
- * at the same width keys the Text, as [MarqueeText] does.
+ * at the same width keys the Text, as [MarqueeText] does. Nothing at all with the system's animations removed:
+ * the Text takes [marqueeOverflow].
  */
 internal fun Modifier.fadingMarquee(
     iterations: Int = Int.MAX_VALUE,
     repeatDelayMillis: Int = 1800,
     initialDelayMillis: Int = MarqueeInitialDelayMs,
 ): Modifier = composed {
+    if (rememberAnimationsRemoved()) return@composed Modifier
     val density = LocalDensity.current
     val viewport = remember(density) { MarqueeViewport(density) }
     val running = iterations > 0
