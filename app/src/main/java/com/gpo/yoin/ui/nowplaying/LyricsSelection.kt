@@ -465,6 +465,7 @@ internal fun LyricsSelectionHost(
                 onShared = onShared,
                 onDismiss = onDismiss,
                 onMessage = onMessage,
+                tideCodes = sources?.tideCodes,
                 onKept = {
                     val app = context.applicationContext as? YoinApplication
                     app?.container?.lyricHighlightProcessor?.keepUserPick(

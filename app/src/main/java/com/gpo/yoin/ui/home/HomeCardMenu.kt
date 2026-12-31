@@ -280,6 +280,7 @@ internal fun HomeCardMenuHost(
             // The line is one of the song's kept lines already.
             onKept = {},
             ui = remember(card) { ShareSheetUi() },
+            tideCodes = host.container.shareTideCodes,
         )
     }
 }

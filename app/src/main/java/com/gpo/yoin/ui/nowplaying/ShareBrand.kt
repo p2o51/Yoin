@@ -16,7 +16,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,10 +41,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.data.tidecode.ShareCodeSource
 import com.gpo.yoin.shared.tidecode.TideCode
 import com.gpo.yoin.shared.tidecode.TideMark
 import com.gpo.yoin.ui.component.drawYoinShareMark
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import kotlinx.coroutines.flow.first
 
 /*
  * Yoin's brand on share images: the mark, the 潮汐码 (v2: the mark is its anchor), "Yoin" and "From Yoin".
@@ -58,8 +66,27 @@ internal fun ShareMark(tint: Color, height: Dp = FootCodeHeight) {
     }
 }
 
-/** The share's code ID, when the image has one (a shared snapshot's); none: the mark alone, as before codes. */
+/** The share's code ID ([shareTideCode]); none: the mark alone, as before codes. */
 internal val LocalShareTideCode = staticCompositionLocalOf<Long?> { null }
+
+/**
+ * The code the open sheet's image prints for [song]: at once when it is known, else as soon as it is found ([source] looks
+ * it up while the image shows the mark). It comes in only while [free]: an image being saved or shared, or just
+ * saved, stays the one on show.
+ */
+@Composable
+internal fun shareTideCode(source: ShareCodeSource?, song: ShareSong, free: () -> Boolean): Long? {
+    if (source == null) return null
+    val isFree by rememberUpdatedState(free)
+    var code by remember(source, song) { mutableStateOf(source.known(song)) }
+    LaunchedEffect(source, song) {
+        if (code != null) return@LaunchedEffect
+        val found = source.codeFor(song) ?: return@LaunchedEffect
+        snapshotFlow { isFree() }.first { it }
+        code = found
+    }
+    return code
+}
 
 /** The v2 潮汐码 for [id]: the mark, then its dots, [height] tall ([TideCode.V2_WIDTH] / [TideCode.HEIGHT] as wide). */
 @Composable

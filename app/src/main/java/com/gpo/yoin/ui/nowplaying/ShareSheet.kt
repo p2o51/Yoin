@@ -101,6 +101,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.remote.ai.AiProvider
+import com.gpo.yoin.data.tidecode.ShareCodeSource
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.FadeOver
@@ -277,6 +278,8 @@ internal class ShareSources(
     val notes: () -> List<SongNote>,
     val positionMs: () -> Long,
     val aiProvider: () -> AiProvider,
+    /** The songs' tide codes; null in previews and harnesses: the cards wear the mark. */
+    val tideCodes: ShareCodeSource? = null,
 )
 
 internal val LocalShareSources = staticCompositionLocalOf<ShareSources?> { null }
@@ -326,7 +329,8 @@ internal enum class SaveStatus { Idle, Saving, Saved, Failed }
  * Share as image: the tab ([initialTab] first, when it has something), its layout, Card / Story, a tone,
  * then Save (to Pictures/Yoin) and Share. What the sheet shows IS what gets saved or shared — the preview
  * draws through a recorded graphics layer exported as the PNG at a fixed pixel size. [onKept] runs when the
- * lyrics tab's image was saved or shared (Home's 「歌词一句」 keeps the lines as the listener's pick).
+ * lyrics tab's image was saved or shared (Home's 「歌词一句」 keeps the lines as the listener's pick). [tideCodes]: the
+ * image prints the song's code once there is one ([shareTideCode]); nothing waits for it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -338,6 +342,7 @@ internal fun ShareSheet(
     onMessage: (String) -> Unit,
     onKept: () -> Unit = {},
     ui: ShareSheetUi = remember { ShareSheetUi() },
+    tideCodes: ShareCodeSource? = null,
 ) {
     val tabs = content.tabs
     if (tabs.isEmpty()) {
@@ -363,6 +368,9 @@ internal fun ShareSheet(
     val tone = YoinShareCards.resolveTone(tab, ui.tone)
     var sharing by remember { mutableStateOf(false) }
     var saveStatus by remember { mutableStateOf(SaveStatus.Idle) }
+    val tideCode = shareTideCode(tideCodes, content.song) {
+        !sharing && (saveStatus == SaveStatus.Idle || saveStatus == SaveStatus.Failed)
+    }
     // One layer per shown image: while one gives way to the next both draw, and neither may overwrite the other's recording.
     val layers = remember { mutableMapOf<Pair<ShareLayout, LyricsShareFormat>, GraphicsLayer>() }
     val couldntShare = stringResource(R.string.np_share_failed)
@@ -444,27 +452,29 @@ internal fun ShareSheet(
             BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
     ) {
-        ShareSheetBody(
-            content = content,
-            tabs = tabs,
-            tab = tab,
-            layout = layout,
-            format = format,
-            tone = tone,
-            layers = layers,
-            wide = wide,
-            windowHeight = windowHeight,
-            navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-            title = title,
-            saveStatus = saveStatus,
-            sharing = sharing,
-            onTab = pickTab,
-            onLayout = pickLayout,
-            onFormat = pickFormat,
-            onTone = pickTone,
-            onSave = save,
-            onShare = share,
-        )
+        CompositionLocalProvider(LocalShareTideCode provides tideCode) {
+            ShareSheetBody(
+                content = content,
+                tabs = tabs,
+                tab = tab,
+                layout = layout,
+                format = format,
+                tone = tone,
+                layers = layers,
+                wide = wide,
+                windowHeight = windowHeight,
+                navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                title = title,
+                saveStatus = saveStatus,
+                sharing = sharing,
+                onTab = pickTab,
+                onLayout = pickLayout,
+                onFormat = pickFormat,
+                onTone = pickTone,
+                onSave = save,
+                onShare = share,
+            )
+        }
     }
 }
 
