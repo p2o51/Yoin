@@ -6,7 +6,8 @@
 2026-12-21 · the anchor (and the cards' mark) is the themed icon's **line drawing**, not a solid silhouette (51): [results](#the-line-drawing-as-the-anchor-2026-12-21).
 2026-12-22 · the mark is **1.2× larger** (51), as tall as the dots; the code is 211.7 × 44: [results](#the-mark-12-larger-2026-12-22).
 2026-12-31 · **live on Android** (YOI-246): a code names its song or album by Apple Music's public catalogue number, with no server: [what the ID means](#what-the-id-means-2026-12-31).
-Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
+2027-01-01 · **on the Mac and Windows app too**: [the desktop](#on-the-desktop-2027-01-01).
+Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`; the look-ups Android and the desktop share: `shared/src/jvmCommonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ## What the ID means (2026-12-31)
 
@@ -23,7 +24,7 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 ### Which number a card prints
 
 - An Apple Music song, and the cards of an Apple Music album, have their number: no look-up. Another service's album cards have no code.
-- Any other song is looked for in the public catalogue (`ShareTideCodes`, `TideSongMatcher`): by ISRC, else by title and artist. Without the ISRC a song counts only with the same title, artist and version words (live, remix, sped up…) and a length at most 3 s off. A wrong song is worse than no code, so in doubt there is none. A file without a real artist, or with neither length nor ISRC, is not looked for.
+- Any other song is looked for in the public catalogue (`SongTideCodes`, `TideSongMatcher`): by ISRC, else by title and artist. Without the ISRC a song counts only with the same title, artist and version words (live, remix, sped up…) and a length at most 3 s off. A wrong song is worse than no code, so in doubt there is none. A file without a real artist, or with neither length nor ISRC, is not looked for.
 - Only the title, the artist and the ISRC are sent; the length and the album are compared on the device. Settings › Smart assist › Magic links › Apple Music off: nothing is looked up, and a read code opens nothing.
 - **One recording on several releases** (single, album, compilation) has several numbers. Fixed rule: the clean or explicit version that plays (explicit when the service doesn't say), then the album that plays, then the earliest release, then the lowest number.
 - **Stores:** the listener's own first, then up to three more picked by the title's script.
@@ -32,7 +33,7 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ### What a read code does
 
-- It is an Apple Music link of that song or album (`TideCodeLinks`): the same button, states and Inbox entry as a pasted link. A number belongs to one country's store, so the reader's own store is asked for its counterpart (`filter[equivalents]`), then us, jp, cn, tw, hk, kr and gb for the number itself. The entry has the title and the artist either way and is matched by them in the reader's accounts, so a song their country's Apple Music lacks still opens where they have it.
+- It is an Apple Music link of that song or album (`TideCodePages`): the same button, states and Inbox entry as a pasted link. A number belongs to one country's store, so the reader's own store is asked for its counterpart (`filter[equivalents]`), then us, jp, cn, tw, hk, kr and gb for the number itself. The entry has the title and the artist either way and is matched by them in the reader's accounts, so a song their country's Apple Music lacks still opens where they have it.
 - **A picture with a code and a song's words: the code wins.** It names exactly one song, while the words are lyrics or a note about it; they aren't read. When the code can't be looked up or no store has it, the picture is kept as a picture and its words are read as before.
 - One picture picked, pasted or shared to Yoin is read for a code. Several shared together stay pictures. A photo kept with 保存 is a picture too.
 
@@ -68,6 +69,13 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 ### Match test (2026-12-31)
 
 128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
+
+## On the desktop (2027-01-01)
+
+- **Cards:** the lyrics card, a song's About and Note and an album's About and Review, Card and Story: all the desktop shares. The same feet as Android's Classic, Receipt, Big type and album images. An album has a code only when it is an Apple Music album.
+- **The number** is found by the same code as on Android (`SongTideCodes` over a `TideCatalog`), against the public catalogue with a developer token from Yoin's token service, on Windows as on a Mac. The desktop knows no ISRC, so a song counts by title, artist and length alone (85% of the match test below, no wrong song), and there is no switch to turn it off.
+- **Inbox:** a picture dropped, picked or pasted alone is read at most 1600 px on its long side, as on Android, and is its song's or album's link. A picture that stays one (several at once, offline, or there before) is looked through once in the background: a song's code is looked up in the accounts in place of the picture's words, and its song put on the picture. An album's code on such a picture is not followed.
+- **Read back** (`TideCodesTest`, `YOIN_TIDECODE_SET=all`): 96 of 96 exported images (five kinds, Card and Story, light and dark, every tone) and none off the same 96 without a code.
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
