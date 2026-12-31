@@ -93,6 +93,11 @@ class DetailCache(
         synchronized(lock) { entries.remove(key) }
     }
 
+    /** One page has changed on the service: what is kept is shown, and read again quietly ([isStale]). */
+    fun expire(key: Key) {
+        synchronized(lock) { entries[key]?.let { entries[key] = Entry(it.value, Long.MIN_VALUE / 2) } }
+    }
+
     /** The page kept for [key] (and marks it recently used), or null. */
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> peek(key: Key): T? = synchronized(lock) { entries[key]?.value as T? }

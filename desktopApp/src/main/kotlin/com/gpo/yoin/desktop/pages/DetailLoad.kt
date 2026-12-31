@@ -36,7 +36,7 @@ fun <T : Any> rememberDetailLoad(app: YoinApp, kind: ItemKind, id: String): Pair
     val epoch = app.libraryEpoch
     var attempt by remember(key, epoch) { mutableIntStateOf(0) }
     var state by remember(key, epoch) { mutableStateOf<Load<T>>(app.details.peek<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
-    LaunchedEffect(key, epoch, attempt) {
+    LaunchedEffect(key, epoch, attempt, app.detailRevision) {
         val shown = state is Load.Ready
         if (shown && !app.details.isStale(key)) return@LaunchedEffect
         if (!shown) state = Load.Loading

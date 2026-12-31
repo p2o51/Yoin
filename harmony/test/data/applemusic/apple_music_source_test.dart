@@ -470,6 +470,7 @@ void main() {
         Capability.catalogSearch,
         Capability.searchPlaylists,
         Capability.libraryAdd,
+        Capability.albumSave,
         Capability.librarySongs,
         Capability.playlistsRead,
         Capability.playlistAdd,

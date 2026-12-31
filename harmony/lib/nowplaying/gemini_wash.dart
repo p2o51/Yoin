@@ -65,6 +65,13 @@ class _GeminiWashState extends State<GeminiWash> with TickerProviderStateMixin {
     _gate();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Reduced motion turned on or off while it shows.
+    _gate();
+  }
+
   bool get _visible => widget.thinking || widget.keyHint || _active.value > 0.01 || _hint.value > 0.01;
 
   void _gate() {

@@ -38,9 +38,12 @@ import com.gpo.yoin.desktop.res.menu_rename
 import com.gpo.yoin.desktop.res.menu_delete_playlist
 import com.gpo.yoin.desktop.res.menu_remove_from_playlist
 import com.gpo.yoin.desktop.res.menu_save_to_library
+import com.gpo.yoin.desktop.res.menu_in_library
 import com.gpo.yoin.desktop.res.menu_remove_from_library
+import com.gpo.yoin.desktop.res.menu_saving_to_library
 import com.gpo.yoin.desktop.res.menu_add_to_inbox
-import com.gpo.yoin.desktop.app.albumSavedState
+import com.gpo.yoin.desktop.app.AlbumLibraryRow
+import com.gpo.yoin.desktop.app.albumLibraryRow
 import com.gpo.yoin.desktop.app.refreshAlbumSaved
 import com.gpo.yoin.desktop.app.setAlbumSaved
 import com.gpo.yoin.desktop.app.inboxAddItem
@@ -75,7 +78,9 @@ class MenuLabels(
     val deletePlaylist: String = "Delete playlist…",
     val removeFromPlaylist: String = "Remove from playlist",
     val saveToLibrary: String = "Save to library",
+    val savingToLibrary: String = "Saving to library…",
     val removeFromLibrary: String = "Remove from library",
+    val inLibrary: String = "In library",
     val addToInbox: String = "Add to Inbox",
     val share: String = "Share…",
     /** Download / Remove download (Navidrome / Subsonic; `offline/DownloadUi.kt`). */
@@ -101,6 +106,7 @@ internal fun readMenuLabels() = MenuLabels(
     stringResource(Res.string.menu_copy_link), stringResource(Res.string.menu_open_spotify), stringResource(Res.string.menu_open_apple_music),
     stringResource(Res.string.menu_rename), stringResource(Res.string.menu_delete_playlist), stringResource(Res.string.menu_remove_from_playlist),
     saveToLibrary = stringResource(Res.string.menu_save_to_library), removeFromLibrary = stringResource(Res.string.menu_remove_from_library),
+    savingToLibrary = stringResource(Res.string.menu_saving_to_library), inLibrary = stringResource(Res.string.menu_in_library),
     addToInbox = stringResource(Res.string.menu_add_to_inbox),
     share = stringResource(Res.string.share_menu),
     download = com.gpo.yoin.desktop.offline.readDownloadLabels(),
@@ -118,6 +124,7 @@ suspend fun menuLabelsNow(): MenuLabels {
         g(Res.string.menu_copy_link), g(Res.string.menu_open_spotify), g(Res.string.menu_open_apple_music),
         g(Res.string.menu_rename), g(Res.string.menu_delete_playlist), g(Res.string.menu_remove_from_playlist),
         saveToLibrary = g(Res.string.menu_save_to_library), removeFromLibrary = g(Res.string.menu_remove_from_library),
+        savingToLibrary = g(Res.string.menu_saving_to_library), inLibrary = g(Res.string.menu_in_library),
         addToInbox = g(Res.string.menu_add_to_inbox),
         share = g(Res.string.share_menu),
         download = com.gpo.yoin.desktop.offline.downloadLabelsNow(),
@@ -252,81 +259,84 @@ fun itemMenu(
         ItemKind.SONG -> null
     }
     fun playAll(shuffle: Boolean) = scope.launch { app.playItem(item, shuffle) }
+    // The library may have changed in the service's own app since it was last asked.
+    app.refreshAlbumSaved(item)
+    fun groups(): List<List<MenuAction>> = listOfNotNull(
+        pageActions.takeIf { it.isNotEmpty() },
+        if (withPlay) {
+            listOf(
+                MenuAction(YoinSymbols.PlayFilled, l.play, RETURN_KEY) { playAll(false) },
+                MenuAction(YoinSymbols.Shuffle, l.shuffle) { playAll(true) },
+                MenuAction(YoinSymbols.OpenInFull, l.open) { app.open(item) },
+            )
+        } else {
+            null
+        },
+        listOfNotNull(
+            MenuAction(YoinSymbols.SkipNext, l.playNext) { scope.launch { app.queueItem(item, next = true) } },
+            MenuAction(YoinSymbols.Queue, l.addToQueue) { scope.launch { app.queueItem(item, next = false) } },
+            if (item.kind != ItemKind.ARTIST && app.playlistWritesHere && app.library.value?.source == item.source) {
+                MenuAction(
+                    YoinSymbols.Playlist, l.addToPlaylist,
+                    submenu = PlaylistTarget(item.title, listOfNotNull(item.title, item.subtitle).joinToString(" · "), item.coverUrl, null) { app.tracksFor(item) },
+                )
+            } else {
+                null
+            },
+            // The library row (Android's detail menu): left out until the state is known, and it comes in then.
+            app.albumLibraryRow(item)?.let { row -> albumLibraryAction(app, l, item, row) },
+            // 加入收件箱 (Android YOI-63): an album or an artist into the Inbox.
+            if (item.kind != ItemKind.PLAYLIST && app.canAddToInbox()) MenuAction(YoinSymbols.WatchLater, l.addToInbox) { app.inboxAddItem(item) } else null,
+            com.gpo.yoin.desktop.offline.downloadAction(app, l.download, item),
+        ),
+        listOfNotNull(
+            item.artistId?.takeIf { item.kind != ItemKind.ARTIST }?.let { id ->
+                MenuAction(YoinSymbols.Artist, l.goArtist) { app.nav.go(Route.Artist(id, item.source)) }
+            },
+            MenuAction(YoinSymbols.Copy, l.copyTitle) { copy(item.title) },
+            if (app.canCopyLink(item.kind, item.id, item.source)) {
+                MenuAction(YoinSymbols.Link, l.copyLink) { app.copyLink(item.kind, item.id, item.source, shareTitle(item)) }
+            } else {
+                null
+            },
+            openInAction(l, app.webService(item.kind, item.id, item.source)) { app.openIn(item.kind, item.id, item.source) },
+            if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Share, l.share) { app.requestShare(com.gpo.yoin.desktop.share.ShareSubject.Album(item), at) } else null,
+        ),
+        // A playlist of the user's own (Android's overflow: Rename, Delete).
+        listOfNotNull(
+            if (item.kind == ItemKind.PLAYLIST && item.editable) {
+                MenuAction(YoinSymbols.Edit, l.rename) {
+                    val where = if (onItsPage) Anchors.PAGE_TITLE else Anchors.MENU_POINT.also { app.anchors[it] = androidx.compose.ui.geometry.Rect(at, androidx.compose.ui.geometry.Size(1f, 1f)) }
+                    app.requestRenamePlaylist(item, where)
+                }
+            } else {
+                null
+            },
+        ),
+        listOfNotNull(
+            if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Delete, l.clearAlbumScores, destructive = true) { app.requestClearAlbumScores(item) } else null,
+            if (item.kind == ItemKind.PLAYLIST && item.editable) MenuAction(YoinSymbols.Delete, l.deletePlaylist, destructive = true) { app.requestDeletePlaylist(item) } else null,
+        ),
+    ).filter { it.isNotEmpty() }
     return MenuSpec(
         at,
         MenuHeader(
             item.coverUrl, item.title, listOfNotNull(kindLabel, item.subtitle).joinToString(" · "), round = item.kind == ItemKind.ARTIST,
             letterName = item.letterName,
         ),
-        listOfNotNull(
-            pageActions.takeIf { it.isNotEmpty() },
-            if (withPlay) {
-                listOf(
-                    MenuAction(YoinSymbols.PlayFilled, l.play, RETURN_KEY) { playAll(false) },
-                    MenuAction(YoinSymbols.Shuffle, l.shuffle) { playAll(true) },
-                    MenuAction(YoinSymbols.OpenInFull, l.open) { app.open(item) },
-                )
-            } else {
-                null
-            },
-            listOfNotNull(
-                MenuAction(YoinSymbols.SkipNext, l.playNext) { scope.launch { app.queueItem(item, next = true) } },
-                MenuAction(YoinSymbols.Queue, l.addToQueue) { scope.launch { app.queueItem(item, next = false) } },
-                if (item.kind != ItemKind.ARTIST && app.playlistWritesHere && app.library.value?.source == item.source) {
-                    MenuAction(
-                        YoinSymbols.Playlist, l.addToPlaylist,
-                        submenu = PlaylistTarget(item.title, listOfNotNull(item.title, item.subtitle).joinToString(" · "), item.coverUrl, null) { app.tracksFor(item) },
-                    )
-                } else {
-                    null
-                },
-                // Spotify albums: Save to library / Remove from library (Android's detail menu row); left out until the
-                // state is known, the first opening asks for it.
-                if (item.kind == ItemKind.ALBUM) {
-                    app.albumSavedState(item)?.let { saved ->
-                        MenuAction(if (saved) YoinSymbols.LibraryAdded else YoinSymbols.LibraryAdd, if (saved) l.removeFromLibrary else l.saveToLibrary) {
-                            app.setAlbumSaved(item, !saved)
-                        }
-                    } ?: run { app.refreshAlbumSaved(item); null }
-                } else {
-                    null
-                },
-                // 加入收件箱 (Android YOI-63): an album or an artist into the Inbox.
-                if (item.kind != ItemKind.PLAYLIST && app.canAddToInbox()) MenuAction(YoinSymbols.WatchLater, l.addToInbox) { app.inboxAddItem(item) } else null,
-                com.gpo.yoin.desktop.offline.downloadAction(app, l.download, item),
-            ),
-            listOfNotNull(
-                item.artistId?.takeIf { item.kind != ItemKind.ARTIST }?.let { id ->
-                    MenuAction(YoinSymbols.Artist, l.goArtist) { app.nav.go(Route.Artist(id, item.source)) }
-                },
-                MenuAction(YoinSymbols.Copy, l.copyTitle) { copy(item.title) },
-                if (app.canCopyLink(item.kind, item.id, item.source)) {
-                    MenuAction(YoinSymbols.Link, l.copyLink) { app.copyLink(item.kind, item.id, item.source, shareTitle(item)) }
-                } else {
-                    null
-                },
-                openInAction(l, app.webService(item.kind, item.id, item.source)) { app.openIn(item.kind, item.id, item.source) },
-                if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Share, l.share) { app.requestShare(com.gpo.yoin.desktop.share.ShareSubject.Album(item), at) } else null,
-            ),
-            // A playlist of the user's own (Android's overflow: Rename, Delete).
-            listOfNotNull(
-                if (item.kind == ItemKind.PLAYLIST && item.editable) {
-                    MenuAction(YoinSymbols.Edit, l.rename) {
-                        val where = if (onItsPage) Anchors.PAGE_TITLE else Anchors.MENU_POINT.also { app.anchors[it] = androidx.compose.ui.geometry.Rect(at, androidx.compose.ui.geometry.Size(1f, 1f)) }
-                        app.requestRenamePlaylist(item, where)
-                    }
-                } else {
-                    null
-                },
-            ),
-            listOfNotNull(
-                if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Delete, l.clearAlbumScores, destructive = true) { app.requestClearAlbumScores(item) } else null,
-                if (item.kind == ItemKind.PLAYLIST && item.editable) MenuAction(YoinSymbols.Delete, l.deletePlaylist, destructive = true) { app.requestDeletePlaylist(item) } else null,
-            ),
-        ).filter { it.isNotEmpty() },
+        groups(),
         target = item.key,
         anchor = anchor,
+        live = ::groups,
     )
+}
+
+/** The library row: Save to library, or Remove from library where the service takes albums out; else only what is so. */
+private fun albumLibraryAction(app: YoinApp, l: MenuLabels, item: LibraryItem, row: AlbumLibraryRow): MenuAction = when (row) {
+    AlbumLibraryRow.SAVE -> MenuAction(YoinSymbols.LibraryAdd, l.saveToLibrary) { app.setAlbumSaved(item, true) }
+    AlbumLibraryRow.SAVING -> MenuAction(YoinSymbols.LibraryAdd, l.savingToLibrary, enabled = false)
+    AlbumLibraryRow.REMOVE -> MenuAction(YoinSymbols.LibraryAdded, l.removeFromLibrary) { app.setAlbumSaved(item, false) }
+    AlbumLibraryRow.IN_LIBRARY -> MenuAction(YoinSymbols.LibraryAdded, l.inLibrary, enabled = false)
 }
 
 /**

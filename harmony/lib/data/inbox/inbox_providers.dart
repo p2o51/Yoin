@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../inbox/inbox_strings.dart';
+import '../../library/album_library.dart';
 import '../../offline/offline_providers.dart';
 import '../../platform/inbox/inbox_host.dart';
 import '../ai/ai_client.dart';
@@ -113,6 +114,11 @@ Future<void> _writeToLibrary(Ref ref, String profileId, InboxKind kind, MediaId 
     if (inboxLibraryRoute(kind, source.capabilities) == InboxLibraryRoute.favorite) {
       final landed = await ref.read(favoriteOverridesProvider.notifier).setFavorite(id, target: true, previous: false);
       if (!landed) throw StateError('Not favorited');
+      return;
+    }
+    if (inboxLibraryRoute(kind, source.capabilities) == InboxLibraryRoute.saveAlbum) {
+      // The album's page shows it, and Library reads its lists again.
+      await ref.read(albumLibraryProvider.notifier).save(id);
       return;
     }
     await addInboxEntryTo(source, kind, id);

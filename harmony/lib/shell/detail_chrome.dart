@@ -13,6 +13,7 @@ final class DetailMenuAction {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.enabled = true,
     this.promotable = false,
     this.onLongPress,
     this.longPressLabel,
@@ -23,6 +24,9 @@ final class DetailMenuAction {
 
   /// Runs after the menu has closed.
   final VoidCallback onTap;
+
+  /// False for a row that only says how things stand (an album being saved, or in the library).
+  final bool enabled;
 
   /// Android's BarExtraAction (Go to artist, Share): where the bar has room —
   /// the centred bar's detail pose — it leaves ▾ for a round button beside

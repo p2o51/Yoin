@@ -213,7 +213,12 @@ private suspend fun findIn(lib: MusicLibrary, entry: InboxEntryRecord): InboxMat
     val key = InboxEntries.dedupeKey(entry.kind, entry.title, "")
     return if (entry.isAlbum) {
         hits.albums.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.title, "") == key }
-            ?.let { InboxMatchRecord(it.source, it.id, it.subtitle, inLibrary = it.starred) }
+            ?.let {
+                // A service that has albums in a library is asked for this one (Android `InboxMatcher.albumInLibrary`).
+                val there = lib.confirmsAlbumSaves &&
+                    runCatching { lib.albumInLibrary(it.id) }.getOrNull()?.membership == LibraryMembership.ADDED
+                InboxMatchRecord(it.source, it.id, it.subtitle, inLibrary = it.starred || there)
+            }
     } else {
         hits.songs.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.track.title, "") == key }
             ?.let { InboxMatchRecord(it.track.source, it.track.id, it.track.album, inLibrary = it.starred) }
@@ -354,7 +359,7 @@ fun YoinApp.inboxAddToLibraryIn(entry: InboxEntryRecord, accountId: String) {
                 val id = match.mediaId!!
                 when {
                     lib.source == DesktopSource.APPLE_MUSIC && entry.isAlbum ->
-                        lib.album(id).tracks.forEach { t -> if (lib.addToLibrary(t) == LibraryMembership.NOT_ADDED) error("not added") }
+                        if (!addAlbumToLibrary(lib, accountId, LibraryItem(id, ItemKind.ALBUM, lib.source, entry.title, entry.artist)).await()) error("not added")
                     lib.source == DesktopSource.APPLE_MUSIC -> {
                         val t = TrackItem(DesktopTrack(id, lib.source, entry.title, entry.artist, entry.album))
                         if (lib.addToLibrary(t) == LibraryMembership.NOT_ADDED) error("not added")

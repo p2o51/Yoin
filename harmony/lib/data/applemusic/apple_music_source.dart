@@ -121,6 +121,7 @@ final class AppleMusicSource implements MusicSource {
     Capability.catalogSearch,
     Capability.searchPlaylists,
     Capability.libraryAdd,
+    Capability.albumSave,
     Capability.librarySongs,
     Capability.playlistsRead,
     Capability.playlistAdd,
@@ -175,6 +176,18 @@ final class AppleMusicSource implements MusicSource {
     Duration(seconds: 1),
     Duration(seconds: 2),
     Duration(seconds: 4),
+  ];
+
+  /// The same for a whole album, which comes back as a failure rather than
+  /// pending (Android WHOLE_CONFIRM_DELAYS_MS). Tests shorten it.
+  @visibleForTesting
+  static List<Duration> albumSaveConfirmWaits = const [
+    Duration.zero,
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 15),
   ];
 
   // ------------------------------------------------------------------ names
@@ -1117,7 +1130,8 @@ final class _AppleMusicMetadata implements MusicMetadata, MusicLinks {
   Future<String?> createShareLink(WebLinkKind kind, MediaId id, {String? description}) async => null;
 }
 
-final class _AppleMusicWriteActions implements MusicWriteActions, MusicPlaylistWrites, MusicLibraryAdds {
+final class _AppleMusicWriteActions
+    implements MusicWriteActions, MusicPlaylistWrites, MusicLibraryAdds, MusicAlbumSaves {
   _AppleMusicWriteActions(this._s);
   final AppleMusicSource _s;
 
@@ -1185,6 +1199,159 @@ final class _AppleMusicWriteActions implements MusicWriteActions, MusicPlaylistW
       throw ArgumentError.value(trackId, 'trackId', 'A catalog song ID is required');
     }
     return trackId.rawId;
+  }
+
+  // Whole albums (Android AppleMusicWriteCoordinator.saveAlbum / readAlbum).
+
+  /// Saves under way, by catalogue album: a second ask joins the first.
+  final _albumSaves = <String, Future<AlbumInLibrary>>{};
+
+  /// Albums Apple accepted and the library hadn't all of by the end of the wait.
+  final _unconfirmedAlbums = <String>{};
+
+  /// How many songs make a catalogue album whole ([_songsToHave]).
+  final _albumSizes = <String, int>{};
+
+  /// Library album (its Apple id) → the catalogue album it stands for; null for one that is the listener's alone.
+  final _catalogAlbums = <String, String?>{};
+
+  /// [albumId]'s catalogue album: itself, or the one a library album stands for; null when there is none (an import).
+  Future<String?> _catalogAlbumId(MediaId albumId) async {
+    _s._checkProvider(albumId);
+    if (!isLibraryId(albumId)) {
+      if (!AppleMusicSource._digits.hasMatch(albumId.rawId)) throw const AlbumNotSavable();
+      return albumId.rawId;
+    }
+    final own = appleId(albumId);
+    if (_catalogAlbums.containsKey(own)) return _catalogAlbums[own];
+    final matches = await _relation(['v1', 'me', 'library', 'albums', own, 'catalog']);
+    return _catalogAlbums[own] = matches.where((r) => text(r, 'type') == 'albums').map((r) => text(r, 'id')).firstOrNull;
+  }
+
+  /// The resources of a relationship; none for an empty one, and for a 404, which is how Apple may say the same.
+  Future<List<AppleMusicJson>> _relation(List<String> path) async {
+    try {
+      final response = await _api.resourcePage(path, personal: true);
+      if (response['data'] is! List) {
+        throw const AppleMusicApiException(AppleMusicFailure.invalidResponse, detail: 'No relationship');
+      }
+      return resources(response);
+    } on AppleMusicApiException catch (e) {
+      if (!_isNotFound(e)) rethrow;
+      return const [];
+    }
+  }
+
+  static bool _isNotFound(AppleMusicApiException e) => e.failure == AppleMusicFailure.http && e.status == 404;
+
+  @override
+  Future<AlbumInLibrary> albumInLibrary(MediaId albumId) => _s._guard(() async {
+    final catalogId = await _catalogAlbumId(albumId);
+    if (catalogId == null) return const AlbumInLibrary(LibraryMembership.added);
+    try {
+      return await _readAlbum(catalogId);
+    } on AppleMusicApiException catch (e) {
+      if (!isLibraryId(albumId) || !_isNotFound(e)) rethrow;
+      // The storefront has the album no longer: what the listener has of it is all there is.
+      _catalogAlbums[appleId(albumId)] = null;
+      return const AlbumInLibrary(LibraryMembership.added);
+    }
+  });
+
+  /// One request for the whole album. Apple's 202 only means accepted: the
+  /// library says whether it went in, one that hasn't by the end of the wait
+  /// is a failure, and asked for again and still not there, Apple can't save it.
+  @override
+  Future<AlbumInLibrary> saveAlbum(MediaId albumId) => _s._guard(() async {
+    final catalogId = await _catalogAlbumId(albumId);
+    if (catalogId == null) return const AlbumInLibrary(LibraryMembership.added);
+    return _albumSaves[catalogId] ??= _saveAlbum(catalogId).whenComplete(() {
+      _albumSaves.remove(catalogId);
+    });
+  });
+
+  Future<AlbumInLibrary> _saveAlbum(String catalogId) async {
+    final now = await _readAlbum(catalogId);
+    if (now.membership == LibraryMembership.added) return now;
+    if (_unconfirmedAlbums.remove(catalogId)) throw const AlbumNotSavable();
+    // What the wait below measures by; and an album the storefront doesn't have isn't sent.
+    await _songsToHave(catalogId);
+    try {
+      await _api.addAlbumToLibrary(catalogId);
+    } on AppleMusicApiException catch (e) {
+      final refused = e.failure == AppleMusicFailure.http && (e.status == 400 || e.status == 404);
+      if (refused) throw AlbumNotSavable(e);
+      rethrow;
+    }
+    var answered = false;
+    for (final wait in AppleMusicSource.albumSaveConfirmWaits) {
+      await Future<void>.delayed(wait);
+      AlbumInLibrary? there;
+      try {
+        there = await _readAlbum(catalogId);
+      } on AppleMusicApiException {
+        there = null;
+      }
+      if (there?.membership == LibraryMembership.added) return there!;
+      answered = there != null;
+    }
+    // Apple accepted it, and can't be asked just now: no reason to call it lost.
+    if (!answered) return const AlbumInLibrary(LibraryMembership.pending);
+    _unconfirmedAlbums.add(catalogId);
+    throw const LibraryAddUnconfirmed();
+  }
+
+  /// What the library has of a catalogue album now. Its library album is there
+  /// from the first song on, and Apple doesn't say whether it is whole, so its
+  /// songs are counted against the catalogue's.
+  Future<AlbumInLibrary> _readAlbum(String catalogId) async {
+    final copies = await _relation(['v1', 'catalog', await _s._storefrontId(), 'albums', catalogId, 'library']);
+    final songs = <MediaId>{};
+    for (final copy in {for (final c in copies) ?text(c, 'id')}) {
+      try {
+        final listed = await _s._all(['v1', 'me', 'library', 'albums', copy, 'tracks'], query: _libraryTracksQuery);
+        songs.addAll([for (final s in songsFrom(listed)) s.track.id]);
+      } on AppleMusicApiException catch (e) {
+        // Gone since Apple named it.
+        if (!_isNotFound(e)) rethrow;
+      }
+    }
+    if (songs.isEmpty) return const AlbumInLibrary(LibraryMembership.notAdded);
+    final whole = songs.length >= await _songsToHave(catalogId);
+    if (whole) _unconfirmedAlbums.remove(catalogId);
+    return AlbumInLibrary(whole ? LibraryMembership.added : LibraryMembership.notAdded, songs);
+  }
+
+  /// The songs of a catalogue album that can be in a library: those Apple lists
+  /// but doesn't offer yet (a page of their own and no `playParams`) are left
+  /// out, or an album with one of them could never be whole. Apple's own
+  /// `trackCount` where the songs didn't all come along.
+  Future<int> _songsToHave(String catalogId) async {
+    if (_albumSizes[catalogId] case final known?) return known;
+    final path = ['v1', 'catalog', await _s._storefrontId(), 'albums', catalogId];
+    final album = resources(await _s._page(path, query: const {'include': 'tracks'})).firstOrNull;
+    if (album == null) throw const AppleMusicApiException(AppleMusicFailure.http, status: 404);
+    final tracks = obj(obj(album['relationships'])?['tracks']);
+    final songs = tracks == null || text(tracks, 'next') != null
+        ? const <AppleMusicJson>[]
+        : [
+            for (final r in resources(tracks))
+              if (text(r, 'type') == 'songs') r,
+          ];
+    if (songs.isEmpty || songs.any((s) => s['attributes'] is! Map)) {
+      final count = attributesOf(album)['trackCount'];
+      if (count is! num) {
+        throw const AppleMusicApiException(AppleMusicFailure.invalidResponse, detail: 'No track count');
+      }
+      return _albumSizes[catalogId] = count.toInt();
+    }
+    final offered = {
+      for (final s in songs)
+        if (text(attributesOf(s), 'url') == null || attributesOf(s)['playParams'] != null) text(s, 'id'),
+    }.length;
+    // Songs still to come out change the count.
+    if (offered == {for (final s in songs) text(s, 'id')}.length) _albumSizes[catalogId] = offered;
+    return offered;
   }
 
   /// Library membership isn't a favourite, and unsupported writes never fake success (Android).

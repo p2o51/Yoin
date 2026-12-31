@@ -501,6 +501,9 @@ class _NowPlayingBackgroundState extends State<NowPlayingBackground> with Ticker
 
   bool get _fieldLive => widget.field != null && _focusValue > 0.001;
 
+  /// The field drifts. Under reduced motion it holds still (it fades in place with the focus) and asks for no frames.
+  bool get _fieldRuns => _fieldLive && !_reduced;
+
   /// Something runs every frame (not just the focus field's ≤30 fps).
   bool _fastLive(int now) =>
       _wash.running(now) ||
@@ -511,12 +514,12 @@ class _NowPlayingBackgroundState extends State<NowPlayingBackground> with Ticker
       _glows.isNotEmpty ||
       _holdFade.value > 0.001 ||
       _waitFade.value > 0.001 ||
-      (_fieldLive && _edge.bursting(_clock));
+      (_fieldRuns && _edge.bursting(_clock));
 
   /// Runs the ticker while anything moves; otherwise just repaints once.
   void _wake() {
     if (!mounted) return;
-    if (!_ticker.isActive && (_fieldLive || _fastLive(_t))) {
+    if (!_ticker.isActive && (_fieldRuns || _fastLive(_t))) {
       _lastTick = Duration.zero;
       _tBase = _t;
       _ticker.start();
@@ -529,12 +532,11 @@ class _NowPlayingBackgroundState extends State<NowPlayingBackground> with Ticker
     _lastTick = elapsed;
     _t = _tBase + elapsed.inMilliseconds;
     final now = _t;
-    final fieldLive = _fieldLive;
-    // Reduced motion: the field holds still (it fades in place with the focus).
+    final fieldRuns = _fieldRuns;
     // The drift steps at the field's ≤30 fps pace (every frame only while the
     // edge band bursts), so a light running alongside repaints over the same
     // field instead of re-rendering it every frame.
-    if (fieldLive && !_reduced) {
+    if (fieldRuns) {
       _clockOwed += math.min(dt.inMicroseconds / 1000, 250);
       if (_edge.bursting(_clock) || now - _lastStepMs >= RoomMetrics.focusFrameMs) {
         _clock += _clockOwed;
@@ -544,7 +546,7 @@ class _NowPlayingBackgroundState extends State<NowPlayingBackground> with Ticker
     }
     _glows.removeWhere((g) => g.isDone(now));
     final fast = _fastLive(now);
-    if (!fast && !fieldLive) {
+    if (!fast && !fieldRuns) {
       _ticker.stop();
       _repaint.ping();
       return;

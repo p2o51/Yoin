@@ -160,6 +160,17 @@ class ChatGptConnectionTest {
     }
 
     @Test
+    fun `a sign-in the moment the last one is over is not lost`() = runBlocking {
+        val connection = connection()
+        repeat(40) {
+            var opened = 0
+            val browser = fake.browser()
+            assertNull(connection.signInAnd(ChatGptSignIn.PlanPermission) { url -> opened++; browser(url) })
+            assertEquals(1, opened)
+        }
+    }
+
+    @Test
     fun `a reached limit keeps the background quiet, not the person, and an answer ends it`() = runBlocking {
         val connection = connection()
         connection.signInAnd()

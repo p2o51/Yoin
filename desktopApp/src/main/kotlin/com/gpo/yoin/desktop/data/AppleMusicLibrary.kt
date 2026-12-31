@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.data
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.desktop.data.AppleMusicMapper.int
 import com.gpo.yoin.desktop.data.AppleMusicMapper.obj
 import com.gpo.yoin.desktop.data.AppleMusicMapper.str
 import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
@@ -166,6 +167,8 @@ class AppleMusicLibrary(
     /** Waits before each retry of a read Apple Music answered 429 (without Retry-After) or 5xx. */
     private val retryDelaysMs: List<Long> = listOf(500L, 1_000L, 2_000L),
     private val nowMs: () -> Long = System::currentTimeMillis,
+    /** The same for a whole album, which comes back as a failure rather than pending (Android's WHOLE_CONFIRM_DELAYS_MS). */
+    private val albumConfirmDelaysMs: List<Long> = listOf(0L, 1_000L, 2_000L, 4_000L, 8_000L, 15_000L),
 ) : MusicLibrary {
     override val source = DesktopSource.APPLE_MUSIC
     private val json = Json { ignoreUnknownKeys = true }
@@ -321,8 +324,9 @@ class AppleMusicLibrary(
         }
         val at = res["attributes"]?.jsonObject
         // A library album carries the catalog's attributes in its `catalog` relationship (Android AppleMusicCatalogMapper).
-        val catalog = res["relationships"]?.jsonObject?.get("catalog")?.jsonObject
-            ?.let(AppleMusicMapper::data)?.firstOrNull()?.get("attributes") as? JsonObject
+        val catalogRelation = res["relationships"]?.jsonObject?.get("catalog")?.jsonObject?.let(AppleMusicMapper::data)
+        if (kind == ItemKind.ALBUM && isLibraryId(head.id) && catalogRelation != null) keepCatalogAlbum(head.id, catalogRelation)
+        val catalog = catalogRelation?.firstOrNull()?.get("attributes") as? JsonObject
         return TrackCollection(
             head = head.copy(songCount = head.songCount ?: tracks.size),
             tracks = tracks,
@@ -372,10 +376,12 @@ class AppleMusicLibrary(
     override suspend fun lyrics(track: TrackItem): Lyrics? = null
 
     // ---- links (Android `AppleMusicMetadataCache.webUrl`): music.apple.com/<storefront>/<kind>/<id> for catalog ids
-    // (digits, or a curated `pl.` playlist); library ids (l. / p. / i.) have no public page.
+    // (digits, or a curated `pl.` playlist). Library ids (l. / p. / i.) have no public page; a library album has the one
+    // of the catalog album it stands for, once that is known (Android `albumLinkId`).
 
     override fun webService(kind: ItemKind, id: String): WebService? {
-        val catalog = (id.isNotEmpty() && id.all(Char::isDigit)) || (kind == ItemKind.PLAYLIST && id.startsWith("pl."))
+        val catalog = id.isAppleCatalogId() || (kind == ItemKind.PLAYLIST && id.startsWith("pl.")) ||
+            (kind == ItemKind.ALBUM && !catalogAlbums[id].isNullOrEmpty())
         return WebService.APPLE_MUSIC.takeIf { catalog }
     }
 
@@ -393,7 +399,8 @@ class AppleMusicLibrary(
             return null
         }
         val path = if (kind == ItemKind.SONG) "song" else kind.webPath()
-        return "https://music.apple.com/$shop/$path/$id"
+        val page = if (kind == ItemKind.ALBUM) catalogAlbums[id]?.ifEmpty { null } ?: id else id
+        return "https://music.apple.com/$shop/$path/$page"
     }
 
     override fun coverUrl(coverRef: String?, sizePx: Int): String? =
@@ -474,6 +481,140 @@ class AppleMusicLibrary(
             throw LibraryException(LibraryException.Reason.OTHER, "Invalid library relationship")
         }
         return libraryId
+    }
+
+    // ---- whole albums (Android `AppleMusicWriteCoordinator.saveAlbum` / `readAlbum`)
+
+    override val confirmsAlbumSaves get() = true
+
+    private val albumSaves = ConcurrentHashMap<String, Mutex>()
+
+    /** Albums Apple accepted and the library hadn't all of by the end of the wait. */
+    private val unconfirmedAlbums = ConcurrentHashMap.newKeySet<String>()
+
+    /** How many songs make a catalog album whole ([songsToHave]). */
+    private val albumSizes = ConcurrentHashMap<String, Int>()
+
+    /** Library album → the catalog album it stands for; "" for one that is the listener's alone (an import). */
+    private val catalogAlbums = ConcurrentHashMap<String, String>()
+
+    private fun keepCatalogAlbum(libraryId: String, relation: List<JsonObject>): String {
+        val id = relation.firstOrNull { it.str("type") == "albums" }?.str("id")?.takeIf { it.isAppleCatalogId() }.orEmpty()
+        catalogAlbums[libraryId] = id
+        return id
+    }
+
+    /** [id]'s catalog album: itself, or the one a library album stands for; null when there is none. */
+    private suspend fun catalogAlbumId(id: String): String? = when {
+        id.isAppleCatalogId() -> id
+        !isLibraryId(id) -> throw LibraryException(LibraryException.Reason.NOT_FOUND, "Not an Apple Music album")
+        else -> (catalogAlbums[id] ?: keepCatalogAlbum(id, relation("/v1/me/library/albums/$id/catalog"))).ifEmpty { null }
+    }
+
+    /** The resources of a relationship; none for an empty one, and for a 404, which is how Apple may say the same. */
+    private suspend fun relation(path: String): List<JsonObject> {
+        val res = read(path)
+        if (res.status == 404) return emptyList()
+        if (res.status !in 200..299) fail(res.status)
+        return (json.parseToJsonElement(res.body).jsonObject["data"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+            ?: throw LibraryException(LibraryException.Reason.OTHER, "Apple Music returned no relationship")
+    }
+
+    override suspend fun albumInLibrary(id: String): AlbumInLibrary {
+        val catalogId = catalogAlbumId(id) ?: return AlbumInLibrary(LibraryMembership.ADDED)
+        return try {
+            readAlbum(catalogId)
+        } catch (e: LibraryException) {
+            if (e.reason != LibraryException.Reason.NOT_FOUND || catalogId == id) throw e
+            // The storefront has the album no longer: what the listener has of it is all there is.
+            catalogAlbums[id] = ""
+            AlbumInLibrary(LibraryMembership.ADDED)
+        }
+    }
+
+    /**
+     * Puts the whole album in with one request, one that is partly there too. Apple's 202 only means accepted: the
+     * library says whether it went in, one that hasn't by the end of the wait is a failure, and asked for again and still
+     * not there, Apple can't save it.
+     */
+    override suspend fun saveAlbum(id: String): AlbumInLibrary {
+        val catalogId = catalogAlbumId(id) ?: return AlbumInLibrary(LibraryMembership.ADDED)
+        return albumSaves.computeIfAbsent(catalogId) { Mutex() }.withLock {
+            readAlbum(catalogId).let { if (it.membership == LibraryMembership.ADDED) return@withLock it }
+            if (unconfirmedAlbums.remove(catalogId)) {
+                throw LibraryException(LibraryException.Reason.OTHER, "Apple Music doesn't add this album")
+            }
+            // What the wait below measures by; and an album the storefront doesn't have isn't sent.
+            songsToHave(catalogId)
+            val res = call("POST", "/v1/me/library?ids%5Balbums%5D=$catalogId")
+            if (res.status != 202) fail(res.status)
+            confirmAlbum(catalogId)
+        }
+    }
+
+    private suspend fun confirmAlbum(catalogId: String): AlbumInLibrary {
+        var answered = false
+        for (waitMs in albumConfirmDelaysMs) {
+            delay(waitMs)
+            val now = try {
+                readAlbum(catalogId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (now?.membership == LibraryMembership.ADDED) return now
+            answered = now != null
+        }
+        // Apple accepted it, and can't be asked just now: no reason to call it lost.
+        if (!answered) return AlbumInLibrary(LibraryMembership.PENDING)
+        unconfirmedAlbums += catalogId
+        throw LibraryAddUnconfirmedException()
+    }
+
+    /**
+     * What the library has of a catalog album now. Its library album is there from the first song on, and Apple doesn't
+     * say whether it is whole, so its songs are counted against the catalog's.
+     */
+    private suspend fun readAlbum(catalogId: String): AlbumInLibrary {
+        val copies = relation("/v1/catalog/${sf()}/albums/$catalogId/library").mapNotNull { it.str("id") }
+        if (copies.isEmpty()) return AlbumInLibrary(LibraryMembership.NOT_ADDED)
+        val songs = copies.flatMapTo(LinkedHashSet()) { copy ->
+            try {
+                pages("/v1/me/library/albums/$copy/tracks?limit=$PAGE", { AppleMusicMapper.song(it)?.track?.id })
+            } catch (e: LibraryException) {
+                // Gone since Apple named it.
+                if (e.reason != LibraryException.Reason.NOT_FOUND) throw e
+                emptyList()
+            }
+        }
+        val whole = songs.isNotEmpty() && songs.size >= songsToHave(catalogId)
+        if (whole) unconfirmedAlbums -= catalogId
+        return AlbumInLibrary(if (whole) LibraryMembership.ADDED else LibraryMembership.NOT_ADDED, songs)
+    }
+
+    /**
+     * The songs of a catalog album that can be in a library: those Apple lists but doesn't offer yet (a page of their own
+     * and no `playParams`) are left out, or an album with one of them could never be whole. Apple's own `trackCount` where
+     * the songs didn't all come along.
+     */
+    private suspend fun songsToHave(catalogId: String): Int {
+        albumSizes[catalogId]?.let { return it }
+        val album = AppleMusicMapper.data(get("/v1/catalog/${sf()}/albums/$catalogId?include=tracks")).firstOrNull()
+            ?: throw LibraryException(LibraryException.Reason.NOT_FOUND, "Apple Music has no such album")
+        val listed = album.obj("relationships")?.obj("tracks")
+        val songs = listed?.takeIf { it.str("next") == null }?.let(AppleMusicMapper::data).orEmpty().filter { it.str("type") == "songs" }
+        if (songs.isEmpty() || songs.any { it.obj("attributes") == null }) {
+            val count = album.obj("attributes")?.int("trackCount")
+                ?: throw LibraryException(LibraryException.Reason.OTHER, "Apple Music returned no track count")
+            return count.also { albumSizes[catalogId] = it }
+        }
+        val offered = songs.distinctBy { it.str("id") }.count { song ->
+            song.obj("attributes")!!.let { it.str("url") == null || it["playParams"] != null }
+        }
+        // Songs still to come out change the count.
+        if (offered == songs.size) albumSizes[catalogId] = offered
+        return offered
     }
 
     companion object {

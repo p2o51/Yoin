@@ -253,6 +253,7 @@ import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.imeAboveNavigationBarInsets
 import com.gpo.yoin.ui.component.minimumTouchTarget
 import com.gpo.yoin.ui.component.noRippleClickable
+import com.gpo.yoin.ui.component.rememberAnimationsRemoved
 import com.gpo.yoin.ui.component.rememberNoteDraftState
 import com.gpo.yoin.ui.component.rememberNoteWriteBarState
 import com.gpo.yoin.ui.experience.LayoutMode
@@ -7199,6 +7200,7 @@ internal fun AlbumCover(
  * The Now Playing title on one line: scrolls (marquee) when it doesn't fit, else sits at its
  * width, stretched by [stretchScale] from its start. [explicit]: the "E" badge ([ExplicitBadge])
  * follows it, taken out of the title's room first so it never scrolls away, and rides the stretch.
+ * With the system's animations removed, a title that doesn't fit stays and ends in "…".
  */
 @Composable
 internal fun NowPlayingMarqueeTitle(
@@ -7249,6 +7251,7 @@ internal fun NowPlayingMarqueeTitle(
         val shouldMarquee = availableWidthPx > 0 && availableWidthPx != Constraints.Infinity &&
             ceil(measuredWidthPx * effectiveOverflowScale).toInt() > availableWidthPx
         val originX = if (layoutDirection == LayoutDirection.Ltr) 0f else 1f
+        val still = rememberAnimationsRemoved()
 
         val title: @Composable () -> Unit = {
             if (shouldMarquee) {
@@ -7262,11 +7265,18 @@ internal fun NowPlayingMarqueeTitle(
                             },
                         )
                         .clipToBounds()
-                        .horizontalFadeMask(edgeWidth = 28.dp)
-                        .basicMarquee(
-                            iterations = Int.MAX_VALUE,
-                            repeatDelayMillis = 2000,
-                            initialDelayMillis = 1500,
+                        .then(
+                            if (still) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .horizontalFadeMask(edgeWidth = 28.dp)
+                                    .basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        repeatDelayMillis = 2000,
+                                        initialDelayMillis = 1500,
+                                    )
+                            },
                         ),
                 ) {
                     Text(
@@ -7275,10 +7285,16 @@ internal fun NowPlayingMarqueeTitle(
                         color = color,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Clip,
+                        overflow = if (still) TextOverflow.Ellipsis else TextOverflow.Clip,
                         modifier = Modifier
                             .layout { measurable, constraints ->
-                                val placeable = measurable.measure(constraints)
+                                // Standing still, the "…" has to fit the room at the title's full stretch.
+                                val room = if (still) {
+                                    constraints.copy(maxWidth = (constraints.maxWidth / effectiveOverflowScale).toInt())
+                                } else {
+                                    constraints
+                                }
+                                val placeable = measurable.measure(room)
                                 val scaledWidth = ceil(placeable.width * effectiveOverflowScale).toInt()
                                 val baseline = placeable[FirstBaseline]
                                 val alignmentLines: Map<AlignmentLine, Int> =

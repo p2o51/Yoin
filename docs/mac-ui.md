@@ -1337,7 +1337,8 @@ Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pa
   the dash ("晴天 -周杰伦") and at a wide or long dash with none ("花火とカセット－米津玄師"), never inside Jay-Z.
 - **Artist page** (2026-12-16): explicit / clean twins once (:shared `ExplicitTwins`: the edition rated here, else played
   more here, else the explicit one) and **Latest** on the newest release. **Spotify albums**: Save to library / Remove
-  from library in the album's menus (Android's `ALBUM_SAVE`, Spotify only), with Undo.
+  from library in the album's menus (Android's `ALBUM_SAVE`), with Undo. **Apple Music albums** (2026-12-31, YOI-242):
+  Save to library, Saving to library… while Apple hasn't confirmed, then In library; no Remove, Apple has none.
 - **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); the fast scroller (`pages/LibraryFastScroller.kt`, sections
   in `pages/LibraryIndex.kt`, :shared `FastScrollMath`) uses a bundled Han → pinyin table for the CJK Unified block only
   (rarer Han files under "#"), and Alphabetical now sorts Han by its pinyin; the
