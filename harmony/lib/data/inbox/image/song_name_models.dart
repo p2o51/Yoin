@@ -9,10 +9,13 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../openin/kotlin_text.dart';
 import 'image_text.dart';
+import 'model_rows.dart';
 import 'song_candidates.dart';
 
 /// Who picked the names out of a picture's text; stored as [code].
@@ -62,16 +65,187 @@ abstract interface class SongNameModel {
 abstract final class SongNamePrompt {
   /// Text past this is left out: a screenshot's song names are near its top.
   static const maxTextChars = 2500;
-  static const maxSongs = CombinedExtractor.maxCandidates;
+
+  /// No more songs than this are asked of a model; a chart's other rows are added by the rules ([candidates]).
+  static const maxSongs = 12;
   static const temperature = 0.1;
 
   static String systemInstruction() =>
       'You find song names in text that was read off a phone screenshot (a social post, a music player, a playlist, '
       'a chat). The text may be Chinese, Japanese, Korean or English and may contain reading mistakes, buttons, '
-      'counts and usernames. List only songs the text actually names; copy titles and artists exactly as '
-      'written, without quotes or brackets; leave artist or album empty when the text doesn\'t say. Never '
-      'invent a song. At most $maxSongs, most likely first. Answer with JSON only: '
+      "counts and usernames. It keeps the screenshot's layout: one line per line on screen, top to bottom; "
+      'pieces side by side on one row are joined by " | "; a blank line is a gap between blocks. In lists '
+      'and playlists each song is one row or block: the title, and its artist on the line directly under it '
+      '(or beside it). A title and its artist always come from the same row or block; never pair a title '
+      'with an artist from the row above or below. A row laid out like the songs around it is a song too, even '
+      'with a title like Intro, Outro or Interlude; a username, a caption or a line listing several artists is '
+      'not. List only songs the text actually names; copy titles and '
+      'artists exactly as written, without quotes or brackets; leave artist or album empty when the text '
+      "doesn't say. Never invent a song. List every song, in the order the text names them, at most "
+      '$maxSongs. Answer with JSON only: '
       '{"songs":[{"title":"…","artist":"…","album":"…"}]}';
+
+  /// The picture's lines as the model reads them: one line per row on screen,
+  /// top to bottom; lines side by side on one row joined by " | "; a blank line
+  /// where the picture leaves a gap taller than [_blockGap] of a line, so a
+  /// playlist's rows read as blocks of title over artist.
+  static String layout(OcrText text) {
+    final lines = text.lines.where((l) => l.text.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return '';
+    final line = ([for (final l in lines) l.height]..sort())[lines.length ~/ 2];
+    final rows = <List<OcrLine>>[];
+    for (final l in lines) {
+      if (rows.isNotEmpty &&
+          rows.last.any((o) => (o.centerY - l.centerY).abs() <= math.min(o.height, l.height) / 2)) {
+        rows.last.add(l);
+      } else {
+        rows.add([l]);
+      }
+    }
+    final out = StringBuffer();
+    for (final (i, row) in rows.indexed) {
+      if (i > 0) {
+        final gap = row.map((l) => l.top).reduce(math.min) - rows[i - 1].map((l) => l.bottom).reduce(math.max);
+        out.write(gap > line * _blockGap ? '\n\n' : '\n');
+      }
+      out.write(stableSortedBy<OcrLine>(row, (l) => l.left).map((l) => l.text.trim()).join(' | '));
+    }
+    return out.toString();
+  }
+
+  /// A gap this many lines tall (the median line's height) or more ends a block.
+  static const _blockGap = 0.8;
+
+  /// Whether [title] is written in [text], or nearly: the same letters and
+  /// digits, or at least half of its letter pairs there (a model that mended a
+  /// misread character or two). A title made up isn't.
+  static bool writtenIn(String text, String title) {
+    final t = ImageNoise.letters(title);
+    if (t.isEmpty) return false;
+    final h = ImageNoise.letters(text);
+    if (h.contains(t)) return true;
+    if (t.length < 2) return false;
+    var there = 0;
+    for (var i = 0; i + 2 <= t.length; i++) {
+      if (h.contains(t.substring(i, i + 2))) there++;
+    }
+    return there * 2 >= t.length - 1;
+  }
+
+  /// The candidates a model's [names] make in [text]: the model's and only the
+  /// model's, even when it names none, but for the rows of the list it names
+  /// that it left out: a chart's, and any list's once it named as many as it
+  /// may ([maxSongs]). [read]: the same lines with a chart's places still
+  /// there ([OcrText.forNames]). A title nowhere in the text ([writtenIn]) was
+  /// made up and is left out; the rest is weighed against the picture's rows ([ModelRows]).
+  static List<SongCandidate> candidates(OcrText text, List<AiSongName> names, {OcrText? read}) {
+    final byModel = <SongCandidate>[];
+    for (final said in names) {
+      if (!writtenIn(text.text, said.title)) continue;
+      final (name, swappable) = _parted(_unbroken(text, said));
+      byModel.add(
+        SongCandidate(
+          name.title,
+          name.artist,
+          CandidateRule.model,
+          lines: linesNaming(text, name),
+          swappable: swappable,
+          album: name.album,
+        ),
+      );
+    }
+    final rules = RuleSongExtractor.read(read ?? text);
+    return ModelRows.settle(
+      text,
+      distinctSongs(byModel),
+      chart: rules.rows,
+      others: names.length >= maxSongs ? rules.names.where((n) => !rules.rows.contains(n)).toList() : const [],
+    );
+  }
+
+  /// The lines the title (and the artist) were read from, for the opened
+  /// picture's marks; both lines of a title broken over two.
+  static List<int> linesNaming(OcrText text, AiSongName name) {
+    final wanted = [name.title, ?name.artist].map(ImageNoise.fold).where((w) => w.isNotEmpty).toList();
+    final lines = [for (final l in text.lines) ImageNoise.fold(l.text)];
+    final title = ImageNoise.fold(name.title);
+    final broken = <int>{};
+    for (var i = 0; i + 1 < lines.length && title.isNotEmpty; i++) {
+      final a = lines[i];
+      final b = lines[i + 1];
+      if (!a.contains(title) && !b.contains(title) && '$a${spaced(a, b) ? ' ' : ''}$b'.contains(title)) {
+        broken.addAll([i, i + 1]);
+      }
+    }
+    return [
+      for (var i = 0; i < lines.length; i++)
+        if (broken.contains(i) || wanted.any(lines[i].contains)) i,
+    ];
+  }
+
+  /// Whether [before] and [after], one line's end and the next one's beginning, are two words: Latin ones are.
+  static bool spaced(String before, String after) =>
+      before.isNotEmpty &&
+      after.isNotEmpty &&
+      _isLatin(before.codeUnitAt(before.length - 1)) &&
+      _isLatin(after.codeUnitAt(0));
+
+  /// A title the picture breaks over two lines of running text has no space there ("また明日の駅" / "で" is one word).
+  static AiSongName _unbroken(OcrText text, AiSongName name) {
+    var title = name.title;
+    var at = title.indexOf(' ');
+    while (at > 0) {
+      final before = title.substring(0, at);
+      final after = title.substring(at + 1);
+      var broken = false;
+      if (!spaced(before, after) && !text.lines.any((l) => l.text.contains('$before $after'))) {
+        final last = before.substring(before.lastIndexOf(' ') + 1);
+        final first = after.split(' ').first;
+        for (var i = 0; i + 1 < text.lines.length && !broken; i++) {
+          final a = text.lines[i].text.trim();
+          final b = text.lines[i + 1].text.trim();
+          // Not a title over its artist, each a line of its own.
+          broken = a.endsWith(last) && b.startsWith(first) && (a != before || b != after);
+        }
+      }
+      if (broken) title = before + after;
+      final from = broken ? at : at + 1;
+      at = from > title.length ? -1 : title.indexOf(' ', from);
+    }
+    return title == name.title ? name : AiSongName(title, name.artist, name.album);
+  }
+
+  static final _bar = ktRegExp(r'\s*[|｜]\s*');
+  static final _slash = ktRegExp(r'\s+/\s*|\s*/\s+|\s*/\s*');
+
+  /// A model leaves what parts title and artist in the title ("Paper Moonrise
+  /// |白瀬ナギ"): a bar always parts them; a slash when there is a space beside
+  /// it or Chinese, Japanese or Korean ("AC/DC" is a name), and no artist was
+  /// named or that very one stands there. The second is true when either may be the title.
+  static (AiSongName, bool) _parted(AiSongName name) {
+    AiSongName named(String title, String? artist) => AiSongName(title, artist, name.album);
+    final artist = name.artist;
+    var parts = name.title.split(_bar).where(ktHasLetterOrDigit).toList();
+    if (parts.length < 2) {
+      if (_bar.hasMatch(name.title)) return (named(parts.firstOrNull ?? name.title, artist), false);
+      final m = _slash.firstMatch(name.title);
+      if (m == null) return (name, false);
+      parts = [name.title.substring(0, m.start).trim(), name.title.substring(m.end).trim()];
+      final [a, b] = parts;
+      final there = artist != null && parts.any((s) => _sameName(s, artist));
+      final parted =
+          m[0]!.length > 1 ||
+          !_isLatin(a.isEmpty ? 0x61 : a.codeUnitAt(a.length - 1)) ||
+          !_isLatin(b.isEmpty ? 0x61 : b.codeUnitAt(0));
+      if (!anyLetter(a) || !anyLetter(b) || !there && (!parted || artist != null)) return (name, false);
+    }
+    if (artist == null) return (named(parts[0], parts[1]), true);
+    return (named(parts.where((s) => !_sameName(s, artist)).firstOrNull ?? parts[0], artist), false);
+  }
+
+  static bool _sameName(String a, String b) => ImageNoise.letters(a) == ImageNoise.letters(b);
+
+  static bool _isLatin(int c) => c < 0x250 && isLetterOrDigitUnit(c);
 
   static String userPrompt(String text) =>
       'Text:\n${text.length <= maxTextChars ? text : text.substring(0, maxTextChars)}';
@@ -172,11 +346,11 @@ final class CloudSongNameModel implements SongNameModel {
   }
 }
 
-/// The names in a picture's text: a model's first ([device], else [cloud]),
-/// then the rules' to fill the rest; the rules alone when there is no model,
-/// or the one there is gave no usable answer in time. A device model that
-/// fails doesn't hand the text to the cloud: the listener's text leaves the
-/// device only when there is no device model.
+/// The names in a picture's text: a model's ([device], else [cloud]) and only
+/// the model's, even when it names none; the rules alone when there is no
+/// model, or the one there is gave no usable answer in time. A device model
+/// that fails doesn't hand the text to the cloud: the listener's text leaves
+/// the device only when there is no device model.
 class ImageNameReader {
   ImageNameReader({
     required Future<SongNameModel?> Function() device,
@@ -197,40 +371,24 @@ class ImageNameReader {
   final Duration deviceTimeout;
   final Duration cloudTimeout;
 
-  Future<({List<SongCandidate> candidates, NamesBy by})> read(OcrText text) async {
-    final byRules = _rules.extract(text);
-    if (text.isEmpty) return (candidates: byRules, by: NamesBy.rules);
+  Future<({List<SongCandidate> candidates, NamesBy by})> read(OcrText read) async {
+    ({List<SongCandidate> candidates, NamesBy by}) byRules() => (candidates: _rules.extract(read), by: NamesBy.rules);
+    // "海阔天空 一 Beyond": the misread dash is a dash again before anyone looks for names, and a chart's places are gone.
+    final text = read.forNames();
+    if (text.isEmpty) return byRules();
     final nano = await _quietly(_device);
-    SongNameModel model;
-    NamesBy by;
-    Duration timeout;
-    if (nano != null) {
-      (model, by, timeout) = (nano, NamesBy.device, deviceTimeout);
-    } else {
-      final cloud = await _quietly(_cloud);
-      if (cloud == null) return (candidates: byRules, by: NamesBy.rules);
-      (model, by, timeout) = (cloud, NamesBy.cloud, cloudTimeout);
-    }
+    final model = nano ?? await _quietly(_cloud);
+    if (model == null) return byRules();
     List<AiSongName>? names;
     try {
-      names = await model.names(text.text).timeout(timeout);
+      names = await model.names(SongNamePrompt.layout(text)).timeout(nano != null ? deviceTimeout : cloudTimeout);
     } catch (_) {
       names = null;
     }
-    if (names == null) return (candidates: byRules, by: NamesBy.rules);
-    final byModel = [
-      for (final name in names)
-        SongCandidate(
-          name.title,
-          name.artist,
-          CandidateRule.model,
-          lines: _linesNaming(text, name),
-          album: name.album,
-        ),
-    ];
+    if (names == null) return byRules();
     return (
-      candidates: distinctByKey([...byModel, ...byRules]).take(CombinedExtractor.maxCandidates).toList(),
-      by: by,
+      candidates: SongNamePrompt.candidates(text, names, read: read),
+      by: nano != null ? NamesBy.device : NamesBy.cloud,
     );
   }
 
@@ -240,14 +398,5 @@ class ImageNameReader {
     } catch (_) {
       return null;
     }
-  }
-
-  /// The lines the title (and the artist) were read from, for the opened picture's marks.
-  static List<int> _linesNaming(OcrText text, AiSongName name) {
-    final wanted = [name.title, ?name.artist].map(ImageNoise.fold).toList();
-    return [
-      for (var i = 0; i < text.lines.length; i++)
-        if (wanted.any((w) => w.isNotEmpty && ImageNoise.fold(text.lines[i].text).contains(w))) i,
-    ];
   }
 }

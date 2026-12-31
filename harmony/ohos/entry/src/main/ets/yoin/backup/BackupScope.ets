@@ -3,7 +3,7 @@
  * `yoin-database` + `yoin_profiles.xml` (app/src/main/res/xml/data_extraction_rules.xml). Accounts and their
  * metadata, ratings, album scores and reviews, notes, plays (Memories' candidates), the activity log, Home's
  * layout, the NeoDB instance and album map, AI copy and settings without keys, lyric picks, highlights and paid
- * translations, playlist backups, album links, the Inbox's list (`inbox/inbox.json`; its pictures and audio copies
+ * translations, playlist backups, album links, the Inbox's list (`inbox/inbox.json`, `inbox/pictures.json`; its pictures and audio copies
  * stay behind).
  *
  * Never carried: credentials and keys (Asset Store, which never leaves the device, as Android's noBackupFilesDir),

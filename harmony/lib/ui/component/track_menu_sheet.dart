@@ -43,12 +43,15 @@ import 'track_menu_record_row.dart';
 /// as it goes; screen readers hear [longPressLabel].
 @immutable
 final class TrackMenuRow {
-  const TrackMenuRow(this.label, this.icon, this.onTap, {this.onLongPress, this.longPressLabel});
+  const TrackMenuRow(this.label, this.icon, this.onTap, {this.onLongPress, this.longPressLabel, this.mark});
   final String label;
   final IconData icon;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final String? longPressLabel;
+
+  /// A symbol the family doesn't have, drawn by its owner, in [icon]'s place on the sheet.
+  final Widget? mark;
 }
 
 /// One button of the sheet's top row (TrackMenu.kt TrackMenuQuickAction): an
@@ -150,6 +153,9 @@ List<TrackMenuRow> goToArtistRows(Track track, ValueChanged<MediaId>? go, Compon
 /// its own, it takes this row's entry out of its playlist (null leaves it
 /// out). [onMessage] shows the queue confirmations and failures (the
 /// caller's snackbar). [onSing]: Sing's row (Now Playing's cover alone).
+/// [otherAccount]: the song is of an account that isn't in use, so what only
+/// the one in use can do stays out. [beforeOpenIn] and [lastRows] are the
+/// caller's own rows: before Open in, and with what takes something away.
 Future<void> showTrackMenuSheet(
   BuildContext context, {
   required Track track,
@@ -160,6 +166,9 @@ Future<void> showTrackMenuSheet(
   ValueChanged<MediaId>? onViewInScrapbook,
   ValueChanged<List<Track>>? onAddToPlaylist,
   VoidCallback? onRemoveFromPlaylist,
+  bool otherAccount = false,
+  List<TrackMenuRow> beforeOpenIn = const [],
+  List<TrackMenuRow> lastRows = const [],
   required ValueChanged<String> onMessage,
 }) {
   // A right click in the desktop shell: the same actions as a compact menu at the pointer (YOI-93).
@@ -179,6 +188,9 @@ Future<void> showTrackMenuSheet(
         onViewInScrapbook: onViewInScrapbook,
         onAddToPlaylist: onAddToPlaylist,
         onRemoveFromPlaylist: onRemoveFromPlaylist,
+        otherAccount: otherAccount,
+        beforeOpenIn: beforeOpenIn,
+        lastRows: lastRows,
         onMessage: onMessage,
       ),
     );
@@ -200,6 +212,9 @@ Future<void> showTrackMenuSheet(
         onViewInScrapbook: onViewInScrapbook,
         onAddToPlaylist: onAddToPlaylist,
         onRemoveFromPlaylist: onRemoveFromPlaylist,
+        otherAccount: otherAccount,
+        beforeOpenIn: beforeOpenIn,
+        lastRows: lastRows,
         onMessage: onMessage,
       ),
     ),
@@ -219,6 +234,9 @@ class TrackMenuSheet extends ConsumerStatefulWidget {
     this.onViewInScrapbook,
     this.onAddToPlaylist,
     this.onRemoveFromPlaylist,
+    this.otherAccount = false,
+    this.beforeOpenIn = const [],
+    this.lastRows = const [],
     this.desktop = false,
     this.navigator,
   });
@@ -245,6 +263,9 @@ class TrackMenuSheet extends ConsumerStatefulWidget {
 
   /// The playlist page's "Remove from playlist" for this row's entry (TrackMenu.kt onRemoveFromPlaylist).
   final VoidCallback? onRemoveFromPlaylist;
+  final bool otherAccount;
+  final List<TrackMenuRow> beforeOpenIn;
+  final List<TrackMenuRow> lastRows;
   final ValueChanged<String> onMessage;
 
   @override
@@ -278,7 +299,7 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
 
   void _askLinks() {
     final track = widget.track;
-    if (SongLinks.of(track).complete || (widget.onGoToAlbum == null && widget.onGoToArtist == null)) return;
+    if (widget.otherAccount || SongLinks.of(track).complete || (widget.onGoToAlbum == null && widget.onGoToArtist == null)) return;
     () async {
       try {
         // The account's source, once it is up (the menu can open as the app starts).
@@ -396,27 +417,33 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     // The song's public page (Apple Music): Share carries it, Open in opens it.
     final link = ref.watch(detailWebLinkProvider((WebLinkKind.track, _track.id))).value;
     final openIn = openInLabel(link, detailStrings);
+    final here = !widget.otherAccount;
     final canFavorite =
+        here &&
         caps.contains(Capability.favorites) &&
         _track.id.rawId.trim().isNotEmpty &&
         source?.provider == _track.id.provider;
 
     final layout = trackMenuLayout(
       nowPlaying: widget.nowPlaying,
-      playNext: TrackMenuQuickAction(
-        id: TrackMenuActionId.playNext,
-        label: strings.playNext,
-        icon: YoinSymbols.skipNext,
-        keepsOpen: true,
-        onTap: () => _queue(next: true),
-      ),
-      addToQueue: TrackMenuQuickAction(
-        id: TrackMenuActionId.addToQueue,
-        label: strings.addToQueue,
-        icon: YoinSymbols.queue,
-        keepsOpen: true,
-        onTap: () => _queue(next: false),
-      ),
+      playNext: here
+          ? TrackMenuQuickAction(
+              id: TrackMenuActionId.playNext,
+              label: strings.playNext,
+              icon: YoinSymbols.skipNext,
+              keepsOpen: true,
+              onTap: () => _queue(next: true),
+            )
+          : null,
+      addToQueue: here
+          ? TrackMenuQuickAction(
+              id: TrackMenuActionId.addToQueue,
+              label: strings.addToQueue,
+              icon: YoinSymbols.queue,
+              keepsOpen: true,
+              onTap: () => _queue(next: false),
+            )
+          : null,
       favorite: canFavorite
           ? TrackMenuQuickAction(
               id: TrackMenuActionId.favorite,
@@ -458,7 +485,7 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     // Download this song alone (TrackMenu.kt). A song kept as part of a
     // downloaded album or playlist has no row: that page's own Download says
     // it, and removes it.
-    final offline = source?.provider == _track.id.provider && _track.id.rawId.trim().isNotEmpty
+    final offline = here && source?.provider == _track.id.provider && _track.id.rawId.trim().isNotEmpty
         ? watchOfflineToggle(
             ref,
             context,
@@ -475,14 +502,15 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     final playlistRows = [
       for (final a in layout.folded)
         TrackMenuRow(a.label, a.icon, a.onTap, onLongPress: a.onLongPress, longPressLabel: a.longPressLabel),
-      if (widget.onAddToPlaylist case final add? when !widget.nowPlaying)
+      if (widget.onAddToPlaylist case final add? when !widget.nowPlaying && here)
         TrackMenuRow(strings.addToPlaylist, YoinSymbols.playlist, () => add([_track])),
       if (offline != null && !keptByCollection) TrackMenuRow(offline.label, offline.icon, offline.onTap),
     ];
     final goRows = [
-      if ((widget.onGoToAlbum, _track.albumId) case (final go?, final id?))
+      if ((widget.onGoToAlbum, _track.albumId) case (final go?, final id?) when here)
         TrackMenuRow(strings.goToAlbum, YoinSymbols.album, () => go(id)),
-      ...goToArtistRows(_track, widget.onGoToArtist, strings),
+      if (here) ...goToArtistRows(_track, widget.onGoToArtist, strings),
+      ...widget.beforeOpenIn,
       if ((link, openIn) case (final url?, final label?))
         TrackMenuRow(label, YoinSymbols.launch, () => openDetailLink(container, url)),
     ];
@@ -490,6 +518,7 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     final editRows = [
       if (widget.onRemoveFromPlaylist case final remove?)
         TrackMenuRow(strings.removeFromPlaylist, YoinSymbols.delete, remove),
+      ...widget.lastRows,
     ];
     if (widget.desktop) {
       return _desktopMenu(
@@ -503,7 +532,7 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     }
     // The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live. It
     // starts at nothing so the row is there as the sheet rises; the counts and the fill arrive on their springs.
-    final record = _track.id.rawId.trim().isEmpty ? null : _record(container);
+    final record = !here || _track.id.rawId.trim().isEmpty ? null : _record(container);
     return TrackMenuContent(
       track: _track,
       record: record,
@@ -565,7 +594,8 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     final shareElsewhere = ShareElsewhereStrings.of(context);
     final artist = track.artist?.trim();
     final album = track.album?.trim();
-    final scrapbook = _openScrapbook(container);
+    final here = !widget.otherAccount;
+    final scrapbook = here ? _openScrapbook(container) : null;
     DesktopMenuAction row(TrackMenuRow r) => DesktopMenuAction(label: r.label, icon: r.icon, onTap: r.onTap);
     final keepOn = widget.nowPlaying ? ref.watch(keepScreenOnPreferenceProvider) : null;
     return DesktopMenu(
@@ -576,13 +606,13 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         fallbackIcon: YoinSymbols.musicNote,
       ),
       groups: [
-        if (!widget.nowPlaying)
+        if (!widget.nowPlaying && here)
           [
             DesktopMenuAction(label: strings.playNext, icon: YoinSymbols.skipNext, onTap: () => _queue(next: true)),
             DesktopMenuAction(label: strings.addToQueue, icon: YoinSymbols.queue, onTap: () => _queue(next: false)),
           ],
         [
-          if (widget.onAddToPlaylist case final add?)
+          if (widget.onAddToPlaylist case final add? when here)
             DesktopMenuAction(label: strings.addToPlaylist, icon: YoinSymbols.playlist, onTap: () => add([track])),
           if (favorite case final on?)
             DesktopMenuAction(
@@ -643,6 +673,11 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
               destructive: true,
               onTap: remove,
             ),
+          ],
+        if (widget.lastRows.isNotEmpty)
+          [
+            for (final r in widget.lastRows)
+              DesktopMenuAction(label: r.label, icon: r.icon, destructive: true, onTap: r.onTap),
           ],
       ],
     );
@@ -742,7 +777,7 @@ class TrackMenuContent extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: SheetTokens.trackMenuRowPaddingH),
                           child: Row(
                             children: [
-                              Icon(rows[i].icon, color: colors.onSurfaceVariant),
+                              rows[i].mark ?? Icon(rows[i].icon, color: colors.onSurfaceVariant),
                               const SizedBox(width: SheetTokens.trackMenuIconGap),
                               Expanded(
                                 child: Text(

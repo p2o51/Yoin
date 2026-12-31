@@ -1,8 +1,9 @@
 # What comes back from another app to an Inbox picture
 
 From an opened Inbox picture the listener goes to Google Lens, copies anything and comes back. Yoin sees by itself what
-it is and puts it where it belongs: no question, no kind to choose, no page to confirm. Android has this (YOI-226); this
-is the rule, so that iOS can do the same.
+it is and puts it where it belongs: no question, no kind to choose, no page to confirm. Android has this (YOI-226),
+and HarmonyOS (YOI-244) with one tap more: it may not read the clipboard by itself, so the page sees that the clipboard
+is another and offers the system's Paste key. This is the rule, so that iOS can do the same.
 
 ## What it is
 

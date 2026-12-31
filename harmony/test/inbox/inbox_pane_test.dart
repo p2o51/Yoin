@@ -5,7 +5,6 @@ import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/inbox/inbox_models.dart';
 import 'package:yoin/data/inbox/inbox_providers.dart';
 import 'package:yoin/data/inbox/inbox_repository.dart';
-import 'package:yoin/data/inbox/text_song_list.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/inbox/inbox_add_sheet.dart';
 import 'package:yoin/inbox/inbox_pane.dart';
@@ -15,6 +14,7 @@ import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/shell/yoin_section.dart';
 import 'package:yoin/theme/theme.dart';
+import 'package:yoin/ui/component/cookie_tick.dart';
 
 import '../support/fake_playback_engine.dart';
 import '../support/inbox_fakes.dart';
@@ -152,14 +152,14 @@ void main() {
 
   testWidgets('should_keepTheTickedSongsAsAPlaylist_when_theTextListIsConfirmed', (tester) async {
     final repository = _repository();
-    final list = TextSongListParser.parse('今晚：\n晴天 - 周杰伦\n后来 - 刘若英\n红豆 - 王菲');
+    const text = '今晚：\n晴天 - 周杰伦\n后来 - 刘若英\n红豆 - 王菲';
     await _pump(
       tester,
       repository,
-      home: InboxTextListPage(list: list, today: DateTime(2026, 12, 15)),
+      home: InboxTextListPage(text: text, today: DateTime(2026, 12, 15)),
     );
     expect(find.text('今晚'), findsOneWidget);
-    await tester.tap(find.text('后来'));
+    await tester.tap(find.byType(CookieTick).at(2));
     await _settle(tester);
     expect(find.text('2 of 3 songs'), findsOneWidget);
     await tester.tap(find.text('Keep 2 songs in Inbox'));

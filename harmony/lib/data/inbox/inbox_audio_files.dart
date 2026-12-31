@@ -329,7 +329,8 @@ class InboxAudioFiles {
 
   /// Deletes the copies of entries no longer listed (archived, added to a
   /// library, rolled off, gone) once [grace] has passed since they left, and
-  /// anything else in the folder that long that no entry holds.
+  /// anything else in the folder that long that no entry holds, unless
+  /// something of the Inbox's couldn't be read ([InboxRepository.holdsMore]).
   Future<void> sweep({int grace = graceMs}) async {
     await _repository.ready();
     final now = _clock();
@@ -357,7 +358,10 @@ class InboxAudioFiles {
       final name = _nameOf(f.path);
       if (keep.contains(name)) continue;
       try {
-        if (drop.contains(name) || now - (await f.lastModified()).millisecondsSinceEpoch >= grace) await f.delete();
+        if (drop.contains(name) ||
+            !_repository.holdsMore && now - (await f.lastModified()).millisecondsSinceEpoch >= grace) {
+          await f.delete();
+        }
       } catch (_) {}
     }
   }

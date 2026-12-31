@@ -11,6 +11,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../openin/kotlin_text.dart' show ktIsWhitespace;
+import 'ocr_ranks.dart';
+
 /// The Unicode scripts the rules and the word tiles tell apart.
 enum TextScript { han, hangul, latin, other }
 
@@ -52,7 +55,7 @@ bool anyLetter(String text) => text.codeUnits.any(isLetterUnit);
 /// while merging readings and never stored.
 @immutable
 final class OcrLine {
-  const OcrLine(this.text, this.left, this.top, this.right, this.bottom, {this.confidence = 1});
+  const OcrLine(this.text, this.left, this.top, this.right, this.bottom, {this.confidence = 1, this.angle = 0});
 
   final String text;
   final int left;
@@ -60,6 +63,12 @@ final class OcrLine {
   final int right;
   final int bottom;
   final double confidence;
+
+  /// How far the line leans, in degrees clockwise: the picture was taken at an angle.
+  final double angle;
+
+  OcrLine withText(String text) =>
+      OcrLine(text, left, top, right, bottom, confidence: confidence, angle: angle);
 
   int get height => math.max(bottom - top, 1);
   int get width => math.max(right - left, 1);
@@ -75,7 +84,14 @@ final class OcrLine {
     return (w * h) / smaller;
   }
 
-  Map<String, Object?> toJson() => {'text': text, 'left': left, 'top': top, 'right': right, 'bottom': bottom};
+  Map<String, Object?> toJson() => {
+    'text': text,
+    'left': left,
+    'top': top,
+    'right': right,
+    'bottom': bottom,
+    if (angle != 0) 'angle': angle,
+  };
 
   static OcrLine? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -83,15 +99,26 @@ final class OcrLine {
     int? n(String k) => json[k] is num ? (json[k] as num).toInt() : null;
     final left = n('left'), top = n('top'), right = n('right'), bottom = n('bottom');
     if (text is! String || left == null || top == null || right == null || bottom == null) return null;
-    return OcrLine(text, left, top, right, bottom);
+    final angle = json['angle'];
+    return OcrLine(text, left, top, right, bottom, angle: angle is num ? angle.toDouble() : 0);
   }
 
-  /// The platform's reading of one line: {text, left, top, right, bottom, confidence?}.
+  /// The platform's reading of one line: {text, left, top, right, bottom, confidence?, angle?}.
   static OcrLine? fromPlatform(Object? map) {
     final line = fromJson(map);
     if (line == null || map is! Map) return line;
     final c = map['confidence'];
-    return c is num ? OcrLine(line.text, line.left, line.top, line.right, line.bottom, confidence: c.toDouble()) : line;
+    return c is num
+        ? OcrLine(
+            line.text,
+            line.left,
+            line.top,
+            line.right,
+            line.bottom,
+            confidence: c.toDouble(),
+            angle: line.angle,
+          )
+        : line;
   }
 
   // The stored shape (kotlinx's data class equality): the confidence is not part of it.
@@ -102,10 +129,11 @@ final class OcrLine {
       other.left == left &&
       other.top == top &&
       other.right == right &&
-      other.bottom == bottom;
+      other.bottom == bottom &&
+      other.angle == angle;
 
   @override
-  int get hashCode => Object.hash(text, left, top, right, bottom);
+  int get hashCode => Object.hash(text, left, top, right, bottom, angle);
 
   @override
   String toString() => 'OcrLine($text, $left, $top, $right, $bottom)';
@@ -122,6 +150,31 @@ final class OcrText {
   String get text => lines.map((l) => l.text).join('\n');
 
   bool get isEmpty => lines.every((l) => l.text.trim().isEmpty);
+
+  /// Each line with its misread dashes put right ([OcrDashes]); the same lines, in the same places.
+  OcrText dashesNormalized() {
+    var changed = false;
+    final fixed = [
+      for (final line in lines)
+        if (OcrDashes.normalize(line.text) case final text when text != line.text)
+          line.withText(text)
+        else
+          line,
+    ];
+    for (var i = 0; i < lines.length; i++) {
+      changed |= !identical(fixed[i], lines[i]);
+    }
+    return changed ? OcrText(fixed) : this;
+  }
+
+  /// As names are looked for in it: misread dashes put right, a chart's
+  /// places left out ([OcrRanks]). The same lines, in the same places. Once
+  /// per reading: what is left of "3 3 Doors Up" is a name.
+  OcrText forNames() {
+    final text = dashesNormalized();
+    final names = OcrRanks.dropped(text.lines);
+    return identical(names, text.lines) ? text : OcrText(names);
+  }
 
   static String encode(List<OcrLine> lines) => jsonEncode([for (final l in lines) l.toJson()]);
 
@@ -239,3 +292,97 @@ abstract final class OcrMerge {
     (c) => (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3131 && c <= 0x318E),
   );
 }
+
+/// The dash between a title and its artist as the recognizers misread it:
+/// "海阔天空 一 Beyond" (一, the Chinese "one"), "東京 ー 米津玄師" (ー, the
+/// katakana long mark), "JayーZ". Put right before the names are picked out, by
+/// the rules and by a model alike:
+///
+/// - spaced on both sides, between two words: " - ";
+/// - any but 一 spaced on one side: " - " ("晴天 ー周杰伦");
+/// - any but 一 between two scripts: " - " ("Lemonー米津玄師");
+/// - between Latin letters with no spaces: a hyphen ("JayーZ" → "Jay-Z");
+/// - a long mark after Han, unspaced: a hyphen ("夜曲黄昏ー周杰伦").
+///
+/// Words stay whole: ー after kana is the long vowel (ラーメン); 一 not spaced
+/// on both sides is "one" (一首, 第一). The Dart port of :shared's OcrDashes.
+abstract final class OcrDashes {
+  /// 一 (U+4E00), ー (U+30FC), － (U+FF0D), — (U+2014), – (U+2013), ― (U+2015).
+  static const _dashes = '\u4E00\u30FC\uFF0D\u2014\u2013\u2015';
+  static final _any = RegExp('[$_dashes]');
+
+  static String normalize(String text) {
+    if (!text.contains(_any)) return text;
+    var out = '';
+    var i = 0;
+    while (i < text.length) {
+      final c = text[i];
+      if (!_dashes.contains(c)) {
+        out += c;
+        i++;
+        continue;
+      }
+      var l = i - 1;
+      while (l >= 0 && ktIsWhitespace(text.codeUnitAt(l))) {
+        l--;
+      }
+      var r = i + 1;
+      while (r < text.length && ktIsWhitespace(text.codeUnitAt(r))) {
+        r++;
+      }
+      // A dash at either end of the line separates nothing.
+      final parts = l >= 0 && r < text.length && !_dashes.contains(text[l]) && !_dashes.contains(text[r]);
+      final separator = parts ? _separator(c, text.codeUnitAt(l), text.codeUnitAt(r), l < i - 1, r > i + 1) : null;
+      if (separator == null) {
+        out += c;
+        i++;
+        continue;
+      }
+      // The spaces around the dash go with it.
+      while (out.isNotEmpty && ktIsWhitespace(out.codeUnitAt(out.length - 1))) {
+        out = out.substring(0, out.length - 1);
+      }
+      out += separator;
+      i = r;
+    }
+    return out;
+  }
+
+  static String? _separator(String c, int l, int r, bool spacedLeft, bool spacedRight) {
+    final left = _scriptOf(l);
+    final right = _scriptOf(r);
+    if (spacedLeft && spacedRight) return ' - ';
+    // Unspaced or spaced on one side, 一 is "one" ("一首", "推荐 一首歌", "Beyond一首歌").
+    if (c == '\u4E00') return null;
+    if (spacedLeft || spacedRight) return ' - ';
+    if (c == '\u30FC' && _isKana(l)) return null;
+    if (left != right && left != _Script.other && right != _Script.other) return ' - ';
+    if (left == _Script.latin && right == _Script.latin) return '-';
+    return c == '\u30FC' && left == _Script.hanKana ? '-' : null;
+  }
+
+  static bool _isKana(int c) =>
+      (c >= 0x3041 && c <= 0x309F) || (c >= 0x30A1 && c <= 0x30FF) || (c >= 0xFF66 && c <= 0xFF9F);
+
+  static _Script _scriptOf(int c) {
+    if ((c >= 0x61 && c <= 0x7A) ||
+        (c >= 0x41 && c <= 0x5A) ||
+        (c >= 0x30 && c <= 0x39) ||
+        (c >= 0xC0 && c <= 0x24F)) {
+      return _Script.latin;
+    }
+    if (_isKana(c) ||
+        (c >= 0x4E00 && c <= 0x9FFF) ||
+        (c >= 0x3400 && c <= 0x4DBF) ||
+        (c >= 0xF900 && c <= 0xFAFF)) {
+      return _Script.hanKana;
+    }
+    if ((c >= 0xAC00 && c <= 0xD7AF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x3130 && c <= 0x318F)) {
+      return _Script.hangul;
+    }
+    return _Script.other;
+  }
+}
+
+/// Han and kana count as one script here, as Japanese writes them together.
+enum _Script { latin, hanKana, hangul, other }

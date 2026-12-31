@@ -70,8 +70,9 @@ abstract final class DeviceBackupScope {
   static const List<String> fileDirs = ['playlist_backups'];
 
   /// Single files under the app's files folder the backup copies as they are:
-  /// the Inbox's list (FileInboxBookStorage; Android inbox_entries).
-  static const List<String> files = ['inbox/inbox.json'];
+  /// the Inbox's list (FileInboxBookStorage; Android inbox_entries) and what
+  /// was read off its pictures (inbox_images, inbox_copied).
+  static const List<String> files = ['inbox/inbox.json', 'inbox/pictures.json'];
 
   /// Whether the settings store's [key] moves to a new phone.
   static bool carriesPref(String key) => prefKeys.contains(key) || prefPrefixes.any(key.startsWith);

@@ -1,97 +1,82 @@
-/// An Inbox picture opened (YOI-97; Android ui/inbox/image/InboxImageScreen.kt
-/// and InboxImageViewModel.kt): the workbench. The picture with the lines of
-/// the songs found faintly underlined (a tapped song's lines glow a moment);
-/// a privacy line (read on this device; or, when the AI service in Settings
-/// picked the names, that the text went there); the songs in three groups
-/// (认出的歌 / 待确认 / 没找到), each with play, 收进资料库, ✕ and 改; 选词
-/// (the picture's words as tiles, then 「Google 搜索」 or 「Yoin 搜索」) and a
-/// round button that hands the picture to another app (HarmonyOS has no Google
-/// Lens: the system share sheet); a light search field at the bottom. The
-/// Inbox has no search of its own: 「Yoin 搜索」 and the field hand their words
-/// to Yoin's one search (Library's, [_searchElsewhere]), already searching,
-/// and the page goes; only 改 searches here, to pick the song for a name
-/// read. All reading happened on the device ([InboxImages]); a search goes to
-/// the listener's own accounts only on their tap.
+/// An Inbox picture opened (YOI-97, YOI-226; Android InboxImageActivity.kt):
+/// [InboxImageScreen] over everything else, and what it asks of the rest of the
+/// app — the player, the accounts, the share sheet, the browser, the menus.
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../app/providers.dart';
-import '../../data/inbox/image/image_song_finder.dart';
-import '../../data/inbox/image/image_text.dart';
 import '../../data/inbox/image/inbox_image_models.dart';
-import '../../data/inbox/image/song_name_models.dart';
-import '../../data/inbox/image/word_tiles.dart';
+import '../../data/inbox/image/inbox_images.dart';
 import '../../data/inbox/inbox_models.dart';
 import '../../data/inbox/inbox_providers.dart';
+import '../../data/inbox/share_to_inbox.dart';
 import '../../data/model/model.dart';
+import '../../data/openin/music_link.dart';
+import '../../data/openin/open_in_coordinator.dart';
+import '../../data/openin/open_in_routing.dart';
 import '../../data/profile/profile.dart';
 import '../../data/source/music_source.dart';
-import '../../home/widgets/spring_height.dart';
-import '../../library/library_search.dart';
+import '../../detail/detail_routes.dart';
+import '../../detail/detail_share.dart';
+import '../../detail/detail_strings.dart';
+import '../../library/playlist_picker_session.dart';
+import '../../library/playlist_writes.dart';
+import '../../openin/clipboard_links.dart';
 import '../../platform/browser/url_opener.dart';
 import '../../platform/inbox/inbox_host.dart';
+import '../../platform/openin/open_in_host.dart';
 import '../../platform/share/file_share.dart';
+import '../../platform/share/text_share.dart';
 import '../../playback/playback_controller.dart';
+import '../../settings/account_reconnect.dart';
 import '../../settings/account_switch.dart';
+import '../../settings/apple_music_account_screen.dart';
+import '../../settings/settings_screen.dart';
+import '../../settings/subsonic_setup_screen.dart';
 import '../../shell/bar_suppression.dart';
 import '../../shell/chrome_back.dart';
-import '../../shell/desktop_shortcuts.dart' show openLibrarySearchShortcut;
-import '../../theme/motion.dart';
-import '../../ui/component/media_artwork.dart';
-import '../../ui/component/search_clear_button.dart';
-import '../../ui/component/user_message.dart';
-import '../../ui/component/yoin_loading_indicator.dart';
+import '../../ui/component/component_strings.dart';
+import '../../ui/component/track_menu_sheet.dart';
 import '../../ui/navigation/pushed_page_ground.dart';
 import '../../ui/navigation/yoin_push_route.dart';
 import '../inbox_actions.dart';
+import '../inbox_menu.dart';
 import '../inbox_pane.dart';
 import '../inbox_strings.dart';
+import '../inbox_text_lines.dart';
+import 'image_player.dart';
+import 'inbox_image_copied.dart';
+import 'inbox_image_model.dart';
+import 'inbox_image_panels.dart';
+import 'inbox_image_parts.dart';
+import 'inbox_image_pictures.dart' show pictureName;
+import 'inbox_image_screen.dart';
+import 'inbox_image_state.dart';
 import 'inbox_image_strings.dart';
-import 'inbox_scrapbook.dart' show inboxDecodeWidth;
 
-/// Opens [entryId]'s picture.
+/// Opens [entryId]'s pictures.
 void openInboxImage(BuildContext context, String entryId) =>
     Navigator.of(context).push(YoinPushRoute<void>(builder: (_) => InboxImagePage(entryId: entryId)));
 
-/// How far reading a picture has got (Android InboxImageReading).
-enum InboxImageReading {
-  /// Its text is being read, or its names looked for.
-  working,
-
-  /// Read; songs found, likely, or none.
-  done,
-
-  /// No text in it (a photo): another app is the way in.
-  noText,
-
-  /// The read failed for now, or was cleared.
-  notRead,
-}
-
-InboxImageReading readingOf(InboxImage image) => switch (image.textState) {
-  ImageTextState.pending || ImageTextState.waiting => InboxImageReading.working,
-  ImageTextState.none => InboxImageReading.noText,
-  ImageTextState.failed || ImageTextState.cleared => InboxImageReading.notRead,
-  _ => image.songsState == ImageSongsState.pending ? InboxImageReading.working : InboxImageReading.done,
-};
-
 /// "微博截图", "截图", "照片".
-String inboxImageName(InboxImageStrings s, InboxImage image) {
-  final app = image.appName;
-  if (image.screenshot && app != null) return s.screenshotFrom(app);
-  if (image.screenshot) return s.screenshot;
-  return app ?? s.photo;
-}
+String inboxImageName(InboxImageStrings s, InboxImage image) =>
+    pictureName(s, screenshot: image.screenshot, appName: image.appName);
 
 /// A song's cover as a URL: a public one as it is, an id only the account in use can draw through its source.
-String? inboxImageCoverUrl(String? coverKey, String? profileId, String? activeProfileId, MusicSource? source, {int size = 256}) {
+String? inboxImageCoverUrl(
+  String? coverKey,
+  String? profileId,
+  String? activeProfileId,
+  MusicSource? source, {
+  int size = 256,
+}) {
   final ref = CoverRef.fromStorageKey(coverKey);
   return switch (ref) {
     null => null,
@@ -100,44 +85,62 @@ String? inboxImageCoverUrl(String? coverKey, String? profileId, String? activePr
   };
 }
 
-/// A version a search hit's title names (matched, never shown as typed).
-enum ImageVersionTag { live, cover, remix }
+/// The app behind the page. It holds the container, not the page: what it starts goes on when that has closed.
+class AppInboxImageDoors implements InboxImageDoors {
+  AppInboxImageDoors(this._container, {required this.archives, required this.opensAccount});
 
-List<ImageVersionTag> imageVersionTags(Set<String> tags) => [
-  if (tags.any((t) => t.contains('live') || t.contains('现场') || t.contains('ライブ'))) ImageVersionTag.live, // i18n-allow
-  if (tags.any((t) => t.contains('cover') || t.contains('翻唱') || t.contains('カバー'))) ImageVersionTag.cover, // i18n-allow
-  if (tags.any((t) => t.contains('remix') || t.contains('mix'))) ImageVersionTag.remix,
-];
+  final ProviderContainer _container;
+  final Future<void> Function() archives;
+  final void Function(Profile? profile) opensAccount;
 
-/// 改's search and what it found: [query] as run; [searched] once it has; [noAccount] nothing to search in;
-/// [error] why there is no answer.
-@immutable
-final class _Search {
-  const _Search({
-    this.query = '',
-    this.running = false,
-    this.searched = false,
-    this.hits = const [],
-    this.noAccount = false,
-    this.error,
-  });
+  @override
+  Future<void> add(String profileId, InboxKind kind, MediaId id) =>
+      _container.read(inboxLibraryWriterProvider)(profileId, kind, id);
 
-  final String query;
-  final bool running;
-  final bool searched;
-  final List<ImageSongChoice> hits;
-  final bool noAccount;
-  final Object? error;
-}
+  @override
+  Future<bool> use(String profileId) async {
+    final active = await _container.read(inboxAccountsProvider).activeProfileId();
+    return active == profileId || await switchAccountFromShell(_container, profileId);
+  }
 
-/// 选词: the words as tiles, those picked, and the words they join to (editable).
-@immutable
-final class _BigBang {
-  const _BigBang({required this.characters, required this.tiles, this.picked = const {}});
+  @override
+  Future<bool> retryAccount() => retryActiveSource(_container);
 
-  final bool characters;
-  final List<WordTile> tiles;
-  final Set<int> picked;
+  @override
+  void openAccount(Profile? profile) => opensAccount(profile);
+
+  @override
+  Future<void> archive() => archives();
+
+  @override
+  void say(String text, {String? actionLabel, VoidCallback? onAction}) {
+    try {
+      _container
+          .read(playbackControllerProvider.notifier)
+          .showMessage(text, actionLabel: actionLabel, onAction: onAction, long: onAction != null);
+    } catch (_) {
+      // No shell (tests without a player).
+    }
+  }
+
+  @override
+  Future<Map<String, String>?> covers(String profileId, Set<String> keys) =>
+      _container.read(inboxAccountsProvider).withSource(profileId, (source) async {
+        final found = <String, String>{};
+        for (final key in keys) {
+          final ref = CoverRef.fromStorageKey(key);
+          final url = ref == null ? null : source.resolveCoverUrl(ref, size: 256);
+          if (url != null) found[key] = url;
+        }
+        return found;
+      });
+
+  @override
+  Future<Map<String, List<String>>> segment(List<String> lines) =>
+      _container.read(inboxHostProvider).segmentWords(lines);
+
+  @override
+  late final PlaylistPickerBackend playlists = SourcePlaylistPickerBackend(_container);
 }
 
 class InboxImagePage extends ConsumerStatefulWidget {
@@ -150,1515 +153,372 @@ class InboxImagePage extends ConsumerStatefulWidget {
 }
 
 class _InboxImagePageState extends ConsumerState<InboxImagePage> {
-  static const _highlightFor = Duration(milliseconds: 1800);
-  static const _fixHits = 8;
+  final _screen = GlobalKey<InboxImageScreenPageState>();
+  InboxImageModel? _made;
+  InboxImageModel get _model => _made!;
 
-  String? _highlight;
-  Timer? _highlightTimer;
-  _BigBang? _bigBang;
-  Map<String, List<String>> _segments = const {};
-  final _dockField = TextEditingController();
-  final _pickField = TextEditingController();
-
-  late final ChromeBackEntry _pickerBack = ChromeBackEntry(
-    () => scheduleMicrotask(_closeBigBang),
-    owns: () => _bigBang != null,
+  /// The model holds back what is open over the songs, and [InboxImageScreen] its panels.
+  late final ChromeBackEntry _back = ChromeBackEntry(
+    () => scheduleMicrotask(() => _screen.currentState?.takeBack()),
+    owns: () => _screen.currentState?.holdsBack ?? false,
     priority: ChromeBackPriority.page,
   );
 
-  String get _id => widget.entryId;
+  late final AppLifecycleListener _lifecycle;
+  late final void Function() _unhold;
+  ModalRoute<Object?>? _route;
 
-  InboxImage? get _image => ref.read(inboxRepositoryProvider).image(_id);
+  /// The clipboard's change count as the page last knew it. Reading what is in it would need READ_PASTEBOARD, which Yoin
+  /// doesn't ask for (docs/copied-text.md): that it is another is enough to offer the system's Paste key.
+  int? _seen;
+  bool _paste = false;
+  bool _textOpen = false;
+  bool _handing = false;
+
+  ProviderContainer get _container => ProviderScope.containerOf(context, listen: false);
+  OpenInHost get _host => ref.read(openInHostProvider);
+  bool get _current => mounted && (_route?.isCurrent ?? true);
 
   @override
   void initState() {
     super.initState();
-    // A read that failed is tried again as the page opens.
-    unawaited(Future(() => ref.read(inboxImagesProvider).opened(_id)).catchError((Object _) {}));
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_cameBack()));
+    // Yoin's own card for a link in the clipboard keeps out of it: the page takes the link.
+    _unhold = ref.read(clipboardLinksProvider.notifier).hold(() => _current && _host.supportsPaste);
+    unawaited(_look());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    final wording = (
+      image: InboxImageStrings.of(context),
+      inbox: InboxStrings.of(context),
+      component: ComponentStrings.of(context),
+    );
+    final made = _made;
+    if (made != null) {
+      made.wording = wording;
+      return;
+    }
+    final container = _container;
+    final doors = AppInboxImageDoors(
+      container,
+      archives: () => InboxActions.of(context, ref).archive(context, widget.entryId),
+      opensAccount: _openAccount,
+    );
+    _made = InboxImageModel(
+      entryId: widget.entryId,
+      repository: ref.read(inboxRepositoryProvider),
+      images: ref.read(inboxImagesProvider),
+      player: AppImagePlayer(container, widget.entryId, useAccount: doors.use),
+      doors: doors,
+      wording: wording,
+      accounts: _accounts(ref.read),
+    )..addListener(_changed);
+    _model.leave.addListener(_left);
   }
 
   @override
   void dispose() {
-    _highlightTimer?.cancel();
-    _pickerBack.dispose();
-    _dockField.dispose();
-    _pickField.dispose();
+    _back.dispose();
+    _lifecycle.dispose();
+    _unhold();
+    _made
+      ?..removeListener(_changed)
+      ..dispose();
     super.dispose();
   }
 
-  void _say(String text, {String? actionLabel, VoidCallback? onAction}) {
-    try {
-      ref.read(playbackControllerProvider.notifier).showMessage(text, actionLabel: actionLabel, onAction: onAction);
-    } catch (_) {
-      // No shell (tests without a player).
-    }
-  }
-
-  ImageSong? _song(String key) => _image?.songList.where((s) => s.key == key).firstOrNull;
-
-  // ── the songs ─────────────────────────────────────────────────────────────
-
-  /// A song tapped: its words glow on the picture for a moment.
-  void _highlightSong(String key) {
-    _highlightTimer?.cancel();
-    setState(() => _highlight = key);
-    _highlightTimer = Timer(_highlightFor, () {
-      if (mounted && _highlight == key) setState(() => _highlight = null);
-    });
-  }
-
-  /// [track] in [profileId]'s account plays now; the account comes into use first when it isn't.
-  Future<void> _playIn(String profileId, Track track) async {
-    final container = ProviderScope.containerOf(context, listen: false);
-    final active = await ref.read(inboxAccountsProvider).activeProfileId();
-    if (active != profileId && !await switchAccountFromShell(container, profileId)) {
-      if (mounted) _say(InboxStrings.of(context).playlistPlayFailed);
-      return;
-    }
-    await container.read(playbackControllerProvider.notifier).playSingle(track);
-  }
-
-  void _play(String key) {
-    final song = _song(key);
-    final profileId = song?.profileId;
-    final provider = song?.provider;
-    final mediaId = song?.mediaId;
-    if (song == null || profileId == null || provider == null || mediaId == null) return;
-    final track = Track(
-      id: MediaId(provider, mediaId),
-      title: song.title ?? song.candidateTitle,
-      artist: song.artist,
-      album: song.album,
-      coverArt: CoverRef.fromStorageKey(song.coverKey),
-      durationSec: song.durationSec,
-    );
-    unawaited(_playIn(profileId, track));
-  }
-
-  /// 收进资料库: the song into its account's library; the picture stays in the Inbox (it may hold more).
-  Future<void> _save(String key) async {
-    final s = InboxImageStrings.of(context);
-    final song = _song(key);
-    final profileId = song?.profileId;
-    final provider = song?.provider;
-    final mediaId = song?.mediaId;
-    if (song == null || profileId == null || provider == null || mediaId == null) return;
-    try {
-      await ref.read(inboxLibraryWriterProvider)(profileId, InboxKind.song, MediaId(provider, mediaId));
-    } catch (_) {
-      _say(s.saveFailed);
-      return;
-    }
-    // Saving a likely one says it's the one.
-    await ref
-        .read(inboxImagesProvider)
-        .updateSong(_id, key, (it) => it?.copyWith(saved: true, state: ImageSong.found));
-  }
-
-  /// 就是这首: a likely song confirmed; it goes on the wall.
-  void _confirm(String key) => unawaited(
-    ref.read(inboxImagesProvider).updateSong(_id, key, (it) => it?.copyWith(state: ImageSong.found, fixed: true)),
-  );
-
-  /// ✕: the sticker torn off (kept, so it isn't looked for again), with Undo.
-  Future<void> _tearOff(String key) async {
-    final s = InboxImageStrings.of(context);
-    final undo = InboxStrings.of(context).undo;
-    final images = ref.read(inboxImagesProvider);
-    await images.updateSong(_id, key, (it) => it?.copyWith(dismissed: true));
-    _say(
-      s.torn,
-      actionLabel: undo,
-      onAction: () => unawaited(images.updateSong(_id, key, (it) => it?.copyWith(dismissed: false))),
+  ImageAccounts _accounts(T Function<T>(ProviderListenable<T>) read) {
+    final (all, active) = read(inboxProfilesProvider).value ?? (const <Profile>[], null);
+    final source = read(activeSourceProvider).value;
+    return ImageAccounts(
+      all: all,
+      active: active,
+      source: source,
+      reconnect: read(activeNeedsReconnectProvider).value ?? false,
+      addsToPlaylists: source == null || playlistAbilities(source).canAdd,
     );
   }
 
-  /// Yoin's one search (Library's) holding [query] and already searching it; the page goes. 「Yoin 搜索」, the
-  /// field at the bottom and a name not found all come here: the Inbox has no search of its own. Blank words do nothing.
-  Future<void> _searchElsewhere(String query) async {
-    final words = query.trim();
-    if (words.isEmpty) return;
-    final container = ProviderScope.containerOf(context, listen: false);
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    await WidgetsBinding.instance.endOfFrame;
-    container.read(librarySearchProvider);
-    container.read(librarySearchProvider.notifier).openWith(words);
-    openLibrarySearchShortcut(container);
+  void _left() {
+    if (!mounted || !_model.leave.value) return;
+    final route = _route;
+    if (route != null && route.isActive) Navigator.of(context).removeRoute(route);
   }
 
-  // ── 改's search ───────────────────────────────────────────────────────────
+  void _changed() {
+    if (mounted && _model.state.split != null && !_textOpen) unawaited(_openText());
+  }
 
-  Future<_Search> _find(String query, int limit) async {
-    List<ImageSongChoice> found;
-    try {
-      found = await ref.read(inboxImagesProvider).choices(query);
-    } catch (error) {
-      return _Search(query: query, error: error);
+  void _say(String text) => AppInboxImageDoors(_container, archives: () async {}, opensAccount: (_) {}).say(text);
+
+  // ── the clipboard ─────────────────────────────────────────────────────────
+
+  Future<void> _look() async {
+    if (!_host.supportsPaste) return;
+    _seen = (await _host.probe())?.changeCount;
+  }
+
+  /// Back in Yoin: something copied meanwhile is offered to the page, by the system's own key.
+  Future<void> _cameBack() async {
+    if (!_host.supportsPaste || !_current) return;
+    final probe = await _host.probe();
+    if (probe == null || !mounted) return;
+    final before = _seen;
+    _seen = probe.changeCount;
+    final came = probe.changeCount < 0 || before == null || before < 0 ? probe.hasUrl : probe.changeCount != before;
+    if (came) setState(() => _paste = true);
+  }
+
+  Future<void> _pasted(InboxPaste paste) async {
+    // The system said no: nothing was read, and the key stays.
+    if (paste.denied) return;
+    setState(() => _paste = false);
+    unawaited(ref.read(clipboardLinksProvider.notifier).took());
+    if (paste.images.isNotEmpty) {
+      await _model.addPictures([
+        for (final file in paste.images.take(InboxImages.maxPerShare)) ImageIntake.fromMap(file),
+      ], origin: InboxOrigin.pasted);
+    } else {
+      await _model.onClipboard(paste.text);
     }
-    final accounts = ref.read(inboxAccountsProvider);
-    if (found.isEmpty && (await accounts.profiles()).isEmpty) {
-      return _Search(query: query, searched: true, noAccount: true);
-    }
-    final active = await accounts.activeProfileId();
-    final sorted = [...found.where((c) => c.profileId == active), ...found.where((c) => c.profileId != active)];
-    return _Search(query: query, searched: true, hits: sorted.take(limit).toList());
-  }
-
-  /// The candidate becomes [choice], found by hand.
-  static ImageSong _into(ImageSongChoice choice, ImageSong song) => ImageSong(
-    key: song.key,
-    candidateTitle: song.candidateTitle,
-    candidateArtist: song.candidateArtist,
-    state: ImageSong.found,
-    lines: song.lines,
-    profileId: choice.profileId,
-    provider: choice.track.id.provider,
-    mediaId: choice.track.id.rawId,
-    title: choice.track.title,
-    artist: choice.track.artist,
-    album: choice.track.album,
-    coverKey: choice.track.coverArt?.storageKey,
-    durationSec: choice.track.durationSec,
-    saved: song.saved,
-    fixed: true,
-  );
-
-  // ── 改 ────────────────────────────────────────────────────────────────────
-
-  Future<void> _openFix(String key) async {
-    final song = _song(key);
-    if (song == null) return;
-    final picked = await showModalBottomSheet<ImageSongChoice>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => ChromeBarSuppression(
-        child: _FixSheet(query: song.query, find: (q) => _find(q, _fixHits), cover: _hitCover),
-      ),
-    );
-    if (picked == null) return;
-    await ref.read(inboxImagesProvider).updateSong(_id, key, (it) => it == null ? null : _into(picked, it));
-  }
-
-  String? _hitCover(ImageSongChoice c) {
-    final profiles = ref.read(inboxProfilesProvider).value;
-    return inboxImageCoverUrl(
-      c.track.coverArt?.storageKey,
-      c.profileId,
-      profiles?.$2,
-      ref.read(activeSourceProvider).value,
-      size: 160,
-    );
-  }
-
-  // ── 选词 ──────────────────────────────────────────────────────────────────
-
-  List<WordTile> _tilesFor(String text, bool characters) =>
-      WordTiles.words(text, characters: characters, breaker: PiecesBreaker(_segments));
-
-  void _openBigBang() {
-    final text = _image?.text ?? '';
-    _pickField.text = '';
-    setState(() => _bigBang = _BigBang(characters: false, tiles: _tilesFor(text, false)));
-    if (!_pickerBack.isAttached) _pickerBack.attach(Navigator.of(context));
-    // Chinese lines split by the system's word segmentation when it has it; the tiles follow once it answers.
-    final lines = [for (final l in text.split('\n')) if (_hasHan(l)) l];
-    if (lines.isEmpty || _segments.isNotEmpty) return;
-    unawaited(
-      ref.read(inboxHostProvider).segmentWords(lines).then((words) {
-        if (!mounted || words.isEmpty) return;
-        _segments = words;
-        final bang = _bigBang;
-        if (bang != null && !bang.characters && bang.picked.isEmpty) {
-          setState(() => _bigBang = _BigBang(characters: false, tiles: _tilesFor(text, false)));
-        }
-      }).catchError((Object _) {}),
-    );
-  }
-
-  static bool _hasHan(String s) => s.runes.any((c) => (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF));
-
-  void _closeBigBang() {
-    if (_pickerBack.isAttached) _pickerBack.detach();
-    if (mounted) setState(() => _bigBang = null);
-  }
-
-  /// 逐字: every character its own tile, or words again.
-  void _setCharacters(bool characters) {
-    final text = _image?.text ?? '';
-    _pickField.text = '';
-    setState(() => _bigBang = _BigBang(characters: characters, tiles: _tilesFor(text, characters)));
-  }
-
-  void _pick(Set<int> Function(Set<int> picked) change) {
-    final bang = _bigBang;
-    if (bang == null) return;
-    final picked = change(bang.picked);
-    _pickField.text = WordTiles.join(_image?.text ?? '', bang.tiles, picked);
-    setState(() => _bigBang = _BigBang(characters: bang.characters, tiles: bang.tiles, picked: picked));
-  }
-
-  void _toggleTile(int index) => _pick((p) => p.contains(index) ? ({...p}..remove(index)) : {...p, index});
-
-  void _pickRange(int from, int to, bool adding) =>
-      _pick((p) => adding ? {...p, ...WordTiles.range(from, to)} : ({...p}..removeAll(WordTiles.range(from, to))));
-
-  void _pickAll() => _pick((p) {
-    final all = {for (final t in _bigBang?.tiles ?? const <WordTile>[]) t.index};
-    return p.containsAll(all) ? <int>{} : all;
-  });
-
-  // ── out of the app ────────────────────────────────────────────────────────
-
-  /// The picture to another app (the share sheet: HarmonyOS has no Google Lens).
-  Future<void> _lens() async {
-    final image = _image;
-    final s = InboxImageStrings.of(context);
-    if (image == null) return;
-    final ok = await ref.read(fileShareProvider).shareFile(image.filePath, kind: SharedFileKind.image, title: s.toolsLens);
-    if (!ok) _say(s.lensFailed);
-  }
-
-  Future<void> _google(String words) async {
-    final s = InboxImageStrings.of(context);
-    final url = Uri.https('www.google.com', '/search', {'q': words});
-    final ok = await ref.read(urlOpenerProvider).open(url);
-    if (!ok) _say(s.googleFailed);
   }
 
   Future<void> _copy(String text) async {
-    final s = InboxImageStrings.of(context);
     await Clipboard.setData(ClipboardData(text: text));
-    _say(s.copied);
+    // Yoin's own copy is nothing that came back.
+    await _look();
   }
 
-  // ── the picture ───────────────────────────────────────────────────────────
-
-  void _clearReading() {
-    unawaited(ref.read(inboxImagesProvider).clear(_id));
-    _closeBigBang();
-    setState(() => _highlight = null);
-  }
-
-  Future<void> _archive() async {
-    final navigator = Navigator.of(context);
-    await InboxActions.of(context, ref).archive(context, _id);
-    if (mounted && navigator.canPop()) navigator.pop();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.watch(inboxRevisionProvider);
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    final image = ref.watch(inboxRepositoryProvider).image(_id);
-    final profiles = ref.watch(inboxProfilesProvider).value ?? (const <Profile>[], null);
-    final source = ref.watch(activeSourceProvider).value;
-    return ChromeBarSuppression(
-      child: PushedPageGround(color: colors.surface, child: Scaffold(
-        backgroundColor: colors.surface,
-        appBar: AppBar(
-          title: Text(image == null ? '' : inboxImageName(s, image), maxLines: 1, overflow: TextOverflow.ellipsis),
-          actions: [if (image != null) _menu(context, s, image)],
-        ),
-        body: image == null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(
-                    s.gone,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
-                  ),
-                ),
-              )
-            : _workbench(context, s, image, profiles, source),
-      ),),
-    );
-  }
-
-  Widget _menu(BuildContext context, InboxImageStrings s, InboxImage image) {
-    final reading = readingOf(image);
-    final text = image.text;
-    return PopupMenuButton<String>(
-      key: const ValueKey('inbox-image-menu'),
-      tooltip: s.more,
-      icon: const Icon(YoinSymbols.moreVertical),
-      onSelected: (v) {
-        switch (v) {
-          case 'copy':
-            if (text != null) unawaited(_copy(text));
-          case 'reread':
-            unawaited(ref.read(inboxImagesProvider).reread(_id));
-          case 'clear':
-            _clearReading();
-          case 'archive':
-            unawaited(_archive());
-        }
-      },
-      itemBuilder: (_) => [
-        if (text != null && text.trim().isNotEmpty) _menuItem('copy', YoinSymbols.copy, s.copyText),
-        _menuItem('reread', YoinSymbols.refresh, s.reread, enabled: reading != InboxImageReading.working),
-        if (image.textState != ImageTextState.cleared && reading != InboxImageReading.working)
-          _menuItem('clear', YoinSymbols.deleteSweep, s.clear),
-        _menuItem('archive', YoinSymbols.folder, InboxStrings.of(context).archive),
-      ],
-    );
-  }
-
-  PopupMenuItem<String> _menuItem(String value, IconData icon, String label, {bool enabled = true}) => PopupMenuItem(
-    value: value,
-    enabled: enabled,
-    child: Row(children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)]),
-  );
-
-  Widget _workbench(
-    BuildContext context,
-    InboxImageStrings s,
-    InboxImage image,
-    (List<Profile>, String?) profiles,
-    MusicSource? source,
-  ) {
-    final wide = MediaQuery.sizeOf(context).width >= 840;
-    final picture = _PictureWithLines(image: image, name: inboxImageName(s, image), highlight: _highlight);
-    final panel = _panel(context, s, image, profiles, source);
-    return Column(
-      children: [
-        Expanded(
-          child: wide
-              ? Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 0, 12, 24), child: picture),
-                    ),
-                    Expanded(
-                      child: Align(
-                        alignment: AlignmentDirectional.topStart,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560),
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 16, 24),
-                            child: panel,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [_MaxHeight(maxHeight: 520, child: picture), const SizedBox(height: 12), panel],
-                  ),
-                ),
-        ),
-        // While picking words, the picker's own field stands in for the dock.
-        if (_bigBang == null) _searchDock(context, s),
-      ],
-    );
-  }
-
-  Widget _panel(
-    BuildContext context,
-    InboxImageStrings s,
-    InboxImage image,
-    (List<Profile>, String?) profiles,
-    MusicSource? source,
-  ) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final reading = readingOf(image);
-    final namesBy = NamesBy.of(image.namesBy);
-    final modelRead = namesBy == NamesBy.device || namesBy == NamesBy.cloud;
-    final songs = [for (final song in image.songList) if (!song.dismissed) song];
-    final found = [for (final x in songs) if (x.state == ImageSong.found) x];
-    final review = [for (final x in songs) if (x.state == ImageSong.review) x];
-    final notFound = [for (final x in songs) if (x.state != ImageSong.found && x.state != ImageSong.review) x];
-    final many = profiles.$1.length > 1;
-    String? accountName(String? id) =>
-        many ? profiles.$1.where((p) => p.id == id).map((p) => p.displayName).firstOrNull : null;
-    _SongRow row(ImageSong song) => _SongRow(
-      song: song,
-      coverUrl: inboxImageCoverUrl(song.coverKey, song.profileId, profiles.$2, source, size: 160),
-      accountName: accountName(song.profileId),
-      onPlay: () => _play(song.key),
-      onHighlight: () => _highlightSong(song.key),
-      onConfirm: () => _confirm(song.key),
-      onFix: () => unawaited(_openFix(song.key)),
-      onSave: () => unawaited(_save(song.key)),
-      onTearOff: () => unawaited(_tearOff(song.key)),
-    );
-    final quiet = switch (reading) {
-      InboxImageReading.noText => s.noTextBody,
-      _ when image.textState == ImageTextState.cleared => s.clearedBody,
-      _ when image.textState == ImageTextState.failed => s.failedBody,
-      InboxImageReading.done when songs.isEmpty => s.noneBody,
-      _ => null,
-    };
-    final wordsFirst = !modelRead;
-    final tools = _ImageToolRow(
-      hasWords: reading != InboxImageReading.noText && (image.text?.trim().isNotEmpty ?? false),
-      noText: reading == InboxImageReading.noText,
-      primary: !modelRead || found.isEmpty,
-      open: _bigBang != null,
-      onOpen: _openBigBang,
-      onLens: () => unawaited(_lens()),
-      picker: _bigBang == null ? null : _pickerOpen(context, s),
-      pickerKey: (_bigBang?.characters, _bigBang?.tiles.length, _pickField.text.trim().isEmpty),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PrivacyLine(
-          cloud: namesBy == NamesBy.cloud,
-          working: reading == InboxImageReading.working,
-          status: image.text == null ? s.reading : s.looking,
-        ),
-        if (wordsFirst) ...[const SizedBox(height: 12), tools],
-        if (found.isNotEmpty) ...[_SectionTitle(s.sectionFound), for (final x in found) row(x)],
-        if (review.isNotEmpty) ...[
-          _SectionTitle(s.sectionReview),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(s.sectionReviewBody, style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
-          ),
-          for (final x in review) row(x),
-        ],
-        if (notFound.isNotEmpty) ...[
-          _SectionTitle(s.sectionNotFound),
-          for (final x in notFound)
-            _NotFoundRow(
-              song: x,
-              onHighlight: () => _highlightSong(x.key),
-              onFix: () => unawaited(_openFix(x.key)),
-              onElsewhere: () => unawaited(_searchElsewhere(x.query)),
-              onTearOff: () => unawaited(_tearOff(x.key)),
-            ),
-        ],
-        if (quiet != null) ...[
-          const SizedBox(height: 12),
-          Text(quiet, style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
-        ],
-        if (reading == InboxImageReading.done && songs.isNotEmpty && found.isEmpty) ...[
-          const SizedBox(height: 4),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => unawaited(ref.read(inboxImagesProvider).recheck(_id)),
-              icon: const Icon(YoinSymbols.refresh, size: 18),
-              label: Text(s.lookAgain),
-            ),
-          ),
-        ],
-        if (!wordsFirst) ...[const SizedBox(height: 16), tools],
-      ],
-    );
-  }
-
-  /// 选词 open. 「Yoin 搜索」 (or the search key in its field) hands the words to Yoin's one search.
-  Widget _pickerOpen(BuildContext context, InboxImageStrings s) {
-    final bang = _bigBang!;
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final all = bang.tiles.isNotEmpty && bang.picked.length == bang.tiles.length;
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(YoinSymbols.article, size: 20, color: colors.primary),
-              const SizedBox(width: 10),
-              Expanded(child: Text(s.toolsWords, style: text.titleMedium)),
-              FilterChip(
-                key: const ValueKey('inbox-image-characters'),
-                label: Text(s.characters),
-                selected: bang.characters,
-                showCheckmark: false,
-                onSelected: (on) => _setCharacters(on),
-              ),
-              IconButton(
-                tooltip: s.pickClose,
-                onPressed: _closeBigBang,
-                icon: Icon(YoinSymbols.close, color: colors.onSurfaceVariant),
-              ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 8, bottom: 8),
-            child: Text(
-              bang.tiles.isEmpty ? s.pickerEmpty : s.pickerHint,
-              style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant),
-            ),
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 300),
-            child: SingleChildScrollView(
-              child: _TilePool(
-                tiles: bang.tiles,
-                picked: bang.picked,
-                onTap: _toggleTile,
-                onRange: _pickRange,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          _LightField(
-            controller: _pickField,
-            hint: s.field,
-            onSearch: () => unawaited(_searchElsewhere(_pickField.text)),
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              _SmallAction(label: all ? s.selectNone : s.selectAll, onTap: _pickAll),
-              if (_pickField.text.trim().isNotEmpty) _SmallAction(label: s.copy, onTap: () => unawaited(_copy(_pickField.text))),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonal(
-                  key: const ValueKey('inbox-image-google'),
-                  onPressed: _pickField.text.trim().isEmpty ? null : () => unawaited(_google(_pickField.text.trim())),
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: Text(s.googleSearch, maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  key: const ValueKey('inbox-image-yoin-search'),
-                  onPressed: _pickField.text.trim().isEmpty ? null : () => unawaited(_searchElsewhere(_pickField.text)),
-                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                  child: Text(s.yoinSearch, maxLines: 1, overflow: TextOverflow.ellipsis),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// The light field at the bottom: what's typed goes to Yoin's one search, no results here.
-  Widget _searchDock(BuildContext context, InboxImageStrings s) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.surfaceContainerLow,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: _LightField(
-            key: const ValueKey('inbox-image-search-dock'),
-            controller: _dockField,
-            hint: s.searchHint,
-            onSearch: () => unawaited(_searchElsewhere(_dockField.text)),
-            send: true,
-            sendLabel: s.search,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Caps [child]'s height (a long screenshot shows its top).
-class _MaxHeight extends StatelessWidget {
-  const _MaxHeight({required this.maxHeight, required this.child});
-
-  final double maxHeight;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(maxHeight: maxHeight),
-    child: ClipRect(child: child),
-  );
-}
-
-/// The picture at the page's width, its found songs' lines faintly underlined
-/// and the tapped song's lines lit for a moment.
-class _PictureWithLines extends StatelessWidget {
-  const _PictureWithLines({required this.image, required this.name, required this.highlight});
-
-  final InboxImage image;
-  final String name;
-  final String? highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final songs = [for (final x in image.songList) if (!x.dismissed) x];
-    final matched = {
-      for (final x in songs)
-        if (x.isFound) ...x.lines,
-    };
-    final lit = {...?songs.where((x) => x.key == highlight).firstOrNull?.lines};
-    final ratio = image.width > 0 && image.height > 0 ? image.height / image.width : 1.0;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final height = width * ratio;
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            color: colors.surfaceContainerHigh,
-            width: width,
-            height: height,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Semantics(
-                  label: name,
-                  image: true,
-                  child: Image.file(
-                    File(image.filePath),
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    cacheWidth: inboxDecodeWidth(width * MediaQuery.devicePixelRatioOf(context)).clamp(1, 2400),
-                    gaplessPlayback: true,
-                    errorBuilder: (_, _, _) => Icon(YoinSymbols.image, color: colors.onSurfaceVariant),
-                  ),
-                ),
-                if (image.lines.isNotEmpty && image.width > 0)
-                  TweenAnimationBuilder<double>(
-                    tween: Tween(end: lit.isEmpty ? 0 : 1),
-                    duration: const Duration(milliseconds: 250),
-                    builder: (context, glow, _) => CustomPaint(
-                      painter: _LinesPainter(
-                        lines: image.lines,
-                        scale: width / image.width,
-                        matched: matched,
-                        lit: lit,
-                        glow: glow,
-                        color: colors.primary,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _LinesPainter extends CustomPainter {
-  _LinesPainter({
-    required this.lines,
-    required this.scale,
-    required this.matched,
-    required this.lit,
-    required this.glow,
-    required this.color,
-  });
-
-  final List<OcrLine> lines;
-  final double scale;
-  final Set<int> matched;
-  final Set<int> lit;
-  final double glow;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    for (var i = 0; i < lines.length; i++) {
-      final l = lines[i];
-      final box = Rect.fromLTRB(l.left * scale, l.top * scale, l.right * scale, l.bottom * scale);
-      if (lit.contains(i) && glow > 0) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(box.inflate(4), const Radius.circular(8)),
-          Paint()..color = color.withValues(alpha: 0.22 * glow),
-        );
-      }
-      if (matched.contains(i)) {
-        final y = box.bottom + 2;
-        canvas.drawLine(
-          Offset(box.left, y),
-          Offset(box.right, y),
-          Paint()
-            ..color = color.withValues(alpha: 0.55)
-            ..strokeWidth = 2,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LinesPainter old) =>
-      old.lines != lines || old.scale != scale || old.glow != glow || old.lit != lit || old.matched != matched;
-}
-
-/// 文字在本机识别，不上传 (or that the text went to the AI service), and what is being done now.
-class _PrivacyLine extends StatelessWidget {
-  const _PrivacyLine({required this.cloud, required this.working, required this.status});
-
-  final bool cloud;
-  final bool working;
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    final style = Theme.of(context).textTheme.labelMedium;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(cloud ? YoinSymbols.send : YoinSymbols.lock, size: 14, color: colors.onSurfaceVariant),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(cloud ? s.privacyCloud : s.privacy, style: style?.copyWith(color: colors.onSurfaceVariant)),
-          ),
-          if (working) ...[
-            Text(status, style: style?.copyWith(color: colors.primary)),
-            const SizedBox(width: 6),
-            const YoinLoadingIndicator(size: 20),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 16, bottom: 4),
-    child: Text(text, style: Theme.of(context).textTheme.titleSmall),
-  );
-}
-
-/// 选词 as a wide pill with the round picture button beside it; open, it grows in place into the word picker.
-/// A picture with no words has only the picture button, as a pill of its own.
-class _ImageToolRow extends StatelessWidget {
-  const _ImageToolRow({
-    required this.hasWords,
-    required this.noText,
-    required this.primary,
-    required this.open,
-    required this.onOpen,
-    required this.onLens,
-    required this.picker,
-    required this.pickerKey,
-  });
-
-  final bool hasWords;
-  final bool noText;
-  final bool primary;
-  final bool open;
-  final VoidCallback onOpen;
-  final VoidCallback onLens;
-  final Widget? picker;
-
-  /// What the picker's height follows while it is open.
-  final Object pickerKey;
-
-  static const _pickHeight = 56.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    if (!hasWords) {
-      return Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: _ToolPill(icon: YoinSymbols.camera, label: s.toolsLens, primary: noText, onTap: onLens),
-      );
-    }
-    final container = open ? colors.surfaceContainerLow : (primary ? colors.primary : colors.secondaryContainer);
-    final content = primary ? colors.onPrimary : colors.onSecondaryContainer;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: _PickSurface(
-            color: container,
-            radius: open ? 24 : _pickHeight / 2,
-            child: SpringHeight(
-              heightKey: (open, pickerKey),
-              child: open && picker != null
-                  ? picker!
-                  : InkWell(
-                      key: const ValueKey('inbox-image-pick-words'),
-                      onTap: onOpen,
-                      child: SizedBox(
-                        height: _pickHeight,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 22),
-                          child: Row(
-                            children: [
-                              Icon(YoinSymbols.article, size: 20, color: content),
-                              const SizedBox(width: 10),
-                              Text(s.toolsWords, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: content)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-        ),
-        if (!open) ...[
-          const SizedBox(width: 10),
-          SizedBox.square(
-            dimension: _pickHeight,
-            child: IconButton.filledTonal(
-              key: const ValueKey('inbox-image-lens'),
-              tooltip: s.toolsLens,
-              onPressed: onLens,
-              icon: const Icon(YoinSymbols.camera),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// 选词's surface: a new corner on the spatial spring, a new colour on the effects spring.
-class _PickSurface extends StatefulWidget {
-  const _PickSurface({required this.color, required this.radius, required this.child});
-
-  final Color color;
-  final double radius;
-  final Widget child;
-
-  @override
-  State<_PickSurface> createState() => _PickSurfaceState();
-}
-
-class _PickSurfaceState extends State<_PickSurface> with TickerProviderStateMixin {
-  late final SpringValue _radius = SpringValue(
-    vsync: this,
-    initial: widget.radius,
-    spring: YoinSprings.defaultSpatial,
-  );
-  late final SpringValue _fill = SpringValue(vsync: this, initial: 1, spring: YoinSprings.defaultEffects);
-
-  /// The colour it leaves as [_fill] goes from 0 to 1.
-  late Color _from = widget.color;
-
-  Color _shown(Color to) => Color.lerp(_from, to, _fill.value.clamp(0.0, 1.0))!;
-
-  @override
-  void initState() {
-    super.initState();
-    // Eagerly: a lazy field first read in dispose() would build a ticker on a dead element.
-    _radius;
-    _fill;
-  }
-
-  @override
-  void didUpdateWidget(_PickSurface old) {
-    super.didUpdateWidget(old);
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    reduce ? _radius.snapTo(widget.radius) : _radius.animateTo(widget.radius);
-    if (old.color == widget.color) return;
-    _from = _shown(old.color);
-    _fill.snapTo(reduce ? 1 : 0);
-    _fill.animateTo(1);
-  }
-
-  @override
-  void dispose() {
-    _radius.dispose();
-    _fill.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([_radius.animation, _fill.animation]),
-    child: widget.child,
-    builder: (context, child) => Container(
-      decoration: BoxDecoration(
-        color: _shown(widget.color),
-        borderRadius: BorderRadius.circular(_radius.value.clamp(0.0, double.infinity)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    ),
-  );
-}
-
-class _ToolPill extends StatelessWidget {
-  const _ToolPill({required this.icon, required this.label, required this.primary, required this.onTap});
-
-  final IconData icon;
-  final String label;
-  final bool primary;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = FilledButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 18));
-    return primary
-        ? FilledButton.icon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: Text(label))
-        : FilledButton.tonalIcon(onPressed: onTap, style: style, icon: Icon(icon, size: 18), label: Text(label));
-  }
-}
-
-/// A song found (or likely): cover (tap plays), title and artist (tap lights its words on the picture), then
-/// 收进资料库 (a faint mark once in), and ✕ to tear it off. A likely one also has 就是这首 and 改; a found one 改 as an icon.
-class _SongRow extends StatelessWidget {
-  const _SongRow({
-    required this.song,
-    required this.coverUrl,
-    required this.accountName,
-    required this.onPlay,
-    required this.onHighlight,
-    required this.onConfirm,
-    required this.onFix,
-    required this.onSave,
-    required this.onTearOff,
-  });
-
-  final ImageSong song;
-  final String? coverUrl;
-  final String? accountName;
-  final VoidCallback onPlay;
-  final VoidCallback onHighlight;
-  final VoidCallback onConfirm;
-  final VoidCallback onFix;
-  final VoidCallback onSave;
-  final VoidCallback onTearOff;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final review = song.state == ImageSong.review;
-    final line = [?song.artist, if (accountName != null) s.inAccount(accountName!)];
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 64),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Semantics(
-              button: true,
-              label: s.play,
-              child: GestureDetector(
-                onTap: onPlay,
-                child: SizedBox.square(
-                  dimension: 52,
-                  child: MediaArtwork(url: coverUrl, fallbackIcon: YoinSymbols.musicNote, radius: 26, circle: true),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onHighlight,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(song.title ?? song.candidateTitle, style: text.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    if (line.isNotEmpty)
-                      Text(
-                        line.join('  '),
-                        style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    if (review)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Wrap(
-                          spacing: 6,
-                          children: [
-                            _SmallAction(label: s.confirm, onTap: onConfirm),
-                            _SmallAction(label: s.fix, onTap: onFix),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            if (!review)
-              IconButton(
-                tooltip: s.fix,
-                onPressed: onFix,
-                icon: Icon(YoinSymbols.edit, color: colors.onSurfaceVariant),
-              ),
-            _SaveButton(saved: song.saved, onSave: onSave),
-            IconButton(
-              tooltip: s.tearOff,
-              onPressed: onTearOff,
-              icon: Icon(YoinSymbols.close, color: colors.onSurfaceVariant),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A name read but not found: the words, 改 (search them here) and Library search.
-class _NotFoundRow extends StatelessWidget {
-  const _NotFoundRow({
-    required this.song,
-    required this.onHighlight,
-    required this.onFix,
-    required this.onElsewhere,
-    required this.onTearOff,
-  });
-
-  final ImageSong song;
-  final VoidCallback onHighlight;
-  final VoidCallback onFix;
-  final VoidCallback onElsewhere;
-  final VoidCallback onTearOff;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 52),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(color: colors.surfaceContainerHigh, shape: BoxShape.circle),
-            child: Icon(YoinSymbols.musicNote, size: 18, color: colors.onSurfaceVariant),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onHighlight,
-              child: Text(
-                song.query,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.onSurfaceVariant),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-          _SmallAction(label: s.fix, onTap: onFix),
-          IconButton(tooltip: s.elsewhere, onPressed: onElsewhere, icon: Icon(YoinSymbols.search, color: colors.primary)),
-          IconButton(tooltip: s.tearOff, onPressed: onTearOff, icon: Icon(YoinSymbols.close, color: colors.onSurfaceVariant)),
-        ],
-      ),
-    );
-  }
-}
-
-class _SaveButton extends StatelessWidget {
-  const _SaveButton({required this.saved, required this.onSave});
-
-  final bool saved;
-  final VoidCallback onSave;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    if (saved) {
-      return Tooltip(
-        message: s.saved,
-        child: SizedBox.square(
-          dimension: 48,
-          child: Icon(YoinSymbols.libraryAdded, color: colors.primary.withValues(alpha: 0.6)),
-        ),
-      );
-    }
-    return IconButton.filledTonal(
-      tooltip: s.save,
-      onPressed: onSave,
-      icon: const Icon(YoinSymbols.libraryAdd, size: 20),
-    );
-  }
-}
-
-class _SmallAction extends StatelessWidget {
-  const _SmallAction({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, 40),
-        backgroundColor: colors.primary.withValues(alpha: 0.08),
-        shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-      ),
-      child: Text(label, maxLines: 1),
-    );
-  }
-}
-
-class _QuietLine extends StatelessWidget {
-  const _QuietLine(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-    ),
-  );
-}
-
-/// A song 改's search turned up: a tap picks it for the name read.
-class _HitRow extends StatelessWidget {
-  const _HitRow({required this.choice, required this.coverUrl, required this.onPick});
-
-  final ImageSongChoice choice;
-  final String? coverUrl;
-  final VoidCallback onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = InboxImageStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final track = choice.track;
-    final tags = imageVersionTags(choice.versionTags);
-    final line = [?track.artist, ?track.album];
-    final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 56),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            SizedBox.square(
-              dimension: 44,
-              child: MediaArtwork(url: coverUrl, fallbackIcon: YoinSymbols.musicNote, radius: 22, circle: true),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(track.title ?? '', style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      ),
-                      for (final tag in tags) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: colors.tertiaryContainer,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            switch (tag) {
-                              ImageVersionTag.live => s.tagLive,
-                              ImageVersionTag.cover => s.tagCover,
-                              ImageVersionTag.remix => s.tagRemix,
-                            },
-                            style: text.labelSmall?.copyWith(color: colors.onTertiaryContainer),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  Text(
-                    line.join('  '),
-                    style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    return InkWell(onTap: onPick, child: row);
-  }
-}
-
-/// The search fields: one line, a search key on the keyboard (and beside it on the dock).
-class _LightField extends StatelessWidget {
-  const _LightField({
-    super.key,
-    required this.controller,
-    required this.hint,
-    required this.onSearch,
-    this.onChanged,
-    this.send = false,
-    this.sendLabel,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final VoidCallback onSearch;
-  final ValueChanged<String>? onChanged;
-  final bool send;
-  final String? sendLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: controller,
-            onChanged: onChanged,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => onSearch(),
-            decoration: InputDecoration(
-              hintText: hint,
-              prefixIcon: const Icon(YoinSymbols.search),
-              suffixIcon: SearchClearButton(controller: controller, onCleared: () => onChanged?.call('')),
-              filled: true,
-              fillColor: colors.surfaceContainerHigh,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(vertical: 14),
-            ),
-          ),
-        ),
-        if (send) ...[
-          const SizedBox(width: 8),
-          ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => IconButton(
-              tooltip: sendLabel,
-              onPressed: controller.text.trim().isEmpty ? null : onSearch,
-              icon: const Icon(YoinSymbols.send),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// 改: the right song picked from a search for the words read (8 at most, across the accounts).
-class _FixSheet extends StatefulWidget {
-  const _FixSheet({required this.query, required this.find, required this.cover});
-
-  final String query;
-  final Future<_Search> Function(String query) find;
-  final String? Function(ImageSongChoice choice) cover;
-
-  @override
-  State<_FixSheet> createState() => _FixSheetState();
-}
-
-class _FixSheetState extends State<_FixSheet> {
-  late final _field = TextEditingController(text: widget.query);
-  _Search _search = const _Search();
-  int _run = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_go());
-  }
-
-  @override
-  void dispose() {
-    _field.dispose();
-    super.dispose();
-  }
-
-  /// An emptied field is the sheet before a search: no songs of the last one, and none still on their way.
-  void _onText(String text) {
-    if (text.trim().isNotEmpty) return;
-    setState(() {
-      _run++;
-      _search = const _Search();
+  // ── out of the page ───────────────────────────────────────────────────────
+
+  void _openAccount(Profile? profile) {
+    if (!mounted) return;
+    unawaited(switch (profile?.provider) {
+      null => openAddAccount(context),
+      MediaId.providerAppleMusic => openAppleMusicManage(context, profile!.id),
+      MediaId.providerSubsonic => openSubsonicManage(context, profile!.id),
+      _ => openSettings(context),
     });
   }
 
-  Future<void> _go() async {
-    final query = _field.text.trim();
-    if (query.isEmpty) return;
-    final run = ++_run;
-    setState(() => _search = _Search(query: query, running: true));
-    final found = await widget.find(query);
-    if (mounted && run == _run) setState(() => _search = found);
+  /// The picture on its way to another app: one tap, one sheet. HarmonyOS has no Google Lens; an app that looks at
+  /// pictures takes it from the system's share sheet, which saves it to the photos too.
+  Future<void> _handOver(String title) async {
+    final path = _model.state.picture?.filePath;
+    if (path == null || _handing) return;
+    _handing = true;
+    final failed = InboxImageStrings.of(context).lensFailed;
+    try {
+      final ok = await ref.read(fileShareProvider).shareFile(path, kind: SharedFileKind.image, title: title);
+      if (!ok && mounted) _say(failed);
+    } finally {
+      _handing = false;
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// The words chosen, as a web search in the browser.
+  Future<void> _google(String words) async {
+    final failed = InboxImageStrings.of(context).googleFailed;
+    final ok = await ref.read(urlOpenerProvider).open(Uri.https('www.google.com', '/search', {'q': words}));
+    if (!ok && mounted) _say(failed);
+  }
+
+  Future<void> _addPictures() async {
+    final picked = await ref.read(inboxHostProvider).pickImages(max: InboxImages.maxPerShare);
+    if (picked.isEmpty || !mounted) return;
+    await _model.addPictures([for (final file in picked.take(InboxImages.maxPerShare)) ImageIntake.fromMap(file)]);
+  }
+
+  // ── what came back ────────────────────────────────────────────────────────
+
+  /// What a copied link leads to (YOI-226). An album or an artist of the account in use opens over this page; else it goes
+  /// the way every kept link does; and what nothing in Yoin opens, outside.
+  Future<void> _openCopied(ImageCopiedUi thing) async {
+    final url = thing.url;
+    if (url == null) return;
+    final link = MusicLinkParser.parse(url);
+    if (link == null) {
+      await ref.read(urlOpenerProvider).open(Uri.parse(url));
+      return;
+    }
+    final own = ref.read(activeSourceProvider).value?.provider;
+    if (own != null && own == OpenInRouting.providerOf(link.service) && !link.needsRedirectResolution) {
+      final id = MediaId(own, link.id);
+      if (thing.kind == ImageCopiedKind.album) return DetailRoutes.openAlbum(context, id);
+      if (thing.kind == ImageCopiedKind.artist) return DetailRoutes.openArtist(context, id);
+    }
+    await ref.read(openInCoordinatorProvider.notifier).offerShared(url);
+  }
+
+  /// The menu of a text or a link beside the songs, in the shape every long press has.
+  void _copiedMenu(ImageCopiedUi thing) {
     final s = InboxImageStrings.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(s.fixTitle, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          _LightField(
-            controller: _field,
-            hint: s.searchHint,
-            onSearch: () => unawaited(_go()),
-            onChanged: _onText,
-            send: true,
-            sendLabel: s.search,
-          ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 420),
-            child: SingleChildScrollView(
-              child: switch (_search) {
-                _Search(running: true) => const SizedBox(height: 56, child: Center(child: YoinLoadingIndicator(size: 28))),
-                _Search(:final error?) => Row(
-                  children: [
-                    Expanded(
-                      child: _QuietLine(userMessageText(context, error, InboxStrings.of(context).sheetSearchFailed)),
-                    ),
-                    TextButton(
-                      onPressed: () => unawaited(_go()),
-                      child: Text(InboxStrings.of(context).sheetBarcodeRetry),
-                    ),
-                  ],
-                ),
-                _Search(noAccount: true) => _QuietLine(s.noAccount),
-                _Search(searched: true, hits: []) => _QuietLine(s.fixNone),
-                _ => Column(
-                  children: [
-                    for (final hit in _search.hits)
-                      _HitRow(choice: hit, coverUrl: widget.cover(hit), onPick: () => Navigator.of(context).pop(hit)),
-                  ],
-                ),
-              },
+    final inbox = InboxStrings.of(context);
+    final text = thing.kind == ImageCopiedKind.text;
+    final url = thing.url;
+    final openIn = openInLabel(url, DetailStrings.of(context));
+    unawaited(
+      showInboxMenu(
+        context,
+        title: text ? s.copiedText : thing.name,
+        subtitle: text ? s.songs(thing.songs) : thing.artist ?? s.copiedKind(thing.kind),
+        cover: CopiedCover(thing),
+        groups: [
+          [
+            if (thing.saveIn != null)
+              InboxMenuAction(
+                label: s.save,
+                icon: YoinSymbols.libraryAdd,
+                onTap: () => unawaited(_model.saveAlbum(thing.id)),
+              ),
+            if (url != null && thing.kind != ImageCopiedKind.other)
+              InboxMenuAction(
+                label: inbox.sheetAdd,
+                icon: YoinSymbols.watchLater,
+                onTap: () => _keepLink(url),
+              ),
+            if (url != null)
+              InboxMenuAction(
+                label: ComponentStrings.of(context).share,
+                icon: YoinSymbols.share,
+                onTap: () => unawaited(ref.read(textShareProvider).shareText('${thing.name}\n$url', title: thing.name)),
+              ),
+            if (url != null && openIn != null)
+              InboxMenuAction(
+                label: openIn,
+                icon: YoinSymbols.launch,
+                onTap: () => unawaited(ref.read(urlOpenerProvider).open(Uri.parse(url))),
+              ),
+          ],
+          [
+            InboxMenuAction(
+              label: s.remove,
+              icon: YoinSymbols.delete,
+              onTap: () => unawaited(_model.removeCopied(thing.id)),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
-}
 
-/// The tiles, flowing in rows; a tap picks one, a sideways slide picks the run it crosses.
-class _TilePool extends StatefulWidget {
-  const _TilePool({required this.tiles, required this.picked, required this.onTap, required this.onRange});
+  void _keepLink(String url) {
+    final inbox = InboxStrings.of(context);
+    final receipt = ref.read(shareToInboxProvider).share(url);
+    late final VoidCallback told;
+    told = () {
+      final now = receipt.value;
+      if (now is ShareToInboxSaving) return;
+      receipt.removeListener(told);
+      if (now is ShareToInboxKept && mounted) _say(now.alreadyListed ? inbox.quickAddMoved : inbox.quickAddAdded);
+    };
+    receipt.addListener(told);
+    told();
+  }
 
-  final List<WordTile> tiles;
-  final Set<int> picked;
-  final ValueChanged<int> onTap;
-  final void Function(int from, int to, bool adding) onRange;
+  /// A text that came back, line by line: the page pasted text has, over this one.
+  Future<void> _openText() async {
+    _textOpen = true;
+    final model = _model;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheet) => ChromeBarSuppression(
+        child: ListenableBuilder(
+          listenable: model,
+          builder: (sheet, _) {
+            final split = model.state.split ?? _split;
+            _split = split;
+            if (split == null) return const SizedBox.shrink();
+            final s = InboxImageStrings.of(sheet);
+            final n = split.text.picked;
+            return InboxTextSheet(
+              title: s.copiedText,
+              saveLabel: n > 0 ? s.doneWith(n) : s.done,
+              text: split.text,
+              onChange: model.changeText,
+              onSave: () {
+                unawaited(model.saveText());
+                Navigator.of(sheet).pop();
+              },
+            );
+          },
+        ),
+      ),
+    );
+    _split = null;
+    _textOpen = false;
+    if (mounted) model.closeText();
+  }
 
-  @override
-  State<_TilePool> createState() => _TilePoolState();
-}
+  /// As the sheet goes it is still what it was.
+  ImageSplit? _split;
 
-class _TilePoolState extends State<_TilePool> {
-  final _keys = <int, GlobalKey>{};
-  int? _anchor;
-  int _over = -1;
-  bool _adding = true;
-
-  int? _tileAt(Offset global) {
-    for (final MapEntry(:key, :value) in _keys.entries) {
-      final box = value.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) continue;
-      final local = box.globalToLocal(global);
-      if ((Offset.zero & box.size).contains(local)) return key;
-    }
-    return null;
+  /// A found song's menu, the app's own, with what this page adds to it: another song for it, or none.
+  void _songMenu(String key) {
+    final track = _model.trackOf(key);
+    if (track == null) return;
+    final state = _model.state;
+    final s = InboxImageStrings.of(context);
+    unawaited(
+      showTrackMenuSheet(
+        context,
+        track: track,
+        otherAccount: state.source != _model.accounts.active,
+        onAddToPlaylist: state.canAddAll ? (_) => unawaited(_model.openPlaylists(key)) : null,
+        onGoToAlbum: (id) => unawaited(DetailRoutes.openAlbum(context, id)),
+        onGoToArtist: (id) => unawaited(DetailRoutes.openArtist(context, id)),
+        beforeOpenIn: [
+          TrackMenuRow(
+            s.swap,
+            YoinSymbols.refresh,
+            () => _model.openWords(key),
+            mark: ImageMarkView(ImageMark.swap, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+        lastRows: [TrackMenuRow(s.remove, YoinSymbols.delete, () => unawaited(_model.remove(key)))],
+        onMessage: _say,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onHorizontalDragStart: (d) {
-        final anchor = _tileAt(d.globalPosition);
-        _anchor = anchor;
-        _over = -1;
-        if (anchor == null) return;
-        _adding = !widget.picked.contains(anchor);
-        _over = anchor;
-        widget.onRange(anchor, anchor, _adding);
-      },
-      onHorizontalDragUpdate: (d) {
-        final anchor = _anchor;
-        if (anchor == null) return;
-        final tile = _tileAt(d.globalPosition);
-        if (tile == null || tile == _over) return;
-        _over = tile;
-        unawaited(HapticFeedback.selectionClick());
-        widget.onRange(anchor, tile, _adding);
-      },
-      onHorizontalDragEnd: (_) => _anchor = null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final tile in widget.tiles)
-              _Tile(
-                key: _keys.putIfAbsent(tile.index, GlobalKey.new),
-                text: tile.text,
-                picked: widget.picked.contains(tile.index),
-                onTap: () {
-                  unawaited(HapticFeedback.selectionClick());
-                  widget.onTap(tile.index);
-                },
-                colors: colors,
-              ),
-          ],
+    ref.listen(inboxProfilesProvider, (_, _) => _model.accounts = _accounts(ref.read));
+    ref.listen(activeSourceProvider, (_, _) => _model.accounts = _accounts(ref.read));
+    ref.listen(activeNeedsReconnectProvider, (_, _) => _model.accounts = _accounts(ref.read));
+    final s = InboxImageStrings.of(context);
+    return ChromeBarSuppression(
+      child: PushedPageGround(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        child: InboxImageScreen(
+          key: _screen,
+          model: _model,
+          does: ImageMenuDoes(
+            copy: (text) => unawaited(_copy(text)),
+            google: (words) => unawaited(_google(words)),
+            sharePicture: () => unawaited(_handOver(s.sharePicture)),
+            addPictures: () => unawaited(_addPictures()),
+          ),
+          onBack: () => unawaited(Navigator.of(context).maybePop()),
+          onHolds: (held) {
+            if (_route case final route? when held) return _back.attachTo(route);
+            _back.detach();
+          },
+          onElsewhere: () => unawaited(_handOver(s.toolsLens)),
+          onSongMenu: _songMenu,
+          onLink: (thing) => unawaited(_openCopied(thing)),
+          onCopiedMenu: _copiedMenu,
+          paste: _paste,
+          onPasted: (paste) => unawaited(_pasted(paste)),
         ),
       ),
     );
   }
-}
-
-class _Tile extends StatelessWidget {
-  const _Tile({super.key, required this.text, required this.picked, required this.onTap, required this.colors});
-
-  final String text;
-  final bool picked;
-  final VoidCallback onTap;
-  final ColorScheme colors;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    selected: picked,
-    button: true,
-    child: GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: picked ? colors.primary : colors.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: picked ? colors.onPrimary : colors.onSurface),
-        ),
-      ),
-    ),
-  );
 }

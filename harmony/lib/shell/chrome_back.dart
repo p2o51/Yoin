@@ -120,8 +120,12 @@ class ChromeBackEntry extends PopEntry<Object?> {
       if (route is ModalRoute<Object?>) top = route;
       return true;
     });
-    final route = top;
-    if (route == null || identical(_route, route)) return;
+    if (top case final route?) attachTo(route);
+  }
+
+  /// Registers on [route], whatever is over it now (a page whose menu is still closing).
+  void attachTo(ModalRoute<Object?> route) {
+    if (identical(_route, route)) return;
     if (_route != null) detach();
     route.registerPopEntry(this);
     _route = route;

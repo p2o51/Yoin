@@ -547,6 +547,47 @@ class PlaybackController extends Notifier<NowPlayingState> {
     await rich.removeAt(index, revision: revision);
   }
 
+  /// [track] in [old]'s place in the queue, if that is still the list started
+  /// from [origin] (an Inbox picture's song put right while its list plays;
+  /// Android PlaybackManager.replaceInQueue). The song playing now is changed
+  /// for the right one, from its beginning; the rest of the queue stays.
+  Future<bool> replaceInQueue(PlaybackContext origin, MediaId old, Track track) async {
+    bool there() => state.context == origin && _entries.any((e) => e.track.id == old);
+    if (old == track.id || old.provider != track.id.provider || !there()) return false;
+    final generation = _generation;
+    final source = await ref.read(activeSourceProvider.future);
+    final built = await _build(source, [track], await _replayGainSettings());
+    // Another start meanwhile: this list is gone.
+    if (!_current(generation) || built.isEmpty || !there()) return false;
+    final current = state.index;
+    if (current >= 0 && current < _entries.length && _entries[current].track.id == old) {
+      await playTracks(
+        [for (final e in _entries) e.track.id == old ? track : e.track],
+        startIndex: current,
+        context: state.context,
+        startPaused: !state.playWhenReady,
+      );
+      return true;
+    }
+    final rich = _queueEngine;
+    if (rich == null) return false;
+    for (var at = 0; at < _entries.length; at++) {
+      final was = _entries[at];
+      if (was.track.id != old || at == state.index) continue;
+      final entry = _Entry(_newEntryId(), _withFavoriteOverride(track), userQueued: was.userQueued);
+      final item = _withEntry(built.single.$3, entry.entryId, context: state.context);
+      // Its place in the play order is the old one's.
+      _entries = [..._entries]..[at] = entry;
+      ref.read(entryDeliveriesProvider.notifier).add([item]);
+      final putIn = ++_revision;
+      final takenOut = ++_revision;
+      _publish(_derive(base: state));
+      await rich.insert(at, [item], revision: putIn);
+      await rich.removeAt(at + 1, revision: takenOut);
+    }
+    return true;
+  }
+
   Future<void> moveQueueItem(int from, int to) async {
     final rich = _queueEngine;
     if (rich == null || from == to || from < 0 || to < 0 || from >= _entries.length || to >= _entries.length) return;

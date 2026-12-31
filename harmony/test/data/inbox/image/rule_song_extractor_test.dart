@@ -108,10 +108,14 @@ void main() {
       expect(found, contains(('さよーならまたいつか！', '米津玄師')), reason: '$found');
     });
 
-    test('should_sendAtMostFive_when_textNamesMany', () {
-      const numbers = '一二三四五六七八九';
-      final many = lines([for (var i = 0; i < 9; i++) '《第${numbers[i]}首歌》']);
+    test('should_sendAtMostThirty_when_textNamesMany', () {
+      const numbers = '一二三四五六七八九十';
+      final many = lines([
+        for (var i = 0; i < 4; i++)
+          for (var j = 0; j < 9; j++) '《第${numbers[i]}集${numbers[j]}首歌》',
+      ]);
       expect(RuleSongExtractor.instance.extract(many).length, CombinedExtractor.maxCandidates);
+      expect(CombinedExtractor.maxCandidates, 30);
     });
 
     test('should_tellNoiseFromNames_when_judgingWords', () {

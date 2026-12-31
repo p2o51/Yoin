@@ -57,7 +57,7 @@ void main() {
         {"title":"満ちてゆく","artist":"藤井風"},
         {"title":"カタオモイ","artist":"Aimer"}
     ]}''')!;
-    expect(names.map((n) => n.title), ['アイドル', '糸', 'First Love', '踊り子', '満ちてゆく']);
+    expect(names.map((n) => n.title), ['アイドル', '糸', 'First Love', '踊り子', '満ちてゆく', 'カタオモイ']);
     expect(names[1].artist, isNull, reason: '"null" is no artist');
   });
 
@@ -67,18 +67,24 @@ void main() {
     final read = await ImageNameReader(device: () async => nano, cloud: () async => cloud).read(weibo);
     expect(read.by, NamesBy.device);
     expect(cloud.calls, 0);
-    expect(nano.asked, weibo.text);
+    expect(nano.asked, SongNamePrompt.layout(weibo));
     final top = read.candidates.first;
     expect((top.title, top.artist), ('さよーならまたいつか！', '米津玄師'));
     expect(top.rule, CandidateRule.model);
     expect(top.lines, [1], reason: "the line it was read from, for the picture's marks");
   });
 
-  test('should_fillWithTheRules_when_theModelNamedFewerThanFive', () async {
-    final nano = FakeModel(() async => [const AiSongName('アイドル', 'YOASOBI', 'THE BOOK 3')]);
+  test('should_takeTheModelsNamesAlone_when_itAnswers', () async {
+    final nano = FakeModel(() async => [const AiSongName('さよーならまたいつか！', null, 'Lost Corner')]);
     final read = await ImageNameReader(device: () async => nano, cloud: () async => null).read(weibo);
-    expect(read.candidates.map((c) => c.title), ['アイドル', 'さよーならまたいつか！']);
-    expect(read.candidates.first.album, 'THE BOOK 3');
+    expect(read.candidates.map((c) => c.title), ['さよーならまたいつか！']);
+    expect(read.candidates.single.album, 'Lost Corner');
+    // A name that isn't in the picture was made up; a model that names none is believed.
+    final made = FakeModel(() async => [const AiSongName('アイドル', 'YOASOBI', null)]);
+    expect((await ImageNameReader(device: () async => made, cloud: () async => null).read(weibo)).candidates, isEmpty);
+    final none = FakeModel(() async => const []);
+    final said = await ImageNameReader(device: () async => none, cloud: () async => null).read(weibo);
+    expect((said.by, said.candidates.length), (NamesBy.device, 0));
   });
 
   test('should_keepTheTextOnTheDevice_when_theDeviceModelFails', () async {
