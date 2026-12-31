@@ -146,6 +146,13 @@ class InboxStrings {
   String textListPicked(int n, int total) => zh ? '已选 $n / $total 首' : '$n of $total songs';
   String get textListSwapAll => zh ? '全部互换歌名和艺术家' : 'Swap all titles and artists';
   String get textListSwap => zh ? '互换歌名和艺术家' : 'Swap title and artist';
+  String get textListRuleAuto => zh ? '自动' : 'Auto'; // inbox_text_list_rule_auto
+  String get textListRuleTitle => zh ? '歌名在前' : 'Title first'; // inbox_text_list_rule_title
+  String get textListRuleArtist => zh ? '艺术家在前' : 'Artist first'; // inbox_text_list_rule_artist
+  String get textListRuleLine => zh ? '仅歌名' : 'Title only'; // inbox_text_list_rule_line
+  String get textListEdit => zh ? '调整这一行' : 'Adjust this line'; // inbox_text_list_edit
+  String get textListCut => zh ? '从这里拆成两行' : 'Split line before'; // inbox_text_list_cut
+  String get textListJoin => zh ? '与下一行合并' : 'Merge with next line'; // inbox_text_list_join
   String get textListNoArtist => zh ? '未填写艺术家' : 'No artist';
   String textListSave(int n) => zh ? '加入收件箱（$n 首）' : 'Keep $n ${n == 1 ? 'song' : 'songs'} in Inbox';
 

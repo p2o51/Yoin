@@ -404,7 +404,7 @@ class _InboxAddSheetState extends ConsumerState<InboxAddSheet> {
             label: Text('${strings.textListTitle} · ${strings.matchTracks(list.songs.length)}'),
             onPressed: () async {
               final navigator = Navigator.of(context);
-              final kept = await openInboxTextList(context, list);
+              final kept = await openInboxTextList(context, _field.text);
               if (kept && mounted) await navigator.maybePop();
             },
           ),
