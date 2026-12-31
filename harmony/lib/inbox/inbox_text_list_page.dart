@@ -15,6 +15,7 @@ import '../data/inbox/inbox_models.dart';
 import '../data/inbox/inbox_providers.dart';
 import '../data/inbox/text_song_list.dart';
 import '../playback/playback_controller.dart';
+import '../ui/component/cookie_tick.dart';
 import '../ui/navigation/pushed_page_ground.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'inbox_strings.dart';
@@ -119,11 +120,15 @@ class _InboxTextListPageState extends ConsumerState<InboxTextListPage> {
             style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant),
           ),
           for (final (i, s) in _songs.indexed)
-            CheckboxListTile(
+            ListTile(
               contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _picked[i],
-              onChanged: (v) => setState(() => _picked[i] = v ?? false),
+              horizontalTitleGap: 4,
+              leading: CookieTick(
+                checked: _picked[i],
+                onChanged: (v) => setState(() => _picked[i] = v),
+                label: s.title,
+              ),
+              onTap: () => setState(() => _picked[i] = !_picked[i]),
               title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
                 s.artist ?? strings.textListNoArtist,
@@ -131,7 +136,7 @@ class _InboxTextListPageState extends ConsumerState<InboxTextListPage> {
                 overflow: TextOverflow.ellipsis,
                 style: s.artist == null ? text.bodyMedium?.copyWith(color: colors.outline) : null,
               ),
-              secondary: s.artist == null
+              trailing: s.artist == null
                   ? null
                   : IconButton(
                       tooltip: strings.textListSwap,
