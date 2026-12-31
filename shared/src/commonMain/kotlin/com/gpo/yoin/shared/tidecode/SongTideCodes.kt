@@ -3,10 +3,10 @@ package com.gpo.yoin.shared.tidecode
 import com.gpo.yoin.shared.share.ShareSong
 import com.gpo.yoin.shared.transfer.MatchTrack
 import com.gpo.yoin.shared.transfer.TrackMatcher
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
+import io.ktor.util.collections.ConcurrentMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
 
 /** A song as its service has it, where that says more than the card. [number]: Apple Music's own, when it has one. */
@@ -40,7 +40,7 @@ class SongTideCodes(
     private val timeoutMs: Long = TIMEOUT_MS,
 ) : ShareCodeSource {
     /** The answers so far, "none" too ([NONE]), while the app runs. A look-up that didn't go through isn't one. */
-    private val answers = ConcurrentHashMap<String, Long>()
+    private val answers = ConcurrentMap<String, Long>()
 
     override fun known(song: ShareSong): Long? = ownNumber(song.songId)?.let(::code) ?: answers[song.songId]?.takeIf { it != NONE }
 

@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -26,13 +26,13 @@ class SongTideCodesTest {
     private fun id(number: Long) = TideCodeContent(TideCodeKind.Song, number).id
 
     @Test
-    fun should_passOverASongAppleLists_butDoesNotPlay() = runBlocking {
+    fun should_passOverASongAppleLists_butDoesNotPlay() = runTest {
         val codes = codes { _, _ -> found(resource("5", ""), resource("60", ""","playParams":{"id":"60"}""")) }
         assertEquals(id(60), codes.codeFor(song))
     }
 
     @Test
-    fun should_takeTheVersionTheServiceSaysItIs() = runBlocking {
+    fun should_takeTheVersionTheServiceSaysItIs() = runTest {
         val both = TideCatalog { _, _ ->
             found(resource("1", ""","playParams":{}"""), resource("2", ""","contentRating":"explicit","playParams":{}"""))
         }
@@ -42,7 +42,7 @@ class SongTideCodesTest {
     }
 
     @Test
-    fun should_giveUpOnASlowLookUp_andAskAgainLater() = runBlocking {
+    fun should_giveUpOnASlowLookUp_andAskAgainLater() = runTest {
         var slow = true
         val codes = codes(timeoutMs = 50) { _, _ ->
             if (slow) delay(5_000)
