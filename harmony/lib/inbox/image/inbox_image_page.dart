@@ -274,6 +274,8 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
   }
 
   Future<void> _pasted(InboxPaste paste) async {
+    // The system said no: nothing was read, and the key stays.
+    if (paste.denied) return;
     setState(() => _paste = false);
     unawaited(ref.read(clipboardLinksProvider.notifier).took());
     if (paste.images.isNotEmpty) {

@@ -641,6 +641,10 @@ void main() {
       await comeBack(tester, const ClipboardProbe(changeCount: 2, hasUrl: false));
       expect(find.text('Paste'), findsOneWidget);
       expect(bench.host.key, tester.getRect(find.byType(InboxPasteSlot)), reason: "the system's button stands on it");
+      bench.host.reads.add(const InboxPaste(denied: true));
+      await settle(tester);
+      expect(find.text('Paste'), findsOneWidget, reason: 'nothing was read');
+      expect(bench.said, isEmpty);
     });
 
     testWidgets('should_goByTheLinkInIt_when_theSystemDoesNotCount', (tester) async {
