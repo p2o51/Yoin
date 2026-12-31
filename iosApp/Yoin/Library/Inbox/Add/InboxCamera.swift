@@ -550,7 +550,7 @@ private final class InboxFrameReader: NSObject, AVCaptureVideoDataOutputSampleBu
         let points = stride(from: 0, to: corners.count - 1, by: 2).map {
             CGPoint(x: corners[$0] / Double(gw), y: corners[$0 + 1] / Double(gh))
         }
-        onTide(InboxSighting(code: .tide(String(read.id)), corners: points), CGFloat(gw) / CGFloat(gh))
+        onTide(InboxSighting(code: .tide(read.id), corners: points), CGFloat(gw) / CGFloat(gh))
     }
 }
 

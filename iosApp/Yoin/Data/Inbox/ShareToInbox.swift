@@ -33,6 +33,13 @@ final class ShareToInbox {
     var ownHosts: @MainActor () -> Set<String> = { ShareToInbox.appOwnHosts() }
     /// Audio files shared in (Inbox phase 2): copied in and kept, playable at once.
     var audioFiles: @MainActor () -> InboxAudioFiles = { InboxAudioFiles.shared }
+    /// Pictures shared in (YOI-97).
+    var pictures: @MainActor () -> InboxImages = { InboxImages.shared }
+    /// The tide code in a picture, and the Apple Music link of what one names (YOI-246).
+    var tideIn: @Sendable (Data) async -> Int64? = { await InboxPictureReader.tide(in: $0) }
+    var tideLink: @MainActor (Int64) async -> String? = { await TideCodes.shared.link($0) }
+    /// The copies being read or taken in right now, by name.
+    private var busy: Set<String> = []
     /// Says why a share the extension left wasn't kept (the extension had already said "Saved to Inbox").
     var onRefused: @MainActor (ShareRefusal) -> Void = { PlaylistActions.shared.show(InboxOriginalCopy.refusalTitle($0)) }
 
@@ -63,7 +70,8 @@ final class ShareToInbox {
     /// Takes everything the share extension left and saves each to the Inbox (and the audio files it copied: each
     /// imported, Inbox phase 2). A share refused now, or once read, says why in a toast.
     @discardableResult
-    func takeShares(from defaults: UserDefaults? = OpenInInbox.defaults) -> [Outcome] {
+    func takeShares(from defaults: UserDefaults? = OpenInInbox.defaults,
+                    directory: URL? = OpenInInbox.incomingDirectory) -> [Outcome] {
         let outcomes = OpenInInbox.takeQueued(from: defaults).map { text -> Outcome in
             let kept = keep(text)
             if case .refused(let why) = kept.outcome { onRefused(why) }
@@ -74,15 +82,31 @@ final class ShareToInbox {
         }
         // The extension's queue has let go of them: on disk now, not a moment later.
         if !outcomes.isEmpty { Task { [store = coordinator.store] in await store.written() } }
-        let files = OpenInInbox.takeQueuedFiles(from: defaults)
-        if !files.isEmpty {
+        // A picture Yoin was closed over while it read it: kept as it is this time, so it can't happen twice.
+        let left = OpenInInbox.leftReading(except: busy, in: defaults, directory: directory)
+        let files = OpenInInbox.takeQueuedFiles(from: defaults, directory: directory)
+        if !left.isEmpty || !files.isEmpty {
             let importer = audioFiles()
+            let shares = Self.shares(of: files.filter(\.isImage))
+            let alone = shares.filter { $0.count == 1 }.map { $0[0] }
+            alone.forEach { OpenInInbox.startReading($0, in: defaults) }
+            let taken = (left + alone).map(\.url.lastPathComponent)
+            busy.formUnion(taken)
             Task {
-                // Screenshots and photos (YOI-97): those of one share are one entry, read on the device.
-                for pictures in Self.shares(of: files.filter(\.isImage)) {
-                    let kept = await InboxImages.shared.importTogether(
-                        pictures.map { .file($0.url, name: $0.name, move: true) }, origin: .shared)
-                    if kept.entryId == nil { onRefused(.fileUnreadable) }
+                defer { busy.subtract(taken) }
+                for file in left {
+                    await take([file])
+                    OpenInInbox.doneReading(file, in: defaults)
+                }
+                // Screenshots and photos (YOI-97): those of one share are one entry, read on the device. One alone with a
+                // tide code is a Yoin share card: its song is kept, as its link shared would be (Android tideLinkOf).
+                for share in shares {
+                    if share.count == 1 {
+                        if await !keepTide(share[0]) { await take(share) }
+                        OpenInInbox.doneReading(share[0], in: defaults)
+                    } else {
+                        await take(share)
+                    }
                 }
                 for file in files where !file.isImage {
                     let imported = await importer.importFile(file.url, name: file.name, move: true)
@@ -91,6 +115,21 @@ final class ShareToInbox {
             }
         }
         return outcomes + files.map { _ in .saved(entryId: "", again: false) }
+    }
+
+    /// Keeps one share's pictures as one entry.
+    private func take(_ share: [OpenInInbox.IncomingFile]) async {
+        let kept = await pictures().importTogether(share.map { .file($0.url, name: $0.name, move: true) }, origin: .shared)
+        if kept.entryId == nil { onRefused(.fileUnreadable) }
+    }
+
+    /// Keeps the song or album whose tide code is in [file]; false (none, or not looked up): the picture itself is wanted.
+    private func keepTide(_ file: OpenInInbox.IncomingFile) async -> Bool {
+        guard let data = try? Data(contentsOf: file.url, options: .mappedIfSafe), let id = await tideIn(data),
+              let link = await tideLink(id), case .saved = keep(link).outcome else { return false }
+        try? FileManager.default.removeItem(at: file.url)
+        await coordinator.store.written()
+        return true
     }
 
     /// [files] by the share they came with, in the order they came.

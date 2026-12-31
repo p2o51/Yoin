@@ -307,8 +307,8 @@ final class InboxAddTests: XCTestCase {
         model.onSight(.barcode("12345670"))
         await settle()
         XCTAssertEqual(model.sight, .seen(.barcode("12345670")))
-        model.onSight(.tide("42"))
-        XCTAssertEqual(model.sight, .seen(.tide("42")))
+        model.onSight(.tide(42))
+        XCTAssertEqual(model.sight, .seen(.tide(42)))
         model.takeSight()
         XCTAssertTrue(model.open)
     }
@@ -509,7 +509,7 @@ final class InboxAddTests: XCTestCase {
         follow()
         let camera = try XCTUnwrap(made.first)
         XCTAssertTrue(finder.lit)
-        model.onSight(.tide("42"))
+        model.onSight(.tide(42))
 
         // Taken away with the shutter pressed.
         finder.take { _ in XCTFail("no photo came") }
@@ -572,6 +572,54 @@ final class InboxAddTests: XCTestCase {
         XCTAssertNotNil(model.shot, "the picture stays over what its code names, and can still be kept")
         XCTAssertEqual(kept.together, [2])
         XCTAssertTrue(kept.pictures.isEmpty)
+    }
+
+    /// One picture with a tide code is its song's link, picked or pasted; without a link (offline) it stays a picture.
+    func test_should_keepWhatATideCodeNames_insteadOfThePicture() async throws {
+        let link = "https://music.apple.com/jp/song/4242"
+        let data = photo.data
+        for pasted in [false, true] {
+            let kept = Kept()
+            let model = make(kept)
+            var links: [String] = []
+            model.doors.keep = { text in
+                links.append(text)
+                return .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text))
+            }
+            model.doors.codeIn = { _ in .tide(4242) }
+            model.doors.tideLink = { $0 == 4242 ? link : nil }
+            func add() async {
+                model.open()
+                if pasted { model.pastePicture(data) } else { model.takePictures([data]) }
+                for _ in 0..<40 where links.isEmpty && kept.pictures.isEmpty { await settle(20) }
+            }
+            await add()
+            XCTAssertEqual(links, [link])
+            XCTAssertEqual(model.mode, .link)
+            XCTAssertTrue(kept.pictures.isEmpty && kept.together.isEmpty)
+            XCTAssertEqual(model.landing?.entryId, "e1")
+
+            links = []
+            model.doors.tideLink = { _ in nil }
+            await add()
+            XCTAssertTrue(links.isEmpty)
+            XCTAssertEqual(kept.pictures.map(\.0), [pasted ? .pasted : .picked])
+        }
+    }
+
+    /// A picture copied is meant as one: only a tide code makes it something else.
+    func test_should_keepAPastedPicture_whateverElseIsOnIt() async {
+        let data = photo.data
+        for code in [InboxPictureCode.barcode("0724385522925"), .link("https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa"), nil] {
+            let kept = Kept()
+            let model = make(kept)
+            model.doors.codeIn = { _ in code }
+            model.open()
+            model.pastePicture(data)
+            for _ in 0..<40 where kept.pictures.isEmpty { await settle(20) }
+            XCTAssertEqual(kept.pictures.map(\.0), [.pasted])
+            XCTAssertTrue(kept.barcodes.isEmpty)
+        }
     }
 
     func test_should_startAfresh_whenAskedForAnotherWay_whileUp() async {

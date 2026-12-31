@@ -321,4 +321,82 @@ final class InboxPicturesTests: XCTestCase {
         XCTAssertGreaterThan(up.size.height, up.size.width, "still the right way up")
         XCTAssertNil(InboxImageOut.plain(Data("no picture".utf8)))
     }
+
+    // MARK: Tide codes (YOI-246)
+
+    /// What a share leaves in the App Group: [names] as the pictures of one share, and what taking it did.
+    private func taking(_ names: [String], tide: Int64?, link: String?, left: Bool = false) async throws
+        -> (share: ShareToInbox, defaults: UserDefaults, incoming: URL, asked: () -> Int) {
+        let defaults = UserDefaults(suiteName: "inbox-tide-\(UUID().uuidString)")!
+        let incoming = dir.appendingPathComponent("incoming-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        for (i, name) in names.enumerated() {
+            guard case .data(let data, _) = picture(60 + i) else { continue }
+            let url = incoming.appendingPathComponent("image-\(name).png")
+            try data.write(to: url)
+            if left {
+                OpenInInbox.startReading(.init(url: url, name: name, share: "s"), in: defaults)
+            } else {
+                OpenInInbox.enqueueFile(copy: url.lastPathComponent, name: name, share: "s", into: defaults)
+            }
+        }
+        let share = ShareToInbox(coordinator: InboxCoordinator(store: store))
+        share.pictures = { [unowned self] in images }
+        share.serviceEnabled = { _ in true }
+        share.lookup = NoLookup()
+        let asked = Asked()
+        share.tideIn = { _ in await asked.add(); return tide }
+        share.tideLink = { _ in link }
+        share.takeShares(from: defaults, directory: incoming)
+        for _ in 0..<100 where defaults.data(forKey: OpenInInbox.readingKey) != nil || store.items.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await images.idle()
+        let times = await asked.times
+        return (share, defaults, incoming, { times })
+    }
+
+    private actor Asked {
+        var times = 0
+        func add() { times += 1 }
+    }
+
+    private final class NoLookup: MusicLinkLookup {
+        func resolve(_ link: OpenInLink) async -> OpenInLink? { link }
+        func metadata(_ link: OpenInLink) async -> MusicLinkMetadata? { nil }
+    }
+
+    func test_should_keepTheSong_whenOnePictureSharedInCarriesItsCode() async throws {
+        let done = try await taking(["a"], tide: 4242, link: "https://music.apple.com/jp/song/4242")
+        XCTAssertEqual(store.items.map(\.entry.linkUrl), ["https://music.apple.com/jp/song/4242"])
+        XCTAssertEqual(store.items.first?.entry.kind, .song)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: done.incoming.path), [], "its copy goes")
+        XCTAssertTrue(done.share.takeShares(from: done.defaults, directory: done.incoming).isEmpty)
+    }
+
+    func test_should_keepThePicture_whenItHasNoCode_orItCantBeLookedUp() async throws {
+        for tide in [nil, 4242] as [Int64?] {
+            let before = store.items.count
+            let done = try await taking(["a"], tide: tide, link: nil)
+            XCTAssertEqual(done.asked(), 1)
+            XCTAssertEqual(store.items.map(\.entry.kind), Array(repeating: .image, count: max(before, 1)), "the same picture again is one entry")
+            XCTAssertNil(done.defaults.data(forKey: OpenInInbox.readingKey))
+        }
+    }
+
+    func test_should_notLookForCodes_inSeveralPicturesSharedTogether() async throws {
+        let done = try await taking(["a", "b"], tide: 4242, link: "https://music.apple.com/jp/song/4242")
+        for _ in 0..<100 where store.pictures(store.items.first?.entry.id ?? "").shown.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(done.asked(), 0)
+        XCTAssertEqual(store.items.map(\.entry.kind), [.image])
+        XCTAssertEqual(widths(store.items[0].entry.id), [60, 61])
+    }
+
+    /// Yoin closed over a picture it was reading: the next start keeps it as it is, without reading it again.
+    func test_should_loseNoPicture_whenClosedWhileReadingIt() async throws {
+        let done = try await taking(["a"], tide: 4242, link: "https://music.apple.com/jp/song/4242", left: true)
+        XCTAssertEqual(done.asked(), 0)
+        XCTAssertEqual(store.items.map(\.entry.kind), [.image])
+        XCTAssertNil(done.defaults.data(forKey: OpenInInbox.readingKey))
+    }
 }

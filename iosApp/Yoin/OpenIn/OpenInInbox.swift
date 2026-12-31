@@ -141,9 +141,42 @@ enum OpenInInbox {
         }
     }
 
-    private static func queuedFiles(_ defaults: UserDefaults) -> [QueuedFile] {
-        guard let data = defaults.data(forKey: filesKey) else { return [] }
+    private static func queuedFiles(_ defaults: UserDefaults, key: String = filesKey) -> [QueuedFile] {
+        guard let data = defaults.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([QueuedFile].self, from: data)) ?? []
+    }
+
+    /// The app's own list (the extension never writes it): pictures out of the queue that are still being read for a
+    /// code, so that one Yoin was closed over isn't lost.
+    static let readingKey = "openIn.readingFiles"
+
+    /// [file] is being read from now on, until [doneReading].
+    static func startReading(_ file: IncomingFile, now: Date = Date(), in defaults: UserDefaults? = OpenInInbox.defaults) {
+        guard let defaults else { return }
+        let entry = QueuedFile(copy: file.url.lastPathComponent, name: file.name, at: now.timeIntervalSince1970, share: file.share)
+        defaults.set(try? JSONEncoder().encode(queuedFiles(defaults, key: readingKey) + [entry]), forKey: readingKey)
+    }
+
+    /// [file] is kept, as itself or as what its code names.
+    static func doneReading(_ file: IncomingFile, in defaults: UserDefaults? = OpenInInbox.defaults) {
+        guard let defaults else { return }
+        let left = queuedFiles(defaults, key: readingKey).filter { $0.copy != file.url.lastPathComponent }
+        if left.isEmpty { defaults.removeObject(forKey: readingKey) } else { defaults.set(try? JSONEncoder().encode(left), forKey: readingKey) }
+    }
+
+    /// The pictures whose reading never ended (Yoin was closed over it), but for [busy], the ones being read right now.
+    static func leftReading(except busy: Set<String>, in defaults: UserDefaults? = OpenInInbox.defaults,
+                            directory: URL? = OpenInInbox.incomingDirectory) -> [IncomingFile] {
+        guard let defaults, let directory else { return [] }
+        return queuedFiles(defaults, key: readingKey).compactMap { file in
+            guard !busy.contains(file.copy), !file.copy.contains("/") else { return nil }
+            let left = IncomingFile(url: directory.appendingPathComponent(file.copy), name: file.name, share: file.share)
+            guard FileManager.default.fileExists(atPath: left.url.path) else {
+                doneReading(left, in: defaults)
+                return nil
+            }
+            return left
+        }
     }
 
     // MARK: Own servers (Inbox phase 2)
