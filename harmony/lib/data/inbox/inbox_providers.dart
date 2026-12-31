@@ -205,6 +205,7 @@ final inboxImagesProvider = Provider<InboxImages>((ref) {
     repository: ref.watch(inboxRepositoryProvider),
     reader: HostTextReader(ref.watch(inboxHostProvider)),
     finder: ImageSongFinder(ref.watch(inboxAccountsProvider)),
+    links: ref.watch(musicLinkLookupProvider),
     directory: () => _imageDirectory(ref),
     names: ImageNameReader(
       device: () async => null,
@@ -293,6 +294,9 @@ final inboxBackgroundProvider = Provider<void>((ref) {
     debugPrint('inbox: pictures not started (${e.runtimeType})');
   }
   ref.listen(activeSourceProvider, (_, next) {
-    if (next.hasValue) unawaited(ref.read(inboxCoordinatorProvider).pruneProfiles().catchError((Object _) {}));
+    if (!next.hasValue) return;
+    unawaited(ref.read(inboxCoordinatorProvider).pruneProfiles().catchError((Object _) {}));
+    // Another account, or this one reconnected: the names of pictures no account could be asked about, again.
+    unawaited(ref.read(inboxImagesProvider).askAgain().catchError((Object _) {}));
   });
 });

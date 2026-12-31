@@ -30,6 +30,7 @@ import '../../data/inbox/image/song_name_models.dart';
 import '../../data/inbox/image/word_tiles.dart';
 import '../../data/inbox/inbox_models.dart';
 import '../../data/inbox/inbox_providers.dart';
+import '../../data/inbox/inbox_repository.dart';
 import '../../data/model/model.dart';
 import '../../data/profile/profile.dart';
 import '../../data/source/music_source.dart';
@@ -252,12 +253,22 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     // Saving a likely one says it's the one.
     await ref
         .read(inboxImagesProvider)
-        .updateSong(_id, key, (it) => it?.copyWith(saved: true, state: ImageSong.found));
+        .updateSong(
+          _id,
+          key,
+          (it) => it.changedIn(profileId, (m) => m.copyWith(saved: true, state: ImageSong.found)),
+        );
   }
 
   /// 就是这首: a likely song confirmed; it goes on the wall.
   void _confirm(String key) => unawaited(
-    ref.read(inboxImagesProvider).updateSong(_id, key, (it) => it?.copyWith(state: ImageSong.found, fixed: true)),
+    ref
+        .read(inboxImagesProvider)
+        .updateSong(
+          _id,
+          key,
+          (it) => it.changedIn(it.profileId ?? '', (m) => m.copyWith(state: ImageSong.found, fixed: true)),
+        ),
   );
 
   /// ✕: the sticker torn off (kept, so it isn't looked for again), with Undo.
@@ -265,11 +276,12 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
     final s = InboxImageStrings.of(context);
     final undo = InboxStrings.of(context).undo;
     final images = ref.read(inboxImagesProvider);
-    await images.updateSong(_id, key, (it) => it?.copyWith(dismissed: true));
+    final torn = await images.remove(_id, key);
+    if (torn == null) return;
     _say(
       s.torn,
       actionLabel: undo,
-      onAction: () => unawaited(images.updateSong(_id, key, (it) => it?.copyWith(dismissed: false))),
+      onAction: () => unawaited(images.putBack(_id, torn)),
     );
   }
 
@@ -289,39 +301,17 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
   // ── 改's search ───────────────────────────────────────────────────────────
 
   Future<_Search> _find(String query, int limit) async {
-    List<ImageSongChoice> found;
-    try {
-      found = await ref.read(inboxImagesProvider).choices(query);
-    } catch (error) {
-      return _Search(query: query, error: error);
-    }
+    final images = ref.read(inboxImagesProvider);
     final accounts = ref.read(inboxAccountsProvider);
-    if (found.isEmpty && (await accounts.profiles()).isEmpty) {
-      return _Search(query: query, searched: true, noAccount: true);
-    }
+    final profiles = await accounts.profiles();
+    if (profiles.isEmpty) return _Search(query: query, searched: true, noAccount: true);
+    final asked = await Future.wait([for (final p in profiles) images.choices(p.id, query)]);
+    if (asked.every((a) => a == null)) return _Search(query: query, error: StateError('No account answered'));
+    final found = [for (final a in asked) ...?a];
     final active = await accounts.activeProfileId();
     final sorted = [...found.where((c) => c.profileId == active), ...found.where((c) => c.profileId != active)];
     return _Search(query: query, searched: true, hits: sorted.take(limit).toList());
   }
-
-  /// The candidate becomes [choice], found by hand.
-  static ImageSong _into(ImageSongChoice choice, ImageSong song) => ImageSong(
-    key: song.key,
-    candidateTitle: song.candidateTitle,
-    candidateArtist: song.candidateArtist,
-    state: ImageSong.found,
-    lines: song.lines,
-    profileId: choice.profileId,
-    provider: choice.track.id.provider,
-    mediaId: choice.track.id.rawId,
-    title: choice.track.title,
-    artist: choice.track.artist,
-    album: choice.track.album,
-    coverKey: choice.track.coverArt?.storageKey,
-    durationSec: choice.track.durationSec,
-    saved: song.saved,
-    fixed: true,
-  );
 
   // ── 改 ────────────────────────────────────────────────────────────────────
 
@@ -337,7 +327,7 @@ class _InboxImagePageState extends ConsumerState<InboxImagePage> {
       ),
     );
     if (picked == null) return;
-    await ref.read(inboxImagesProvider).updateSong(_id, key, (it) => it == null ? null : _into(picked, it));
+    await ref.read(inboxImagesProvider).updateSong(_id, key, (it) => it.corrected(picked.profileId, picked.track));
   }
 
   String? _hitCover(ImageSongChoice c) {

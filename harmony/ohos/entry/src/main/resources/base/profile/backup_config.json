@@ -4,7 +4,8 @@
   "includes": [
     "/data/storage/el2/base/files/backup/",
     "/data/storage/el2/base/files/playlist_backups/",
-    "/data/storage/el2/base/files/inbox/inbox.json"
+    "/data/storage/el2/base/files/inbox/inbox.json",
+    "/data/storage/el2/base/files/inbox/pictures.json"
   ],
   "excludes": []
 }

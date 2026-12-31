@@ -118,7 +118,7 @@ export default class YoinInboxPlugin implements FlutterPlugin, MethodCallHandler
   private pickImages(max: number, result: MethodResult): void {
     const options = new photoAccessHelper.PhotoSelectOptions();
     options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
-    options.maxSelectNumber = Math.max(1, Math.min(max, 10));
+    options.maxSelectNumber = Math.max(1, Math.min(max, 30));
     new photoAccessHelper.PhotoViewPicker().select(options).then(async (picked: photoAccessHelper.PhotoSelectResult) => {
       const kept: Array<Map<string, Any>> = [];
       for (const uri of picked.photoUris) {

@@ -25,6 +25,7 @@ import '../data/inbox/inbox_coordinator.dart';
 import '../data/inbox/inbox_models.dart';
 import '../data/inbox/inbox_playlist_matcher.dart';
 import '../data/inbox/inbox_providers.dart';
+import '../data/inbox/inbox_repository.dart';
 import '../data/inbox/inbox_temporary.dart';
 import '../data/profile/profile.dart';
 import '../openin/open_in_strings.dart';
@@ -219,7 +220,10 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
     final text = Theme.of(context).textTheme;
     // Clear of the shell's bottom group, as the collection's own end and its New playlist button are.
     final bottom = libraryBottomPadding(context);
-    final images = repository.listedImages;
+    final images = {
+      for (final MapEntry(key: id, value: pictures) in repository.listedPictures.entries)
+        if (pictures.shown.isNotEmpty) id: pictures.shown.first,
+    };
     final source = ref.watch(activeSourceProvider).value;
     final host = ref.watch(inboxHostProvider);
     final imageStrings = InboxImageStrings.of(context);

@@ -118,12 +118,10 @@ Future<(InboxRepository, String)> _fill(Directory dir) async {
   );
   Future<String> keep(String name, List<String> lines, {required String hash, String? app, Color? accent}) async {
     final (path, ocr) = await _screenshot(dir, name, lines, accent: accent);
-    final kept = await repository.keepImage(
-      hash: hash,
-      origin: InboxOrigin.shared,
-      appName: app,
-      image: (id) => InboxImage(
-        entryId: id,
+    final kept = await repository.keepImages(
+      [InboxNewPicture(hash, (id, entryId) => InboxImage(
+        id: id,
+        entryId: entryId,
         filePath: path,
         mimeType: 'image/png',
         width: 540,
@@ -132,7 +130,9 @@ Future<(InboxRepository, String)> _fill(Directory dir) async {
         contentHash: hash,
         screenshot: true,
         appName: app,
-      ),
+      ))],
+      origin: InboxOrigin.shared,
+      appName: app,
       copyExists: (_) => true,
     );
     await repository.setImageText(kept.entryId, ImageTextState.read, lines.join('\n'), ocr);
@@ -140,12 +140,12 @@ Future<(InboxRepository, String)> _fill(Directory dir) async {
   }
 
   final quiet = await keep('quiet', ['正在播放', 'Hello Stranger', '未知歌手'], hash: 'h2', accent: const Color(0xFFD08770));
-  await repository.setImageNamesBy(quiet, NamesBy.rules.code);
+  await repository.setImageNames(quiet, NamesBy.rules.code, const []);
   await repository.setImageSongs(quiet, const [
     ImageSong(key: 'hello stranger', candidateTitle: 'Hello Stranger', state: ImageSong.notFound, lines: [1]),
   ]);
   final found = await keep('found', ['晴天', '周杰伦 · 叶惠美', '分享自网易云音乐'], hash: 'h1', app: '网易云音乐');
-  await repository.setImageNamesBy(found, NamesBy.cloud.code);
+  await repository.setImageNames(found, NamesBy.cloud.code, const []);
   await repository.setImageSongs(found, const [
     ImageSong(
       key: '晴天',

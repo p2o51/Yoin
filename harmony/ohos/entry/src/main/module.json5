@@ -68,7 +68,7 @@
               {
                 "scheme": "file",
                 "utd": "general.image",
-                "maxFileSupported": 10
+                "maxFileSupported": 30
               }
             ]
           }
