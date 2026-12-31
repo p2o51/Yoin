@@ -370,8 +370,9 @@ private fun Header(
     val minutes = if (pending) (head.durationSec ?: 0) / 60L else c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
     val songCount = if (pending) head.songCount else c.tracks.size
     val playScope = androidx.compose.runtime.rememberCoroutineScope()
-    // A Spotify album's saved state, for the ⋯ / cover menu's Save to library / Remove from library (Android's detail menu).
-    LaunchedEffect(head.key) { app.refreshAlbumSaved(head) }
+    // What the library has of the album, for the ⋯ / cover menu's library row and the songs' keys (Android's detail menu);
+    // asked again once the songs are read, and when the window comes back to the front.
+    LaunchedEffect(head.key, pending, app.forwardEpoch) { app.refreshAlbumSaved(head) }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
