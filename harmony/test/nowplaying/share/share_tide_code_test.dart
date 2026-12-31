@@ -198,6 +198,14 @@ void main() {
       expect(card.bottom, lessThanOrEqualTo(row.top - 16));
       final brand = _rect(tester, find.byKey(const ValueKey('share-from-brand')));
       expect(brand.right, moreOrLessEquals(row.right));
+      final ink = tester.widget<ShareFromBrand>(find.byType(ShareFromBrand)).ink;
+      final inks = <Color?>{};
+      final words = tester.widget<Text>(find.byKey(const ValueKey('share-from-brand'))).textSpan! as TextSpan;
+      words.visitChildren((span) {
+        inks.add(span.style?.color ?? words.style!.color);
+        return true;
+      });
+      expect(inks, {ink}, reason: 'all of From Yoin in the ink of the backdrop');
       final mark = _rect(tester, code == null ? find.byType(ShareMark) : _codes);
       expect(mark.left, row.left);
       expect(mark.height, code == null ? 22 : 28);

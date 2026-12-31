@@ -265,7 +265,10 @@ class ShareFromBrand extends StatelessWidget {
         style: _cut(label, 400).copyWith(color: ink),
         children: [
           TextSpan(text: words.substring(0, at)),
-          TextSpan(text: brand, style: _wordmark(label)),
+          TextSpan(
+            text: brand,
+            style: _wordmark(label).copyWith(color: ink),
+          ),
           TextSpan(text: words.substring(at + brand.length)),
         ],
       ),
