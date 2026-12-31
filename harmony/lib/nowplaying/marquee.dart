@@ -8,7 +8,8 @@ import 'package:flutter/scheduler.dart';
 /// with a gap of a third of the box, waits [repeatDelay], and repeats
 /// forever; when it fits it simply shows. Scrolling is linear by nature
 /// (basicMarquee's velocity), driven by a ticker that respects TickerMode and
-/// repaints only the text (no rebuild per frame).
+/// repaints only the text (no rebuild per frame). Under reduced motion the line
+/// stands still and ends in "…" (Android's marqueeOverflow).
 class Marquee extends StatefulWidget {
   const Marquee({
     super.key,
@@ -18,6 +19,7 @@ class Marquee extends StatefulWidget {
     this.repeatDelay = const Duration(milliseconds: 2000),
     this.edgeFade = 0,
     this.enabled = true,
+    this.stretch = 1,
     this.probe,
   });
 
@@ -31,6 +33,10 @@ class Marquee extends StatefulWidget {
 
   /// False draws a clipped, still line (idle / error texts use ellipsis).
   final bool enabled;
+
+  /// The most the line is drawn stretched to (scaleX from its start), when its box stays as wide and clips it:
+  /// standing still, its "…" fits the box at that stretch.
+  final double stretch;
 
   /// Mirrors the live scroll, for a proxy that draws this same line (the
   /// shared flight leaves the hero title from where it has scrolled to).
@@ -104,7 +110,7 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
 
   void _sync(bool overflows, double lap) {
     _lap = lap;
-    if (overflows && widget.enabled) {
+    if (overflows) {
       if (!_ticker.isActive) {
         _start = null;
         _ticker.start();
@@ -119,6 +125,7 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final direction = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
+    final still = MediaQuery.disableAnimationsOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final painter = TextPainter(
@@ -128,7 +135,7 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
           textScaler: scaler,
         )..layout();
         final width = constraints.maxWidth;
-        final overflows = widget.enabled && width.isFinite && painter.width > width;
+        final overflows = widget.enabled && !still && width.isFinite && painter.width > width;
         final gap = width.isFinite ? width / 3 : 0.0;
         final lap = painter.width + gap;
         // Ticker start/stop must not happen mid-build of a parent: post-frame.
@@ -136,12 +143,17 @@ class _MarqueeState extends State<Marquee> with SingleTickerProviderStateMixin {
           if (mounted) _sync(overflows, lap);
         });
         if (!overflows) {
-          return Text(
+          final line = Text(
             widget.text,
             style: widget.style,
             maxLines: 1,
             softWrap: false,
-            overflow: widget.enabled ? TextOverflow.clip : TextOverflow.ellipsis,
+            overflow: widget.enabled && !still ? TextOverflow.clip : TextOverflow.ellipsis,
+          );
+          if (!still || widget.stretch <= 1 || !width.isFinite) return line;
+          return Padding(
+            padding: EdgeInsetsDirectional.only(end: width * (1 - 1 / widget.stretch)),
+            child: line,
           );
         }
         Widget line = SizedBox(

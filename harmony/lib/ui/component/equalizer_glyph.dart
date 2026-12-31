@@ -6,7 +6,8 @@ import '../../theme/motion.dart';
 
 /// The "now playing" mark (Android's animated equalizer painter): three
 /// rounded bars that keep moving while [playing] and sink to dots when
-/// paused (the sink rides the effects spring).
+/// paused (the sink rides the effects spring). Under reduced motion the bars
+/// stand still, and nothing runs.
 class EqualizerGlyph extends StatefulWidget {
   const EqualizerGlyph({super.key, required this.playing, this.size = 16, this.color, this.semanticsLabel});
 
@@ -28,10 +29,19 @@ class _EqualizerGlyphState extends State<EqualizerGlyph> with TickerProviderStat
     spring: YoinSprings.defaultEffects,
   );
 
+  bool _still = false;
+
   @override
-  void initState() {
-    super.initState();
-    if (widget.playing) _loop.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _run();
+  }
+
+  void _run() {
+    final runs = widget.playing && !_still;
+    if (runs == _loop.isAnimating) return;
+    runs ? _loop.repeat() : _loop.stop();
   }
 
   @override
@@ -39,7 +49,7 @@ class _EqualizerGlyphState extends State<EqualizerGlyph> with TickerProviderStat
     super.didUpdateWidget(old);
     if (old.playing != widget.playing) {
       _level.animateTo(widget.playing ? 1 : 0);
-      widget.playing ? _loop.repeat() : _loop.stop();
+      _run();
     }
   }
 
@@ -52,7 +62,6 @@ class _EqualizerGlyphState extends State<EqualizerGlyph> with TickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Semantics(
       label: widget.semanticsLabel,
       child: RepaintBoundary(
@@ -60,7 +69,7 @@ class _EqualizerGlyphState extends State<EqualizerGlyph> with TickerProviderStat
           dimension: widget.size,
           child: CustomPaint(
             painter: _BarsPainter(
-              reduce ? const AlwaysStoppedAnimation(0.25) : _loop,
+              _still ? const AlwaysStoppedAnimation(0.25) : _loop,
               _level.animation,
               widget.color ?? Theme.of(context).colorScheme.primary,
             ),
