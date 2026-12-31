@@ -274,7 +274,7 @@ final class InboxPicturesUITests: XCTestCase {
         shot("16-typing")
         field.typeText("\n")
         until("Done counts it") { self.done.label != plain }
-        XCTAssertTrue(done.isHittable, "over the keyboard")
+        until("over the keyboard, once the bar has come to rest", 3) { self.done.isHittable }
         done.tap()
         let added = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageSong-' AND label CONTAINS 'Slow Ferry'")).firstMatch
         XCTAssertTrue(added.waitForExistence(timeout: 5), "on top of the list")
