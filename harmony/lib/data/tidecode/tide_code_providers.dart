@@ -2,6 +2,7 @@
 /// token, never a listener's, and there without an Apple Music account too.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
@@ -14,6 +15,7 @@ import '../shareelsewhere/share_elsewhere_models.dart';
 import '../source/music_source.dart';
 import 'share_tide_codes.dart';
 import 'tide_code_links.dart';
+import 'tide_pictures.dart';
 
 final publicAppleMusicCatalogProvider = Provider<AppleMusicApi>((ref) {
   final tokens = ref.watch(yoinAppleMusicTokensProvider);
@@ -54,3 +56,19 @@ final tideCodeLinksProvider = Provider<TideCodeLinks>(
     enabled: () => _appleMusicLinksOn(ref),
   ),
 );
+
+/// The song or album the tide code in the picture at a path names; null without one, or none found, or offline: the
+/// picture is only a picture then.
+final tidePictureItemProvider = Provider<Future<TideCodeItem?> Function(String path)>((ref) {
+  final links = ref.watch(tideCodeLinksProvider);
+  return (path) async {
+    final content = await TidePictures.read(path);
+    if (content == null) return null;
+    try {
+      return await links.find(content);
+    } catch (e) {
+      debugPrint('tide code: not looked up (${e.runtimeType})');
+      return null;
+    }
+  };
+});

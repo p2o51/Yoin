@@ -19,18 +19,23 @@ abstract final class TidePictures {
   /// What the picture at [path] says; null when it holds no code Yoin knows, or can't be opened.
   static Future<TideCodeContent?> read(String path) async {
     try {
-      final (:rgba, :width, :height, :fold) = await _decode(path);
-      final pixels = TransferableTypedData.fromList([rgba]);
-      // It goes over the whole picture at several sizes: seconds of work on a slow phone.
-      return await Isolate.run(() {
-        final gray = grayOf(pixels.materialize().asUint8List(), width, height, fold: fold);
-        final id = TideCode.decode(gray)?.id;
-        return id == null ? null : TideCodeContent.read(id);
-      }, debugName: 'tide code');
+      final reading = await readingOf(path);
+      return reading == null ? null : TideCodeContent.read(reading.id);
     } catch (e) {
       debugPrint('tide code: picture not read (${e.runtimeType})');
       return null;
     }
+  }
+
+  @visibleForTesting
+  static Future<TideCodeReading?> readingOf(String path) async {
+    final (:rgba, :width, :height, :fold) = await _decode(path);
+    final pixels = TransferableTypedData.fromList([rgba]);
+    // It goes over the whole picture at several sizes: seconds of work on a slow phone.
+    return Isolate.run(
+      () => TideCode.decode(grayOf(pixels.materialize().asUint8List(), width, height, fold: fold)),
+      debugName: 'tide code',
+    );
   }
 
   static Future<({Uint8List rgba, int width, int height, int fold})> _decode(String path) async {
