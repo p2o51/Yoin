@@ -39,8 +39,6 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
-import com.gpo.yoin.shared.tidecode.TideCodeContent
-import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.addpanel.AddPanelHost
@@ -223,9 +221,10 @@ class InboxAddPanelRenders {
         still("words-none", words(InboxTextState.None("周末的歌")), text = "周末的歌")
         still("words-failed", words(InboxTextState.Failed("周末的歌")), text = "周末的歌")
         still("link", link(false), text = link.url)
-        val tide = InboxPictureCode.Tide(TideCodeContent(TideCodeKind.Song, 1_440_316_771))
+        val tide = StillFinder.cardSong
+        val song = InboxRenders.hit("tide", InboxKind.Song, "茉莉花", "莫文蔚", cover("al1", 21)) // i18n-allow: test data
         still("camera-tide", camera.copy(sight = InboxSight.Seen(tide)), code = tide)
-        still("camera-tide-found", camera.copy(sight = InboxSight.Found(tide, InboxRenders.textHits(::cover).first())), code = tide)
+        still("camera-tide-found", camera.copy(sight = InboxSight.Found(tide, song)), code = tide)
         still("camera-refused", camera.copy(camera = InboxCameraAccess.DeniedForGood))
         still("shot-looking", shot(0, looking = true))
         still("shot-none", shot(0))
