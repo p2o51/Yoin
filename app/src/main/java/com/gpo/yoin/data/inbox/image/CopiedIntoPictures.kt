@@ -43,6 +43,9 @@ class CopiedIntoPictures internal constructor(
     /** The songs read off the pictures that a text's songs took in, by that text, while its Undo is on offer. */
     private val taken = ConcurrentHashMap<String, List<SongCopy>>()
 
+    /** The song a followed short link turned out to be, by the link's row: its Undo takes that. */
+    private val became = ConcurrentHashMap<String, String>()
+
     internal fun took(from: String, copies: List<SongCopy>) {
         taken.merge(from, copies) { a, b -> a + b }
     }
@@ -107,10 +110,11 @@ class CopiedIntoPictures internal constructor(
     /** All of [arrival] gone again: its songs and links; what was there before is as it was. */
     suspend fun takeBack(arrival: Arrival) {
         images.edit(arrival.entryId) { pictures ->
+            val songs = arrival.songs + arrival.links.mapNotNull(became::remove)
             val edits = arrival.id?.let { pictures.withoutText(it, taken.remove(it).orEmpty()) }
                 ?: pictures.rows.associate { it.id to ImageSong.decode(it.songsJson) }
             // The ones that came as links belong to no text.
-            edits.mapValues { (_, songs) -> songs.filterNot { it.link != null && it.key in arrival.songs } }
+            edits.mapValues { (_, own) -> own.filterNot { it.link != null && it.key in songs } }
         }
         repository.deleteCopied(arrival.links + listOfNotNull(arrival.id))
     }
@@ -207,11 +211,23 @@ class CopiedIntoPictures internal constructor(
         val link = CopiedLink.decode(row)?.takeUnless { it.read } ?: return@withLock
         val found = link.music ?: return@withLock
         val item = if (found.needsRedirectResolution) links?.let { atOnce.withPermit { it.resolve(found) } } ?: return@withLock else found
+        // Taken back while it was followed.
+        if (repository.copied(id) == null) return@withLock
         if (item.kind == YoinMusicLinkKind.Track) {
             // A short link that leads to a song: it is one.
+            val song = ImageSong.linked(item.key, item.canonicalUrl)
+            val isNew = repository.pictures(row.entryId).songs.none { it.isKnownAs(song.key) }
+            if (isNew) became[id] = song.key
+            images.add(row.entryId, song)
+            if (isNew && !became.containsKey(id)) {
+                // Taken back at that very moment.
+                images.edit(row.entryId) { pictures ->
+                    pictures.rows.associate { it.id to ImageSong.decode(it.songsJson).filterNot { own -> own.key == song.key } }
+                }
+                return@withLock
+            }
             repository.deleteCopied(listOf(id))
-            images.add(row.entryId, ImageSong.linked(item.key, item.canonicalUrl))
-            readSong(row.entryId, ImageSong.linked(item.key, item.canonicalUrl).key)
+            readSong(row.entryId, song.key)
             return@withLock
         }
         val meta = metadata(item)

@@ -410,10 +410,13 @@ class InboxImages(
     /** Reads [row]'s text now (the worker; the opened image's 重新识别 goes through [reread]). */
     private suspend fun read(row: InboxImageRow) {
         val file = File(row.filePath)
-        // The listener's own songs stay on the list, in the lines as they are read now.
-        suspend fun keep(state: String, text: OcrText? = null) = writes.withLock {
-            val own = ImageSong.decode(repository.image(row.id)?.songsJson).map { if (it.added) it.readAgain(text?.lines.orEmpty()) else it.copy(also = emptyList()) }
+        // The listener's own songs stay on the list, in the lines as they are read now. False: gone meanwhile, or its
+        // reading cleared; nobody waits for this any more.
+        suspend fun keep(state: String, text: OcrText? = null): Boolean = writes.withLock {
+            val now = repository.image(row.id)?.takeIf { it.textState == InboxImageRow.TEXT_PENDING } ?: return@withLock false
+            val own = ImageSong.decode(now.songsJson).map { if (it.added) it.readAgain(text?.lines.orEmpty()) else it.copy(also = emptyList()) }
             repository.setImageText(row.id, state, text?.text, text?.let { OcrText.encode(it.lines) }, own.takeIf { it.isNotEmpty() }?.let(ImageSong::encode))
+            true
         }
         if (!file.exists()) {
             keep(InboxImageRow.TEXT_FAILED)
@@ -429,8 +432,7 @@ class InboxImages(
         val read = outcome.getOrNull()
         when (val state = textStateOf(outcome)) {
             InboxImageRow.TEXT_READ -> {
-                keep(state, read!!.text)
-                if (read.partial) {
+                if (keep(state, read!!.text) && read.partial) {
                     partial += row.id
                     watchModels(OcrScript.entries.toSet() - read.missing)
                 }
@@ -455,14 +457,18 @@ class InboxImages(
      * never asking the model again, nor the accounts for a name that was answered ([rounds]).
      */
     private suspend fun check(row: InboxImageRow) {
+        // Its reading may be cleared, or started over, while the names are looked for: then they are of nothing any more.
+        suspend fun still() = repository.image(row.id)?.takeIf { it.textState == InboxImageRow.TEXT_READ && it.readAt == row.readAt }
         val text = OcrText(OcrText.decode(row.linesJson))
         val candidates = ImageName.decode(row.namesJson) ?: run {
             val read = names.read(text) ?: return
+            if (still() == null) return
             repository.setImageNames(row.id, read.by.code, ImageName.encode(read.candidates))
             read.candidates
         }
         val earlier = rounds[row.id].orEmpty()
         val looked = finder.find(candidates.filterNot { it in earlier }, text.text, lookupTimeoutMs)
+        if (still() == null) return
         val settled = earlier + looked.settled
         if (looked.left.isNotEmpty()) {
             rounds[row.id] = settled
@@ -474,7 +480,7 @@ class InboxImages(
             rounds.remove(row.id)
         }
         writes.withLock {
-            val before = ImageSong.decode(repository.image(row.id)?.songsJson)
+            val before = ImageSong.decode((still() ?: return).songsJson)
             val others = repository.pictures(row.entryId).shown.filter { it.id != row.id }.flatMap { ImageSong.decode(it.songsJson) }
             val songs = candidates.mapNotNull { name ->
                 if (name in settled) return@mapNotNull settled[name]

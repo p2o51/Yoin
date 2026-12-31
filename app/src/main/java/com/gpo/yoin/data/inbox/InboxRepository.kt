@@ -709,7 +709,11 @@ class InboxRepository(
                     dao.upsertImage(new.row(entryId).copy(position = ++end).readAs(read))
                     fresh += new.hash
                 }
-                !copyExists(there) -> dao.upsertImage(new.row(entryId).copy(id = there.id, position = there.position))
+                !copyExists(there) -> {
+                    // Everything known of it holds for the new copy.
+                    dao.upsertImage(there.withFileOf(new.row(entryId)))
+                    if (there.takenOutAt != null) fresh += new.hash
+                }
                 there.takenOutAt != null -> {
                     dao.setImageTakenOut(there.id, null)
                     fresh += new.hash
@@ -718,6 +722,17 @@ class InboxRepository(
         }
         return fresh
     }
+
+    /** This picture, its copy gone, with the copy [other] brings: it shows, and is read now if it couldn't be without. */
+    private fun InboxImageRow.withFileOf(other: InboxImageRow) = copy(
+        filePath = other.filePath,
+        mimeType = other.mimeType,
+        width = other.width,
+        height = other.height,
+        sizeBytes = other.sizeBytes,
+        textState = if (textState == InboxImageRow.TEXT_FAILED) InboxImageRow.TEXT_PENDING else textState,
+        takenOutAt = null,
+    )
 
     /** The listed entry that holds every one of [hashes], the newest of several. */
     private suspend fun listedWith(hashes: List<String>): InboxEntryRow? {
