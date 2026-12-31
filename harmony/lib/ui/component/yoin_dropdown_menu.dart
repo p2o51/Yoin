@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
@@ -18,6 +19,7 @@ final class YoinMenuItem<T> {
     this.trailingText,
     this.trailingAccent = false,
     this.heading,
+    this.enabled = true,
   });
 
   final T value;
@@ -38,6 +40,9 @@ final class YoinMenuItem<T> {
   /// would move to), set apart by space, not a dot.
   final String? trailingText;
 
+  /// False for a row that only says something: dimmed, and a tap does nothing.
+  final bool enabled;
+
   /// Shows a trailing check (the active choice).
   final bool checked;
 }
@@ -46,16 +51,19 @@ final class YoinMenuItem<T> {
 /// menu surface opening from [anchor] (global rect) — below it, or above
 /// when there is no room — scaling from its top edge and fading in on a
 /// spring; tapping outside or system back closes it (Navigator.pop).
-/// Resolves with the chosen value, or null.
+/// Resolves with the chosen value, or null. [live]: the rows from here on, for
+/// a menu whose rows can change while it is open.
 Future<T?> showYoinDropdownMenu<T>({
   required BuildContext context,
   required Rect anchor,
   required List<YoinMenuItem<T>> items,
   String? semanticLabel,
+  ValueListenable<List<YoinMenuItem<T>>>? live,
 }) => Navigator.of(context).push(
   _MenuRoute<T>(
     anchor: anchor,
     items: items,
+    live: live,
     semanticLabel: semanticLabel,
     capturedThemes: InheritedTheme.capture(from: context, to: Navigator.of(context).context),
   ),
@@ -68,10 +76,11 @@ Rect globalRectOf(BuildContext context) {
 }
 
 class _MenuRoute<T> extends PopupRoute<T> {
-  _MenuRoute({required this.anchor, required this.items, required this.capturedThemes, this.semanticLabel});
+  _MenuRoute({required this.anchor, required this.items, required this.capturedThemes, this.semanticLabel, this.live});
 
   final Rect anchor;
   final List<YoinMenuItem<T>> items;
+  final ValueListenable<List<YoinMenuItem<T>>>? live;
   final CapturedThemes capturedThemes;
   final String? semanticLabel;
 
@@ -113,7 +122,13 @@ class _MenuRoute<T> extends PopupRoute<T> {
               ),
             );
           },
-          child: _MenuSurface<T>(items: items),
+          child: switch (live) {
+            null => _MenuSurface<T>(items: items),
+            final live => ValueListenableBuilder(
+              valueListenable: live,
+              builder: (_, items, _) => _MenuSurface<T>(items: items),
+            ),
+          },
         ),
       ),
     );
@@ -190,9 +205,10 @@ class _MenuSurface<T> extends StatelessWidget {
                   ),
                 ],
                 InkWell(
-                  onTap: () => Navigator.of(context).pop(item.value),
+                  onTap: item.enabled ? () => Navigator.of(context).pop(item.value) : null,
                   child: Semantics(
                     selected: item.checked,
+                    enabled: item.enabled ? null : false,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                       child: Row(
@@ -204,11 +220,20 @@ class _MenuSurface<T> extends StatelessWidget {
                             ),
                             const SizedBox(width: 12),
                           ] else if (item.icon != null) ...[
-                            Icon(item.icon, size: 22, color: colors.onSurfaceVariant),
+                            Icon(
+                              item.icon,
+                              size: 22,
+                              color: item.enabled ? colors.onSurfaceVariant : colors.onSurface.withValues(alpha: 0.38),
+                            ),
                             const SizedBox(width: 12),
                           ],
                           Expanded(
-                            child: Text(item.label, style: text.titleMedium?.copyWith(color: colors.onSurface)),
+                            child: Text(
+                              item.label,
+                              style: text.titleMedium?.copyWith(
+                                color: item.enabled ? colors.onSurface : colors.onSurface.withValues(alpha: 0.38),
+                              ),
+                            ),
                           ),
                           if (item.trailingText != null) ...[
                             const SizedBox(width: 12),

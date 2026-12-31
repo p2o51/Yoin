@@ -110,7 +110,7 @@ void main() {
   test('should_routeTheLibraryAdd_byWhatTheServiceCanDo', () {
     expect(inboxLibraryRoute(InboxKind.song, {Capability.favorites}), InboxLibraryRoute.favorite);
     expect(inboxLibraryRoute(InboxKind.song, {Capability.libraryAdd}), InboxLibraryRoute.addToLibrary);
-    expect(inboxLibraryRoute(InboxKind.album, {Capability.libraryAdd}), InboxLibraryRoute.addAlbumTracks);
+    expect(inboxLibraryRoute(InboxKind.album, {Capability.albumSave}), InboxLibraryRoute.saveAlbum);
     expect(inboxLibraryRoute(InboxKind.playlist, {Capability.favorites}), InboxLibraryRoute.unsupported);
   });
 

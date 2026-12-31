@@ -12,6 +12,7 @@ import '../detail/detail_cache.dart';
 import '../platform/i18n/name_transliterator.dart';
 import '../settings/account_reconnect.dart';
 import '../ui/component/error_diagnostics.dart';
+import 'album_library.dart';
 import 'library_playlists_by_you.dart';
 import 'library_song_pages.dart';
 import 'library_sort.dart';
@@ -228,6 +229,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
   int _albumsOffset = 0;
   bool _albumsDone = false;
   bool _albumsReading = false;
+  bool _albumsOutdated = false;
   bool _playlistsLoading = false;
   bool _favoritesLoading = false;
   bool _artistsLoading = false;
@@ -259,6 +261,8 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     ref.onDispose(_stopSongReads);
     // A playlist made, renamed or deleted anywhere: the listed playlists are re-read.
     ref.listen(playlistsRevisionProvider, (_, _) => _rereadPlaylists());
+    // An album put in the library, or found gone from it: its lists are read again.
+    ref.listen(libraryRevisionProvider, (_, _) => unawaited(_rereadLibrary()));
     // A playlist deleted on its page leaves Playlists and All at once, and comes back if the service refuses.
     _deletionsSeen = ref.read(playlistDeletionsProvider).lastSeq;
     ref.listen(playlistDeletionsProvider, (_, next) => _onDeletions(next));
@@ -314,6 +318,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     _albumsOffset = 0;
     _albumsDone = false;
     _albumsReading = false;
+    _albumsOutdated = false;
     _playlistsLoading = false;
     _favoritesLoading = false;
     _artistsLoading = false;
@@ -587,6 +592,64 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     }
   }
 
+  bool _libraryRereading = false;
+  bool _libraryRereadAgain = false;
+
+  /// The library changed by an album: what was listed is read again, the rows
+  /// on screen staying until then. One pass at a time; a change meanwhile makes another.
+  Future<void> _rereadLibrary() async {
+    if (_libraryRereading) {
+      _libraryRereadAgain = true;
+      return;
+    }
+    _libraryRereading = true;
+    try {
+      do {
+        _libraryRereadAgain = false;
+        await _rereadLists();
+      } while (_libraryRereadAgain && ref.mounted);
+    } finally {
+      _libraryRereading = false;
+    }
+  }
+
+  Future<void> _rereadLists() async {
+    final source = _source;
+    if (source == null || _content == null) return;
+    final gen = _generation;
+    _songsChanged();
+    // The first read of the albums, if it is still out, began before the change: it reads them again at its end.
+    if (_albumsReading) _albumsOutdated = true;
+    Future<void> quietly(Future<void> Function() read) async {
+      try {
+        await read();
+      } catch (_) {
+        // The old list stays; pull to refresh retries.
+      }
+    }
+
+    await Future.wait([
+      if (_content!.albums != null && !_albumsReading) quietly(() => _rereadAlbums(source, gen)),
+      if (_content!.artists != null)
+        quietly(() async {
+          final artists = await _readArtists(source);
+          if (_alive(gen)) state = _content!.copyWith(artists: artists);
+        }),
+    ]);
+    if (_alive(gen)) await _resort(gen);
+  }
+
+  /// Songs are read again: now if they are on screen (or being read), else on the next visit. Those listed stay until then.
+  void _songsChanged() {
+    final reading = _songsRead != null;
+    _stopSongReads();
+    if (_content!.songs != null && _songsSettled) {
+      _songsKept = true;
+      _songsSettled = false;
+    }
+    if (reading || _shown && _content!.selected == LibraryTab.songs) unawaited(_loadSongs());
+  }
+
   /// Deletions moved on (Android observePlaylistDeletions): the ones the
   /// service took leave the listed playlists for good, in the same pass as
   /// they leave [PlaylistDeletionState.pending], so they never show again
@@ -818,7 +881,14 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
       _settleAll();
       return _content?.albums != null;
     } finally {
-      _albumsReading = false;
+      // An account switched to meanwhile has a read of its own.
+      if (_alive(gen)) {
+        _albumsReading = false;
+        if (_albumsOutdated) {
+          _albumsOutdated = false;
+          unawaited(_rereadLibrary());
+        }
+      }
     }
   }
 

@@ -12,10 +12,13 @@ import '../data/offline/offline_model.dart';
 import '../data/source/music_source.dart';
 import '../desktop/desktop_layout.dart';
 import '../library/add_to_playlist_flow.dart';
+import '../library/album_library.dart';
 import '../library/playlist_writes.dart';
 import '../offline/offline_toggle.dart';
+import '../shell/app_messages.dart';
 import '../shell/detail_chrome.dart';
 import '../theme/tokens.dart';
+import '../ui/component/error_strings.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/user_message.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
@@ -412,14 +415,67 @@ class _AlbumChrome extends ConsumerWidget {
       playContainer: palette?.accent,
       playContent: palette?.onAccent,
     );
-    return DetailChromeRegistration(actions: actions, child: child);
+    return DetailChromeRegistration(
+      actions: actions,
+      child: _AsksTheLibrary(album: loaded?.album.id, child: child),
+    );
+  }
+}
+
+/// Asks what the library has of [album] as its page opens, as the account
+/// changes, and as the app comes back: it may have been added or removed in
+/// Apple Music's own app meanwhile.
+class _AsksTheLibrary extends ConsumerStatefulWidget {
+  const _AsksTheLibrary({required this.album, required this.child});
+
+  final MediaId? album;
+  final Widget child;
+
+  @override
+  ConsumerState<_AsksTheLibrary> createState() => _AsksTheLibraryState();
+}
+
+class _AsksTheLibraryState extends ConsumerState<_AsksTheLibrary> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _ask);
+    _ask();
+  }
+
+  @override
+  void didUpdateWidget(_AsksTheLibrary oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.album != widget.album) _ask();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _ask() {
+    final album = widget.album;
+    if (album != null) unawaited(ref.read(albumLibraryProvider.notifier).refresh(album));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(playlistAccountProvider, (before, next) {
+      if (next.value != null && before?.value != next.value) _ask();
+    });
+    return widget.child;
   }
 }
 
 /// The Album page's ▾ rows after Shuffle play (AlbumDetailActivity
 /// rememberDetailMenu + promotable, which phones show as menu rows): Play
 /// next, Add to queue, Add to playlist (the whole album; an account that
-/// files songs), Download (an account that downloads; OfflineToggle), Open in
+/// files songs), Save to library (an account whose library takes whole albums,
+/// once its state is known; [AlbumLibraryRow]), Download (an account that downloads; OfflineToggle), Open in
 /// Apple Music (once the album's public page is known), then Go to artist
 /// when the album names one, and Share.
 List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, AlbumDetailContent state) {
@@ -449,6 +505,7 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
   final canAdd = playlistAbilities(ref.watch(activeSourceProvider).value).canAdd && state.tracks.isNotEmpty;
   final memoryStore = ref.watch(memoryStoreProvider).value;
   final albumLinked = ref.watch(albumLinkedProvider(album.id));
+  final libraryRow = ref.watch(albumLibraryRowProvider(album.id));
   final link = ref.watch(detailWebLinkProvider((WebLinkKind.album, album.id))).value;
   final openIn = openInLabel(link, strings);
   final container = ProviderScope.containerOf(context, listen: false);
@@ -461,6 +518,30 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
         label: strings.menuAddToPlaylist,
         onTap: () {
           if (context.mounted) addToPlaylistFlow(context, state.tracks);
+        },
+      ),
+    if (libraryRow != null)
+      DetailMenuAction(
+        icon: libraryRow == AlbumLibraryRow.inLibrary ? YoinSymbols.libraryAdded : YoinSymbols.libraryAdd,
+        label: switch (libraryRow) {
+          AlbumLibraryRow.save => strings.menuSaveToLibrary,
+          AlbumLibraryRow.saving => strings.menuSavingToLibrary,
+          AlbumLibraryRow.inLibrary => strings.menuInLibrary,
+        },
+        enabled: libraryRow.acts,
+        onTap: () {
+          final account = container.read(playlistAccountProvider).value;
+          final errors = ErrorStrings.of(context);
+          final say = container.read(appMessageSinkProvider);
+          unawaited(() async {
+            try {
+              await container.read(albumLibraryProvider.notifier).save(album.id);
+            } catch (error) {
+              // Apple Music takes seconds, and the page may be closed by then; another account isn't told.
+              if (container.read(playlistAccountProvider).value != account) return;
+              say(userMessageOf(error)?.text(errors) ?? strings.albumSaveFailed);
+            }
+          }());
         },
       ),
     if (offline != null) DetailMenuAction(icon: offline.icon, label: offline.label, onTap: offline.onTap),

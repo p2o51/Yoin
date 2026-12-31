@@ -2402,6 +2402,7 @@ class _HeroState extends State<_Hero> with TickerProviderStateMixin {
                 text: widget.title,
                 style: titleStyle,
                 edgeFade: heroTitleEdgeFade,
+                stretch: heroRestScale(playing: true, held: true, reduced: true).title,
                 probe: _overlay?.flightKeys.heroTitleMarquee,
               ),
             ),

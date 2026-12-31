@@ -163,5 +163,61 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(offset(tester), greaterThan(0));
     });
+
+    group('reduced motion', () {
+      const text = 'A title far too long to fit in eighty pixels';
+      Widget still({required bool reduced, MarqueeProbe? probe, double stretch = 1, double width = 80}) => MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: Marquee(
+                text: text,
+                style: const TextStyle(fontSize: 14),
+                initialDelay: const Duration(milliseconds: 100),
+                stretch: stretch,
+                probe: probe,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      testWidgets('should_standStillAndEndInAnEllipsis_when_theLineDoesNotFit', (tester) async {
+        await tester.pumpWidget(still(reduced: true));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 5));
+        expect(offset(tester), 0);
+        expect(tester.widget<Text>(find.text(text)).overflow, TextOverflow.ellipsis);
+        expect(tester.binding.hasScheduledFrame, isFalse, reason: 'nothing runs behind the still line');
+      });
+
+      testWidgets('should_stopAndScrollAgain_when_theSettingIsTurnedOnAndBackOff', (tester) async {
+        final probe = MarqueeProbe();
+        await tester.pumpWidget(still(reduced: false, probe: probe));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(probe.offset, greaterThan(0));
+
+        await tester.pumpWidget(still(reduced: true, probe: probe));
+        await tester.pump();
+        expect(probe.offset, 0);
+        expect(find.text(text), findsOneWidget);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        await tester.pumpWidget(still(reduced: false, probe: probe));
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(probe.offset, 0, reason: 'the initial delay again');
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(probe.offset, greaterThan(0));
+      });
+
+      testWidgets('should_fitTheEllipsisAtTheFullStretch_when_theLineIsDrawnStretched', (tester) async {
+        await tester.pumpWidget(still(reduced: true, stretch: 1.25, width: 100));
+        expect(tester.getSize(find.text(text)).width, moreOrLessEquals(80));
+      });
+    });
   });
 }

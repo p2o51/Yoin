@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/source/music_source.dart';
+import 'package:yoin/library/album_library.dart';
 import 'package:yoin/library/library_search.dart';
 import 'package:yoin/library/newest_album_songs_pager.dart';
 
@@ -118,6 +119,17 @@ void main() {
     // Added stays added: a second tap sends nothing.
     await vm.addToLibrary(_song('11'));
     expect(source.added, [id]);
+  });
+
+  test('should_markASongAdded_when_itsAlbumWentInWhole', () async {
+    await searched('x');
+    c.read(librarySearchProvider.notifier).setScope(LibrarySearchScope.catalog);
+    await settle();
+    final id = MediaId(MediaId.providerAppleMusic, '11');
+    c.read(libraryRevisionProvider.notifier).bump({id, MediaId(MediaId.providerAppleMusic, '99')});
+    final state = c.read(librarySearchProvider);
+    expect(state.membership[id], LibraryMembership.added);
+    expect(state.membership, hasLength(2));
   });
 
   test('should_sayWaitingOrFailed_when_appleIsSlowOrRefuses', () async {

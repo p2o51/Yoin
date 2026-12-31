@@ -274,6 +274,21 @@ final class AppleMusicApi {
     return id;
   }
 
+  /// Adds the whole of catalogue album [catalogId] to the user's library (`POST /v1/me/library?ids[albums]=…`, 202):
+  /// accepted, not yet there.
+  Future<void> addAlbumToLibrary(String catalogId) async {
+    if (!_catalogSongId.hasMatch(catalogId)) {
+      throw ArgumentError.value(catalogId, 'catalogId', 'A catalog album ID is required');
+    }
+    await _send(
+      'POST',
+      baseUrl.replace(path: '/v1/me/library', queryParameters: {'ids[albums]': catalogId}),
+      personal: true,
+      expectedStatus: 202,
+      bodyless: true,
+    );
+  }
+
   static final _catalogSongId = RegExp(r'^[0-9]+$');
 
   static List<Map<String, String>> _trackData(List<AppleMusicTrackRef> tracks) => [
