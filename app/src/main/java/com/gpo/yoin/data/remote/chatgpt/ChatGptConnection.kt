@@ -166,7 +166,8 @@ class ChatGptConnection(
     @OptIn(ExperimentalCoroutinesApi::class, DelicateCoroutinesApi::class)
     @Synchronized
     fun signIn(kind: ChatGptSignIn, openBrowser: suspend (String) -> Unit) {
-        if (signInJob?.isActive == true) return
+        // By what the page shows, not by the job: that one is still on its way out when the page is idle again.
+        if (_activity.value.phase != ChatGptActivity.Phase.Idle) return
         _activity.value = ChatGptActivity(phase = ChatGptActivity.Phase.WaitingBrowser)
         returnExpected = true
         // Atomic: cancelled before it got a thread, it must still reach the `finally` that ends the waiting.
