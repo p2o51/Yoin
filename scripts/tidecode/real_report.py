@@ -220,6 +220,8 @@ def overview(root, rows, pipelines, path, per_row=3, w=300):
         rs = [r for r in rows if r["pipeline"] == name and r["coded"] and r["fits"].lower() == "true"]
         rs.sort(key=lambda r: (r["ok"], r["path"]))
         sel.append((name, rs[:1] + rs[len(rs) // 2: len(rs) // 2 + per_row - 1]))
+    if not sel:  # a run of chat pipelines alone
+        return
     hcell = int(w * 1.45)
     out = Image.new("RGB", (w * per_row, (hcell + 20) * len(sel)), "white")
     d = ImageDraw.Draw(out)
