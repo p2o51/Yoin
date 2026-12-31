@@ -7,6 +7,8 @@
 /// also the fallback when NLP Kit can't answer.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'image_text.dart';
@@ -155,6 +157,43 @@ abstract final class WordTiles {
       out.write(tile.text);
     }
     return out.toString().trim();
+  }
+
+  static const _openMarks = '《「『“〈【（(';
+  static const _closeMarks = '》」』”〉】）)';
+
+  /// Whether the words [above], picked in one line, go on with those picked in
+  /// the next, [below]: nothing but the line's end stands between them, and it
+  /// is running text: a bracket still open, or a line that is full while not
+  /// both are picked whole. A title over its artist isn't: those are two names.
+  static bool goesOn(List<OcrLine> lines, String text, List<WordTile> tiles, Set<int> above, Set<int> below) {
+    WordTile? last;
+    WordTile? first;
+    for (final t in tiles) {
+      if (above.contains(t.index) && (last == null || t.start > last.start)) last = t;
+      if (below.contains(t.index) && (first == null || t.start < first.start)) first = t;
+    }
+    if (last == null || first == null || last.line >= lines.length || first.line >= lines.length) return false;
+    final a = lines[last.line];
+    final b = lines[first.line];
+    if (first.index != last.index + 1 || first.line != last.line + 1) return false;
+    if (_isAsciiWord(last.text.codeUnitAt(last.text.length - 1)) && _isAsciiWord(first.text.codeUnitAt(0))) return false;
+    if (text.substring(last.end, first.start).trim().isNotEmpty) return false;
+    if ((a.height - b.height).abs() > math.min(a.height, b.height) ~/ 4) return false;
+    int lastOf(String marks) {
+      for (var i = a.text.length - 1; i >= 0; i--) {
+        if (marks.contains(a.text[i])) return i;
+      }
+      return -1;
+    }
+
+    final open = lastOf(_openMarks);
+    if (open >= 0 && lastOf(_closeMarks) < open) return true;
+    final (over, under) = (last.line, first.line);
+    final whole = tiles.every(
+      (t) => !(t.line == over && !above.contains(t.index) || t.line == under && !below.contains(t.index)),
+    );
+    return !whole && a.right >= lines.map((l) => l.right).reduce(math.max) - 2 * a.height;
   }
 
   static bool _isAsciiWord(int c) => _isLatinLetter(c) || (c >= 0x30 && c <= 0x39);
