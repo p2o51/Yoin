@@ -30,6 +30,7 @@ final class PlaybackProgress {
 @MainActor
 @Observable
 final class PlayerEngine {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// Previous restarts the song past this point (Media3 maxSeekToPreviousPosition, owner W2).
     static let previousRestartThresholdSec: Double = 3
     /// Submission rule (Last.fm / Subsonic scrobble): half the song or 4 min, songs over 30 s.

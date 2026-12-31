@@ -90,6 +90,7 @@ extension SurfaceStyle {
 @MainActor
 @Observable
 final class GlassLab {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = GlassLab()
 
     struct Surface: Identifiable {

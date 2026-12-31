@@ -62,6 +62,7 @@ struct AppleOnDeviceLyricModel: LyricHighlightModel {
 @MainActor
 @Observable
 final class LyricHighlightProcessor {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = LyricHighlightProcessor(model: AppleOnDeviceLyricModel())
 
     private(set) var status: OnDeviceModelStatus?

@@ -29,6 +29,7 @@ import os
 @MainActor
 @Observable
 final class LibraryStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     enum Phase: Equatable { case idle, loading, loaded, failed }
 
     struct SearchHits: Sendable {
@@ -1957,7 +1958,11 @@ final class LibraryStore {
     /// (so no load in flight writes the old ones back), then stored as edited.
     func patchPlaylists(_ edit: (inout [LibraryItem], inout [String: PlaylistInfo]) -> Void) {
         let before = playlistDetails, rowsBefore = playlists
-        edit(&playlists, &playlistDetails)
+        // Edited apart, then stored one after the other: a view told of one reads both.
+        var details = before, rows = rowsBefore
+        edit(&rows, &details)
+        playlistDetails = details
+        playlists = rows
         guard let codec else { return }
         for id in Set(before.keys).union(playlistDetails.keys) where before[id] != playlistDetails[id] {
             dropFromDisk(.playlist, id)

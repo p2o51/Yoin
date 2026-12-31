@@ -53,6 +53,7 @@ enum AccountQuickSwitchCandidates {
 /// The hold under way, read by the root's layer. One at a time (one finger, one avatar).
 @MainActor @Observable
 final class AccountFan {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = AccountFan()
 
     private(set) var holding = false

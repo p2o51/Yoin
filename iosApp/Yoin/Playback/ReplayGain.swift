@@ -66,6 +66,7 @@ struct AppliedReplayGain: Hashable, Sendable {
 @MainActor
 @Observable
 final class ReplayGainSettings {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = ReplayGainSettings()
     /// About −14 LUFS, where streaming services sit (Android DefaultPreampDb).
     nonisolated static let preampDb = 4.0

@@ -15,6 +15,7 @@ import os
 @MainActor
 @Observable
 final class FavoritesStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = FavoritesStore()
 
     /// Hearts as the user last set them here (ahead of the server).
