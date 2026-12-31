@@ -23,6 +23,7 @@ import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.inbox.image.OcrLine
 import com.gpo.yoin.shared.inbox.image.OcrText
+import com.gpo.yoin.shared.openin.YoinCopiedTextReader
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.testProfile
@@ -31,6 +32,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,6 +80,14 @@ class InboxPicturesTest {
     /** What is written on the picture this wide. */
     private val said = HashMap<Int, List<String>>()
     private val reads = AtomicInteger()
+    private val asked = AtomicInteger()
+
+    /** Held: a picture is read, an account answers, once they open. */
+    @Volatile
+    private var readGate: CompletableDeferred<Unit>? = null
+
+    @Volatile
+    private var askGate: CompletableDeferred<Unit>? = null
 
     private val nav = FakeMusicSource(id = MediaId.PROVIDER_SUBSONIC, profileId = "nav").apply {
         fakeLibrary.searchResults = com.gpo.yoin.data.model.SearchResults(
@@ -92,12 +102,17 @@ class InboxPicturesTest {
     private val accounts = object : InboxAccounts {
         override suspend fun profiles(): List<Profile> = listOf(testProfile(id = "nav", provider = MediaId.PROVIDER_SUBSONIC))
         override fun activeProfileId(): String = "nav"
-        override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? = block(nav)
+        override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? {
+            asked.incrementAndGet()
+            askGate?.await()
+            return block(nav)
+        }
     }
 
     private val reader = object : InboxTextReader {
         override suspend fun read(file: File): InboxTextRead {
             reads.incrementAndGet()
+            readGate?.await()
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             return InboxTextRead(OcrText(said[bounds.outWidth].orEmpty().mapIndexed { i, line -> OcrLine(line, 10, 100 + i * 80, 600, 140 + i * 80) }))
@@ -264,6 +279,87 @@ class InboxPicturesTest {
         assertNull(repository.image(second.id))
         assertFalse(images.putPictureBack(second.id))
         assertEquals(listOf("糸 中島みゆき", "Lemon"), songs(id))
+    }
+
+    @Test
+    fun should_leaveTheSongPutOnFromAPictureThatGoes_when_itWasTornOffAnotherBefore() = runBlocking {
+        val id = share(picture(100), picture(101)).first().entryId
+        read(id)
+        val (first, second) = repository.pictures(id).shown.map { it.id }
+        val song = ImageSong.added("First Love")
+        images.add(id, song, mapOf(first to emptyList()))
+        images.remove(id, song.key)
+        images.add(id, song, mapOf(second to emptyList()))
+
+        images.takePictureOut(second)
+        assertEquals(listOf("First Love"), songs(id))
+        later(GRACE)
+        images.sweep()
+        assertEquals(listOf("First Love"), songs(id))
+        assertEquals("not torn off and there at once", listOf(false), ImageSong.decode(repository.image(first)?.songsJson).map { it.dismissed })
+    }
+
+    @Test
+    fun should_keepWhatIsKnownOfAPicture_when_itComesAgainAfterItsCopyHasGone() = runBlocking {
+        val kept = share(picture(100, "Lemon - 米津玄師")).single()
+        val id = kept.entryId
+        read(id)
+        images.add(id, ImageSong.added("糸 中島みゆき"))
+        val text = "1. 夜の庭 / 白瀬ナギ\n2. Citron / Otto Vale"
+        images.copied.bring(id, YoinCopiedTextReader.read(text), text)
+        val before = songs(id)
+        assertEquals(4, before.size)
+
+        assertTrue(File(kept.filePath).delete())
+        val again = share(picture(100, "Lemon - 米津玄師")).single()
+        assertEquals(id, again.entryId)
+        read(id)
+        assertEquals(before, songs(id))
+        assertEquals(1, repository.copiedOf(id).size)
+        assertTrue(File(repository.image(kept.picture)!!.filePath).exists())
+        assertEquals("not read again", 1, reads.get())
+    }
+
+    @Test
+    fun should_readAPicture_when_itsCopyIsBack() = runBlocking {
+        val kept = share(picture(100, "Lemon - 米津玄師")).single()
+        assertTrue(File(kept.filePath).delete())
+        images.start(scope)
+        waitFor("failed") { repository.image(kept.picture)?.textState == InboxImageRow.TEXT_FAILED }
+        share(picture(100, "Lemon - 米津玄師"))
+        read(kept.entryId)
+        assertEquals(listOf("Lemon"), songs(kept.entryId))
+    }
+
+    @Test
+    fun should_bringNothingBack_when_theReadingWasClearedWhileItWasLookedUp() = runBlocking {
+        val gate = CompletableDeferred<Unit>().also { askGate = it }
+        val kept = share(picture(100, "Lemon - 米津玄師")).single()
+        images.start(scope)
+        waitFor("asked") { asked.get() > 0 }
+        images.clear(kept.picture)
+        gate.complete(Unit)
+        // The one after it is done: so is this one.
+        read(share(picture(101, "晴天 - 周杰伦")).single().entryId)
+        val row = repository.image(kept.picture)!!
+        assertEquals(InboxImageRow.TEXT_CLEARED, row.textState)
+        assertNull(row.namesJson)
+        assertEquals(emptyList<String>(), songs(kept.entryId))
+    }
+
+    @Test
+    fun should_leaveItCleared_when_thePictureWasBeingRead() = runBlocking {
+        val gate = CompletableDeferred<Unit>().also { readGate = it }
+        val kept = share(picture(100, "Lemon - 米津玄師")).single()
+        images.start(scope)
+        waitFor("being read") { reads.get() > 0 }
+        images.clear(kept.picture)
+        gate.complete(Unit)
+        read(share(picture(101, "晴天 - 周杰伦")).single().entryId)
+        val row = repository.image(kept.picture)!!
+        assertEquals(InboxImageRow.TEXT_CLEARED, row.textState)
+        assertNull(row.text)
+        assertEquals(emptyList<String>(), songs(kept.entryId))
     }
 
     @Test

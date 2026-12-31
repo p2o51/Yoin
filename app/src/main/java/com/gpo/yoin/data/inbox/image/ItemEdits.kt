@@ -65,13 +65,18 @@ internal fun InboxPictures.joined(row: ItemSong, there: ItemSong): SongEdits = e
     }
 }
 
-/** The listener's own songs of [gone], a picture that goes for good, on one that stays: they stand on no words any more. */
+/**
+ * The listener's own songs of [gone], a picture that goes for good, on one that stays: they stand on no words any more. One
+ * torn off there before is wanted after all.
+ */
 internal fun InboxPictures.handedOn(gone: InboxImageRow): SongEdits {
     val heir = shown.firstOrNull { it.id != gone.id } ?: return emptyMap()
-    val staying = rows.filter { it.id != gone.id }.flatMap { it.songs() }.mapTo(HashSet()) { it.key }
+    val staying = rows.filter { it.id != gone.id }.flatMap { it.songs() }.filterNot { it.dismissed }.mapTo(HashSet()) { it.key }
     val own = gone.songs().filter { it.byHand && !it.dismissed && it.key !in staying }
         .map { it.copy(lines = emptyList(), spans = emptyList(), also = emptyList()) }
-    return if (own.isEmpty()) emptyMap() else edited(listOf(heir.id)) { _, songs -> own.filter { it.added } + songs + own.filterNot { it.added } }
+    if (own.isEmpty()) return emptyMap()
+    val keys = own.mapTo(HashSet()) { it.key }
+    return edited(listOf(heir.id)) { _, songs -> own.filter { it.added } + songs.filterNot { it.key in keys } + own.filterNot { it.added } }
 }
 
 /** What a text's songs did to the list: the [edits], the songs [there] already, and the ones read that they [took] in. */
