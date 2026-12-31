@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,10 +52,15 @@ import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.TrackCollection
+import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.data.albumTideCode
+import com.gpo.yoin.desktop.data.shareSong
 import com.gpo.yoin.desktop.pages.linkedCopies
 import com.gpo.yoin.desktop.image.CoverImages
 import com.gpo.yoin.desktop.ported.component.albumCreditLabels
+import com.gpo.yoin.desktop.share.LocalShareTideCode
 import com.gpo.yoin.desktop.theme.LocalYoinDark
+import com.gpo.yoin.ui.component.shareTideCode
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.about_arranger
@@ -249,6 +255,10 @@ private fun ShareImagePicker(app: YoinApp, subject: ShareSubject, l: Loaded, dar
     val copied = stringResource(Res.string.share_image_copied)
     val saved = stringResource(Res.string.share_image_saved)
     val failed = stringResource(Res.string.share_image_failed)
+    val code = when (subject) {
+        is ShareSubject.Song -> songTideCode(app, subject.item) { true }
+        is ShareSubject.Album -> albumTideCode(subject.item)
+    }
 
     if (l.kinds.size > 1) {
         Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -261,7 +271,9 @@ private fun ShareImagePicker(app: YoinApp, subject: ShareSubject, l: Loaded, dar
     Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag(ShareTags.PREVIEW), contentAlignment = Alignment.Center) {
         ShareFitPreview(maxHeight = 400.dp) {
             ShareCardTheme(l.seed, dark) {
-                Box(Modifier.clip(YoinShapeTokens.Medium)) { ShareImage(kind, format, tone, l.song, l.album) }
+                CompositionLocalProvider(LocalShareTideCode provides code) {
+                    Box(Modifier.clip(YoinShapeTokens.Medium)) { ShareImage(kind, format, tone, l.song, l.album) }
+                }
             }
         }
     }
@@ -271,7 +283,7 @@ private fun ShareImagePicker(app: YoinApp, subject: ShareSubject, l: Loaded, dar
         val t = tone
         close()
         shareWork.launch {
-            val png = runCatching { ShareCardExport.render(f, l.seed, dark) { ShareImage(k, f, t, l.song, l.album) } }.getOrNull()
+            val png = runCatching { ShareCardExport.render(f, l.seed, dark, code) { ShareImage(k, f, t, l.song, l.album) } }.getOrNull()
             if (png == null) app.showSnack(failed) else then(png)
         }
     }
@@ -288,6 +300,16 @@ private fun ShareImagePicker(app: YoinApp, subject: ShareSubject, l: Loaded, dar
             render { png -> app.showSnack(if (ShareCardExport.copy(png)) copied else failed) }
         }
     }
+}
+
+/** The code [item]'s image prints, once it is known; it comes in only while [free] ([shareTideCode]). */
+@Composable
+internal fun songTideCode(app: YoinApp, item: TrackItem, free: () -> Boolean): Long? {
+    val song = remember(app, item) {
+        app.knowItems(listOf(item))
+        item.shareSong()
+    }
+    return shareTideCode(app.shareTideCodes, song, free)
 }
 
 @Composable

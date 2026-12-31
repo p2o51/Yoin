@@ -247,7 +247,7 @@ private struct MemoriesTopBarSlotAView: View {
                 .font(.gsf(15, .semibold))
                 .foregroundStyle(scheme.onSurface)
             if let heard {
-                Text("Last heard \(heard)")
+                MemoryLastHeardLine(heard: heard)
                     .font(.gsf(12, .medium))
                     .foregroundStyle(scheme.onSurfaceVariant)
             }
@@ -262,6 +262,20 @@ private struct MemoriesTopBarSlotAView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(heard.map { String(localized: "Memories, last heard \($0)") } ?? String(localized: "Memories"))
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "Last heard Nov 23" on the bar's one line. Where the words don't fit beside the dots (a phone, another year's
+/// date, large type), the day alone, smaller if it has to be: never cut. The slot's label says all of it.
+struct MemoryLastHeardLine: View {
+    var heard: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text("Last heard \(heard)")
+            Text(heard).minimumScaleFactor(0.3)
+        }
+        .lineLimit(1)
     }
 }
 

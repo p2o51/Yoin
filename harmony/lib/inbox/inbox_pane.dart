@@ -233,7 +233,7 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: InboxDropArea(
         onPaste: () => showInboxAddSheet(context),
-        onPick: host.canPickImages ? () => unawaited(pickInboxImages(ref, context)) : null,
+        onPick: host.canPickImages ? () => unawaited(pickInboxImages(ProviderScope.containerOf(context, listen: false), context)) : null,
         onMore: () => showInboxAddSheet(context),
         onPasted: (paste) => unawaited(_pasted(paste)),
       ),
@@ -374,9 +374,12 @@ class _InboxPaneState extends ConsumerState<InboxPane> {
   /// What the drop area's system Paste button read: pictures kept (their receipt), else the text into the sheet.
   Future<void> _pasted(InboxPaste paste) async {
     if (paste.images.isNotEmpty) {
-      final result = await keepInboxImages(ref.read(inboxImagesProvider), paste.images, origin: InboxOrigin.pasted);
-      if (mounted) showImagesKept(ref, context, result);
-      return;
+      return takeInboxImages(
+        ProviderScope.containerOf(context, listen: false),
+        context,
+        paste.images,
+        origin: InboxOrigin.pasted,
+      );
     }
     if (mounted) await showInboxAddSheet(context, text: paste.text);
   }

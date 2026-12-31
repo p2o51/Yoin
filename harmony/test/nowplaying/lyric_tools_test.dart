@@ -11,6 +11,7 @@ import 'package:yoin/data/lyrics/lyrics_registry.dart';
 import 'package:yoin/data/lyrics/lyrics_repository.dart' show lyricsRegistryProvider;
 import 'package:yoin/data/lyrics/netease_provider.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/data/tidecode/tide_code_providers.dart';
 import 'package:yoin/nowplaying/lyric_tools.dart';
 import 'package:yoin/nowplaying/lyrics_selection.dart';
 import 'package:yoin/nowplaying/lyrics_sheets.dart';
@@ -67,6 +68,7 @@ Future<NowPlayingOverlayController> _pumpExpanded(
     ProviderScope(
       overrides: [
         ...nowPlayingOverrides(controller: playback, source: source),
+        shareTideCodesProvider.overrideWithValue(null),
         upNextPrefetchDelayProvider.overrideWithValue(Duration.zero),
         imageShareProvider.overrideWithValue(share ?? _RecordingShare()),
         netEaseTranslatorProvider.overrideWithValue(_netEaseWithTranslation()),

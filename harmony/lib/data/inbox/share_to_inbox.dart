@@ -158,10 +158,11 @@ class ShareToInbox {
   /// How long a link that couldn't be read rests before the Inbox opening tries it again.
   static const pendingCooldownMs = 60000;
 
-  /// Keeps the link in [text] and reads it, the receipt following along.
-  ValueListenable<ShareToInboxState> share(String text) {
+  /// Keeps the link in [text] and reads it, the receipt following along. [known]: what the link names, when it was read
+  /// on the way here (a tide code's).
+  ValueListenable<ShareToInboxState> share(String text, {MusicLinkMetadata? known}) {
     final state = ValueNotifier<ShareToInboxState>(const ShareToInboxSaving());
-    unawaited(run(text, state));
+    unawaited(run(text, state, known: known));
     return state;
   }
 
@@ -209,7 +210,7 @@ class ShareToInbox {
   };
 
   @visibleForTesting
-  Future<void> run(String text, ValueNotifier<ShareToInboxState> state) async {
+  Future<void> run(String text, ValueNotifier<ShareToInboxState> state, {MusicLinkMetadata? known}) async {
     var link = linkIn(text);
     if (link != null && !await _serviceEnabled(link.service)) link = null;
     if (link == null) {
@@ -237,7 +238,7 @@ class ShareToInbox {
     }
     InboxLinkRead? read;
     try {
-      read = await enrich(entry.id);
+      read = await enrich(entry.id, known: known);
     } catch (_) {
       read = null;
     }
@@ -267,11 +268,12 @@ class ShareToInbox {
 
   /// Reads the link [entryId] was kept from and fills the entry in; null when
   /// there is no such entry or link. One read per entry at a time.
-  Future<InboxLinkRead?> enrich(String entryId) => _reads[entryId] ??= _read(entryId).whenComplete(() {
-    _reads.remove(entryId);
-  });
+  Future<InboxLinkRead?> enrich(String entryId, {MusicLinkMetadata? known}) =>
+      _reads[entryId] ??= _read(entryId, known).whenComplete(() {
+        _reads.remove(entryId);
+      });
 
-  Future<InboxLinkRead?> _read(String entryId) async {
+  Future<InboxLinkRead?> _read(String entryId, MusicLinkMetadata? known) async {
     await _repository.ready();
     final entry = _repository.entry(entryId);
     final url = entry?.linkUrl;
@@ -312,7 +314,7 @@ class ShareToInbox {
     final songs = await _readSongs(followed);
     MusicLinkMetadata? metadata = songs?.toMetadata();
     if (metadata == null) {
-      final read = await _lookup.metadata(followed);
+      final read = known ?? await _lookup.metadata(followed);
       if (read != null && (read.title?.trim().isNotEmpty ?? false)) metadata = read;
     }
     if (metadata == null) {

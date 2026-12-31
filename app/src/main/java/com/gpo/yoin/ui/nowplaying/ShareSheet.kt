@@ -101,14 +101,15 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.remote.ai.AiProvider
-import com.gpo.yoin.data.tidecode.ShareCodeSource
 import com.gpo.yoin.shared.share.YoinShareCards
+import com.gpo.yoin.shared.tidecode.ShareCodeSource
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.FadeOver
 import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.pointerPressPreview
+import com.gpo.yoin.ui.component.shareTideCode
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.experience.LocalMotionProfile

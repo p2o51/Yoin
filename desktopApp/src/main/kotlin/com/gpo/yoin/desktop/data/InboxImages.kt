@@ -130,6 +130,11 @@ class InboxImageFiles(
         }
     }
 
+    /** Deletes one kept copy. */
+    fun delete(fileUrl: String) {
+        runCatching { Files.deleteIfExists(Path.of(URI(fileUrl))) }
+    }
+
     /** Whether a kept copy is still there. */
     fun exists(fileUrl: String): Boolean = runCatching { Files.exists(Path.of(URI(fileUrl))) }.getOrDefault(false)
 

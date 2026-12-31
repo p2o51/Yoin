@@ -69,9 +69,10 @@ The apps ask `https://token.gojyuplus.com/token` first and the Worker's own
 (no connection, any HTTP error, or an answer without a usable token). Mainland
 China blocks `*.workers.dev`, which is why the custom domain comes first
 (YOI-165). Keep both serving: released app versions know only the second.
-Each app has the addresses in one place: `YoinTokenService.kt` (Android) and
-`harmony/lib/data/applemusic/yoin_token_service.dart` (HarmonyOS). The Mac app
-uses the second address only in development runs (`yoin.musickitToken=worker`).
+Each app has the addresses in one place: `YoinTokenService.kt` (Android),
+`harmony/lib/data/applemusic/yoin_token_service.dart` (HarmonyOS) and
+`data/TideCodes.kt` (`desktopApp/`: tide codes only, the token kept in memory). MusicKit on the
+Mac asks the second address, and only in development runs (`yoin.musickitToken=worker`).
 
 The apps keep a token on the device, encrypted and out of backups, until a
 minute before it expires, and drop it when Apple answers 401.

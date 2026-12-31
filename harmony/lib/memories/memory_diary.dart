@@ -998,7 +998,7 @@ class _DiaryFoot extends StatelessWidget {
             ).copyWith(color: colors.onSurface, fontFeatures: _tabular),
           ),
           const SizedBox(height: 8),
-          Text(caption, style: _ui(12, 500, 1.3, colors.onSurfaceVariant, spacing: 0.1), maxLines: 1, softWrap: false),
+          Text(caption, style: _ui(12, 500, 1.3, colors.onSurfaceVariant, spacing: 0.1), textAlign: TextAlign.center),
         ],
       ),
     );
@@ -1015,11 +1015,13 @@ class _DiaryFoot extends StatelessWidget {
               ),
             ),
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          // Side by side, or one under the other where another year's date or large type needs the width.
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: MemoriesTokens.diaryStatGap,
+            runSpacing: MemoriesTokens.diaryStatRunGap,
             children: [
               stat('$plays', strings.footerPlays(plays)),
-              const SizedBox(width: MemoriesTokens.diaryStatGap),
               stat('$days', strings.footerDaysSince(days, strings.chromeDate(localMemoryDay(first), today))),
             ],
           ),

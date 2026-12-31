@@ -6,7 +6,9 @@
 2026-12-21 · the anchor (and the cards' mark) is the themed icon's **line drawing**, not a solid silhouette (51): [results](#the-line-drawing-as-the-anchor-2026-12-21).
 2026-12-22 · the mark is **1.2× larger** (51), as tall as the dots; the code is 211.7 × 44: [results](#the-mark-12-larger-2026-12-22).
 2026-12-31 · **live on Android** (YOI-246): a code names its song or album by Apple Music's public catalogue number, with no server: [what the ID means](#what-the-id-means-2026-12-31).
-Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
+2027-01-01 · **on HarmonyOS** (YOI-246): cards print the code and a picture in the Inbox is read, with a Dart port of the reader: [the port](#on-harmonyos-2027-01-01).
+2027-01-01 · **on the Mac and Windows app too**: [the desktop](#on-the-desktop-2027-01-01).
+Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`; the look-ups Android and the desktop share: `shared/src/jvmCommonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ## What the ID means (2026-12-31)
 
@@ -23,7 +25,7 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 ### Which number a card prints
 
 - An Apple Music song, and the cards of an Apple Music album, have their number: no look-up. Another service's album cards have no code.
-- Any other song is looked for in the public catalogue (`ShareTideCodes`, `TideSongMatcher`): by ISRC, else by title and artist. Without the ISRC a song counts only with the same title, artist and version words (live, remix, sped up…) and a length at most 3 s off. A wrong song is worse than no code, so in doubt there is none. A file without a real artist, or with neither length nor ISRC, is not looked for.
+- Any other song is looked for in the public catalogue (`SongTideCodes`, `TideSongMatcher`): by ISRC, else by title and artist. Without the ISRC a song counts only with the same title, artist and version words (live, remix, sped up…) and a length at most 3 s off. A wrong song is worse than no code, so in doubt there is none. A file without a real artist, or with neither length nor ISRC, is not looked for.
 - Only the title, the artist and the ISRC are sent; the length and the album are compared on the device. Settings › Smart assist › Magic links › Apple Music off: nothing is looked up, and a read code opens nothing.
 - **One recording on several releases** (single, album, compilation) has several numbers. Fixed rule: the clean or explicit version that plays (explicit when the service doesn't say), then the album that plays, then the earliest release, then the lowest number.
 - **Stores:** the listener's own first, then up to three more picked by the title's script.
@@ -32,7 +34,7 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 
 ### What a read code does
 
-- It is an Apple Music link of that song or album (`TideCodeLinks`): the same button, states and Inbox entry as a pasted link. A number belongs to one country's store, so the reader's own store is asked for its counterpart (`filter[equivalents]`), then us, jp, cn, tw, hk, kr and gb for the number itself. The entry has the title and the artist either way and is matched by them in the reader's accounts, so a song their country's Apple Music lacks still opens where they have it.
+- It is an Apple Music link of that song or album (`TideCodePages`): the same button, states and Inbox entry as a pasted link. A number belongs to one country's store, so the reader's own store is asked for its counterpart (`filter[equivalents]`), then us, jp, cn, tw, hk, kr and gb for the number itself. The entry has the title and the artist either way and is matched by them in the reader's accounts, so a song their country's Apple Music lacks still opens where they have it.
 - **A picture with a code and a song's words: the code wins.** It names exactly one song, while the words are lyrics or a note about it; they aren't read. When the code can't be looked up or no store has it, the picture is kept as a picture and its words are read as before.
 - One picture picked, pasted or shared to Yoin is read for a code. Several shared together stay pictures. A photo kept with 保存 is a picture too.
 
@@ -43,9 +45,64 @@ Code: `shared/src/commonMain/kotlin/com/gpo/yoin/shared/tidecode/`.
 - The Poster and Vertical cards draw a foot of their own and printed no code. They do now.
 - The clipping's dot paper had its dots among the code's, and two of its cards failed in 15 of the 44 chat and screenshot runs. The paper is now blank behind the code (`CodeClearing`), and all of them read. Without a code every image is the same to the pixel as before.
 
+### Chat apps by their measured rules (2026-12-31)
+
+The same 80 images, and 20 cards without a code, through what each app is measured to do to a picture (`app/`, `crop/` and `chatshot/` in `real_pipelines.py`, 28 pipelines): **2,240 of 2,240 read, no wrong ID, and nothing read off the 560 without a code**. The smallest code was 18 px tall. These follow published measurements; nothing went through the apps themselves.
+
+| App | Size | JPEG quality | Source |
+|---|---|---|---|
+| WeChat | long edge 1280, or short edge 800 beyond 2:1; also 1920 | 50; 60 | [size and quality](https://www.jianshu.com/p/5b77da571a5c), [a newer version's size](https://github.com/Curzibn/Luban) |
+| Telegram | long edge 1280; its 800 px preview too | 80 | [`AndroidUtilities.getPhotoSize`](https://github.com/DrKLO/Telegram), [quality](https://watermarkstrip.com/does-telegram-remove-exif) |
+| LINE | 1280² px in all; high 2048², low 960² | 70; 75, 40 (**our estimate**, LINE's isn't published) | [standard and high](https://en.kocpc.com.tw/archives/8833), [low](https://pc-etcetera.com/line-7/) |
+| iMessage | as it is; low-quality mode and MMS | under 100 KB | [low-quality mode](https://www.idownloadblog.com/2016/09/15/ios-10-tidbit-messages-low-quality-100kb-size/), [MMS](https://phasm.app/blog/how-15-platforms-process-your-photos) |
+| WhatsApp | long edge 1600 | 55 | [comparison](https://phasm.app/blog/how-15-platforms-process-your-photos) |
+
+Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or a tight cut around the code, before or after sending; a screenshot of a light or dark chat with the card in it, kept or sent on.
+
+### On a Pixel Tablet (2026-12-31)
+
+- **Pictures:** 336 of the images above through the Inbox's own reader (`InboxPictureCodes`): 280 of 280 codes read, none on the 56 without. Half took under 0.32 s and the slowest 0.91 s (R8 build); without a code, 0.63 s and 1.11 s.
+- **Screenshots of the share sheet:** 60 of 60 read (six layouts, two songs, 800 dp and 1280 dp wide and a phone's width). Each also shows the layouts' thumbnails with the same code.
+- **The loop:** a card, and a system screenshot of one, shared through Android's share sheet became the song in the Inbox. Without a network the screenshot is kept as a picture.
+- **The number:** found about 0.9 s after the sheet opens. With 2 s and 4 s added to every connection the code came after 3.6 s and 5.4 s; with 12 s, or no network, the card stays the one without a code.
+- **Viewfinder:** 1280×960 frames, 0.11 s each, nothing read in 119 frames without a code. A real code in front of the camera is still to be tried.
+
 ### Match test (2026-12-31)
 
 128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
+
+## On the desktop (2027-01-01)
+
+- **Cards:** the lyrics card, a song's About and Note and an album's About and Review, Card and Story: all the desktop shares. The same feet as Android's Classic, Receipt, Big type and album images. An album has a code only when it is an Apple Music album.
+- **The number** is found by the same code as on Android (`SongTideCodes` over a `TideCatalog`), against the public catalogue with a developer token from Yoin's token service, on Windows as on a Mac. The desktop knows no ISRC, so a song counts by title, artist and length alone (85% of the match test below, no wrong song), and there is no switch to turn it off.
+- **Inbox:** a picture dropped, picked or pasted alone is read at most 1600 px on its long side, as on Android, and is its song's or album's link. A picture that stays one (several at once, offline, or there before) is looked through once in the background: a song's code is looked up in the accounts in place of the picture's words, and its song put on the picture. An album's code on such a picture is not followed.
+- **Read back** (`TideCodesTest`, `YOIN_TIDECODE_SET=all`): 96 of 96 exported images (five kinds, Card and Story, light and dark, every tone) and none off the same 96 without a code.
+- **Live** (`TideCodesLiveTest`, only with `YOIN_TIDECODE_LIVE=1`): the token service and the public catalogue answer Java's HTTP client; one song found by its title and artist and the golden list's album by its number, three requests in all.
+
+## On HarmonyOS (2027-01-01)
+
+The Flutter app can't call `:shared`, so `harmony/lib/data/tidecode/` is a Dart port of the format, the matching and the reader. It is held to the same golden (`tide-code-content.json`).
+
+- **The Android cards again** (`YOIN_TIDECODE_SET=songs`, 80 with a code and 80 without, 57 pipelines, 8,800 images), both readers over the same files:
+
+  | Family | Kotlin | Dart |
+  |---|---|---|
+  | app, crop, chatshot | 2,240/2,240 | 2,240/2,240 |
+  | chat | 1,120/1,120 | 1,120/1,120 |
+  | shot | 638/640 | 639/640 |
+  | photo | 232/240 | 236/240 |
+  | print | 157/160 | 157/160 |
+  | **all** | 4,387/4,400 | 4,392/4,400 |
+
+  **No wrong ID** and nothing read off the 4,400 without a code, in either.
+- **The 7 images they differ on** come from the luma, not the reader: the Kotlin bench rounds it, the port cuts it off as Android's `InboxPictureCodes` does, one grey level at most. Given the same grey values, 414 of the images (those 7, every miss of either and 400 others) came out the same in both: ID, corrected and erased symbols, corners.
+- **HarmonyOS's own cards** (ten layouts, card and story, 20 with a code and 20 without, 50 pipelines without the photos and prints, 2,000 images): 998 of 1,000 read, no wrong ID, nothing read off the 1,000 without. The two misses are a 360 px chat bubble sent on, the code 12 px tall.
+- **Not proven:** a real phone, tablet or PC, real chat apps, the live catalogue from HarmonyOS, the speed on a device.
+
+```
+cd harmony
+flutter test test/data/tidecode/tide_real_image_test.dart --dart-define=YOIN_TIDECODE_REAL=/…/build/tidecode-real
+```
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
@@ -135,7 +192,7 @@ Clean synthetic renders still read at every angle to ±30°. Beyond that it is m
 
 Speed on the 1,512 simulated screen-photo frames (JVM on the Mac, CPU time of one thread, because the machine was busy; not comparable with the wall times above): a scanner frame reads **803 of 1,134** (before 761) in 26 ms median / 41 ms p90, 42 / 54 ms without a code (before 31 / 45, 45 / 58); a still 219 / 371 ms median with / without a code (before 295 / 432).
 
-iOS and HarmonyOS print no code; their share cards still draw the mark at the old size.
+iOS prints no code; its share cards still draw the mark at the old size.
 
 ## Summary
 
@@ -370,8 +427,8 @@ In `build/tidecode-real/` (not committed; regenerate with the commands under [Ru
 - **Real camera photos:** focus, motion blur, screen moiré, auto-exposure, glare on glossy prints, rolling shutter. The real-image test simulates them (a camera model over a subpixel screen and halftone prints); no real photo has been decoded yet.
 - **Real share apps:** their settings were reproduced with real codecs (libjpeg-turbo, ffmpeg, libwebp), not by sending through the apps. HEIF re-encodes were not tried.
 - **Printed cards:** a scan at 300 dpi reads 100%; photos of prints were simulated (offset halftone, inkjet), matte paper only, no gloss glare.
-- **The scan pipeline on a device:** CameraX frames (the Y plane can go straight in as `TideGray`), cropping and downscaling a 1080p frame, decode time on a phone (likely 10× the desktop numbers without a region of interest), and multi-frame confirmation.
-- **The real card:** tested on 42 real exports (3 of the 10 layouts, 5 tones, 5 palettes). The other layouts, real cover art on the card, and the Note story's foot (the code doesn't fit there yet) remain.
+- **The scan pipeline on a device:** CameraX frames (the Y plane can go straight in as `TideGray`), cropping and downscaling a 1080p frame, and multi-frame confirmation. Its speed is known now ("On a Pixel Tablet"), not its reading of a real card.
+- **The real card:** tested on 42 real exports (3 of the 10 layouts, 5 tones, 5 palettes). All ten layouts were read later ("Every layout with a real number"); real cover art remains.
 - **Looks:** 51 hasn't seen it. The rings, the lead dot and the lattice were chosen for reliability. Cosmetic dot-size variation could come back if the smallest dot stays ≥ ~5.8 units.
 - No version field. The mask and RS constants define "v1"; a future version should change the mask so old decoders fail cleanly.
 

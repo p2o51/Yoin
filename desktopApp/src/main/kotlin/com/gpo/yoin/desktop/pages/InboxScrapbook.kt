@@ -667,7 +667,7 @@ private fun PictureHeader(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
                     if (app.readsPictures && image.textState != null && image.textState != InboxImageRecord.TEXT_CLEARED) {
                         add(MenuAction(YoinSymbols.DeleteSweep, clear) { app.inboxClearPicture(e.id) })
                     }
-                    if (read && image.songsChecked) add(MenuAction(YoinSymbols.Search, lookAgain) { app.inboxLookAgain(e.id) })
+                    if ((read || image.codeSong != null) && image.songsChecked) add(MenuAction(YoinSymbols.Search, lookAgain) { app.inboxLookAgain(e.id) })
                 }
                 app.openMenu(
                     MenuSpec(
@@ -691,7 +691,7 @@ private fun PictureHeader(app: YoinApp, e: InboxEntryRecord, image: InboxImageRe
 /** Reading the words / Looking for songs while it works. */
 @Composable
 private fun PictureStatus(app: YoinApp, e: InboxEntryRecord, image: InboxImageRecord, reading: Boolean, looking: Boolean) {
-    if (!app.readsPictures || (!reading && !looking)) return
+    if (!reading && !looking) return
     val c = MaterialTheme.colorScheme
     Row(Modifier.padding(top = 6.dp).testTag(InboxTags.pictureStatus(e.id)), verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)

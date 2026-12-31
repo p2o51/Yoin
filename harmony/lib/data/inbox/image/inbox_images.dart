@@ -263,6 +263,9 @@ class InboxImages {
   /// The copies on their way to a row: not [sweep]'s.
   final _coming = <String>{};
 
+  /// A copy the platform made that is kept as something else ([ImageIntake.path]).
+  Future<void> discard(String path) => _delete(path);
+
   Future<List<ImageImported>> _keepTogether(
     List<ImageIntake> intakes, {
     required InboxOrigin origin,

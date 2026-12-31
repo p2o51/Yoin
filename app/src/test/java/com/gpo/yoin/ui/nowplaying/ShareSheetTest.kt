@@ -13,9 +13,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.data.tidecode.ShareCodeSource
+import com.gpo.yoin.shared.tidecode.ShareCodeSource
 import com.gpo.yoin.shared.tidecode.TideCodeContent
 import com.gpo.yoin.shared.tidecode.TideCodeKind
+import com.gpo.yoin.ui.component.shareTideCode
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals

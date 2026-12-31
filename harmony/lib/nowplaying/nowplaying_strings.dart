@@ -146,6 +146,7 @@ class NowPlayingStrings {
   String get cdToneMist => _zh ? '薄雾配色' : 'Mist colours'; // np_cd_tone_mist
   String get cdTonePaper => _zh ? '纸' : 'Paper colours'; // np_cd_tone_paper
   String get shareBrand => 'Yoin'; // np_share_brand (not translatable)
+  String shareBrandFrom(String brand) => _zh ? '来自 $brand' : 'From $brand'; // np_share_brand_from
   String shareFileUntitled(String stamp) => 'Yoin $stamp.png'; // np_share_file_untitled
   String shareFileNamed(String title, String stamp) => 'Yoin - $title - $stamp.png'; // np_share_file_named
   String get shareLayout => _zh ? '版式' : 'Layout'; // np_share_layout

@@ -304,10 +304,7 @@ internal fun MemoriesShowcase(
                 val memory = memories[page]
                 val locale = LocalConfiguration.current.locales[0]
                 val lastHeard = memory.lastHeardAt?.let { heard ->
-                    stringResource(
-                        R.string.mem_topbar_last_heard,
-                        formatMemoryChromeDate(MemoryDates.localDate(heard, zone), day, locale, zone),
-                    )
+                    formatMemoryChromeDate(MemoryDates.localDate(heard, zone), day, locale, zone)
                 }
                 Box(Modifier.fillMaxSize().graphicsLayer { translationX = pageShift() * size.width }) {
                     if (spreadFit != null) {

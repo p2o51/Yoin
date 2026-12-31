@@ -383,6 +383,39 @@ final class MemoriesShowcaseTests: XCTestCase {
         XCTAssertEqual(MemoryDeck.footer(plays: 3, firstPlayedAt: day * 10 + 1000, now: day * 13 + 5000, calendar: cal)?.days, 3)
     }
 
+    // MARK: Dates with and without their year
+
+    private func size(_ view: some View, room: CGFloat) -> CGSize {
+        UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: room, height: .greatestFiniteMagnitude))
+    }
+
+    /// The bar's room beside six dots: 105 pt on a 360 pt wide phone, 120 on 375, 138 on 393.
+    func test_should_nameTheDayAlone_when_lastYearsDateLeavesNoRoomForTheWords() {
+        func line(_ day: String) -> some View { MemoryLastHeardLine(heard: day).font(.gsf(12, .medium)) }
+        func words(_ s: String) -> CGFloat { size(Text(verbatim: s).font(.gsf(12, .medium)), room: 1000).width }
+
+        XCTAssertEqual(size(line("Nov 23"), room: 120).width, words("Last heard Nov 23"), accuracy: 3)
+        for room: CGFloat in [105, 120] {
+            XCTAssertGreaterThan(words("Last heard Nov 23, 2026"), room)
+            XCTAssertEqual(size(line("Nov 23, 2026"), room: room).width, words("Nov 23, 2026"), accuracy: 3)
+        }
+        XCTAssertEqual(size(line("Nov 23, 2026"), room: 400).width, words("Last heard Nov 23, 2026"), accuracy: 3)
+    }
+
+    func test_should_stackTheDiarysNumerals_when_theDateWithItsYearNeedsTheWidth() {
+        let scheme = CoverScheme(album: MockLibrary.allAlbums[0], dark: false)
+        func stats(_ since: String) -> some View { MemoryDiaryStats(plays: 128, days: 39, since: since, scheme: scheme) }
+
+        let beside = size(stats("Nov 23"), room: 344)
+        let withYear = size(stats("Nov 23, 2026"), room: 344)
+        XCTAssertEqual(withYear.height, beside.height, accuracy: 1)
+        XCTAssertGreaterThan(withYear.width, beside.width)
+
+        let narrow = size(stats("Nov 23, 2026"), room: withYear.width - 10)
+        XCTAssertLessThanOrEqual(narrow.width, withYear.width - 10)
+        XCTAssertGreaterThan(narrow.height, beside.height * 1.5)
+    }
+
     // MARK: Layout (golden table from the prototype)
 
     func test_should_matchPrototypeTable_when_budgetingContainers() throws {
