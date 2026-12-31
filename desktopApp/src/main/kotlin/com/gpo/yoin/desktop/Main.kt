@@ -587,6 +587,7 @@ private fun shell(app: YoinApp) = application {
                     ReduceMotion.refresh()
                     com.gpo.yoin.desktop.theme.ScrollbarMode.refresh()
                     app.cloudSync?.foreground()
+                    app.forwardEpoch++
                 }
                 override fun windowLostFocus(e: java.awt.event.WindowEvent) { app.cloudSync?.background() }
             }

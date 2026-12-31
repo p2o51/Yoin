@@ -7,6 +7,8 @@
     <string name="album_save_failed">Couldn't save to library</string>
     <string name="album_remove_failed">Couldn't remove from library</string>
     <string name="menu_save_to_library">Save to library</string>
+    <string name="menu_saving_to_library">Saving to library…</string>
+    <string name="menu_in_library">In library</string>
     <string name="menu_remove_from_library">Remove from library</string>
     <string name="menu_add_to_inbox">Add to Inbox</string>
 

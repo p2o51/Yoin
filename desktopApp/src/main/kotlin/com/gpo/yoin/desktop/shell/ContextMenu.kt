@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -79,6 +80,8 @@ data class MenuAction(
     val checked: Boolean = false,
     val leading: (@Composable () -> Unit)? = null,
     val submenu: PlaylistTarget? = null,
+    /** False: the row only says something ("In library"); it takes no highlight, no key and no click. */
+    val enabled: Boolean = true,
     val onClick: () -> Unit = {},
 )
 
@@ -96,6 +99,8 @@ data class MenuSpec(
     val width: Dp = 248.dp,
     /** Open with the first submenu already cascaded (dev screenshots, tests). */
     val openSubmenu: Boolean = false,
+    /** [groups] as they are now, read while the menu is open: a row whose state is still being asked for comes in then. */
+    val live: (() -> List<List<MenuAction>>)? = null,
 )
 
 object MenuTags {
@@ -148,9 +153,19 @@ fun MenuHost(app: YoinApp) {
  */
 @Composable
 private fun PopMenu(app: YoinApp, spec: MenuSpec, visible: Boolean, onGone: () -> Unit) {
-    val actions = remember(spec) { spec.groups.flatten() }
+    val groups = spec.live?.invoke() ?: spec.groups
+    val actions = groups.flatten()
     var hl by remember { mutableIntStateOf(-1) }
     var sub by remember { mutableStateOf<Int?>(null) }
+    // A row that came in or went moves the ones under it: the highlight and the submenu stay on theirs.
+    val labels = actions.map { it.label }
+    val shownLabels = remember { arrayOf(labels) }
+    if (shownLabels[0].size != labels.size) {
+        fun moved(i: Int) = labels.indexOf(shownLabels[0].getOrNull(i))
+        hl = moved(hl)
+        sub = sub?.let(::moved)?.takeIf { it >= 0 }
+    }
+    shownLabels[0] = labels
     var subState by remember { mutableStateOf<PlaylistPopoverState?>(null) }
     val rowRects = remember { HashMap<Int, Rect>() }
     val menuRect = remember { arrayOf(Rect.Zero) }
@@ -177,7 +192,7 @@ private fun PopMenu(app: YoinApp, spec: MenuSpec, visible: Boolean, onGone: () -
         subState = PlaylistPopoverState(app, target)
     }
     fun choose(i: Int) {
-        val a = actions.getOrNull(i) ?: return
+        val a = actions.getOrNull(i)?.takeIf { it.enabled } ?: return
         if (a.submenu != null) {
             openSub(i)
         } else {
@@ -228,17 +243,19 @@ private fun PopMenu(app: YoinApp, spec: MenuSpec, visible: Boolean, onGone: () -
     }
     KeyLayerEffect(app, enabled = visible) { k ->
         val n = actions.size
+        /** The first row from [from] on, [step] at a time, that can be chosen. */
+        fun choosable(from: Int, step: Int): Int = (0 until n).map { (from + it * step).mod(n) }.firstOrNull { actions[it].enabled } ?: -1
         when (k.key) {
-            PopKey.DOWN -> hl = if (hl < 0) 0 else (hl + 1).mod(n)
-            PopKey.UP -> hl = if (hl < 0) n - 1 else (hl - 1).mod(n)
-            PopKey.HOME -> hl = 0
-            PopKey.END -> hl = n - 1
+            PopKey.DOWN -> hl = choosable(if (hl < 0) 0 else hl + 1, 1)
+            PopKey.UP -> hl = choosable(if (hl < 0) n - 1 else hl - 1, -1)
+            PopKey.HOME -> hl = choosable(0, 1)
+            PopKey.END -> hl = choosable(n - 1, -1)
             PopKey.ENTER, PopKey.SPACE -> if (hl >= 0) choose(hl)
             PopKey.RIGHT -> if (hl >= 0 && actions[hl].submenu != null) openSub(hl)
             PopKey.LEFT -> if (sub != null) closeSub()
             PopKey.ESCAPE -> close()
             PopKey.CHAR -> k.char?.lowercaseChar()?.let { ch ->
-                val match = { j: Int -> actions[j].label.firstOrNull()?.lowercaseChar() == ch }
+                val match = { j: Int -> actions[j].enabled && actions[j].label.firstOrNull()?.lowercaseChar() == ch }
                 val next = (hl + 1 until n).firstOrNull(match) ?: (0 until n).firstOrNull(match)
                 if (next != null) hl = next
             }
@@ -292,12 +309,12 @@ private fun PopMenu(app: YoinApp, spec: MenuSpec, visible: Boolean, onGone: () -
                 }
             }
             var index = 0
-            spec.groups.forEachIndexed { gi, group ->
+            groups.forEachIndexed { gi, group ->
                 if (gi > 0 || spec.header != null) MenuDivider()
                 group.forEach { a ->
                     val i = index++
                     MenuRow(
-                        a, highlighted = hl == i, subOpen = sub == i,
+                        a, highlighted = hl == i && a.enabled, subOpen = sub == i,
                         onHover = { hover(i) },
                         onClick = { choose(i) },
                         onPlaced = { rowRects[i] = it },
@@ -386,6 +403,9 @@ private fun MenuDivider() {
 }
 
 /** A 32-tall row, radius 10 (16 − the 6 inset): highlight = secondaryContainer; destructive = error, errorContainer lit. */
+/** A row that only says something (Material's disabled content). */
+private const val DISABLED_ALPHA = 0.38f
+
 @Composable
 private fun MenuRow(a: MenuAction, highlighted: Boolean, subOpen: Boolean, onHover: () -> Unit, onClick: () -> Unit, onPlaced: (Rect) -> Unit) {
     val c = MaterialTheme.colorScheme
@@ -429,7 +449,8 @@ private fun MenuRow(a: MenuAction, highlighted: Boolean, subOpen: Boolean, onHov
                     }
                 }
             }
-            .clickable(source, null, onClick = onClick)
+            .clickable(source, null, enabled = a.enabled, onClick = onClick)
+            .alpha(if (a.enabled) 1f else DISABLED_ALPHA)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
