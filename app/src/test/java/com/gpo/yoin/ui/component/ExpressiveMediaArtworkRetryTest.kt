@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,7 @@ import okio.Path.Companion.toOkioPath
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -110,13 +112,27 @@ class ExpressiveMediaArtworkRetryTest {
 
     private fun fallbackIcon() = rule.onNodeWithTag(ARTWORK_FALLBACK_TAG, useUnmergedTree = true)
 
-    private fun awaitAttempts(count: Int) {
-        rule.waitUntil(5_000) {
-            rule.mainClock.advanceTimeByFrame()
-            attempts.get() >= count
-        }
+    /**
+     * A load that went to another thread (the disk) comes back over the main looper, which only waitForIdle runs here:
+     * without it the answer never lands, however long this waits. The limit only ends a test that hangs.
+     */
+    private fun waitFor(ok: () -> Boolean) = rule.waitUntil(30_000) {
         rule.mainClock.advanceTimeByFrame()
         rule.waitForIdle()
+        ok()
+    }
+
+    private fun awaitAttempts(count: Int) {
+        waitFor { attempts.get() >= count }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+    }
+
+    /** The first load has failed, and the artwork knows it: what it does from here on is the retry. */
+    private fun awaitFailure() {
+        waitFor { rule.onAllNodesWithTag(ARTWORK_FALLBACK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, attempts.get())
+        rule.onNodeWithContentDescription("Cover").assertDoesNotExist()
     }
 
     @Test
@@ -124,8 +140,7 @@ class ExpressiveMediaArtworkRetryTest {
         answerWith { attempt -> if (attempt == 1) HttpException(NetworkResponse(code = 404)) else null }
         showArtwork()
 
-        awaitAttempts(1)
-        rule.onNodeWithContentDescription("Cover").assertDoesNotExist()
+        awaitFailure()
 
         rule.mainClock.advanceTimeBy(120_000)
         rule.waitForIdle()
@@ -141,8 +156,7 @@ class ExpressiveMediaArtworkRetryTest {
         answerWith { attempt -> if (attempt == 1) IOException("offline") else null }
         showArtwork()
 
-        awaitAttempts(1)
-        rule.onNodeWithContentDescription("Cover").assertDoesNotExist()
+        awaitFailure()
 
         rule.mainClock.advanceTimeBy(2_000)
         rule.waitForIdle()
@@ -157,8 +171,7 @@ class ExpressiveMediaArtworkRetryTest {
     fun should_dropTheIconAfterTheReveal_when_retrySucceeds() {
         answerWith { attempt -> if (attempt == 1) IOException("offline") else null }
         showArtwork()
-        awaitAttempts(1)
-        fallbackIcon().assertExists()
+        awaitFailure()
 
         // Exactly the backoff: any further time would also run the reveal out.
         rule.mainClock.advanceTimeBy(3_000)
@@ -234,12 +247,10 @@ class ExpressiveMediaArtworkRetryTest {
         }.commit()
         answerWith(diskCache) { attempt -> if (attempt == 1) decodeFailure else null }
         showArtwork()
-        awaitAttempts(1)
+        awaitFailure()
 
-        rule.waitUntil(5_000) {
-            rule.mainClock.advanceTimeByFrame()
-            diskCache.openSnapshot(url)?.close() == null
-        }
+        // The bytes go before the failure is told.
+        assertNull(diskCache.openSnapshot(url)?.close())
         // Only a signal retries it.
         rule.mainClock.advanceTimeBy(120_000)
         rule.waitForIdle()
