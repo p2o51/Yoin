@@ -36,7 +36,7 @@ struct InboxPill: View {
 
     private func look(_ toStart: Bool) -> SwipePillLook {
         guard toStart else { return .archive(scheme) }
-        return node.piece.playlistAdd == .review ? .checkSongs(scheme) : .addToLibrary(scheme)
+        return node.piece.checksSongs ? .checkSongs(scheme) : .addToLibrary(scheme)
     }
 
     private struct Filling: View {
