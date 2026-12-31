@@ -79,6 +79,15 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 - **Read back** (`TideCodesTest`, `YOIN_TIDECODE_SET=all`): 96 of 96 exported images (five kinds, Card and Story, light and dark, every tone) and none off the same 96 without a code.
 - **Live** (`TideCodesLiveTest`, only with `YOIN_TIDECODE_LIVE=1`): the token service and the public catalogue answer Java's HTTP client; one song found by its title and artist and the golden list's album by its number, three requests in all.
 
+## On iOS (2027-01-01)
+
+- **Shared, not ported:** `SongTideCodes`, `TideCodePages` and the reader are `:shared`'s own (the look-ups moved from `jvmCommonMain` to `commonMain`), through `IosTideCodes`, which turns every failure into "no code": a Kotlin exception Swift doesn't expect ends the app. `Data/TideCodes.swift` gives them the public catalogue (MusicKit's developer token), the region, the Magic links switch, and the ISRC Apple Music and Spotify know. Kotlin calls those closures from any thread, so they are `@Sendable`; one that belonged to the main actor would trap.
+- **Images:** all ten layouts, Card and Story, with Android's feet (`Share/ShareBrand.swift`): the brand row on a story's backdrop, the posters' foot, the clipping's paper blank around the code. There are no album images on iOS yet, so no album's code is printed.
+- **Inbox:** one picture picked, pasted or shared alone is read at most 1600 px on its long side and goes in as the link its code names; else it is the picture it was. A shared one is noted while it is read, so Yoin being closed over it loses nothing (the next start keeps it as it is, unread). The camera recognises a code but does nothing with it yet.
+- **Read back:** 368 exports (ten layouts, Card and Story, light and dark, every tone): 184 of 184 codes, nothing off the 184 without one. Of those, 40 with and 40 without through the 50 app, chat, crop and screenshot pipelines (4,000 images): 1,990 of 2,000, **no wrong ID**, nothing read off the 2,000 without. The ten misses are the 360 px chat bubble sent on, the code about 12 px tall. The unit test reads a smaller set each run (`TideCodeTests`; `TIDE_CARDS_DIR` writes them all).
+- **Speed** (Release, one thread's CPU time, iOS simulator on the Mac while it was busy): 274 ms median / 417 p90 with a code, 556 / 687 without. A Debug build takes seconds.
+- **Not proven:** a real iPhone or iPad (its speed too), real chat apps, the live catalogue from iOS.
+
 ## On HarmonyOS (2027-01-01)
 
 The Flutter app can't call `:shared`, so `harmony/lib/data/tidecode/` is a Dart port of the format, the matching and the reader. It is held to the same golden (`tide-code-content.json`).
@@ -192,7 +201,7 @@ Clean synthetic renders still read at every angle to ±30°. Beyond that it is m
 
 Speed on the 1,512 simulated screen-photo frames (JVM on the Mac, CPU time of one thread, because the machine was busy; not comparable with the wall times above): a scanner frame reads **803 of 1,134** (before 761) in 26 ms median / 41 ms p90, 42 / 54 ms without a code (before 31 / 45, 45 / 58); a still 219 / 371 ms median with / without a code (before 295 / 432).
 
-iOS prints no code; its share cards still draw the mark at the old size.
+(iOS printed no code then and drew the mark at the old size; it does both as Android since 2027-01-01, "On iOS".)
 
 ## Summary
 
