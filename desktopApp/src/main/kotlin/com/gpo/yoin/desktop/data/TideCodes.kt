@@ -73,7 +73,7 @@ fun interface CatalogHttp {
     suspend fun get(url: String, bearer: String?): InboxHttpReply
 }
 
-private class JdkCatalogHttp : CatalogHttp {
+internal class JdkCatalogHttp : CatalogHttp {
     private val client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(TIMEOUT).build()
 
     override suspend fun get(url: String, bearer: String?): InboxHttpReply {

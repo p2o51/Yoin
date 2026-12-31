@@ -76,6 +76,7 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 - **The number** is found by the same code as on Android (`SongTideCodes` over a `TideCatalog`), against the public catalogue with a developer token from Yoin's token service, on Windows as on a Mac. The desktop knows no ISRC, so a song counts by title, artist and length alone (85% of the match test below, no wrong song), and there is no switch to turn it off.
 - **Inbox:** a picture dropped, picked or pasted alone is read at most 1600 px on its long side, as on Android, and is its song's or album's link. A picture that stays one (several at once, offline, or there before) is looked through once in the background: a song's code is looked up in the accounts in place of the picture's words, and its song put on the picture. An album's code on such a picture is not followed.
 - **Read back** (`TideCodesTest`, `YOIN_TIDECODE_SET=all`): 96 of 96 exported images (five kinds, Card and Story, light and dark, every tone) and none off the same 96 without a code.
+- **Live** (`TideCodesLiveTest`, only with `YOIN_TIDECODE_LIVE=1`): the token service and the public catalogue answer Java's HTTP client; one song found by its title and artist and the golden list's album by its number, three requests in all.
 
 ## v2: the Yoin mark is the anchor (2026-12-21)
 
