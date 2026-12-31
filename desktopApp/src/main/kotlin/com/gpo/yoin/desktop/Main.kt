@@ -193,6 +193,7 @@ fun main(args: Array<String>) {
         inboxAudioDir = storeFile.parent.resolve("inbox-audio"),
         // …and its screenshots and photos (YOI-97).
         inboxImageDir = storeFile.parent.resolve("inbox-images"),
+        tideCatalog = com.gpo.yoin.desktop.data.PublicAppleMusicCatalog(),
     )
     com.gpo.yoin.desktop.image.CoverImages.useDiskCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir().resolve("covers"))
     appRef = app

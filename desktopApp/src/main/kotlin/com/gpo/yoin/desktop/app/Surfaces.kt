@@ -182,4 +182,6 @@ data class LyricsCardContent(
     val title: String,
     val artist: String,
     val coverUrl: String?,
+    /** The song, for its tide code. */
+    val item: TrackItem,
 )

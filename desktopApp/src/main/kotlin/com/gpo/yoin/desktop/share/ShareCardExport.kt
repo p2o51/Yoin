@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.share
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -54,14 +55,15 @@ object ShareCardExport {
 
     /**
      * [content] as a PNG in [format], drawn in [ShareCardTheme] ([seedArgb]'s scheme, [dark] or light). [content] is
-     * usually a [ShareCardFrame]; it is placed at the top-left and measured. Runs off the UI thread.
+     * usually a [ShareCardFrame]; it is placed at the top-left and measured. [tideCode]: the code it prints, null for the
+     * mark alone ([LocalShareTideCode]). Runs off the UI thread.
      */
-    suspend fun render(format: ShareFormat, seedArgb: Int, dark: Boolean, content: @Composable () -> Unit): ShareCardPng =
-        withContext(Dispatchers.Default) { renderNow(format, seedArgb, dark, content) }
+    suspend fun render(format: ShareFormat, seedArgb: Int, dark: Boolean, tideCode: Long? = null, content: @Composable () -> Unit): ShareCardPng =
+        withContext(Dispatchers.Default) { renderNow(format, seedArgb, dark, tideCode, content) }
 
     /** [render] on the calling thread (tests, scripts). */
     @OptIn(ExperimentalComposeUiApi::class)
-    fun renderNow(format: ShareFormat, seedArgb: Int, dark: Boolean, content: @Composable () -> Unit): ShareCardPng {
+    fun renderNow(format: ShareFormat, seedArgb: Int, dark: Boolean, tideCode: Long? = null, content: @Composable () -> Unit): ShareCardPng {
         val logicalWidth = when (format) {
             ShareFormat.Card -> YoinShareCards.cardDesignWidthDp
             ShareFormat.Story -> YoinShareCards.storyDesignWidthDp
@@ -75,7 +77,9 @@ object ShareCardExport {
         var measured = IntSize.Zero
         val scene = ImageComposeScene(target.width, sceneHeight, Density(scale, 1f)) {
             ShareCardTheme(seedArgb, dark) {
-                Box(Modifier.onSizeChanged { measured = it }) { content() }
+                CompositionLocalProvider(LocalShareTideCode provides tideCode) {
+                    Box(Modifier.onSizeChanged { measured = it }) { content() }
+                }
             }
         }
         try {

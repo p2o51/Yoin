@@ -219,6 +219,8 @@ class YoinApp(
     val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     /** The Inbox's reads of pasted links and Navidrome shares (public pages, no account); tests pass a fake. */
     val inboxHttp: com.gpo.yoin.desktop.data.InboxHttp = com.gpo.yoin.desktop.data.JdkInboxHttp(),
+    /** Apple Music's public catalogue for tide codes (YOI-246): null looks nothing up and reads no code, as in tests. */
+    tideCatalog: com.gpo.yoin.shared.tidecode.TideCatalog? = null,
     /** Where audio files put in the Inbox are kept (null: none kept, as in tests that don't need it). */
     inboxAudioDir: java.nio.file.Path? = null,
     /** Where pictures put in the Inbox are kept (YOI-97; null: none kept). */
@@ -527,6 +529,10 @@ class YoinApp(
 
     /** Rich rows for the queue the player holds (the player only knows [DesktopTrack]). */
     private val queueItems = HashMap<String, TrackItem>()
+
+    /** The tide codes a song's share images print, and what a code read off a picture names (YOI-246). */
+    val shareTideCodes = tideCatalog?.let { com.gpo.yoin.desktop.data.songTideCodes(it) { key -> queueItems[key] } }
+    val tideCodePages = tideCatalog?.let { com.gpo.yoin.shared.tidecode.TideCodePages(it, { com.gpo.yoin.desktop.data.regionStorefront() }) }
 
     private val lyricsProviders: com.gpo.yoin.desktop.data.LyricsProviders by lazy {
         lyricsProviders ?: com.gpo.yoin.desktop.data.RegistryLyricsProviders()
