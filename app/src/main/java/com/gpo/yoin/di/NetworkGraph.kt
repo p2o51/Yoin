@@ -4,6 +4,8 @@ import android.content.Context
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.integration.neodb.NeoDBApi
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkResolver
 import com.gpo.yoin.data.remote.GeminiService
@@ -23,6 +25,8 @@ import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicPublicPlaylists
 import com.gpo.yoin.data.source.plex.PlexHttpClients
 import com.gpo.yoin.data.source.plex.plexIdentity
+import com.gpo.yoin.data.tidecode.ShareTideCodes
+import com.gpo.yoin.data.tidecode.TideCodeLinks
 import com.gpo.yoin.perf.YoinPerfHttp
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -151,6 +155,13 @@ internal class NetworkGraph(
             storefront = ::shareRegionStorefront,
         )
     }
+
+    /** The code a share card prints; [track]: the song as its service has it. */
+    fun shareTideCodes(enabled: () -> Boolean, track: suspend (MediaId) -> Track?): ShareTideCodes =
+        ShareTideCodes(publicAppleMusicCatalog, ::shareRegionStorefront, enabled, track)
+
+    /** What a read tide code opens. */
+    fun tideCodeLinks(enabled: () -> Boolean): TideCodeLinks = TideCodeLinks(publicAppleMusicCatalog, ::shareRegionStorefront, enabled)
 
     val aggregateLinkClient: AggregateLinkClient by lazy { OdesliHttpClient(publicLinkTransport) }
 }

@@ -81,7 +81,7 @@ object TideSongMatcher {
     private fun sameNames(song: TideSong, other: TideCandidate): Boolean {
         val gap = gap(song, other) ?: return false
         return gap <= LENGTH_SEC &&
-            sameTitle(song.title, other.title) &&
+            sameTitle(song, other) &&
             sameArtist(song.artist, other.artist.orEmpty()) &&
             versions(song.title, song.album) == versions(other.title, other.album)
     }
@@ -96,10 +96,19 @@ object TideSongMatcher {
 
     /** One's lead artist is among the other's. */
     private fun sameArtist(a: String, b: String): Boolean {
-        val left = TrackMatcher.splitArtists(a).map(TrackMatcher::normalizeArtist).filter(String::isNotEmpty)
-        val right = TrackMatcher.splitArtists(b).map(TrackMatcher::normalizeArtist).filter(String::isNotEmpty)
+        val left = TrackMatcher.splitArtists(a).map(::names).filter(Set<String>::isNotEmpty)
+        val right = TrackMatcher.splitArtists(b).map(::names).filter(Set<String>::isNotEmpty)
         if (left.isEmpty() || right.isEmpty()) return false
-        return left.first() in right || right.first() in left
+        return right.any { it.any(left.first()::contains) } || left.any { it.any(right.first()::contains) }
+    }
+
+    /** An artist's name, and its halves when it is written in two scripts ("G.E.M.邓紫棋" is "G.E.M." elsewhere). */
+    private fun names(artist: String): Set<String> {
+        val whole = TrackMatcher.normalizeArtist(artist)
+        if (whole.isEmpty()) return emptySet()
+        val (latin, own) = whole.filter { it != ' ' }.partition { it in 'a'..'z' || it in '0'..'9' }
+        if (latin.length < MIN_LATIN_NAME || own.length < MIN_OWN_NAME) return setOf(whole.replace(" ", ""))
+        return setOf(latin + own, latin, own, whole.replace(" ", ""))
     }
 
     private fun unnamed(artist: String): Boolean {
@@ -107,16 +116,23 @@ object TideSongMatcher {
         return name.isEmpty() || name in NO_ARTIST
     }
 
-    private fun sameTitle(a: String, b: String): Boolean {
-        val left = Title(a)
-        val right = Title(b)
-        return left.name.isNotEmpty() && left.name == right.name && left.asides == right.asides
+    /** The same words, and the same said beside them; "(Live)" may be left to the album when that is the same one. */
+    private fun sameTitle(song: TideSong, other: TideCandidate): Boolean {
+        val left = Title(song.title)
+        val right = Title(other.title)
+        if (left.name.isEmpty() || left.name != right.name) return false
+        if (left.asides == right.asides) return true
+        val album = albumKey(song.album.orEmpty())
+        return album.isNotEmpty() && album == albumKey(other.album.orEmpty()) && left.others == right.others
     }
 
     /** A title's own words ([name]), and what its brackets and its " - …" say beyond credits and editions ([asides]). */
     private class Title(title: String) {
         val name: String
         val asides: Set<String>
+
+        /** [asides] but those that only name a version ([versions] compares these). */
+        val others: Set<String> get() = asides.filterNotTo(HashSet()) { it.startsWith(VERSION_MARK) }
 
         init {
             val apart = BRACKETED.findAll(title).mapTo(ArrayList()) { it.value.drop(1).dropLast(1) }
@@ -133,12 +149,12 @@ object TideSongMatcher {
         }
 
         private fun aside(text: String): String? {
-            val words = text.trim()
+            val words = CREDITS.replace(text, "").trim()
             if (words.isEmpty() || EDITION.matches(words) || THEME.containsMatchIn(words)) return null
             val versions = versions(words, null)
             // "伴奏" and "Instrumental Version" are one aside.
             val left = VERSIONS.values.fold(words) { s, word -> word.replace(s, " ") }.let { FILLER.replace(it, " ") }
-            return if (versions.isNotEmpty() && fold(left).isEmpty()) versions.sorted().joinToString("+", "=") else fold(words)
+            return if (versions.isNotEmpty() && fold(left).isEmpty()) versions.sorted().joinToString("+", VERSION_MARK) else fold(words)
         }
     }
 
@@ -154,6 +170,10 @@ object TideSongMatcher {
 
     private fun isHan(c: Char): Boolean = c in '\u3400'..'\u4DBF' || c in '\u4E00'..'\u9FFF'
 
+    private const val VERSION_MARK = "="
+    private const val MIN_LATIN_NAME = 3
+    private const val MIN_OWN_NAME = 2
+
     private val NO_ARTIST = setOf(
         "unknown", "unknown artist", "various", "various artists", "va", "未知", "未知艺术家", "未知歌手", "群星", "华语群星",
         "ヴァリアス アーティスト", "不明なアーティスト",
@@ -162,6 +182,9 @@ object TideSongMatcher {
     private val BRACKETED = Regex("[(\\[（【「『][^)\\]）】」』]*[)\\]）】」』]")
     private val DASH_TAIL = Regex("\\s[-–—]\\s(.+)$")
     private val FEAT_TAIL = Regex("(?i)\\s(feat\\.?|ft\\.?|featuring)\\s.*$")
+
+    /** "Radio Edit - feat. X": the credits after a version. */
+    private val CREDITS = Regex("(?i)\\s([-–—]\\s)?(feat\\.?|ft\\.?|featuring)\\s.*$")
 
     /** An aside that credits someone or names an edition of the same recording. */
     private val EDITION = Regex(

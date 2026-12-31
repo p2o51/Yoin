@@ -45,7 +45,9 @@ data class AppleMusicSong(
     /** The song's first genre (`genreNames`), as its storefront names it. */
     val genre: String? = null,
     /** `contentRating` ("explicit" / "clean"); a library song without one takes its catalog song's. */
-    val contentRating: ContentRating? = null
+    val contentRating: ContentRating? = null,
+    /** A catalog song's `releaseDate`: "2018-02-01", or the year alone. */
+    val releaseDate: String? = null,
 ) {
     fun toTrack(): Track = Track(
         id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, catalogId ?: "library:$resourceId"),
@@ -131,7 +133,8 @@ data class AppleMusicSong(
                         ?: catalog?.get("attributes")?.jsonObject?.get("genreNames") as? JsonArray
                     )?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }?.takeIf(String::isNotBlank),
                 contentRating = ContentRating.fromAppleMusic(attributes?.string("contentRating"))
-                    ?: ContentRating.fromAppleMusic(catalog?.get("attributes")?.jsonObject?.string("contentRating"))
+                    ?: ContentRating.fromAppleMusic(catalog?.get("attributes")?.jsonObject?.string("contentRating")),
+                releaseDate = attributes?.string("releaseDate"),
             )
         }
 

@@ -68,6 +68,31 @@ class TideSongMatcherTest {
     }
 
     @Test
+    fun should_readTheVersion_besideItsCredits() {
+        val edit = row("7", "Glass Harbour (feat. Otto Vale & Nagi Shirase) [Radio Edit]", "The Paper Lamps, Otto Vale & Nagi Shirase", 208)
+        assertEquals("7", number(song("Glass Harbour (Radio Edit - feat. Otto Vale and Nagi Shirase)", "The Paper Lamps", 208), edit))
+        assertNull(number(song("Glass Harbour (feat. Otto Vale)", "The Paper Lamps", 208), edit))
+    }
+
+    @Test
+    fun should_takeAConcertsSong_calledLiveByOneServiceOnly_onTheSameAlbumAlone() {
+        val live = row("7", "夜航 (Live)", "林小舟", album = "2004 小舟演唱会 (Live)")
+        assertEquals("7", number(song("夜航", "林小舟", album = "2004 小舟演唱会"), live))
+        assertNull(number(song("夜航", "林小舟", album = "2019 地表巡回演唱会"), live), "another concert")
+        assertNull(number(song("夜航", "林小舟", album = "夜航"), live))
+    }
+
+    @Test
+    fun should_knowAnArtist_whoWritesTheNameInTwoScripts() {
+        val it = row("7", "泡沫之外", "林小舟")
+        assertEquals("7", number(song("泡沫之外", "X.Z.L.林小舟"), it))
+        assertEquals("7", number(song("泡沫之外", "X.Z.L.林小舟"), it.copy(artist = "X.Z.L.")))
+        assertEquals("7", number(song("泡沫之外", "林小舟"), it.copy(artist = "Xiao Zhou 林小舟")))
+        assertNull(number(song("泡沫之外", "DJ林小"), it))
+        assertNull(number(song("泡沫之外", "DJ 林小舟"), it.copy(artist = "DJ")), "two letters name nobody")
+    }
+
+    @Test
     fun should_wantTheArtist_andTheLength() {
         val plain = song("Hello", "Otto Vale")
         assertNull(number(plain, row("7", "Hello", "Mono Tide")))

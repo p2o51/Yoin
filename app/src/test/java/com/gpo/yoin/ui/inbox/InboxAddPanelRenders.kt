@@ -39,6 +39,8 @@ import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxOrigin
 import com.gpo.yoin.data.inbox.ShareToInboxState
 import com.gpo.yoin.data.inbox.image.InboxPictureCode
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.ui.addpanel.AddPanelButton
 import com.gpo.yoin.ui.addpanel.AddPanelHost
@@ -221,7 +223,9 @@ class InboxAddPanelRenders {
         still("words-none", words(InboxTextState.None("周末的歌")), text = "周末的歌")
         still("words-failed", words(InboxTextState.Failed("周末的歌")), text = "周末的歌")
         still("link", link(false), text = link.url)
-        still("camera-tide", camera.copy(sight = InboxSight.Seen(InboxPictureCode.Tide("ab12"))), code = InboxPictureCode.Tide("ab12"))
+        val tide = InboxPictureCode.Tide(TideCodeContent(TideCodeKind.Song, 1_440_316_771))
+        still("camera-tide", camera.copy(sight = InboxSight.Seen(tide)), code = tide)
+        still("camera-tide-found", camera.copy(sight = InboxSight.Found(tide, InboxRenders.textHits(::cover).first())), code = tide)
         still("camera-refused", camera.copy(camera = InboxCameraAccess.DeniedForGood))
         still("shot-looking", shot(0, looking = true))
         still("shot-none", shot(0))

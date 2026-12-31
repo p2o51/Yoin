@@ -11,6 +11,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import com.gpo.yoin.shared.openin.YoinNavidromeShareParser
 import com.gpo.yoin.shared.tidecode.TideCode
+import com.gpo.yoin.shared.tidecode.TideCodeContent
 import com.gpo.yoin.shared.tidecode.TideGray
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,11 +23,8 @@ import kotlinx.coroutines.withContext
  * then an album's barcode, then a QR code holding a music link, then (once kept) the song names in it ([InboxImages]).
  */
 sealed interface InboxPictureCode {
-    /**
-     * A Yoin tide code (潮汐码) on a share card: the short id it carries. There is no service that says what an id
-     * stands for yet, so nothing in Yoin opens one.
-     */
-    data class Tide(val id: String) : InboxPictureCode
+    /** A Yoin tide code (潮汐码) on a share card: the song or album it names ([com.gpo.yoin.data.tidecode.TideCodeLinks]). */
+    data class Tide(val content: TideCodeContent) : InboxPictureCode
 
     /** An album's EAN / UPC, looked up on MusicBrainz as the old scanner's was. */
     data class Barcode(val code: String) : InboxPictureCode
@@ -35,6 +33,9 @@ sealed interface InboxPictureCode {
     data class Link(val text: String) : InboxPictureCode
 
     companion object {
+        /** The tide code read as [id]; null when it says nothing this Yoin knows: then it is no code. */
+        fun tide(id: Long): Tide? = TideCodeContent.read(id)?.let(::Tide)
+
         /**
          * The code among [values] (what the scanner read, and whether each was a QR code) that Yoin has a use for: an
          * album's barcode, else a QR code with a link Yoin keeps. A QR code that says anything else is no code.
@@ -50,13 +51,13 @@ sealed interface InboxPictureCode {
     }
 }
 
-/** Reads a tide code off a picture (upright, at most [InboxPictureCodes.MAX_SIDE] on its long side): its id, or null. */
+/** Reads a tide code off a picture (upright, at most [InboxPictureCodes.MAX_SIDE] on its long side): what it says, or null. */
 fun interface TideCodeReader {
-    fun read(bitmap: Bitmap): String?
+    fun read(bitmap: Bitmap): TideCodeContent?
 
     companion object {
         /** The reader in `:shared` ([TideCode.decode]): any place in the picture, codes from 14 px tall. */
-        val Shared = TideCodeReader { bitmap -> TideCode.decode(grayOf(bitmap))?.id?.toString() }
+        val Shared = TideCodeReader { bitmap -> TideCode.decode(grayOf(bitmap))?.let { TideCodeContent.read(it.id) } }
 
         private fun grayOf(bitmap: Bitmap): TideGray {
             val pixels = IntArray(bitmap.width * bitmap.height)
@@ -96,8 +97,7 @@ class InboxPictureCodes(
     override suspend fun read(image: InboxImages.SharedImage): InboxPictureCode? {
         val bitmap = withContext(Dispatchers.IO) { decode(image) } ?: return null
         try {
-            // It goes over the whole picture at several sizes: seconds of work on a slow phone.
-            withContext(Dispatchers.Default) { runCatching { tide.read(bitmap) }.getOrNull() }?.takeIf(String::isNotBlank)?.let { return InboxPictureCode.Tide(it) }
+            tideCode(bitmap)?.let { return InboxPictureCode.Tide(it) }
             val codes = try {
                 scanner.process(InputImage.fromBitmap(bitmap, 0)).await()
             } catch (c: CancellationException) {
@@ -110,6 +110,20 @@ class InboxPictureCodes(
             bitmap.recycle()
         }
     }
+
+    /** The tide code alone, for a picture whose other codes stay part of it (one shared in). */
+    suspend fun tideCode(image: InboxImages.SharedImage): TideCodeContent? {
+        val bitmap = withContext(Dispatchers.IO) { decode(image) } ?: return null
+        return try {
+            tideCode(bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** It goes over the whole picture at several sizes: seconds of work on a slow phone. */
+    private suspend fun tideCode(bitmap: Bitmap): TideCodeContent? =
+        withContext(Dispatchers.Default) { runCatching { tide.read(bitmap) }.getOrNull() }
 
     /** The picture at most [MAX_SIDE] on its long side (a barcode reads fine there, and memory stays small). */
     private fun decode(image: InboxImages.SharedImage): Bitmap? = runCatching {

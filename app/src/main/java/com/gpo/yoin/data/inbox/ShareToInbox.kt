@@ -120,6 +120,8 @@ class ShareToInbox(
     private val images: (() -> InboxImages)? = null,
     /** Reads the songs of a Spotify or Apple Music playlist, after its link; null: it stays a link. */
     private val linkPlaylists: InboxLinkPlaylists? = null,
+    /** The link of the song or album a shared picture's tide code names; null without one, or none found. */
+    private val tideLink: suspend (InboxImages.SharedImage) -> String? = { null },
 ) {
     private val reads = ConcurrentHashMap<String, Deferred<InboxLinkRead?>>()
     private val lastTried = ConcurrentHashMap<String, Long>()
@@ -170,11 +172,13 @@ class ShareToInbox(
     /**
      * Pictures shared in from [appName] (YOI-97): copied in and kept as one image entry in their order (YOI-226), the
      * text of each read and its songs looked for afterwards ([InboxImages]). At most [InboxImages.MAX_PER_SHARE]; the
-     * receipt shows the first one and how many there are, or why none was kept.
+     * receipt shows the first one and how many there are, or why none was kept. One picture alone with a tide code is a
+     * Yoin share card: its song is kept, as its link shared would be.
      */
     fun shareImages(shared: List<InboxImages.SharedImage>, appName: String?, label: String?): StateFlow<ShareToInboxState> {
         val state = MutableStateFlow<ShareToInboxState>(ShareToInboxState.Saving)
         scope.launch {
+            shared.singleOrNull()?.let { tideLinkOf(it) }?.let { return@launch run(it, state) }
             val importer = images?.invoke()
             val results = if (importer == null) {
                 emptyList()
@@ -205,6 +209,15 @@ class ShareToInbox(
             }
         }
         return state.asStateFlow()
+    }
+
+    /** Not looked up (offline): the picture itself is kept. */
+    private suspend fun tideLinkOf(image: InboxImages.SharedImage): String? = try {
+        tideLink(image)
+    } catch (c: CancellationException) {
+        throw c
+    } catch (_: Exception) {
+        null
     }
 
     /**

@@ -9,6 +9,8 @@ import android.graphics.Path
 import androidx.core.graphics.PathParser
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.shared.tidecode.TideCode
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.shared.tidecode.TideMark
 import com.gpo.yoin.testutil.pngBytes
 import java.io.ByteArrayInputStream
@@ -30,6 +32,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class InboxPictureCodesTest {
+    private val tide = TideCodeContent(TideCodeKind.Song, 1_440_316_771)
+
     private fun image(bytes: ByteArray?) = InboxImages.SharedImage(
         name = "pick.png",
         mimeType = "image/png",
@@ -42,10 +46,10 @@ class InboxPictureCodesTest {
         var seen: Pair<Int, Int>? = null
         val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext()) { bitmap ->
             seen = bitmap.width to bitmap.height
-            "tide-1"
+            tide
         }
 
-        assertEquals(InboxPictureCode.Tide("tide-1"), codes.read(image(pngBytes())))
+        assertEquals(InboxPictureCode.Tide(tide), codes.read(image(pngBytes())))
         assertEquals(4 to 4, seen)
     }
 
@@ -55,7 +59,7 @@ class InboxPictureCodesTest {
         var read: Thread? = null
         val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext()) {
             read = Thread.currentThread()
-            "tide-1"
+            tide
         }
 
         codes.read(image(pngBytes()))
@@ -67,7 +71,7 @@ class InboxPictureCodesTest {
         var called = false
         val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext()) {
             called = true
-            "tide-1"
+            tide
         }
 
         assertNull(codes.read(image(null)))
@@ -92,9 +96,20 @@ class InboxPictureCodesTest {
 
     @Test
     fun `a tide code printed on a picture is read`() = runBlocking {
-        val id = 123_456_789L
         val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext())
-        assertEquals(InboxPictureCode.Tide(id.toString()), codes.read(image(tideCodePng(id))))
+        assertEquals(tide, codes.tideCode(image(tideCodePng(tide.id))))
+        assertEquals(InboxPictureCode.Tide(tide), codes.read(image(tideCodePng(tide.id))))
+    }
+
+    @Test
+    fun `a tide code that says nothing Yoin knows is no code`() = runBlocking {
+        val codes = InboxPictureCodes(ApplicationProvider.getApplicationContext())
+        // No kind; a kind of a later Yoin.
+        for (id in listOf(123_456_789L, (3L shl 35) or 1_440_316_771L)) {
+            assertNull(codes.tideCode(image(tideCodePng(id))))
+            assertNull(InboxPictureCode.tide(id))
+        }
+        assertEquals(InboxPictureCode.Tide(tide), InboxPictureCode.tide(tide.id))
     }
 
     /** The code as a share card prints it, dark on light. */
