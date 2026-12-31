@@ -25,7 +25,6 @@ import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.applemusic.AppleMusicPublicPlaylists
 import com.gpo.yoin.data.source.plex.PlexHttpClients
 import com.gpo.yoin.data.source.plex.plexIdentity
-import com.gpo.yoin.data.tidecode.ShareTideCodes
 import com.gpo.yoin.data.tidecode.TideCodeLinks
 import com.gpo.yoin.perf.YoinPerfHttp
 import java.io.File
@@ -157,8 +156,8 @@ internal class NetworkGraph(
     }
 
     /** The code a share card prints; [track]: the song as its service has it. */
-    fun shareTideCodes(enabled: () -> Boolean, track: suspend (MediaId) -> Track?): ShareTideCodes =
-        ShareTideCodes(publicAppleMusicCatalog, ::shareRegionStorefront, enabled, track)
+    fun shareTideCodes(enabled: () -> Boolean, track: suspend (MediaId) -> Track?): com.gpo.yoin.shared.tidecode.SongTideCodes =
+        com.gpo.yoin.data.tidecode.shareTideCodes(publicAppleMusicCatalog, ::shareRegionStorefront, enabled, track)
 
     /** What a read tide code opens. */
     fun tideCodeLinks(enabled: () -> Boolean): TideCodeLinks = TideCodeLinks(publicAppleMusicCatalog, ::shareRegionStorefront, enabled)

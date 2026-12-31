@@ -493,7 +493,7 @@ internal class FeatureGraph(
         storage.openInSettingsStore.isServiceEnabled(com.gpo.yoin.shared.openin.YoinMusicLinkService.AppleMusic)
 
     /** The tide code a share card prints for its song (YOI-246). */
-    val shareTideCodes: com.gpo.yoin.data.tidecode.ShareTideCodes by lazy {
+    val shareTideCodes: com.gpo.yoin.shared.tidecode.SongTideCodes by lazy {
         network.shareTideCodes(::appleMusicLinksOn) { id ->
             val playing = playbackManager().playbackState.value.currentTrack?.takeIf { it.id == id }
             // Spotify's player leaves out the ISRC its Web API gives.

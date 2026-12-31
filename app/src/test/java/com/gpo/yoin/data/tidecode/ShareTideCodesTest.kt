@@ -20,7 +20,7 @@ class ShareTideCodesTest {
     private var track: Track? = null
     private val harbour = FakeAppleCatalog.song("4242", "Glass Harbour", "The Paper Lamps", 201)
     private val catalog = FakeAppleCatalog { FakeAppleCatalog.found(harbour) }
-    private val codes = ShareTideCodes(
+    private val codes = shareTideCodes(
         catalog = catalog.client,
         storefront = { "jp" },
         enabled = { enabled },
