@@ -584,8 +584,15 @@ final class InboxImagePageModel {
 
     /// Back from another app with something copied there: the system's own Paste is offered. What it is, is only known once
     /// that is pressed ([pasted]); reading it before makes iOS ask. The playlists make way: the offer stands on the list.
-    func offerPaste() {
+    func offerPaste(after wait: Duration? = nil) {
         takesClip()
+        if let wait {
+            Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                self?.offerPaste()
+            }
+            return
+        }
         if listing != nil, listing?.written == nil { showSongs() }
         clip = true
     }

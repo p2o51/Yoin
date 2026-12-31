@@ -106,7 +106,10 @@ struct InboxImagePage: View {
     }
 
     /// Back on the page; [closed]: from the system's sheet.
-    private func back(closed: Bool) { if trip.back(closed: closed) { page.offerPaste() } }
+    private func back(closed: Bool) {
+        // While Yoin opens, iOS shows a picture of how it was: what moves in that time isn't seen.
+        if trip.back(closed: closed) { page.offerPaste(after: .milliseconds(500)) }
+    }
 
     // MARK: What came back from another app
 

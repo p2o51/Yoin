@@ -483,6 +483,16 @@ final class InboxImagePageTests: XCTestCase {
         XCTAssertEqual(notices.map(\.text), [InboxImageCopy.noSongInText])
     }
 
+    func test_should_takeTheClipAtOnce_andOfferPaste_onceThePageIsSeen() async {
+        let page = opened()
+        var taken = false
+        page.takesClip = { taken = true }
+        page.offerPaste(after: .milliseconds(30))
+        XCTAssertTrue(taken, "before Yoin's own prompt looks at it")
+        XCTAssertFalse(page.state.clip)
+        await until("offered") { page.state.clip }
+    }
+
     func test_should_putTheOneNameOnTheList_withUndo_andSayWhenItIsThere() async {
         let page = opened()
         page.pasted("Citron")
