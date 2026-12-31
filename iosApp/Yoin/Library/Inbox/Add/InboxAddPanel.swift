@@ -385,7 +385,7 @@ struct InboxAddPanel: View {
     }
 
     private var textPage: some View {
-        InboxTextListView(draft: Binding(get: { model.textList ?? InboxTextListDraft(name: nil, songs: []) },
+        InboxTextListView(draft: Binding(get: { model.textList ?? InboxTextListDraft(name: nil, text: CopiedText(text: "", lines: [])) },
                                          set: { model.textList = $0 }), scheme: colors.scheme) { name, line in
             model.keepTextList(name: name, artistLine: line)
         }
@@ -500,12 +500,15 @@ private struct InboxGrownIn: ViewModifier {
 struct InboxPasteKey: UIViewRepresentable {
     var tint: Color
     var ground: Color
+    /// Words alone are wanted, all of them as they were copied: a link in them is seen by itself.
+    var wordsOnly = false
     /// The pictures' bytes, and the text or link.
     var onPaste: @MainActor ([Data], String?) -> Void
 
     static let types: [UTType] = [.image, .url, .plainText]
+    static let wordTypes: [UTType] = [.plainText, .url]
 
-    func makeCoordinator() -> Target { Target() }
+    func makeCoordinator() -> Target { Target(wordsOnly: wordsOnly) }
 
     func makeUIView(context: Context) -> UIView {
         let holder = UIView()
@@ -551,13 +554,24 @@ struct InboxPasteKey: UIViewRepresentable {
         fileprivate var look: Look?
         var onPaste: @MainActor ([Data], String?) -> Void = { _, _ in }
 
-        override init() {
+        private let wordsOnly: Bool
+
+        init(wordsOnly: Bool) {
+            self.wordsOnly = wordsOnly
             super.init()
-            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: InboxPasteKey.types.map(\.identifier))
+            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: (wordsOnly ? InboxPasteKey.wordTypes : InboxPasteKey.types).map(\.identifier))
         }
 
         override func paste(itemProviders: [NSItemProvider]) {
             let onPaste = onPaste
+            if wordsOnly {
+                Task {
+                    var said: [String] = []
+                    for one in itemProviders { if let words = await Self.words(one) { said.append(words) } }
+                    onPaste([], said.isEmpty ? nil : said.joined(separator: "\n"))
+                }
+                return
+            }
             // Yoin reads a link or words first where the same thing is given as both (a link copied with its picture).
             if let words = itemProviders.first(where: { $0.canLoadObject(ofClass: URL.self) && !$0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }) {
                 _ = words.loadObject(ofClass: URL.self) { url, _ in
@@ -577,6 +591,18 @@ struct InboxPasteKey: UIViewRepresentable {
                 return
             }
             onPaste([], nil)
+        }
+
+        /// What one thing says: its text, or else its link.
+        private static func words(_ one: NSItemProvider) async -> String? {
+            if one.canLoadObject(ofClass: String.self), let text = await load(one, String.self), !text.isEmpty { return text }
+            guard one.canLoadObject(ofClass: URL.self) else { return nil }
+            return await load(one, URL.self)?.absoluteString
+        }
+
+        private static func load<T: _ObjectiveCBridgeable & Sendable>(_ one: NSItemProvider, _ type: T.Type) async -> T?
+            where T._ObjectiveCType: NSItemProviderReading {
+            await withCheckedContinuation { done in _ = one.loadObject(ofClass: type) { thing, _ in done.resume(returning: thing) } }
         }
     }
 }

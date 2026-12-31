@@ -124,6 +124,98 @@ final class InboxPicturesUITests: XCTestCase {
     }
 
     /// Back on the wall the pile is whole again: nothing of it is cut off by the page having grown out of it.
+    /// Nothing of a picture goes into the Library from the wall: pulled to the start, or by its menu, its page opens.
+    func test_aPicturePulledToTheStart_andItsMenu_openItsPage() {
+        launch()
+        let piece = button("inboxPiece-demo-pictures-three")
+        XCTAssertTrue(piece.waitForExistence(timeout: 30))
+        sleep(1)
+        let from = piece.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -piece.frame.width * 0.7, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), "its page")
+        sleep(1)
+        app.buttons[zh ? "返回" : "Back"].firstMatch.tap()
+        until("closed") { !picture.exists }
+        XCTAssertFalse(button("inboxUndo").exists, "nothing was put anywhere")
+        XCTAssertTrue(piece.waitForExistence(timeout: 5))
+        sleep(1)
+        piece.press(forDuration: 0.8)
+        let check = app.buttons[zh ? "核对歌曲" : "Check songs"].firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 4))
+        sleep(1)
+        shot("menu-check")
+        check.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), "its page")
+    }
+
+    /// Copied in another app, the page left and come back to: one press of the system's Paste sorts it in, with no question
+    /// from the system, and Undo takes all of it back.
+    func test_whatWasCopiedElsewhere_isPastedByOnePress_andTakenBackAtOnce() {
+        UIPasteboard.general.string = "before"
+        launch("-inboxImageOpen", "three")
+        XCTAssertTrue(picture.waitForExistence(timeout: 30))
+        sleep(2)
+        let clip = any("inboxImageClip")
+        XCTAssertFalse(clip.exists)
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        UIPasteboard.general.string = "Songs in this picture:\n1. Glass Harbour - Half Lantern\n2. Slow Ferry - Marlow Pines\n3. Cedar Smoke - June Alder"
+        app.activate()
+        XCTAssertTrue(clip.waitForExistence(timeout: 6), "offered")
+        sleep(1)
+        shot("clip-1-offered")
+        let asks = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        XCTAssertFalse(asks.exists)
+        clip.descendants(matching: .button).firstMatch.tap()
+        let song = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Glass Harbour'")).firstMatch
+        XCTAssertTrue(song.waitForExistence(timeout: 5), "on the list")
+        XCTAssertFalse(asks.exists, "the system asks nothing")
+        XCTAssertFalse(clip.exists)
+        XCTAssertTrue(any("inboxImageCopied").exists)
+        shot("clip-2-came")
+        app.buttons[zh ? "撤销" : "Undo"].firstMatch.tap()
+        until("all of it gone") { !song.exists && !any("inboxImageCopied").exists }
+        sleep(1)
+        shot("clip-3-undone")
+    }
+
+    func test_aTextThatCame_isSplitAnotherWay_andAnAlbumHasItsMenu() {
+        launch("-inboxImageOpen", "three", "-inboxImageCopied", "YES")
+        let row = any("inboxImageCopied")
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        sleep(2)
+        let things = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inboxImageCopied-'"))
+        things.element(boundBy: 0).tap()
+        let done = button("inboxTextSave")
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "its text")
+        let before = done.label
+        sleep(1)
+        let tick = app.switches["Citron"].firstMatch
+        XCTAssertTrue(tick.waitForExistence(timeout: 3))
+        tick.tap()
+        until("one less") { done.label != before }
+        usleep(700_000)
+        shot("text-1-less")
+        tick.tap()
+        until("taken again") { done.label == before }
+        usleep(700_000)
+        tick.tap()
+        sleep(1)
+        done.tap()
+        until("closed") { !done.exists }
+        sleep(1)
+        shot("text-2-after")
+        things.element(boundBy: 1).press(forDuration: 0.9)
+        sleep(1)
+        shot("album-menu")
+        app.buttons[zh ? "从图片中移除" : "Remove from the picture"].firstMatch.tap()
+        let undo = app.buttons[zh ? "撤销" : "Undo"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        let left = things.count
+        undo.tap()
+        until("back") { things.count == left + 1 }
+    }
+
     func test_thePileIsWhole_whenItsPageHasClosed() {
         launch()
         let piece = button("inboxPiece-demo-pictures-three")

@@ -445,4 +445,229 @@ final class InboxImagePageTests: XCTestCase {
         XCTAssertEqual(url.host, "www.google.com")
         XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "夜航星 不才")
     }
+
+    // MARK: Back from another app (YOI-243)
+
+    private let copiedList = "Here are some songs:\n1. Glass Harbour / Half Lantern\n2. 夜を渡る傘 / 柊そら\n3. Slow Ferry / Marlow Pines"
+    private let albumLink = "https://open.spotify.com/album/1a2B3c4D5e6F7g8H9i0JkL"
+
+    private final class Lookup: MusicLinkLookup {
+        func resolve(_ link: OpenInLink) async -> OpenInLink? { link }
+        func metadata(_ link: OpenInLink) async -> MusicLinkMetadata? { nil }
+    }
+
+    private func undo() { notices.last?.action?.run() }
+
+    private func shown(_ page: InboxImagePageModel) -> [String] { page.state.songs.map { "\($0.title)|\($0.artist ?? "")" } }
+
+    /// The page of one song, with nobody to ask what a link names.
+    private func opened() -> InboxImagePageModel {
+        images.copied.lookup = Lookup()
+        return open(keep((["糸車"], [song("糸車", "小雨書房")])))
+    }
+
+    func test_should_offerPaste_onceSomethingWasCopied_andKeepYoinsOwnPromptOut() {
+        let page = opened()
+        var taken = 0
+        page.takesClip = { taken += 1 }
+        XCTAssertFalse(page.state.clip)
+        page.offerPaste()
+        XCTAssertTrue(page.state.clip)
+        XCTAssertEqual(ImageRow.of(page.state).first, .clip)
+        XCTAssertEqual(taken, 1)
+        page.openPlaylists()
+        page.offerPaste()
+        XCTAssertEqual(page.state.mode, .songs, "the offer stands on the list")
+        page.pasted("")
+        XCTAssertFalse(page.state.clip)
+        XCTAssertEqual(notices.map(\.text), [InboxImageCopy.noSongInText])
+    }
+
+    func test_should_putTheOneNameOnTheList_withUndo_andSayWhenItIsThere() async {
+        let page = opened()
+        page.pasted("Citron")
+        // A title with no artist is never sure.
+        await until("looked for") { page.state.songs.first?.state == .review }
+        XCTAssertEqual(notices.map(\.text), [InboxImageCopy.inList])
+        page.pasted(" Citron ")
+        XCTAssertEqual(notices.last?.text, InboxImageCopy.there)
+        XCTAssertNil(notices.last?.action)
+        XCTAssertEqual(page.state.songs.count, 2)
+        notices.removeLast()
+        undo()
+        XCTAssertEqual(page.state.songs.count, 1)
+    }
+
+    func test_should_sayThereIsNoSong_andPutNothingIn_when_theTextHasNone() {
+        let page = opened()
+        page.pasted("I couldn't tell you much about this picture, but it looks like a quiet evening street somewhere near the coast.")
+        XCTAssertEqual(notices.map(\.text), [InboxImageCopy.noSongInText])
+        XCTAssertEqual(page.state.songs.count, 1)
+        XCTAssertTrue(page.state.copied.isEmpty)
+    }
+
+    func test_should_putEverySongOfTheTextOnTheList_andTakeAllOfItBackAtOnce() async {
+        let page = opened()
+        page.pasted(copiedList)
+        XCTAssertEqual(shown(page), ["Glass Harbour|Half Lantern", "夜を渡る傘|柊そら", "Slow Ferry|Marlow Pines", "糸車|小雨書房"])
+        XCTAssertEqual(page.state.dropped?.keys.count, 3)
+        XCTAssertEqual(page.state.copied.map(\.kind), [.text])
+        XCTAssertEqual(page.state.copied.map(\.songs), [3])
+        XCTAssertEqual(notices.map(\.text), [InboxImageCopy.textCame(3)])
+        await until("each looked for") { page.state.songs.allSatisfy { $0.state != .looking } }
+        undo()
+        XCTAssertEqual(page.state.songs.map(\.words), ["糸車 小雨書房"])
+        XCTAssertTrue(page.state.copied.isEmpty)
+    }
+
+    func test_should_sayItIsThere_andAddNothing_when_aTextWithALineLeftOutIsCopiedAgain() throws {
+        let page = opened()
+        page.pasted(copiedList)
+        let text = try XCTUnwrap(page.state.copied.first?.id)
+        page.openText(text)
+        var draft = try XCTUnwrap(page.split)
+        XCTAssertEqual(draft.text.lines.count, 4, "its lines, the one about the list too")
+        draft.text = draft.text.toggled(3)
+        page.saveText(draft)
+        XCTAssertNil(page.split)
+        XCTAssertEqual(page.state.songs.count, 3)
+        page.pasted(copiedList)
+        XCTAssertEqual(notices.last?.text, InboxImageCopy.there)
+        XCTAssertEqual(page.state.nudged?.key, text)
+        XCTAssertEqual(page.state.songs.count, 3)
+        XCTAssertEqual(page.state.copied.map(\.songs), [2])
+    }
+
+    func test_should_keepALinkBesideTheSongs_andNotTwice() throws {
+        accounts = [Self.one]
+        let page = opened()
+        page.pasted("Have a look: \(albumLink)?si=abc")
+        let album = try XCTUnwrap(page.state.copied.first)
+        XCTAssertEqual(album.kind, .album)
+        XCTAssertEqual(album.name, "open.spotify.com")
+        XCTAssertNil(album.saveIn, "no account on its service")
+        XCTAssertEqual(notices.last?.text, InboxImageCopy.inList)
+        XCTAssertEqual(page.state.songs.count, 1)
+        page.pasted(albumLink)
+        XCTAssertEqual(page.state.nudged?.key, album.id)
+        XCTAssertEqual(page.state.copied.count, 1)
+        page.removeCopied(album.id)
+        XCTAssertTrue(page.state.copied.isEmpty)
+        XCTAssertEqual(notices.last?.text, InboxImageCopy.removed)
+        undo()
+        XCTAssertEqual(page.state.copied.map(\.id), [album.id])
+    }
+
+    func test_should_putTheAlbumOfALink_intoItsAccountsLibrary() async throws {
+        let page = opened()
+        page.pasted(albumLink)
+        let album = try XCTUnwrap(page.state.copied.first)
+        XCTAssertEqual(album.saveIn, "p2")
+        page.saveAlbum(album.id)
+        await until("written") { !self.written.isEmpty }
+        XCTAssertEqual(written, ["p2 1a2B3c4D5e6F7g8H9i0JkL"])
+        await until("said") { self.notices.last?.text == InboxImageCopy.saved }
+        down = ["write"]
+        page.saveAlbum(album.id)
+        await until("said that it failed") { self.notices.last?.text == InboxImageCopy.saveFailed }
+    }
+
+    func test_should_keepTheLinkInTheInbox_andSayWhenItWasThere() {
+        let page = opened()
+        page.pasted(albumLink)
+        var kept: [String] = []
+        page.keep = { kept.append($0); return .saved(entryId: "x", again: kept.count > 1) }
+        let album = page.state.copied[0]
+        XCTAssertTrue(page.keepsLink(album))
+        page.keepLink(album)
+        XCTAssertEqual(notices.last?.text, InboxCopy.quickAdded)
+        page.keepLink(album)
+        XCTAssertEqual(notices.last?.text, InboxCopy.quickMoved)
+        XCTAssertEqual(kept.count, 2)
+        page.pasted("https://notes.example/winter")
+        XCTAssertFalse(page.keepsLink(page.state.copied[0]), "no link of a music service")
+    }
+
+    func test_should_putANameIntoTheField_andAListOnTheList_while_wordsAreChosen() async {
+        let page = opened()
+        page.openWords()
+        page.pasted("Blue Rev")
+        XCTAssertEqual(page.state.words?.query, "Blue Rev")
+        XCTAssertEqual(page.state.songs.count, 1)
+        page.pasted(copiedList)
+        XCTAssertEqual(page.state.added.count, 3)
+        XCTAssertEqual(page.state.words?.query, "Blue Rev", "the field is left as it is")
+        page.openWords(page.state.songs.last?.key)
+        XCTAssertEqual(page.state.mode, .fix)
+        page.pasted("\(copiedList)\n4. Cedar Smoke / June Alder")
+        XCTAssertEqual(page.state.mode, .songs)
+        XCTAssertEqual(page.state.songs.count, 5)
+    }
+
+    func test_should_followTheText_when_itIsSplitAgain_andGoWithItsLastSong() throws {
+        let page = opened()
+        page.pasted(copiedList)
+        let id = page.state.copied[0].id
+        page.openText(id)
+        var draft = try XCTUnwrap(page.split)
+        draft.text = draft.text.swapped(1).toggled(3)
+        page.saveText(draft)
+        XCTAssertEqual(Array(shown(page).prefix(2)), ["Half Lantern|Glass Harbour", "夜を渡る傘|柊そら"])
+        // One of its songs torn off by itself: the text knows.
+        page.remove(page.state.songs[0].key)
+        XCTAssertEqual(page.state.copied.map(\.songs), [1])
+        undo()
+        XCTAssertEqual(page.state.copied.map(\.songs), [2])
+        // None taken: the text goes.
+        page.openText(id)
+        draft = try XCTUnwrap(page.split)
+        draft.text = draft.text.toggled(1).toggled(2)
+        page.saveText(draft)
+        XCTAssertTrue(page.state.copied.isEmpty)
+        XCTAssertEqual(page.state.songs.count, 1)
+        XCTAssertEqual(notices.last?.text, InboxImageCopy.removed)
+        undo()
+        XCTAssertEqual(page.state.copied.map(\.id), [id])
+    }
+
+    func test_should_openWhatNothingInYoinOpens_outside_andStay() {
+        let page = opened()
+        page.pasted("https://notes.example/winter")
+        var outside: [String] = []
+        page.open(page.state.copied[0]) { outside.append($0.absoluteString) }
+        XCTAssertEqual(outside, ["https://notes.example/winter"])
+        XCTAssertFalse(page.leave)
+    }
+
+    func test_should_knowWhatWasCopied_onlyWhileTheyWereAway() {
+        var clip = (changes: 4, words: true)
+        var trip = ImageLensTrip()
+        trip.clipboard = { clip }
+        XCTAssertFalse(trip.back(), "never away")
+        trip.leaves()
+        XCTAssertFalse(trip.back(), "nothing copied")
+        clip.changes = 5
+        XCTAssertFalse(trip.back(), "copied in Yoin itself")
+        trip.leaves()
+        clip.changes = 6
+        trip.leaves()
+        XCTAssertTrue(trip.back())
+        XCTAssertFalse(trip.back(), "once")
+        trip.leaves()
+        clip = (7, false)
+        XCTAssertFalse(trip.back(), "a picture")
+    }
+
+    func test_should_waitWithTheSheet_while_theyComeAndGo() {
+        var clip = (changes: 1, words: true)
+        var trip = ImageLensTrip()
+        trip.clipboard = { clip }
+        trip.leaves(sheet: true)
+        trip.leaves()
+        XCTAssertFalse(trip.back())
+        XCTAssertTrue(trip.away, "the sheet is still up")
+        clip.changes = 2
+        XCTAssertTrue(trip.back(closed: true))
+        XCTAssertFalse(trip.away)
+    }
 }

@@ -131,6 +131,14 @@ final class ClipboardLinkWatcher {
         self.probe = probe
     }
 
+    /// An opened Inbox picture takes what was copied (YOI-243): Yoin doesn't offer to open it as well.
+    func taken() {
+        settings.lastSeenChangeCount = probe.changeCount
+        givenAway = probe.changeCount
+    }
+
+    private var givenAway: Int?
+
     /// True when the Paste card should be offered.
     func check(hasAccounts: Bool, landingOpen: Bool) async -> Bool {
         guard !checking else { return false }
@@ -143,6 +151,8 @@ final class ClipboardLinkWatcher {
         defer { checking = false }
         settings.lastSeenChangeCount = count
         guard probe.mayHoldLink else { return false }
-        return await probe.probablyWebURL()
+        let link = await probe.probablyWebURL()
+        // The page may have come back a moment later than this began.
+        return link && givenAway != count
     }
 }

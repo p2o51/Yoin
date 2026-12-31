@@ -13,7 +13,10 @@ struct InboxImagePage: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.verticalSizeClass) private var tall
-    @Environment(\.scenePhase) private var phase
+    /// Yoin is in front: told by the app itself, as `scenePhase` stands still under a cover.
+    @State private var front = true
+    /// False while the listener is in the app beside Yoin (iPad).
+    @Environment(\.appearsActive) private var used
     @Environment(\.dismiss) private var dismiss
 
     @State private var page: InboxImagePageModel
@@ -41,17 +44,24 @@ struct InboxImagePage: View {
             let space = ImageSpace(width: geo.size.width + inset.leading + inset.trailing, height: geo.size.height + inset.top + inset.bottom,
                                    top: inset.top, bottom: inset.bottom, left: inset.leading, right: inset.trailing,
                                    controls: geo.containerCornerInsets.topLeading.width, low: tall == .compact)
-            InboxImageScreen(state: state, space: space, looks: looks, page: page, does: does, onMenu: { menu = SongMenu(id: $0) }, onBack: back)
+            InboxImageScreen(state: state, space: space, looks: looks, page: page, does: does, onMenu: { menu = SongMenu(id: $0) },
+                             onCopied: open, onBack: back)
                 .ignoresSafeArea()
         }
         .background(scheme.surfaceContainerLow.ignoresSafeArea())
         .accessibilityAction(.escape, back)
         .inboxPhotoPicker(isPresented: $picking) { page.addPictures($0.map { .data($0, name: nil) }) }
         .pageSheet(item: $menu) { song in songMenu(song.id) }
+        .pageSheet(item: $page.split) { draft in
+            ImageTextPage(draft: draft, scheme: scheme) { page.saveText($0) }
+        }
         .onChange(of: page.leave) { _, leave in if leave { dismiss() } }
         .onChange(of: page.wanted, initial: true) { _, wanted in page.lookFor(wanted) }
         .onChange(of: page.images.lookUps.same) { _, same in page.same(same) }
-        .onChange(of: phase) { _, now in if now == .active { backFromLens() } }
+        // Whichever app they were in: what they copied there comes back with them.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in front = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in front = true }
+        .onChange(of: front && used) { _, here in if here { back(closed: false) } else { trip.leaves() } }
         #if DEBUG
         .onDisappear { InboxImagesDemo.pageShown = false }
         #endif
@@ -63,6 +73,7 @@ struct InboxImagePage: View {
                 try? await Task.sleep(for: .milliseconds(700))
                 page.openWords()
             }
+            await InboxImagesDemo.after(page)
             #endif
         }
     }
@@ -87,14 +98,19 @@ struct InboxImagePage: View {
         handing = Task {
             defer { handing = nil }
             guard let out = await InboxImageOut.handOut(page.images.url(image)),
-                  ShareExport.present(file: out, caption: nil, anchor: nil, completion: { _ in if lens { backFromLens() } }) else {
+                  ShareExport.present(file: out, caption: nil, anchor: nil, completion: { _ in if lens { back(closed: true) } }) else {
                 return page.notify(InboxImageCopy.lensFailed, nil)
             }
-            if lens { trip.leaves() }
+            if lens { trip.leaves(sheet: true) }
         }
     }
 
-    private func backFromLens() { if trip.away, trip.back() { page.offerPaste() } }
+    /// Back on the page; [closed]: from the system's sheet.
+    private func back(closed: Bool) { if trip.back(closed: closed) { page.offerPaste() } }
+
+    // MARK: What came back from another app
+
+    private func open(_ thing: ImageCopiedUI) { page.open(thing) { UIApplication.shared.open($0) } }
 
     // MARK: A song's menu
 
@@ -122,6 +138,8 @@ struct InboxImageScreen: View {
     var page: InboxImagePageModel
     var does: ImageMenuDoes
     var onMenu: (String) -> Void
+    /// A text or a link beside the songs was tapped.
+    var onCopied: (ImageCopiedUI) -> Void
     var onBack: () -> Void
 
     @Environment(\.layoutDirection) private var direction
@@ -148,10 +166,12 @@ struct InboxImageScreen: View {
         let printsHeight = InboxMatchPrint.width(printGrown) + 14 + printLines + 32
         let tools = ImageToolsLook(key: max(56, oneLine + 24), stacked: !space.wide && typeSize >= .accessibility1)
         let listed = ImageRow.of(state)
+        let copied = state.mode == .songs ? state.copied : []
         let hung = state.mode == .songs || folds ? state.hanging : []
         let shut = state.busy || state.mode == .playlists
         let plan = ImagePlan.of(space, state.pictures.map(\.ratio), ImageWants(
-            rows: listed.count, rowHeight: rowHeight, extra: hung.isEmpty ? 0 : printsHeight, tools: shut ? 0 : tools.height,
+            rows: listed.count, rowHeight: rowHeight, extra: hung.isEmpty ? 0 : printsHeight,
+            copied: copied.isEmpty ? 0 : max(56, twoLines + 20), tools: shut ? 0 : tools.height,
             bar: state.mode != .fix, big: big && state.mode == .songs, words: folds, dots: state.several))
         // Folded away the list goes, and comes back with what was put on it.
         let rows = plan.folds ? [] : listed
@@ -177,10 +197,20 @@ struct InboxImageScreen: View {
                     .environment(\.layoutDirection, direction)
                     .frame(width: plan.columnWidth, height: plan.rowsHeight)
                     .offset(x: plan.columnLeft, y: plan.rowsTop)
+                    ZStack {
+                        if !copied.isEmpty {
+                            InboxImageCopied(things: copied, nudged: state.nudged, looks: looks, page: page, onOpen: onCopied)
+                                .transition(.opacity.animation(looks.springs.animation(looks.springs.close)))
+                        }
+                    }
+                    .environment(\.layoutDirection, direction)
+                    .frame(width: plan.columnWidth, height: plan.copiedHeight > 0 ? plan.copiedHeight : nil)
+                    .offset(x: plan.columnLeft, y: plan.copiedTop)
                     // Over the list: while the picture has all the room, or gives it back, that lies under it.
                     InboxImagePictures(state: state, plan: plan, space: space, stage: stage, looks: looks, big: big, looked: looked)
                     fallingDrops(plan, rows, rowHeight, tools, rowsDo, toList: true)
-                    InboxImageTools(state: state, width: plan.toolsWidth, look: tools, beside: space.sideBySide, looks: looks, page: page, does: does)
+                    InboxImageTools(state: state, width: plan.toolsWidth, look: tools, beside: space.sideBySide, pastes: state.clip && plan.folds || state.clip && state.mode == .fix,
+                                    looks: looks, page: page, does: does)
                         .environment(\.layoutDirection, direction)
                         .scaleEffect(shut ? 0.9 : 1)
                         .opacity(shut ? 0 : 1)
@@ -264,15 +294,20 @@ struct InboxImageScreen: View {
         let wide = InboxImageTools.field(.words, wordless: false, width: plan.toolsWidth, look: tools)
         let left = plan.toolsLeft + (direction == .rightToLeft ? plan.toolsWidth - wide : 0)
         ForEach(falling.drops.filter { $0.toList == toList }) { drop in
-            let i = rows.firstIndex { $0.id == ImageRow.song(drop.beat.key) }
+            let i = rows.firstIndex { $0.id == ImageRow.song(drop.key) }
             let last = min(wide, plan.columnWidth * 0.6)
             let to = toList
                 ? CGRect(x: plan.columnLeft, y: plan.rowsTop + CGFloat(i ?? 0) * rowHeight, width: plan.columnWidth, height: rowHeight)
                 : CGRect(x: plan.columnLeft + (plan.columnWidth - last) / 2, y: plan.barTop + ImageLook.barHeight * 0.2,
                          width: last, height: ImageLook.barHeight * 0.6)
-            ImageFallingDrop(drop: drop, row: toList ? i.map { rows[$0] } : nil,
-                             from: CGRect(x: left, y: plan.toolsTop, width: wide, height: tools.key), to: to, looks: looks, does: does,
-                             direction: direction) { falling.drops.removeAll { $0.id == drop.id } }
+            // One that would land out of sight is there with the rest.
+            if toList, to.maxY > plan.rowsTop + plan.rowsHeight + rowHeight / 2 {
+                Color.clear.frame(width: 0, height: 0).onAppear { falling.drops.removeAll { $0.id == drop.id } }
+            } else {
+                ImageFallingDrop(drop: drop, row: toList ? i.map { rows[$0] } : nil,
+                                 from: CGRect(x: left, y: plan.toolsTop, width: wide, height: tools.key), to: to, looks: looks, does: does,
+                                 direction: direction) { falling.drops.removeAll { $0.id == drop.id } }
+            }
         }
     }
 
@@ -345,7 +380,7 @@ private struct Beats: ViewModifier {
                 guard let beat, !springs.reduced else { return }
                 // It is on the list already: that one stirs.
                 let there = state.nudged.map { $0.key == beat.key && $0.n == beat.n + 1 } ?? false
-                if folds || !there { falling.drops.append(.init(beat: beat, toList: !folds)) }
+                if folds || !there { falling.drops += ImageFalling.drops(beat, toList: !folds) }
             }
             .onChange(of: state.nudged) { _, beat in if beat != nil, folds { stir() } }
             .onChange(of: folds) { falling.drops.removeAll { $0.toList == folds } }

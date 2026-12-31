@@ -26,6 +26,8 @@ struct InboxImageTools: View {
     var width: CGFloat
     var look: ImageToolsLook
     var beside: Bool
+    /// The system's Paste stands in the words' field: the list it would stand on is out of sight.
+    var pastes = false
     var looks: ImageLooks
     var page: InboxImagePageModel
     var does: ImageMenuDoes
@@ -67,7 +69,7 @@ struct InboxImageTools: View {
             KeyPlate(fill: words ? scheme.surfaceContainerHighest : lead == .words ? scheme.primary : looks.quiet, first: true, last: false) { pressed in
                 ZStack {
                     if words {
-                        ImageWordsField(state: state, page: page, looks: looks, focused: $focused).transition(.opacity)
+                        ImageWordsField(state: state, pastes: pastes, page: page, looks: looks, focused: $focused).transition(.opacity)
                     } else {
                         ToolKey(icon: wordless ? .yoin("edit") : .words, word: wordless ? nil : InboxImageCopy.toolsWords,
                                 label: wordless ? InboxImageCopy.typeName : InboxImageCopy.toolsWords,
@@ -178,6 +180,7 @@ private struct ToolKey: View {
 /// The words chosen, or typed.
 private struct ImageWordsField: View {
     var state: InboxImageScreenState
+    var pastes: Bool
     var page: InboxImagePageModel
     var looks: ImageLooks
     @FocusState.Binding var focused: Bool
@@ -185,7 +188,7 @@ private struct ImageWordsField: View {
     var body: some View {
         let adding = state.mode == .words
         let query = state.words?.query ?? ""
-        let clears = adding && !query.allSatisfy(\.isWhitespace)
+        let clears = !pastes && adding && !query.allSatisfy(\.isWhitespace)
         HStack(spacing: 0) {
             TextField("", text: Binding(get: { state.words?.query ?? "" }, set: { page.setQuery($0) }))
                 .yoinRole(Tokens.type.titleMedium)
@@ -202,10 +205,16 @@ private struct ImageWordsField: View {
                     focused = true
                 }
                 .padding(.leading, 24)
-                .padding(.trailing, clears ? 0 : 16)
+                .padding(.trailing, clears || pastes ? 0 : 16)
                 .frame(maxHeight: .infinity)
                 .accessibilityLabel(InboxImageCopy.wordsChosen)
                 .accessibilityIdentifier("inboxImageWords")
+            if pastes {
+                InboxPasteKey(tint: looks.scheme.onPrimary, ground: looks.scheme.primary, wordsOnly: true) { _, text in page.pasted(text ?? "") }
+                    .frame(width: 48, height: 48)
+                    .padding(.trailing, 4)
+                    .transition(.scale(scale: 0.01))
+            }
             if clears {
                 Button { page.setQuery("") } label: {
                     YoinIcon("close", size: 20).foregroundStyle(looks.scheme.onSurfaceVariant).frame(width: 48, height: 48).contentShape(.circle)
@@ -217,6 +226,7 @@ private struct ImageWordsField: View {
             }
         }
         .animation(looks.springs.animation(looks.springs.quick), value: clears)
+        .animation(looks.springs.animation(looks.springs.quick), value: pastes)
     }
 }
 

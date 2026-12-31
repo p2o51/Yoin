@@ -21035,6 +21035,125 @@
         }
       }
     },
+    "inbox.text_list.edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust this line"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整这一行"
+          }
+        }
+      }
+    },
+    "inbox.text_list.cut": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Split line before"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这里拆成两行"
+          }
+        }
+      }
+    },
+    "inbox.text_list.join": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge with next line"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与下一行合并"
+          }
+        }
+      }
+    },
+    "inbox.text_list.rule_auto": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动"
+          }
+        }
+      }
+    },
+    "inbox.text_list.rule_artist": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artist first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "艺术家在前"
+          }
+        }
+      }
+    },
+    "inbox.text_list.rule_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌名在前"
+          }
+        }
+      }
+    },
+    "inbox.text_list.rule_line": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅歌名"
+          }
+        }
+      }
+    },
     "inbox.original.share": {
       "extractionState": "manual",
       "localizations": {
@@ -23302,13 +23421,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Done · %lld song"
+                  "value": "Done (%lld song)"
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Done · %lld songs"
+                  "value": "Done (%lld songs)"
                 }
               }
             }
@@ -23504,6 +23623,23 @@
         }
       }
     },
+    "inbox.image.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接"
+          }
+        }
+      }
+    },
     "inbox.image.more": {
       "extractionState": "manual",
       "localizations": {
@@ -23551,6 +23687,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "未识别到文字"
+          }
+        }
+      }
+    },
+    "inbox.image.no_song": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No songs found in text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字中未找到歌曲"
           }
         }
       }
@@ -24199,6 +24352,52 @@
           "stringUnit": {
             "state": "translated",
             "value": "输入歌名"
+          }
+        }
+      }
+    },
+    "inbox.image.text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制的文字"
+          }
+        }
+      }
+    },
+    "inbox.image.text_came %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Text detected, %lld song found"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Text detected, %lld songs found"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测到一段文字，找到 %lld 首"
           }
         }
       }

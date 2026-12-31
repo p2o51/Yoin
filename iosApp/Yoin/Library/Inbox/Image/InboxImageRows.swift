@@ -49,7 +49,7 @@ struct InboxImageRows: View {
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                     let lands = state.landed.map(ImageRow.song) == row.id
-                    let falls = falling.row == row.id
+                    let falls = falling.rows.contains(row.id)
                     Arriving(wait: (opened ? Self.next : Self.first) + Double(min(i, 8)) * Self.each,
                              from: lands ? CGFloat(landedFrom - i) * rowHeight : nil, springs: looks.springs) {
                         ImageRowContent(row: row, looks: looks, swipes: swipes, does: does, at: i)
@@ -141,7 +141,7 @@ struct ImageRowContent: View {
         switch row {
         case .song(let song, let now, let playing):
             ImageSongRow(song: song, now: now, playing: playing, looks: looks, swipe: swipes[song.key], does: does)
-        case .clip(let words): ImageClipRow(words: words, looks: looks) { page.pasted($0) }
+        case .clip: ImageClipRow(looks: looks) { page.pasted($0) }
         case .trouble(let trouble):
             switch trouble {
             case .noAccount: ImageWayOnRow(text: InboxImageCopy.unlooked, key: InboxImageCopy.addAccount, looks: looks) { page.addAccount() }
@@ -380,9 +380,8 @@ private struct RowKey: View {
 
 // MARK: - The other rows
 
-/// Words waiting for their ↓: copied in Google Lens. What they are is only known once the system's own Paste is pressed.
+/// Something copied in another app. What it is is only known once the system's own Paste is pressed.
 private struct ImageClipRow: View {
-    var words: String
     var looks: ImageLooks
     var onPaste: (String) -> Void
 
@@ -393,13 +392,15 @@ private struct ImageClipRow: View {
                 .frame(width: 48, height: 48)
                 .background(looks.quiet, in: .circle)
                 .padding(.leading, 8)
-            RowText(title: words.isEmpty ? InboxImageCopy.addToList : words, ink: looks.scheme.onSurface, line2: looks.scheme.onSurfaceVariant)
+            RowText(title: InboxImageCopy.addToList, ink: looks.scheme.onSurface, line2: looks.scheme.onSurfaceVariant)
                 .padding(.leading, 16)
-            InboxPasteKey(tint: looks.scheme.onPrimary, ground: looks.scheme.primary) { _, text in if let text { onPaste(text) } }
+            InboxPasteKey(tint: looks.scheme.onPrimary, ground: looks.scheme.primary, wordsOnly: true) { _, text in onPaste(text ?? "") }
                 .frame(width: 48, height: 48)
                 .padding(.trailing, 8)
         }
         .frame(maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inboxImageClip")
     }
 }
 
@@ -575,18 +576,32 @@ private struct ImagePrints: View {
 
 // MARK: - On its way down
 
-/// Words just sent off with ↓: into their row where the list is, else into Done (Android ImageFalling, ImageDropping).
+/// Words just sent off with ↓, or brought from another app: into their rows where the list is, else into Done (Android
+/// ImageFalling, ImageDropping).
 struct ImageFalling: Hashable {
-    /// The beats in the air.
+    /// The songs in the air.
     struct Drop: Hashable, Identifiable {
         var beat: ImageBeat
+        var key: String
         /// Into the list; else into Done.
         var toList: Bool
-        var id: Int { beat.n }
+        /// The songs of a text fall one just after the other.
+        var order = 0
+        var id: String { "\(beat.n):\(key)" }
     }
+    /// So many of a text's songs fall; no screen shows more.
+    static let most = 12
+    static let next: TimeInterval = 0.034
+
     var drops: [Drop] = []
-    /// The row the last one falls into: it is not to be seen there yet.
-    var row: String? { drops.last { $0.toList }.map { ImageRow.song($0.beat.key) } }
+    /// The rows they fall into: they are not to be seen there yet.
+    var rows: Set<String> { Set(drops.filter(\.toList).map { ImageRow.song($0.key) }) }
+
+    /// All of [beat]: each into its row, or as one into Done.
+    static func drops(_ beat: ImageBeat, toList: Bool) -> [Drop] {
+        guard toList else { return [Drop(beat: beat, key: beat.key, toList: false)] }
+        return beat.keys.prefix(most).enumerated().map { Drop(beat: beat, key: $1, toList: true, order: $0) }
+    }
 }
 
 /// One of them, from the field ([from]) to where it goes ([to]).
@@ -624,7 +639,7 @@ struct ImageFallingDrop: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            withAnimation(looks.springs.animation(looks.springs.place), completionCriteria: .logicallyComplete) { fall = 1 } completion: { landed() }
+            withAnimation(looks.springs.animation(looks.springs.place, delay: Double(drop.order) * ImageFalling.next), completionCriteria: .logicallyComplete) { fall = 1 } completion: { landed() }
         }
     }
 

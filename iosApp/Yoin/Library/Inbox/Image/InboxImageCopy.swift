@@ -79,6 +79,12 @@ enum InboxImageCopy {
     static var yoinSearch: String { String(localized: "inbox.image.yoin_search", defaultValue: "Search in Yoin") }
     static var googleFailed: String { String(localized: "inbox.image.google_failed", defaultValue: "No app here can open a web search") }
 
+    // What was copied in another app and came back (YOI-243).
+    static var text: String { String(localized: "inbox.image.text", defaultValue: "Copied text") }
+    static func textCame(_ n: Int) -> String { counted("inbox.image.text_came %lld", "Text detected, %lld songs found", n) }
+    static var noSongInText: String { String(localized: "inbox.image.no_song", defaultValue: "No songs found in text") }
+    static var link: String { String(localized: "inbox.image.link", defaultValue: "Link") }
+
     static func screenshotFrom(_ app: String) -> String {
         String(format: NSLocalizedString("inbox.image.screenshot_from %@", value: "%@ screenshot", comment: ""), app)
     }
@@ -90,7 +96,7 @@ enum InboxImageCopy {
     static func reviewCount(_ n: Int) -> String { counted("inbox.image.review_count %lld", "%lld to check", n) }
     static func pictures(_ n: Int) -> String { counted("inbox.image.pictures %lld", "%lld pictures", n) }
     static func songs(_ n: Int) -> String { counted("inbox.image.songs %lld", "%lld songs", n) }
-    static func doneWith(_ n: Int) -> String { counted("inbox.image.done_with %lld", "Done · %lld songs", n) }
+    static func doneWith(_ n: Int) -> String { counted("inbox.image.done_with %lld", "Done (%lld songs)", n) }
     static func leftOut(_ n: Int) -> String {
         counted("inbox.image.add_all_left_out %lld", "%lld songs aren't in this account and won't be added", n)
     }

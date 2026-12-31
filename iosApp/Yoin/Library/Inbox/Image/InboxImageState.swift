@@ -88,11 +88,49 @@ struct ImageSourceUI: Hashable, Identifiable {
     var id: String { account.id }
 }
 
-/// Something that happened to the song `key` (`words`: what it was asked for by), once (`n` tells one from the next).
+/// Something that happened to the song `key` (`words`: what it was asked for by), once (`n` tells one from the next); to
+/// all of `keys` at the same time, when a text brought them.
 struct ImageBeat: Hashable {
     var key: String
     var n: Int
     var words = ""
+    var keys: [String]
+
+    init(key: String, n: Int, words: String = "", keys: [String]? = nil) {
+        self.key = key
+        self.n = n
+        self.words = words
+        self.keys = keys ?? [key]
+    }
+}
+
+/// What stands beside the songs: a text they came in, or a link to something that is no song. `other`: a page Yoin doesn't
+/// know.
+enum ImageCopiedKind: Hashable, Sendable { case text, album, artist, playlist, other }
+
+/// Something copied in another app that is no song (YOI-243), by its row's `id`. A text has its number of `songs`; a link its
+/// `name` (the host until it is read), `artist` and cover. `saveIn`: the account an album can go into the library of.
+struct ImageCopiedUI: Hashable, Identifiable {
+    var id: String
+    var kind: ImageCopiedKind
+    var name = ""
+    var artist: String?
+    var palette: CoverPalette?
+    var songs = 0
+    var url: String?
+    var saveIn: String?
+
+    var title: String { kind == .text ? InboxImageCopy.text : name }
+    /// What it is, in a word or a number.
+    var line: String {
+        switch kind {
+        case .text: InboxImageCopy.songs(songs)
+        case .album: InboxCopy.albumKind
+        case .artist: InboxCopy.artistKind
+        case .playlist: InboxCopy.playlistKind
+        case .other: InboxImageCopy.link
+        }
+    }
 }
 
 /// What the page is for now: its songs, choosing words for more, putting one right, or the playlists.
@@ -129,11 +167,13 @@ struct InboxImageScreenState: Hashable {
     var playlists: ImageListsUI?
     /// They have just gone into a playlist: the bar's key says so for a moment.
     var listed = false
-    /// Words copied in Google Lens, waiting to be put on the list.
-    var clip: String?
+    /// Something was copied in another app since: the system's Paste is on offer.
+    var clip = false
+    /// The texts and links that came back from another app, the newest first: they stand between the keys and the songs.
+    var copied: [ImageCopiedUI] = []
     /// The song last put right: its row comes from where it was picked.
     var landed: String?
-    /// The words last sent to the list with ↓: they fall into it.
+    /// What was last sent to the list, with ↓ or from another app: it falls into it.
     var dropped: ImageBeat?
     /// They were on it already: that one stirs.
     var nudged: ImageBeat?
@@ -212,8 +252,8 @@ extension InboxImageScreenState {
 /// What lies under the picture's keys: its songs, what a song may be, or the playlists.
 enum ImageRow: Hashable, Identifiable {
     case song(ImageSongUI, now: Bool, playing: Bool)
-    /// Words copied in Google Lens, on offer.
-    case clip(String)
+    /// What was copied in another app, on offer.
+    case clip
     /// Songs couldn't be looked for: why, and the way on.
     case trouble(ImageLookupTrouble)
     /// The words read went: the way to read them again.
@@ -242,7 +282,7 @@ enum ImageRow: Hashable, Identifiable {
     static func of(_ state: InboxImageScreenState) -> [ImageRow] {
         switch state.mode {
         case .songs, .words:
-            var rows = state.clip.map { [ImageRow.clip($0)] } ?? []
+            var rows = state.clip ? [ImageRow.clip] : []
             rows += state.list.map { .song($0, now: $0.key == state.nowKey, playing: $0.key == state.nowKey && state.playing) }
             guard !state.busy else { return rows }
             if let trouble = state.trouble { rows.append(.trouble(trouble)) }
