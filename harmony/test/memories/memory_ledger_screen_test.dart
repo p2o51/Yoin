@@ -16,6 +16,7 @@ import 'package:yoin/memories/ledger/memory_ledger_view_model.dart';
 import 'package:yoin/memories/memories_view_model.dart';
 import 'package:yoin/memories/other_profiles.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 
 import '../support/fake_music_source.dart';
@@ -120,6 +121,82 @@ void main() {
     expect(find.text('the bridge'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (year, name, line) in [
+    (2026, 'should_nameTheQuietMonths_when_theyAreThisYears', 'Nothing written from September to November'),
+    (
+      2027,
+      'should_wrapTheQuietMonthsWithTheirYears_when_theyAreLastYears',
+      'Nothing written from September 2026 to November 2026',
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      for (final (width, scale) in [(320.0, 1.0), (360.0, 1.0), (392.0, 1.3), (392.0, 2.0), (1280.0, 1.0)]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await pump(
+          tester,
+          MemoryLedgerScreen(key: UniqueKey()),
+          size: Size(width, 6000),
+          state: MemoryLedgerState.of(
+            [
+              for (final (id, month) in [('dec', 12), ('aug', 8)])
+                MemoryLedgerEntry(
+                  id: id,
+                  kind: MemoryLedgerKind.review,
+                  at: _at(month, 5),
+                  album: _album,
+                  text: 'Rain.',
+                ),
+            ],
+            today: DateTime.utc(year, year == 2026 ? 12 : 1, 28),
+            dayOf: _dayOf,
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: '$width at $scale');
+        final at = tester.getRect(find.text(line));
+        expect(at.left, greaterThanOrEqualTo(MemoryLedgerTokens.pageSide), reason: '$width at $scale');
+        expect(at.right, lessThanOrEqualTo(width - MemoryLedgerTokens.pageSide), reason: '$width at $scale');
+      }
+    });
+  }
+
+  for (final (year, name) in [
+    (2026, 'should_keepACardsDayOnTheCard_when_itIsThisYears'),
+    (2027, 'should_dropACardsDayUnderItsScore_when_itsYearLeavesNoRoom'),
+  ]) {
+    testWidgets(name, (tester) async {
+      // The test font is twice as wide as the app's: 1.3 is more than its largest type.
+      for (final scale in [1.0, 1.3]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearAllTestValues);
+        await pump(
+          tester,
+          MemoryLedgerScreen(key: UniqueKey()),
+          size: const Size(360, 3000),
+          store: InMemoryStore()..values[memoryLedgerViewKey] = MemoryLedgerView.cards.name,
+          state: MemoryLedgerState.of(
+            [
+              MemoryLedgerEntry(
+                id: 'score',
+                kind: MemoryLedgerKind.albumRating,
+                at: _at(12, 24),
+                album: _album,
+                score: 8.5,
+              ),
+            ],
+            today: DateTime.utc(year, year == 2026 ? 12 : 1, 28),
+            dayOf: _dayOf,
+          ),
+        );
+        expect(tester.takeException(), isNull, reason: 'at $scale');
+        final day = tester.getRect(find.text(year == 2026 ? 'Dec 24' : 'Dec 24, 2026'));
+        final score = tester.getRect(find.text('8.5').last);
+        expect(day.overlaps(score), isFalse, reason: 'at $scale');
+        expect(day.right, lessThanOrEqualTo(180), reason: 'inside the first column, at $scale');
+      }
+    });
+  }
 
   testWidgets('should_switchToCardsAndRemember_when_viewPicked', (tester) async {
     final kv = await pump(tester, const MemoryLedgerScreen());
