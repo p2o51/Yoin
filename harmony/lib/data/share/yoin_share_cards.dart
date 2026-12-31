@@ -668,6 +668,17 @@ abstract final class YoinShareCards {
     };
   }
 
+  /// The ink of what a Story's backdrop carries (the code, "From Yoin"): the backdrop role's own on-colour, Paper's T90
+  /// role colour its T40 ink. Apart from [toneColors], whose golden the platforms share.
+  static ShareInk onBackdrop(ShareTone tone, ShareRole role) => switch (tone) {
+    ShareTone.soft => const ShareInk(ShareInkSource.onPrimary),
+    ShareTone.deep => const ShareInk(ShareInkSource.onPrimaryContainer),
+    ShareTone.vivid => const ShareInk(ShareInkSource.onTertiaryContainer),
+    ShareTone.mist => const ShareInk(ShareInkSource.onTertiary),
+    ShareTone.paper when role == ShareRole.lyrics => onBackdrop(ShareTone.mist, role),
+    ShareTone.paper => toneColors(tone, role).content,
+  };
+
   /// [argb] at HCT tone [tone], its hue and chroma kept (as far as the gamut allows): Paper's ink and backdrop.
   static int retone(int argb, int tone) {
     final hct = Hct.fromInt(argb);

@@ -8,6 +8,7 @@ import '../app/providers.dart';
 import '../data/ai/ai_settings.dart';
 import '../data/lyrics/lyrics_registry.dart' show LyricsSearchSong;
 import '../data/memory/memory_store.dart' show SongNote;
+import '../data/tidecode/tide_code_providers.dart' show shareTideCodesProvider;
 import '../home/lyric_highlight_view_model.dart' show lyricHighlightKeeperProvider;
 import '../playback/playback_controller.dart';
 import '../ui/component/ai_service_scope.dart';
@@ -345,6 +346,7 @@ class LyricActions extends ChangeNotifier {
         initialTab: request.tab,
         onMessage: _say,
         onShared: onShared,
+        tideCodes: ref.read(shareTideCodesProvider),
         onKept: () {
           final pick = content.lyrics;
           if (pick == null || pick.lines.isEmpty) return;

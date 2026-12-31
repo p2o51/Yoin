@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import '../data/model/model.dart';
 import '../data/share/yoin_share_cards.dart';
 import '../data/source/music_source.dart';
-import '../data/tidecode/tide_mark.dart';
-import '../detail/album_hero_marks.dart' show parseSvgPathData;
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../ui/component/artwork_image.dart';
 import 'nowplaying_strings.dart';
+import 'share_brand.dart';
 
 /// The share images' geometry (Android LyricsShareCard.kt / ShareCards.kt,
 /// prototypes design/hifi/src/components/share.js; the sizes the rules own
@@ -29,14 +28,6 @@ abstract final class ShareCardMetrics {
   static const double lineGap = 6;
   static const double passageGap = 20;
   static const double translationGap = 2;
-  static const double mark = 22;
-  static const double markGap = 6;
-
-  /// At least this between the mark's "Yoin" and the sign.
-  static const double signGap = 16;
-
-  /// The mark's glyph sits in the themed icon's safe zone: scaled up to fill its slot.
-  static const double markGlyphScale = 1.7;
   static const double translationAlpha = 0.76;
 
   /// The translation's footnote / bottom line: low contrast.
@@ -51,12 +42,21 @@ abstract final class ShareCardMetrics {
 /// One tone's colours: the card, its text, its secondary text, the story's backdrop.
 @immutable
 final class ShareCardColors {
-  const ShareCardColors({required this.card, required this.content, required this.secondary, required this.backdrop});
+  const ShareCardColors({
+    required this.card,
+    required this.content,
+    required this.secondary,
+    required this.backdrop,
+    required this.onBackdrop,
+  });
 
   final Color card;
   final Color content;
   final Color secondary;
   final Color backdrop;
+
+  /// The brand row's ink on [backdrop].
+  final Color onBackdrop;
 }
 
 /// Paper's card: white, whatever the theme.
@@ -91,6 +91,7 @@ ShareCardColors shareToneColors(ShareTone tone, ShareRole role, ColorScheme sche
     content: content,
     secondary: content.withValues(alpha: YoinShareCards.secondaryAlpha),
     backdrop: resolve(colors.backdrop),
+    onBackdrop: resolve(YoinShareCards.onBackdrop(tone, role)),
   );
 }
 
@@ -176,44 +177,11 @@ class ShareCover extends StatelessWidget {
   }
 }
 
-/// The app's monochrome mark, scaled to fill its slot.
-class ShareMark extends StatelessWidget {
-  const ShareMark({super.key, required this.color, this.size = ShareCardMetrics.mark});
-
-  final Color color;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: CustomPaint(painter: YoinGlyphPainter(color)),
-  );
-}
-
-/// The mark and "Yoin".
-class ShareBrand extends StatelessWidget {
-  const ShareBrand({super.key, required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final label = Theme.of(context).textTheme.labelLarge!;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ShareMark(color: color),
-        const SizedBox(width: ShareCardMetrics.markGap),
-        Text(NowPlayingStrings.of(context).shareBrand, style: shareWeight(label, 600).copyWith(color: color)),
-      ],
-    );
-  }
-}
-
 /// The lyrics' Classic image (Android LyricsShareCard): the tone's container,
 /// cover + title + artist, the picked lines in the rounded GSF cut the current
-/// lyric line uses, and the Yoin mark. [radius]: rounded where it sits on a
-/// story's backdrop; the Card format's PNG takes it square.
+/// lyric line uses, and the brand ([ShareFoot]). [radius]: rounded where it sits
+/// on a story's backdrop ([story]: the brand is there too); the Card format's
+/// PNG takes it square.
 class LyricsShareCard extends StatelessWidget {
   const LyricsShareCard({
     super.key,
@@ -225,6 +193,7 @@ class LyricsShareCard extends StatelessWidget {
     required this.coverUrl,
     required this.colors,
     this.radius = ShapeTokens.panel,
+    this.story = false,
   });
 
   final List<ShareLyricLine> lines;
@@ -237,6 +206,7 @@ class LyricsShareCard extends StatelessWidget {
   final String? coverUrl;
   final ShareCardColors colors;
   final double radius;
+  final bool story;
 
   @override
   Widget build(BuildContext context) {
@@ -310,34 +280,9 @@ class LyricsShareCard extends StatelessWidget {
               ),
             ),
           const SizedBox(height: ShareCardMetrics.linesToMark),
-          ShareBrand(color: colors.content),
+          ShareFoot(ink: colors.content, frame: story ? ShareFrame.storyCard : ShareFrame.card),
         ],
       ),
     );
   }
-}
-
-/// The app's monochrome (themed-icon) line drawing — brand artwork, not a
-/// symbol (Android res/drawable/ic_yoin_launcher_monochrome.xml, its 1024
-/// view box lifted 44 units, even-odd) — scaled up to fill its slot.
-class YoinGlyphPainter extends CustomPainter {
-  YoinGlyphPainter(this.color);
-
-  final Color color;
-
-  static final Path _glyph = parseSvgPathData(TideMark.path)..fillType = PathFillType.evenOdd;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.shortestSide / 1024 * ShareCardMetrics.markGlyphScale;
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.scale(s);
-    canvas.translate(-512, -512 - 44);
-    canvas.drawPath(_glyph, Paint()..color = color);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(YoinGlyphPainter old) => old.color != color;
 }
