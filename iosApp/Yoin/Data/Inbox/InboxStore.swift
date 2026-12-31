@@ -27,6 +27,9 @@ struct InboxBook: Codable, Hashable, Sendable {
     /// entry has one or more (YOI-226). They follow their entry and go once it leaves the list for good
     /// (`InboxImages.sweep`). In the file they are kept so that an older build still reads them (`InboxPictureFile`).
     var images: [String: InboxImage] = [:]
+    /// The texts and links copied in another app and brought back to an entry's pictures (YOI-243), by their id. They go with
+    /// the pictures, and are kept in a file of their own (`InboxCopiedFile`).
+    var copied: [String: InboxCopied] = [:]
 
     private enum CodingKeys: String, CodingKey {
         case entries, matches, playlists, playlistMatches, originals, images
@@ -488,7 +491,10 @@ final class InboxStore {
         self.entitlement = entitlement
         writer = fileURL.map { InboxBookWriter(url: $0, write: write) }
         if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let read = try? JSONDecoder().decode(InboxBook.self, from: data) {
+           var read = try? JSONDecoder().decode(InboxBook.self, from: data) {
+            if let copied = try? Data(contentsOf: InboxCopiedFile.url(beside: fileURL)) {
+                (try? JSONDecoder().decode(InboxCopiedFile.self, from: copied))?.put(into: &read)
+            }
             book = read
         }
         guard let writer else { return }

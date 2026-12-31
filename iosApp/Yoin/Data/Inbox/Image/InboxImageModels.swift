@@ -56,6 +56,9 @@ enum InboxNamesBy: String, Codable, Sendable {
 /// [added]: put on the list by the listener out of the picture's [words] ([spans]: where they stand; [wordsPerLine]: how
 /// many of them each of its lines gave), not a name the app read by itself: it outlives a new reading. [addedAt]: when,
 /// the newest on top. [also]: where else on the picture it is named.
+///
+/// [from]: the text it came in with, copied in another app (`InboxCopied`); [swappable]: that text didn't say which of the
+/// two names is the title. [link]: the link it came by.
 struct ImageSong: Codable, Hashable, Sendable, Identifiable {
     enum State: String, Codable, Sendable {
         case found, review
@@ -93,6 +96,9 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
     var wordsPerLine: [Int] = []
     var also: [ImagePlace] = []
     var addedAt: Int64? = nil
+    var from: String? = nil
+    var swappable = false
+    var link: SongLink? = nil
 
     var id: String { key }
     var found: Bool { state == .found && mediaId != nil }
@@ -107,7 +113,12 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
         return [title, artist].compactMap { $0 }.joined(separator: " ")
     }
 
+    /// What it is called before an account has it: its title and artist where they are known apart, else its words.
+    var calledTitle: String { added && words == nil ? (candidateTitle.isEmpty ? link?.host ?? "" : candidateTitle) : query }
+    var calledArtist: String? { added && words == nil ? candidateArtist : nil }
+
     private static let addedKey = "add:"
+    private static let linkedKey = "link:"
 
     /// A song put together from [words]: all of them are its key, so one title by two artists is two songs.
     static func added(_ words: String, wordsPerLine: [Int] = [], spans: [ImageSpan] = []) -> ImageSong {
@@ -117,6 +128,26 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
         song.words = said
         song.spans = spans
         song.wordsPerLine = wordsPerLine
+        return song
+    }
+
+    /// A song of a copied text: its title and artist are known apart, unless the text gave the title alone.
+    static func copied(_ title: String, _ artist: String?, swappable: Bool = false, from: String? = nil) -> ImageSong {
+        var song = added([title, artist].compactMap { $0 }.joined(separator: " "))
+        song.from = from
+        guard let artist else { return song }
+        song.candidateTitle = title
+        song.candidateArtist = artist
+        song.words = nil
+        song.swappable = swappable
+        return song
+    }
+
+    /// A song that came as a link: its service is asked what it is.
+    static func linked(_ key: String, url: String) -> ImageSong {
+        var song = ImageSong(key: linkedKey + key, candidateTitle: "", state: .unlooked)
+        song.added = true
+        song.link = SongLink(url: url)
         return song
     }
 
@@ -165,12 +196,17 @@ struct ImageSong: Codable, Hashable, Sendable, Identifiable {
         fixed = (try? c.decodeIfPresent(Bool.self, forKey: .fixed)) ?? false
         matches = (try? c.decodeIfPresent([String: ImageMatch].self, forKey: .matches)) ?? [:]
         // An older build keeps the key and the words, not that the listener put them there.
-        added = (try? c.decodeIfPresent(Bool.self, forKey: .added)) ?? key.hasPrefix(Self.addedKey)
-        words = (try? c.decodeIfPresent(String.self, forKey: .words)) ?? (added ? candidateTitle : nil)
+        added = (try? c.decodeIfPresent(Bool.self, forKey: .added)) ?? (key.hasPrefix(Self.addedKey) || key.hasPrefix(Self.linkedKey))
+        // A copied text's song and a link's have a title and an artist, no words; an older build made some up for them.
+        let named = candidateArtist != nil || key.hasPrefix(Self.linkedKey)
+        words = added && named ? nil : (try? c.decodeIfPresent(String.self, forKey: .words)) ?? (added ? candidateTitle : nil)
         spans = (try? c.decodeIfPresent([ImageSpan].self, forKey: .spans)) ?? []
         wordsPerLine = (try? c.decodeIfPresent([Int].self, forKey: .wordsPerLine)) ?? []
         also = (try? c.decodeIfPresent([ImagePlace].self, forKey: .also)) ?? []
         addedAt = try? c.decodeIfPresent(Int64.self, forKey: .addedAt)
+        from = try? c.decodeIfPresent(String.self, forKey: .from)
+        swappable = (try? c.decodeIfPresent(Bool.self, forKey: .swappable)) ?? false
+        link = try? c.decodeIfPresent(SongLink.self, forKey: .link)
     }
 }
 

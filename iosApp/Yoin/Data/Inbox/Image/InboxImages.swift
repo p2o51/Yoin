@@ -69,6 +69,8 @@ final class InboxImages {
     let store: InboxStore
     let directory: URL
     let lookUps = InboxLookUps()
+    /// What was copied in another app and brought back to an entry's pictures.
+    let copied: CopiedIntoPictures
     /// The pictures coming in now, by stem: no entry holds them yet.
     private var incoming: Set<String> = []
     var reader: InboxTextReading = VisionTextReader()
@@ -80,6 +82,8 @@ final class InboxImages {
     init(store: InboxStore, directory: URL = InboxImages.directory) {
         self.store = store
         self.directory = directory
+        copied = CopiedIntoPictures(store: store)
+        copied.images = self
     }
 
     /// How long a copy outlives its entry leaving the list: the archive's Undo has had its time.
@@ -365,6 +369,7 @@ final class InboxImages {
     /// The network back, Yoin in front, an account added: the names no account could be asked about, again.
     func retryUnreached() {
         if store.retryUnreached() { poke() }
+        Task { await copied.readAll() }
         let waiting = lookUps.unanswered
         if !waiting.isEmpty { Task { await lookUp(Array(waiting)) } }
     }
@@ -416,7 +421,7 @@ final class InboxImages {
     /// its words stand on each picture they are from; none: on the first. The song's key, and whether it is new there.
     func add(_ entryId: String, _ song: ImageSong, on: [String: [ImageSpan]] = [:]) -> (key: String, isNew: Bool) {
         let pictures = store.pictures(entryId)
-        if let there = pictures.songs.first(where: { $0.song.reads(song.query) }) { return (there.key, false) }
+        if let there = pictures.songs.first(where: { $0.isKnownAs(song.key) || $0.song.reads(song.query) }) { return (there.key, false) }
         var places = on.filter { id, _ in pictures.shown.contains { $0.id == id } }
         if places.isEmpty, let first = pictures.shown.first { places = [first.id: []] }
         var song = song
@@ -433,7 +438,7 @@ final class InboxImages {
     }
 
     /// Each of [asks] that isn't being asked already, in their order.
-    private func lookUp(_ asks: [LookUp], justAdded: Bool = false) async {
+    func lookUp(_ asks: [LookUp], justAdded: Bool = false) async {
         let own = asks.filter { !lookUps.looking.contains($0) }
         guard !own.isEmpty else { return }
         lookUps.looking.formUnion(own)
@@ -449,6 +454,14 @@ final class InboxImages {
 
     private func answer(_ ask: LookUp, justAdded: Bool) async {
         while let row = store.pictures(ask.entryId).song(ask.key) {
+            // A song that came as a link: first what it is.
+            if row.song.link?.read == false {
+                guard await copied.readSong(ask.entryId, key: row.key) else {
+                    lookUps.unanswered.insert(ask)
+                    return
+                }
+                continue
+            }
             guard let answer = await finder.answer(in: ask.profileId, for: row.song,
                                                    readText: store.pictures(ask.entryId).text(of: row)) else {
                 lookUps.unanswered.insert(ask)
@@ -460,8 +473,19 @@ final class InboxImages {
             let picked = now.song.answers[ask.profileId]?.fixed == true
             // Put right meanwhile: that was the answer for the name it had. This account's own pick stands.
             guard picked || now.song.asked == row.song.asked else { continue }
-            let twin = !justAdded || !now.song.added || !now.song.answers.isEmpty || !answer.found ? nil : pictures.songs.first {
-                $0.key != now.key && $0.song.answers[ask.profileId].map { $0.found && $0.mediaId == answer.mediaId } == true
+            let others = !justAdded || !now.song.added || !now.song.answers.isEmpty || !answer.found ? [] : pictures.songs.filter {
+                $0.key != now.key && $0.song.answers[ask.profileId]?.found == true
+            }
+            let twin = others.first { $0.song.answers[ask.profileId]?.mediaId == answer.mediaId } ?? others.first { other in
+                // A text's song, found as another release than the picture's own reading of it: still one song.
+                guard now.song.from != nil, !other.song.byHand, !other.song.touched, let found = other.song.answers[ask.profileId] else { return false }
+                return now.song.isSame(as: other.song, found: found, title: answer.title, artist: answer.artist)
+            }
+            if let twin, let from = now.song.from, !twin.song.byHand, !twin.song.touched {
+                copied.took(from, twin.copies)
+                let both = now.song.withAnswers(twin.song.answers.filter(\.value.found).merging([ask.profileId: answer]) { _, own in own })
+                store.editSongs(ask.entryId) { $0.tookIn(now, twin, both) }
+                return
             }
             if let twin {
                 store.editSongs(ask.entryId) { $0.joined(now, twin) }

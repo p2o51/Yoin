@@ -92,6 +92,8 @@ enum ImageNames {
     static func letters(_ text: String) -> String { fold(text).filter { $0.isLetter || $0.isNumber } }
     static func title(_ a: String, _ b: String) -> Double { TrackMatcher.shared.titleSimilarity(a: a, b: b) }
     static func artist(_ a: String, _ b: String) -> Double { TrackMatcher.shared.artistSimilarity(a: a, b: b) }
+    /// A title without what only names a release of it.
+    static func release(_ title: String) -> String { TrackMatcher.shared.normalizeTitle(title: title) }
     static func versions(_ title: String) -> Set<String> { TrackMatcher.shared.versionTags(title: title) }
 }
 
@@ -160,6 +162,15 @@ extension ImageSong {
     }
 
     func withAnswer(_ profileId: String, _ match: ImageMatch) -> ImageSong { withAnswers([profileId: match]) }
+
+    /// Without the accounts that hadn't it for sure: they are asked again, by what it is called now.
+    func foundOnly() -> ImageSong {
+        let all = answers, found = all.filter(\.value.found)
+        guard found.count != all.count || all.isEmpty && mediaId == nil && state != .unlooked else { return self }
+        var bare = with(nil, ImageMatch(state: .unlooked))
+        bare.matches = [:]
+        return bare.withAnswers(found)
+    }
 
     /// [hit] is the song, in its account (the listener picked it). What the other accounts found by themselves was for
     /// the name as it was read, so they are asked again, for this song; what was picked or kept there stays. Another
@@ -256,6 +267,24 @@ extension ImageSong {
               !pairs.contains(where: { $0.1.found && $0.0.mediaId != $0.1.mediaId }) else { return false }
         return ImageNames.versions(words ?? candidateTitle) == ImageNames.versions(other.words ?? other.candidateTitle)
     }
+
+    /// Whether [read], read off the picture by itself, was found as the song a copied text names here: another release of it
+    /// will do (First Love, First Love (Remastered 2014)), as long as neither was written with a version.
+    func isFoundAs(_ read: ImageSong) -> Bool {
+        from != nil && candidateArtist != nil
+            && read.answers.values.contains { $0.found && isSame(as: read, found: $0, title: candidateTitle, artist: candidateArtist) }
+    }
+
+    /// Whether [title] by [artist], what this song of a text is called or was found as, is what [read] was [found] as.
+    func isSame(as read: ImageSong, found: ImageMatch, title: String?, artist: String?) -> Bool {
+        guard let artist, let by = found.artist, !artist.allSatisfy(\.isWhitespace), !by.allSatisfy(\.isWhitespace) else { return false }
+        let name = ImageNames.release(title ?? "")
+        return !name.isEmpty && name == ImageNames.release(found.title ?? "") && ImageNames.artist(artist, by) >= Self.oneArtist
+            && ImageNames.versions(query) == ImageNames.versions(read.query)
+    }
+
+    /// Two releases of a song: an artist as good as written the same.
+    private static let oneArtist = 0.9
 }
 
 extension [ImageSong] {
@@ -277,7 +306,7 @@ extension [ImageSong] {
         let rest = filter { !$0.added }.filter { read in
             if read.byHand || read.touched || read.dismissed { return true }
             guard let at = own.firstIndex(where: {
-                $0.alsoNamed(read.candidateTitle, read.candidateArtist) || !$0.dismissed && ($0.reads(read.query) || $0.oneSongAs(read) && read.found)
+                $0.alsoNamed(read.candidateTitle, read.candidateArtist) || !$0.dismissed && ($0.reads(read.query) || $0.oneSongAs(read) && read.found || $0.isFoundAs(read))
             }) else { return true }
             let mine = own[at].alsoAt(read)
             let known = mine.answers

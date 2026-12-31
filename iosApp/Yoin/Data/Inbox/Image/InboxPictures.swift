@@ -158,6 +158,9 @@ extension ImageSong {
         s.wordsPerLine = wordsPerLine
         s.also = also
         s.addedAt = addedAt
+        s.from = from
+        s.swappable = swappable
+        s.link = link
         return s
     }
 
@@ -207,7 +210,7 @@ struct TornOff: Hashable, Sendable {
 }
 
 extension InboxPictures {
-    private func edited(_ on: some Collection<String>, _ change: (InboxImage) -> [ImageSong]) -> SongEdits {
+    func edited(_ on: some Collection<String>, _ change: (InboxImage) -> [ImageSong]) -> SongEdits {
         Dictionary(rows.filter { on.contains($0.id) }.map { ($0.id, change($0)) }, uniquingKeysWith: { a, _ in a })
     }
 

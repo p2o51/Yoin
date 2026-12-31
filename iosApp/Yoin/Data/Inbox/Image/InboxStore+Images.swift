@@ -130,7 +130,10 @@ extension InboxBook {
         for (id, songs) in edits { images[id]?.songs = songs }
     }
 
-    mutating func deleteImages(of entryId: String) { images = images.filter { $0.value.entryId != entryId } }
+    mutating func deleteImages(of entryId: String) {
+        images = images.filter { $0.value.entryId != entryId }
+        copied = copied.filter { $0.value.entryId != entryId }
+    }
 
     /// The listed entries' pictures, those taken out left out.
     var listedImages: [InboxImage] { images.values.filter { $0.takenOutAt == nil && entries[$0.entryId]?.state == .inbox } }
@@ -237,7 +240,22 @@ extension InboxBook {
         return !failed.isEmpty
     }
 
-    mutating func deleteImage(_ id: String) { images[id] = nil }
+    mutating func deleteImage(_ id: String) {
+        guard let entryId = images.removeValue(forKey: id)?.entryId else { return }
+        if !images.values.contains(where: { $0.entryId == entryId }) { copied = copied.filter { $0.value.entryId != entryId } }
+    }
+
+    // MARK: What was copied in another app and brought back to them (YOI-243)
+
+    /// The texts and links brought back to [entryId]'s pictures, the oldest first.
+    func copied(of entryId: String) -> [InboxCopied] {
+        copied.values.filter { $0.entryId == entryId }.sorted { ($0.at, $0.position, $0.id) < ($1.at, $1.position, $1.id) }
+    }
+
+    /// Nothing when the entry's pictures have gone meanwhile.
+    mutating func keepCopied(_ things: [InboxCopied]) {
+        for thing in things where images.values.contains(where: { $0.entryId == thing.entryId }) { copied[thing.id] = thing }
+    }
 }
 
 extension InboxStore {
@@ -315,6 +333,8 @@ extension InboxStore {
     func retryImages(_ entryId: String) -> Bool { mutate { $0.retryImages(entryId) } }
 
     func deleteImage(_ id: String) { mutate { $0.deleteImage(id) } }
+
+    func copied(of entryId: String) -> [InboxCopied] { book.copied(of: entryId) }
 
     /// Every picture with its entry as it is now (nil: the entry is gone), for the file sweep.
     var imagesWithEntries: [(InboxImage, InboxEntry?)] {
