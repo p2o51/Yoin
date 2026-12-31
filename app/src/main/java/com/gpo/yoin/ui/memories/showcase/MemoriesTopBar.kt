@@ -366,8 +366,9 @@ internal fun MemoryPageBarSlots(
     val marqueeRunning by remember { derivedStateOf { currentDiaryProgress() >= 1f && currentSettled() } }
     val shown = onShow
     val memoriesLabel = stringResource(R.string.mem_topbar_memories)
-    val slotDescription = if (lastHeard != null) {
-        stringResource(R.string.mem_cd_topbar_heard, lastHeard)
+    val heardSentence = lastHeard?.let { stringResource(R.string.mem_topbar_last_heard, it) }
+    val slotDescription = if (heardSentence != null) {
+        stringResource(R.string.mem_cd_topbar_heard, heardSentence)
     } else {
         stringResource(R.string.mem_cd_topbar)
     }
@@ -416,14 +417,8 @@ internal fun MemoryPageBarSlots(
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
             )
-            if (lastHeard != null) {
-                Text(
-                    text = lastHeard,
-                    style = barTextStyle(12, FontWeight.Medium, lineHeight = 1.35f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                )
+            if (lastHeard != null && heardSentence != null) {
+                LastHeardLine(sentence = heardSentence, day = lastHeard)
             }
         }
         if (inDiaryMorph) {
@@ -608,6 +603,37 @@ internal fun barVisibility(relative: Float): Float =
 internal fun parallaxPx(relative: Float, pageWidthPx: Float): Float =
     relative * pageWidthPx * if (relative > 0f) 1f else 0.6f
 
+/**
+ * "Last heard Nov 23" on the bar's one line. Where the words don't fit beside the dots (a phone, another year's
+ * date, large type), the day alone, smaller if it has to be: never cut. The slot's description says all of it.
+ */
+@Composable
+internal fun LastHeardLine(sentence: String, day: String) {
+    val style = barTextStyle(12, FontWeight.Medium, lineHeight = 1.35f)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints {
+        val room = constraints.maxWidth
+        val (words, fitted) = remember(sentence, day, style, measurer, room) {
+            fun width(text: String) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
+            val dayWidth = width(day)
+            when {
+                width(sentence) <= room -> sentence to style
+                dayWidth <= room -> day to style
+                // a hair under the exact share: letter widths don't scale to the pixel
+                else -> day to style.copy(fontSize = style.fontSize * (0.98f * room / dayWidth))
+            }
+        }
+        Text(
+            text = words,
+            style = fitted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+        )
+    }
+}
+
 @Composable
 private fun barTextStyle(sizeSp: Int, weight: FontWeight, lineHeight: Float = 1f): TextStyle =
     MaterialTheme.typography.bodyMedium.copy(
@@ -627,7 +653,7 @@ private fun MemoriesTopBarPreview() {
                 album = "夜行列车与未寄出的信",
                 artist = "椎名林檎 & 东京事变",
                 year = "2019",
-                lastHeard = "Last heard Oct 2",
+                lastHeard = "Oct 2",
                 dotCount = 5,
                 relative = { 0f },
                 diaryProgress = { 0f },
