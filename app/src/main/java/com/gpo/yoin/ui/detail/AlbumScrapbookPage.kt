@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.LifecycleStartEffect
+import com.gpo.yoin.data.tidecode.albumTideCode
 import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
@@ -213,6 +214,7 @@ import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.nowplaying.AlbumShareSheetUi
 import com.gpo.yoin.ui.nowplaying.AlbumShareSheet
 import com.gpo.yoin.ui.nowplaying.AlbumShareTab
+import com.gpo.yoin.ui.nowplaying.LocalShareTideCode
 import com.gpo.yoin.ui.component.aiString
 import com.gpo.yoin.ui.component.LocalAiProvider
 import androidx.compose.ui.platform.LocalResources
@@ -907,13 +909,15 @@ private fun ScrapbookPaper(
         // Read when the sheet opens: what it shares stays put while it is open.
         val shareContent = remember(tab) { albumShareContent(content, book, resources, aiProvider) }
         val sheetUi = remember { AlbumShareSheetUi() }
-        AlbumShareSheet(
-            content = shareContent,
-            initialTab = tab,
-            onDismiss = { shareTab = null },
-            onMessage = { message -> onNotice(ScrapNotice(message, YoinSymbols.Error)) },
-            ui = sheetUi,
-        )
+        CompositionLocalProvider(LocalShareTideCode provides albumTideCode(content.albumId)) {
+            AlbumShareSheet(
+                content = shareContent,
+                initialTab = tab,
+                onDismiss = { shareTab = null },
+                onMessage = { message -> onNotice(ScrapNotice(message, YoinSymbols.Error)) },
+                ui = sheetUi,
+            )
+        }
     }
 }
 

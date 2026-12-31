@@ -30,8 +30,8 @@ sealed interface InboxSight {
     data class Found(val code: InboxPictureCode, val hit: InboxHitUi) : InboxSight
 
     /**
-     * [code] read, with nothing to do about it: an album MusicBrainz doesn't know, or a tide code (no service says
-     * what one stands for yet). The shutter stays a shutter.
+     * [code] read, with nothing to do about it: an album MusicBrainz doesn't know, a tide code whose song Apple Music
+     * has in no country (or whose links are off in Settings). The shutter stays a shutter.
      */
     data class Seen(val code: InboxPictureCode) : InboxSight
 

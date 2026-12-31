@@ -221,7 +221,10 @@ class InboxAddPanelRenders {
         still("words-none", words(InboxTextState.None("周末的歌")), text = "周末的歌")
         still("words-failed", words(InboxTextState.Failed("周末的歌")), text = "周末的歌")
         still("link", link(false), text = link.url)
-        still("camera-tide", camera.copy(sight = InboxSight.Seen(InboxPictureCode.Tide("ab12"))), code = InboxPictureCode.Tide("ab12"))
+        val tide = StillFinder.cardSong
+        val song = InboxRenders.hit("tide", InboxKind.Song, "茉莉花", "莫文蔚", cover("al1", 21)) // i18n-allow: test data
+        still("camera-tide", camera.copy(sight = InboxSight.Seen(tide)), code = tide)
+        still("camera-tide-found", camera.copy(sight = InboxSight.Found(tide, song)), code = tide)
         still("camera-refused", camera.copy(camera = InboxCameraAccess.DeniedForGood))
         still("shot-looking", shot(0, looking = true))
         still("shot-none", shot(0))

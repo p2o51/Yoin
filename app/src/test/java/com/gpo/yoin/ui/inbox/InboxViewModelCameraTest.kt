@@ -16,8 +16,13 @@ import com.gpo.yoin.data.inbox.image.InboxPictureCode
 import com.gpo.yoin.data.inbox.image.InboxPictureCodeReader
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.tidecode.TideCodeItem
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.tidecode.TideCodeContent
+import com.gpo.yoin.shared.tidecode.TideCodeKind
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.common.AppNotices
 import java.io.ByteArrayInputStream
@@ -73,6 +78,8 @@ class InboxViewModelCameraTest {
     private var release: suspend (String) -> BarcodeRelease? = { BarcodeRelease("Blue Rev", "Alvvays", 2022, 14, null) }
     private var look: suspend () -> InboxImages.Look = { InboxImages.Look(null, null, emptyList()) }
     private var codeOnPhoto: InboxPictureCode? = null
+    private var looks = 0
+    private var tideItem: suspend (TideCodeContent) -> TideCodeItem? = { ajala }
     private val keptWith = mutableListOf<InboxImages.Look?>()
     private val shared = mutableListOf<String>()
     private var discarded = 0
@@ -105,7 +112,11 @@ class InboxViewModelCameraTest {
                 refused?.let { MutableStateFlow(ShareToInboxState.Refused(text, it)) } ?: MutableStateFlow(ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false))
             },
             pictureCodes = InboxPictureCodeReader { codeOnPhoto },
-            lookAtPicture = { look() },
+            tideItem = { tideItem(it) },
+            lookAtPicture = {
+                looks++
+                look()
+            },
             keepPhoto = { image, _, read ->
                 keptWith += read
                 InboxImages.Imported.Kept(entryId = "photo", wasListed = false, filePath = "/kept/${image.name}", screenshot = false)
@@ -131,6 +142,11 @@ class InboxViewModelCameraTest {
         ImageSong(key, title, "Ezra Collective", ImageSong.FOUND, profileId = "p1", provider = "subsonic", mediaId = key, title = title, artist = "Ezra Collective")
 
     private val barcode = InboxPictureCode.Barcode("0602445789011")
+    private val tide = InboxPictureCode.Tide(TideCodeContent(TideCodeKind.Song, 1440316771))
+    private val ajala = TideCodeItem(
+        "https://music.apple.com/jp/song/9001",
+        MusicLinkMetadata(YoinMusicLinkKind.Track, "Ajala", "Ezra Collective", artworkUrl = "https://art.example/ajala.jpg"),
+    )
 
     // ── the viewfinder ──
 
@@ -166,15 +182,49 @@ class InboxViewModelCameraTest {
     }
 
     @Test
-    fun should_onlyRecognise_aTideCode_withNothingToPress() = runTest {
+    fun should_nameATideCodesSong_and_keepItOnAPress_asPastingItsLinkDoes() = runTest {
+        val answer = CompletableDeferred<TideCodeItem?>()
+        tideItem = { answer.await() }
         val vm = viewModel(backgroundScope)
-        val tide = InboxPictureCode.Tide("ab12")
         vm.onSight(tide)
+        assertEquals(InboxSight.Looking(tide), vm.sheet.value.sight)
+        answer.complete(ajala)
+        advanceUntilIdle()
+        val found = vm.sheet.value.sight as InboxSight.Found
+        assertEquals("Ajala", found.hit.title)
+        assertEquals("Ezra Collective", found.hit.line)
+        assertEquals("https://art.example/ajala.jpg", found.hit.coverUrl)
+        assertTrue("nothing in before the press", shared.isEmpty())
+        vm.takeSight()
+        advanceUntilIdle()
+        assertEquals(listOf("https://music.apple.com/jp/song/9001"), shared)
+        assertTrue(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_onlyRecognise_aTideCode_thatNoStoreKnows() = runTest {
+        tideItem = { null }
+        val vm = viewModel(backgroundScope)
+        vm.onSight(tide)
+        advanceUntilIdle()
         assertEquals(InboxSight.Seen(tide), vm.sheet.value.sight)
         vm.takeSight()
         advanceUntilIdle()
-        assertTrue(listed().isEmpty())
+        assertTrue(listed().isEmpty() && shared.isEmpty())
         assertFalse(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_tryATideCodeAgain_onAPress_when_offline() = runTest {
+        tideItem = { throw IOException("offline") }
+        val vm = viewModel(backgroundScope)
+        vm.onSight(tide)
+        advanceUntilIdle()
+        assertEquals(InboxSight.Failed(tide), vm.sheet.value.sight)
+        tideItem = { ajala }
+        vm.takeSight()
+        advanceUntilIdle()
+        assertTrue(vm.sheet.value.sight is InboxSight.Found)
     }
 
     @Test
@@ -230,6 +280,32 @@ class InboxViewModelCameraTest {
     }
 
     // ── the photo ──
+
+    @Test
+    fun should_takeTheTideCodesWord_overTheTextBesideIt() = runTest {
+        codeOnPhoto = tide
+        look = { InboxImages.Look(null, null, listOf(song("b", "A line of the lyrics"))) }
+        val vm = viewModel(backgroundScope)
+        vm.onPhoto(photo, null)
+        advanceUntilIdle()
+        val shot = vm.sheet.value.shot!!
+        assertEquals(listOf("Ajala"), shot.hits.map { it.title })
+        assertFalse(shot.looking)
+        assertEquals("the lyrics are not looked for", 0, looks)
+    }
+
+    @Test
+    fun should_readThePhotosText_when_itsTideCodeOpensNothing() = runTest {
+        codeOnPhoto = tide
+        look = { InboxImages.Look(null, null, listOf(song("b", "Victory Dance"))) }
+        for (answer in listOf<suspend (TideCodeContent) -> TideCodeItem?>({ null }, { throw IOException("offline") })) {
+            tideItem = answer
+            val vm = viewModel(backgroundScope)
+            vm.onPhoto(photo, null)
+            advanceUntilIdle()
+            assertEquals(listOf("Victory Dance"), vm.sheet.value.shot!!.hits.map { it.title })
+        }
+    }
 
     @Test
     fun should_offerTheSongThatMayBeMeant_afterTheOnesFound() = runTest {
@@ -359,5 +435,27 @@ class InboxViewModelCameraTest {
         advanceUntilIdle()
         assertEquals("photo", vm.landing.value?.entryId)
         assertTrue(vm.sheet.value.leaving)
+    }
+
+    @Test
+    fun should_keepThePastedPictureItself_when_itsCodeIsAnAlbumsOrALink() = runTest {
+        codeOnPhoto = barcode
+        val vm = viewModel(backgroundScope)
+        vm.backToPick()
+        vm.pastePicture(photo)
+        advanceUntilIdle()
+        assertEquals(1, keptWith.size)
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun should_openAPastedPicturesTideCode() = runTest {
+        codeOnPhoto = tide
+        val vm = viewModel(backgroundScope)
+        vm.backToPick()
+        vm.pastePicture(photo)
+        advanceUntilIdle()
+        assertEquals(listOf(ajala.url), shared)
+        assertTrue(keptWith.isEmpty())
     }
 }

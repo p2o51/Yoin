@@ -1,11 +1,19 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -19,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.font.FontWeight
 import com.gpo.yoin.shared.share.YoinShareCards
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,6 +56,9 @@ class ShareImageTest {
     private var code by mutableStateOf<Long?>(null)
     private var started = false
 
+    /** Told the dot paper's dots' colour as it comes out on the paper. */
+    private var shownInk: (Color) -> Unit = {}
+
     private fun draw(
         content: ShareContent,
         layout: ShareLayout,
@@ -58,6 +70,8 @@ class ShareImageTest {
             started = true
             rule.setContent {
                 YoinTheme {
+                    val scheme = MaterialTheme.colorScheme
+                    SideEffect { shownInk(scheme.outlineVariant.copy(alpha = DotPaperAlpha).compositeOver(scheme.surface)) }
                     CompositionLocalProvider(LocalStoryBrand provides brand, LocalShareTideCode provides code) {
                         shown?.let { (c, l, f) -> ShareImage(content = c, layout = l, format = f, tone = ShareTone.Soft) }
                     }
@@ -116,6 +130,76 @@ class ShareImageTest {
         assertTrue("a Card's code is 22dp tall", ((codeBox.bottom - codeBox.top) - FootCodeHeight).value in -0.5f..0.5f)
         val date = rule.onNode(hasText(written, substring = true)).getUnclippedBoundsInRoot()
         assertTrue("a Card's date $date clear of its code $codeBox", date.left >= codeBox.right)
+    }
+
+    /** YOI-246: a shared image of any layout carries its song's code, whole, once; without a code the mark alone, as before. */
+    @Test
+    fun should_printTheCode_onEveryLayout_asCardAndAsStory() {
+        for (layout in ShareLayout.entries) {
+            for (format in LyricsShareFormat.entries) {
+                draw(PreviewShareContent, layout, format, tideCode = SomeCode)
+                rule.onAllNodesWithTag(ShareTideCodeTag, useUnmergedTree = true).assertCountEquals(1)
+                val image = rule.onNodeWithTag(ShareImageTag).getBoundsInRoot()
+                val box = rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                val inside = box.left >= image.left && box.right <= image.right && box.top >= image.top && box.bottom <= image.bottom
+                assertTrue("$layout $format: the code $box in the image $image", inside)
+                rule.onAllNodesWithTag(ShareMarkTag, useUnmergedTree = true).assertCountEquals(0)
+                draw(PreviewShareContent, layout, format)
+                rule.onAllNodesWithTag(ShareTideCodeTag, useUnmergedTree = true).assertCountEquals(0)
+                rule.onAllNodesWithTag(ShareMarkTag, useUnmergedTree = true).assertCountEquals(1)
+            }
+        }
+    }
+
+    /** The clipping's dot paper has no dots where the code stands: a reader can't tell them from the code's at a chat's size. */
+    @Test
+    @Config(qualifiers = "en-w400dp-h800dp-xxhdpi")
+    fun should_leaveThePaperBlankBehindTheCode_when_aClippingPrintsOne() {
+        var ink = Color.Unspecified
+        shownInk = { ink = it }
+        for (format in LyricsShareFormat.entries) {
+            /** How many of the paper dots' pixels lie in [area] (the code's place), and in the whole image. */
+            fun paperDots(area: DpRect?): Pair<Int, Int> {
+                val image = rule.onNodeWithTag(ShareImageTag)
+                val origin = image.getBoundsInRoot()
+                val pixels = image.captureToImage().toPixelMap()
+                val scale = pixels.width / (origin.right - origin.left).value
+                var inside = 0
+                var all = 0
+                for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                    val pixel = pixels[x, y]
+                    val off = maxOf(abs(pixel.red - ink.red), abs(pixel.green - ink.green), abs(pixel.blue - ink.blue))
+                    if (off > 0.01f) continue
+                    all++
+                    val at = DpOffset(origin.left + (x / scale).dp, origin.top + (y / scale).dp)
+                    if (area != null && at.x in area.left..area.right && at.y in area.top..area.bottom) inside++
+                }
+                return inside to all
+            }
+            draw(PreviewShareContent, ShareLayout.NoteClipping, format, tideCode = SomeCode)
+            val code = rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getBoundsInRoot()
+            val (behind, elsewhere) = paperDots(code)
+            assertEquals("$format: paper dots behind the code", 0, behind)
+            assertTrue("$format: the paper keeps its dots elsewhere ($elsewhere)", elsewhere > 200)
+            draw(PreviewShareContent, ShareLayout.NoteClipping, format)
+            assertTrue("$format: without a code the paper is whole", paperDots(code).first > 0)
+        }
+    }
+
+    /** A poster's code stands where the mark stands; a title that needs that room is not cut for it, the code goes under it. */
+    @Test
+    fun should_putThePostersCodeUnderTheSong_when_theTitleNeedsTheRoom() {
+        for (format in LyricsShareFormat.entries) {
+            fun boxes(title: String) = PreviewShareContent.copy(song = PreviewShareContent.song.copy(title = title)).let { content ->
+                draw(content, ShareLayout.LyricsPoster, format, tideCode = SomeCode)
+                rule.onNodeWithText(title).getBoundsInRoot() to
+                    rule.onNodeWithTag(ShareTideCodeTag, useUnmergedTree = true).getBoundsInRoot()
+            }
+            val (short, beside) = boxes("Short")
+            assertTrue("$format: $beside beside $short", beside.left >= short.right && beside.top < short.bottom + 22.dp)
+            val (long, under) = boxes("A title far too long for half a row")
+            assertTrue("$format: $under under $long", under.top >= long.bottom && under.left < long.left)
+        }
     }
 
     @Test
