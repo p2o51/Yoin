@@ -30,6 +30,7 @@ import com.gpo.yoin.data.model.PlaybackHandle
 import com.gpo.yoin.data.source.plex.PlexMusicSource
 import com.gpo.yoin.data.source.plex.PlexSessions
 import com.gpo.yoin.data.source.plex.PlexUrls
+import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.shared.data.plex.PlexItemId
 import com.gpo.yoin.testutil.FakePlexServer
 import com.gpo.yoin.testutil.FakePlexServer.Companion.SERVER_ID
@@ -45,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
@@ -92,6 +94,22 @@ class PlexPlaybackAdversarialTest {
     fun setUp() {
         database = StandaloneDatabaseProvider(context)
         cache = SimpleCache(temp.newFolder(), NoOpCacheEvictor(), database)
+        askOnceBefore()
+    }
+
+    /**
+     * The app gives an address at home three seconds. The first request of all loads everything that makes requests,
+     * which takes longer on a slow machine: sessions of their own make it here, and again until it is answered.
+     */
+    private fun askOnceBefore() = runBlocking {
+        suspend fun answered() = try {
+            PlexSessions(server.http, scope, { credentials }, { _, _ -> }, {}).of("p1")!!.client()
+            true
+        } catch (_: PlexException) {
+            false
+        }
+        withTimeout(60_000) { while (!answered()) Unit }
+        server.requests.clear()
     }
 
     @After
