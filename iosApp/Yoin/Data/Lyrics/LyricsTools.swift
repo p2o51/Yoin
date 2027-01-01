@@ -80,13 +80,18 @@ struct LyricsSource: Codable, Equatable, Hashable, Sendable {
     /// Android `toLyricsProviderLabel`.
     static func label(_ provider: String) -> String {
         switch provider {
-        case "qq": "QQ Music"
-        case "netease": "NetEase"
-        case "huawei": "Huawei Music"
+        case "qq": String(localized: "QQ Music")
+        case "netease": String(localized: "NetEase")
+        case "huawei": String(localized: "Huawei Music")
         case "lrclib": "LRCLIB"
         case "plex": "Plex"
         default: provider
         }
+    }
+
+    /// Copy naming [provider], without the space beside a Chinese name (已应用来自网易云的歌词).
+    static func copy(_ format: String, _ provider: String) -> String {
+        AiProviderName.copy(format, label(provider))
     }
 }
 
@@ -370,7 +375,7 @@ enum LyricsRules {
     /// Android `lyricsSelectionLabel`.
     static func selectionLabel(_ count: Int, limitNudge: Bool = false, maxLines: Int = maxSelectedLines) -> String {
         if limitNudge || count >= maxLines { return "\(maxLines) / \(maxLines)" }
-        return count == 0 ? "Select lines" : "\(count) / \(maxLines)"
+        return count == 0 ? String(localized: "Select lines") : "\(count) / \(maxLines)"
     }
 
     /// Positions in the sorted pick that skip part of the song (Android `lyricPassageStarts`).

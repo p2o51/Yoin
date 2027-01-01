@@ -3050,6 +3050,17 @@
         }
       }
     },
+    "Google didn't allow Drive access.": {
+      "comment": "Cloud sync: signed in to Google without the Drive permission.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未获得 Google Drive 访问权限。"
+          }
+        }
+      }
+    },
     "Google Sans Flex · variable axes": {},
     "Google storage full": {
       "localizations": {
@@ -5178,6 +5189,17 @@
         }
       }
     },
+    "Rating %@": {
+      "comment": "VoiceOver: a score's cookie (Android detail_scrap_cd_score).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评分 %@"
+          }
+        }
+      }
+    },
     "Rating cleared": {
       "localizations": {
         "zh-Hans": {
@@ -5668,12 +5690,34 @@
         }
       }
     },
+    "Resize columns": {
+      "comment": "VoiceOver: the handle between an iPad window's two columns.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整栏宽"
+          }
+        }
+      }
+    },
     "Restore": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "恢复"
+          }
+        }
+      }
+    },
+    "Restore AI title": {
+      "comment": "A Memory's title editor (Android mem_title_restore_ai).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复 AI 标题"
           }
         }
       }
@@ -9524,6 +9568,24 @@
         }
       }
     },
+    "tip.key.space": {
+      "comment": "Tips: the Space key's name on its keycap (Android shortcut_key_space).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
+          }
+        }
+      }
+    },
     "Denied": {
       "localizations": {
         "zh-Hans": {
@@ -11232,6 +11294,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "勾选 Web API 与 iOS"
+          }
+        }
+      }
+    },
+    "Select lines": {
+      "comment": "The lyrics' select mode (Android np_lyrics_select_tap).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择歌词行"
           }
         }
       }
@@ -16617,6 +16690,28 @@
         }
       }
     },
+    "NetEase": {
+      "comment": "A lyrics source (Android np_lyrics_provider_netease).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网易云"
+          }
+        }
+      }
+    },
+    "Huawei Music": {
+      "comment": "A lyrics source (Android np_lyrics_provider_huawei).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "华为音乐"
+          }
+        }
+      }
+    },
     "Clipboard detection on": {
       "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
       "localizations": {
@@ -17448,6 +17543,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "歌词翻译、关于、魔法链接等"
+          }
+        }
+      }
+    },
+    "Try a song": {
+      "comment": "Tips: Online AI's button (Android ai_try).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拿一首歌试试"
           }
         }
       }
@@ -19881,6 +19987,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在读取播放列表…"
+          }
+        }
+      }
+    },
+    "Local File": {
+      "comment": "A local file Spotify plays, when it has no title.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地文件"
           }
         }
       }
