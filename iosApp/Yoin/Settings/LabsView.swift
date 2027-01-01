@@ -282,6 +282,7 @@ struct OnDeviceModelRow: View {
     var app: CoverScheme
     var onOpenSettings: () -> Void
     var onCheckAgain: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -293,7 +294,9 @@ struct OnDeviceModelRow: View {
                 }
                 Spacer()
             }
-            HStack(spacing: 10) {
+            let keys = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                                                    : AnyLayout(HStackLayout(spacing: 10))
+            keys {
                 if status == .notEnabled || status == .notReady {
                     LabsActionButton(title: String(localized: "Open Settings"), prominent: true, app: app, action: onOpenSettings)
                 }

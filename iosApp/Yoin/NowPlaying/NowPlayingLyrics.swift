@@ -11,6 +11,10 @@ import SwiftUI
 /// only the active line shown, so compact ⇄ focus moves ONE line from its
 /// list anchor to the preview's, never two copies cross-fading.
 struct LyricLinesView: View, Equatable {
+    /// The window between the cover and the keys keeps its height at every text size: its words stop growing where
+    /// the line being sung, wrapped once, still stands clear of the keys. The opened page's grow as the system says.
+    static let textLimit: CGFloat = 1.4
+
     var lines: [String]
     /// -1 = no line is active yet (before the first timestamp).
     var active: Int
@@ -104,8 +108,9 @@ private struct LyricLinesBody: View {
                 // in primary, else bodyMedium (14/20) onSurfaceVariant;
                 // each line in its role's line box, 4 above and below.
                 Text(line)
-                    .font(isActive ? YoinFont.rounded(16, semibold: true, script: lyricScript)
-                          : .gsf(14, script: lyricScript))
+                    .font(isActive
+                          ? YoinFont.rounded(YoinFont.rowSize(16, limit: LyricLinesView.textLimit), semibold: true, script: lyricScript)
+                          : .gsf(YoinFont.rowSize(14, limit: LyricLinesView.textLimit), script: lyricScript))
                     .tracking(0)
                     .contentTransition(.identity)
                     .lineLimit(wraps ? nil : 1)
@@ -134,7 +139,7 @@ private struct LyricLinesBody: View {
                 // "Up next · title", then the next song's first line as its own
                 // list shows it before it starts (an inactive line).
                 Text("Up next \u{00B7} \(next.title)")
-                    .yoinRole(Tokens.type.labelMedium)
+                    .yoinRole(Tokens.type.labelMedium, limit: LyricLinesView.textLimit)
                     .foregroundStyle(onSurfaceVariant)
                     .lineLimit(1)
                     .padding(.top, Self.labelGap)
@@ -144,7 +149,7 @@ private struct LyricLinesBody: View {
                     .animation(Yoin.slowEffects) { $0.opacity(nextAlpha * block) }
                     .animation(Yoin.slowSpatial) { $0.offset(y: nextRise) }
                 Text(next.firstLine)
-                    .font(.gsf(14, script: nextScript))
+                    .font(.gsf(YoinFont.rowSize(14, limit: LyricLinesView.textLimit), script: nextScript))
                     .tracking(0)
                     .contentTransition(.identity)
                     .lineLimit(wraps ? nil : 1)
@@ -252,7 +257,7 @@ struct UnsyncedLyricsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.isEmpty ? " " : line)
-                        .font(.gsf(14, script: lyricScript))
+                        .font(.gsf(YoinFont.rowSize(14, limit: LyricLinesView.textLimit), script: lyricScript))
                         .tracking(0)
                         .foregroundStyle(onSurfaceVariant)
                         .padding(.vertical, 4)
@@ -280,6 +285,8 @@ struct NoteLinesView: View, Equatable {
 
     /// Android `NoteStampColumnWidth`.
     static let stampColumn: CGFloat = 40
+    /// "12:34" still stands on one line in the column.
+    static let stampLimit: CGFloat = 1.25
 
     private var activeIndex: Int? { activeId.flatMap { id in notes.firstIndex { $0.id == id } } }
 
@@ -321,7 +328,7 @@ struct NoteLinesView: View, Equatable {
                 if let ms = note.positionMs {
                     // labelSmall (11/16), tabular; SemiBold when current.
                     Text(NotesStore.formatPosition(ms))
-                        .font(.gsf(11, isActive ? .semibold : .medium))
+                        .font(.gsf(YoinFont.rowSize(11, limit: Self.stampLimit), isActive ? .semibold : .medium))
                         .tracking(0.1)
                         .monospacedDigit()
                         .foregroundStyle(isActive ? primary : onSurfaceVariant)
@@ -335,7 +342,7 @@ struct NoteLinesView: View, Equatable {
             .frame(width: Self.stampColumn, alignment: .leading)
             // Glance: bodyMedium Medium, the current line bodyLarge Bold. The stored markup drawn; the
             // window takes no touches, so mentions are styled, not links.
-            NoteMarkupText(text: note.content, size: isActive ? 16 : 14, weight: isActive ? .bold : .medium,
+            NoteMarkupText(text: note.content, size: YoinFont.rowSize(isActive ? 16 : 14, limit: LyricLinesView.textLimit), weight: isActive ? .bold : .medium,
                            mentionColor: primary, glyphColor: primary, links: false)
                 .tracking(0)
                 .foregroundStyle(isActive ? primary : onSurfaceVariant)
@@ -380,7 +387,7 @@ struct NoteComposer: View {
             HStack(alignment: .top, spacing: 10) {
                 Button(action: onRealign) {
                     Text(anchorMs.map(NotesStore.formatPosition) ?? "0:00")
-                        .yoinRole(Tokens.type.labelLarge)
+                        .yoinRole(Tokens.type.labelLarge, limit: 1.4)
                         .monospacedDigit()
                         .foregroundStyle(scheme.primary)
                         .padding(.horizontal, 12)
@@ -418,7 +425,7 @@ struct NoteComposer: View {
                 if let onCancel {
                     Button(action: onCancel) {
                         Text("Cancel")
-                            .yoinRole(Tokens.type.labelLarge)
+                            .yoinRole(Tokens.type.labelLarge, limit: 1.4)
                             .foregroundStyle(scheme.primary)
                             .padding(.horizontal, 12)
                             .frame(height: 36)
@@ -429,7 +436,7 @@ struct NoteComposer: View {
                 }
                 Button(action: onSave) {
                     Text("Save")
-                        .yoinRole(Tokens.type.labelLarge)
+                        .yoinRole(Tokens.type.labelLarge, limit: 1.4)
                         .foregroundStyle(canSave ? scheme.onPrimary : scheme.onSurfaceVariant.opacity(0.5))
                         .padding(.horizontal, 16)
                         .frame(height: 36)

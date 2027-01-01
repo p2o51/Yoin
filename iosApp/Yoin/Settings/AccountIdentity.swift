@@ -145,7 +145,7 @@ struct AccountAvatar: View {
                 }
             if !monogram.isEmpty, profile.spotifyAvatar == nil {
                 Text(monogram)
-                    .font(.gsf(badge * 0.5, .semibold))
+                    .font(.gsf(YoinFont.rowSize(badge * 0.5, limit: 1), .semibold))
                     .foregroundStyle(tone.iconContent)
                     .frame(width: badge, height: badge)
                     .background(tone.iconContainer, in: .circle)
@@ -202,7 +202,7 @@ struct HeaderAccountAvatar: View {
             if letter.isEmpty, let profile {
                 YoinIcon(profile.service.glyph, size: 18)
             } else {
-                Text(letter).font(.gsf(14, .semibold))
+                Text(letter).font(.gsf(YoinFont.rowSize(14, limit: 1.2), .semibold))
             }
         }
         .foregroundStyle(tone?.onAccent ?? onFallback)

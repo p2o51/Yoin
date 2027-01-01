@@ -251,7 +251,7 @@ struct NowPlayingNotePage: View {
     private func draftLine(_ anchor: Int64?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(anchor.map(NotesStore.formatPosition) ?? "")
-                .yoinRole(Tokens.type.labelMedium, weight: .semibold)
+                .yoinRole(Tokens.type.labelMedium, weight: .semibold, limit: NoteLinesView.stampLimit)
                 .monospacedDigit()
                 .foregroundStyle(scheme.primary.opacity(0.8))
                 .frame(width: NoteLinesView.stampColumn, alignment: .leading)
@@ -311,7 +311,7 @@ struct NotePageLine: View {
             Group {
                 if let ms = note.positionMs {
                     Text(NotesStore.formatPosition(ms))
-                        .yoinRole(Tokens.type.labelMedium, weight: isActive ? .semibold : .medium)
+                        .yoinRole(Tokens.type.labelMedium, weight: isActive ? .semibold : .medium, limit: NoteLinesView.stampLimit)
                         .monospacedDigit()
                         .foregroundStyle(isActive ? scheme.primary : scheme.onSurfaceVariant)
                 } else {
@@ -399,17 +399,19 @@ struct NoteWriteBarCapsule: View {
             HStack(spacing: 10) {
                 PlaybackPosition { position, _ in
                     Text(NotesStore.formatPosition(Int64(position * 1000)))
-                        .yoinRole(Tokens.type.labelLarge)
+                        .yoinRole(Tokens.type.labelLarge, limit: 1.4)
                         .monospacedDigit()
+                        .fixedSize()
                         .foregroundStyle(scheme.onPrimary)
                         .padding(.horizontal, 12)
                         .frame(height: 36)
                         .background(scheme.onPrimary.opacity(0.16), in: Capsule())
                 }
                 Text("Write a note")
-                    .yoinRole(Tokens.type.bodyLarge)
+                    .yoinRole(Tokens.type.bodyLarge, limit: 1.4)
                     .foregroundStyle(scheme.onPrimary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 YoinIcon("edit", size: 20).foregroundStyle(scheme.onPrimary)
             }

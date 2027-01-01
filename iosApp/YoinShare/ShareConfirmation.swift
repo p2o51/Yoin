@@ -37,6 +37,7 @@ struct ShareConfirmation: View {
     @State private var shown = false
     @State private var checked = false
     @State private var closed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Android: the sheet closes about 2.5 s after it settles with no touch.
     static let idleClose: Duration = .milliseconds(2500)
@@ -49,70 +50,11 @@ struct ShareConfirmation: View {
                 .accessibilityHidden(true)
             VStack(spacing: 16) {
                 mark
-                VStack(spacing: 6) {
-                    switch outcome {
-                    case .saved(let glance):
-                        Text("Saved to Inbox", tableName: "Share",
-                             comment: "Share extension: the share was kept for the Inbox (Android share_inbox_saved).")
-                            .font(.title3.weight(.semibold))
-                        if let kind = glance.kind {
-                            // The kind and the service, two words told apart by a gap, not a glyph.
-                            HStack(spacing: 6) {
-                                Text(Self.kindKey(kind), tableName: "Share").fontWeight(.medium)
-                                Text(LocalizedStringKey(glance.service), tableName: "Share")
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        } else {
-                            Text(LocalizedStringKey(glance.service), tableName: "Share").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Text("Find it in Library › Inbox", tableName: "Share",
-                             comment: "Share extension: where the shared link is (Android share_inbox_where).")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    case .savedFile(let format):
-                        Text("Saved to Inbox", tableName: "Share")
-                            .font(.title3.weight(.semibold))
-                        // Where it came from and its format, two words told apart by a gap (Android's row line).
-                        HStack(spacing: 6) {
-                            Text("Audio file", tableName: "Share",
-                                 comment: "Share extension: an audio file shared in (Android inbox_original_file).")
-                                .fontWeight(.medium)
-                            Text(verbatim: format)
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        Text("Find it in Library › Inbox", tableName: "Share")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    case .savedImages(let count):
-                        Text("\(count) pictures kept", tableName: "Share",
-                             comment: "Share extension: screenshots or photos kept for the Inbox (Android share_inbox_images_kept).")
-                            .font(.title3.weight(.semibold))
-                        Text("Words in it are read on this device.", tableName: "Share",
-                             comment: "Share extension: the pictures' text is read on the device (Android share_inbox_image_body).")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Text("Find it in Library › Inbox", tableName: "Share")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    case .noLink:
-                        Text("No music link found", tableName: "Share",
-                             comment: "Share extension: nothing Yoin can keep (Android share_inbox_no_link).")
-                            .font(.title3.weight(.semibold))
-                        Text("Only links from music apps can be saved to the Inbox.", tableName: "Share",
-                             comment: "Share extension (Android share_inbox_no_link_body).")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    case .refused(let why):
-                        Text(Self.refusalTitle(why), tableName: "Share")
-                            .font(.title3.weight(.semibold))
-                        Text(Self.refusalBody(why), tableName: "Share")
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
+                // The largest text on a small phone: the words scroll, Done stays.
+                ViewThatFits(in: .vertical) {
+                    words
+                    ScrollView { words }
                 }
-                .multilineTextAlignment(.center)
                 Button(action: close) {
                     Text("Done", tableName: "Share", comment: "Closes the share confirmation.")
                         .font(.body.weight(.semibold))
@@ -144,6 +86,78 @@ struct ShareConfirmation: View {
             try? await Task.sleep(for: .milliseconds(450) + Self.idleClose)
             close()
         }
+    }
+
+    private var words: some View {
+        VStack(spacing: 6) {
+            switch outcome {
+            case .saved(let glance):
+                Text("Saved to Inbox", tableName: "Share",
+                     comment: "Share extension: the share was kept for the Inbox (Android share_inbox_saved).")
+                    .font(.title3.weight(.semibold))
+                if let kind = glance.kind {
+                    // The kind and the service, two words told apart by a gap, not a glyph.
+                    pair {
+                        Text(Self.kindKey(kind), tableName: "Share").fontWeight(.medium)
+                        Text(LocalizedStringKey(glance.service), tableName: "Share")
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text(LocalizedStringKey(glance.service), tableName: "Share").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text("Find it in Library › Inbox", tableName: "Share",
+                     comment: "Share extension: where the shared link is (Android share_inbox_where).")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            case .savedFile(let format):
+                Text("Saved to Inbox", tableName: "Share")
+                    .font(.title3.weight(.semibold))
+                // Where it came from and its format, two words told apart by a gap (Android's row line).
+                pair {
+                    Text("Audio file", tableName: "Share",
+                         comment: "Share extension: an audio file shared in (Android inbox_original_file).")
+                        .fontWeight(.medium)
+                    Text(verbatim: format)
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                Text("Find it in Library › Inbox", tableName: "Share")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            case .savedImages(let count):
+                Text("\(count) pictures kept", tableName: "Share",
+                     comment: "Share extension: screenshots or photos kept for the Inbox (Android share_inbox_images_kept).")
+                    .font(.title3.weight(.semibold))
+                Text("Words in it are read on this device.", tableName: "Share",
+                     comment: "Share extension: the pictures' text is read on the device (Android share_inbox_image_body).")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Find it in Library › Inbox", tableName: "Share")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            case .noLink:
+                Text("No music link found", tableName: "Share",
+                     comment: "Share extension: nothing Yoin can keep (Android share_inbox_no_link).")
+                    .font(.title3.weight(.semibold))
+                Text("Only links from music apps can be saved to the Inbox.", tableName: "Share",
+                     comment: "Share extension (Android share_inbox_no_link_body).")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            case .refused(let why):
+                Text(Self.refusalTitle(why), tableName: "Share")
+                    .font(.title3.weight(.semibold))
+                Text(Self.refusalBody(why), tableName: "Share")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    /// Two words in a row, one under the other at the largest sizes.
+    private var pair: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
     }
 
     private var mark: some View {

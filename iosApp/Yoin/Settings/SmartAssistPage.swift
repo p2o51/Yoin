@@ -223,7 +223,7 @@ struct SmartAssistHeader: View {
                 .yoinRole(Tokens.type.bodyMedium)
                 .foregroundStyle(app.onSurfaceVariant)
                 .multilineTextAlignment(.center)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity)

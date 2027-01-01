@@ -124,11 +124,20 @@ extension AudioOutputEvents {
 }
 
 /// Errors that mean "can't reach the server", not "this song is broken": offline, timeouts, DNS, TLS,
-/// lost connections, and the server refusing the sign-in (401 / 403).
+/// lost connections, and the server refusing the sign-in (401 / 403). The engine holds playback on such a failure; any
+/// other is this song's own, and the next one plays.
 enum PlaybackFailureKind {
     static func isNetwork(_ error: Error?) -> Bool {
         guard let error else { return false }
         if let cache = error as? AudioCacheError, case .http(let status) = cache { return status == 401 || status == 403 }
+        if let plex = error as? PlexError {
+            return switch plex.kind {
+            case .unauthorized, .unreachable, .noSecureConnection: true
+            // One song the server stumbles over isn't the server's end.
+            case .http: plex.isTransient && plex.httpStatus != 500
+            default: plex.isTransient
+            }
+        }
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {
             return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost,

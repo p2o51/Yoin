@@ -60,6 +60,8 @@ final class AppModel {
         didSet { noteBackSurface(.column, open: padSelection != nil || !path.isEmpty) }
     }
     var isPad = false
+    /// The phone bar's "Playback unavailable", as tall as its words make it: toasts stand over it.
+    var failureBannerHeight: CGFloat = 66
     var npExpanded = false { didSet { noteNowPlayingSurface() } }
     /// Home's Memories bubble is out of the Dynamic Island (or the notch): the soft status-bar
     /// band steps aside so the island's black meets the screen's top without a haze.
