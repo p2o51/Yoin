@@ -70,14 +70,17 @@ final class InboxFinderState {
     private(set) var lit = false
     /// Something else has the camera. The source stays, and comes back by itself.
     private(set) var away = false
+    /// The panel closes: the camera is off, and its last picture goes back into the key with the stage.
+    private(set) var still = false
 
     /// [access]: whether the viewfinder may show; nil when it isn't up. One that came back by itself goes on; 重试 while it
     /// is away makes a new one.
     func follow(_ access: InboxCameraAccess?, _ door: InboxCameraDoor, onAway: @escaping @MainActor (Bool) -> Void) {
         switch access {
-        case .granted: if source == nil || away || taking { start(door, onAway: onAway) }
+        case .granted: if source == nil || still || away || taking { start(door, onAway: onAway) }
         case .unavailable: break
-        case .denied, nil: stop()
+        case .denied: stop()
+        case nil: rest()
         }
     }
 
@@ -89,13 +92,17 @@ final class InboxFinderState {
         taking = false
         lit = false
         away = false
+        still = false
         made.onSighting = { [weak self] seen in
-            guard let self, !taking, !away else { return }
+            guard let self, !taking, !away, !still else { return }
             if sighting != seen { sighting = seen }
         }
-        made.onLit = { [weak self] in self?.lit = true }
+        made.onLit = { [weak self] in
+            guard let self, !still else { return }
+            lit = true
+        }
         made.onAway = { [weak self] now in
-            guard let self else { return }
+            guard let self, !still else { return }
             away = now
             if now {
                 sighting = nil
@@ -107,16 +114,25 @@ final class InboxFinderState {
     }
 
     func stop() {
-        source?.stop()
+        if !still { source?.stop() }
         source = nil
+        still = false
+    }
+
+    private func rest() {
+        guard let source, !still else { return }
+        // No picture yet, or none any more.
+        guard lit else { return stop() }
+        still = true
+        source.stop()
     }
 
     func take(_ done: @escaping @MainActor (InboxShotPicture) -> Void) {
-        guard let source, !taking, !away else { return }
+        guard let source, !taking, !away, !still else { return }
         taking = true
         Task {
             let photo = await source.take()
-            guard self.source === source else { return }
+            guard self.source === source, !still else { return }
             if let photo {
                 done(photo)
             } else {

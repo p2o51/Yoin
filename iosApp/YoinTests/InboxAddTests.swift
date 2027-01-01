@@ -745,6 +745,45 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(model.camera, .unavailable)
     }
 
+    /// Closing, the camera is off at once and its last picture stays for the way back into the key.
+    func test_should_keepTheLastPicture_whileThePanelCloses() async throws {
+        var made: [HandCamera] = []
+        var door = InboxCameraDoor.app
+        door.make = { made.append(HandCamera()); return made.last! }
+        let finder = InboxFinderState()
+        func follow(_ access: InboxCameraAccess?) { finder.follow(access, door) { _ in XCTFail("nobody is told any more") } }
+        follow(.granted)
+        let seen = InboxSighting(code: .tide(42), corners: [])
+        made[0].onSighting(seen)
+        finder.take { _ in XCTFail("no photo came") }
+        await settle()
+        follow(nil)
+        await settle()
+        XCTAssertTrue(made[0].stopped)
+        XCTAssertTrue(finder.source === made[0] && finder.lit && finder.still, "its picture is still there")
+        XCTAssertEqual(made[0].resumed, 0, "and holds still")
+        // What the camera still says is nobody's.
+        made[0].onSighting(nil)
+        made[0].onAway(true)
+        XCTAssertEqual(finder.sighting, seen)
+        XCTAssertTrue(finder.lit)
+
+        // Opened again on its way back: a new one.
+        follow(.granted)
+        XCTAssertEqual(made.count, 2)
+        XCTAssertTrue(finder.source === made[1] && !finder.still && !finder.taking)
+        XCTAssertFalse(made[1].stopped)
+        follow(nil)
+        finder.stop()
+        XCTAssertNil(finder.source, "the panel is its button again")
+
+        // Refused, there is nothing to keep.
+        follow(.granted)
+        follow(.denied)
+        XCTAssertTrue(made[2].stopped)
+        XCTAssertNil(finder.source)
+    }
+
     func test_should_keepSeveralPicturesAsOneEntry_andReadOneForACode() async throws {
         let kept = Kept()
         let model = make(kept)
