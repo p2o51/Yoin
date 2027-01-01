@@ -54,6 +54,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -245,14 +246,16 @@ class AlbumRatingUiTest {
             runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
                 mainClock.autoAdvance = false
                 setContent { Harness(app, dark) { AlbumPage(app, Route.Album("al-0000", DesktopSource.SUBSONIC, scrapbook = true)) } }
-                // No review yet: the dashed pen beside the cover.
-                until("the scrapbook's pen") { exists(AlbumRateTags.SCRAP_WRITE) }
                 frames(900)
-                shot("album-scrap-write-$mode", this)
+                // A review the header's line shows whole isn't said again on the board (YOI-250); a longer one is there in full.
                 app.store.setAlbumReview("nav", "subsonic", "al-0000", REVIEW, now = NOW)
+                until("the header's line") { exists(AlbumRateTags.REVIEW_LINE) }
+                frames(600)
+                assertFalse(exists(AlbumRateTags.SCRAP_REVIEW))
+                app.store.setAlbumReview("nav", "subsonic", "al-0000", LONG_REVIEW, now = NOW)
                 until("the review clipping") { exists(AlbumRateTags.SCRAP_REVIEW) }
                 frames(900)
-                assertTrue(REVIEW in texts(AlbumRateTags.SCRAP_REVIEW))
+                assertTrue(LONG_REVIEW in texts(AlbumRateTags.SCRAP_REVIEW))
                 shot("album-scrap-review-$mode", this)
                 // The clipping edits it: Rate and comment, under the clipping.
                 click(AlbumRateTags.SCRAP_REVIEW)
@@ -272,5 +275,6 @@ class AlbumRatingUiTest {
         const val SEED = 0xFF6750A4.toInt()
         const val NOW = 1_800_000_000_000L
         const val REVIEW = "Written for the walk home along the water."
+        const val LONG_REVIEW = "Written for the walk home along the water, when the last ferry has gone and the lamps on the pier come on one after another. The second side is the slower one; it took me a year to hear how much it holds back."
     }
 }

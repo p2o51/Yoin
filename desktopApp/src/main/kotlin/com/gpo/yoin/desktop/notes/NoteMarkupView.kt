@@ -197,6 +197,7 @@ fun NoteMarkupText(
     overflow: TextOverflow = TextOverflow.Clip,
     onToggleChecklist: ((lineIndex: Int) -> Unit)? = null,
     interactive: Boolean = true,
+    onCut: ((Boolean) -> Unit)? = null,
 ) {
     val textColor = color.takeOrElse { style.color.takeOrElse { LocalContentColor.current } }
     val document = remember(text) { NoteMarkup.parse(text) }
@@ -253,7 +254,10 @@ fun NoteMarkupText(
             maxLines = maxLines,
             overflow = overflow,
             inlineContent = inline,
-            onTextLayout = { layout = it },
+            onTextLayout = {
+                layout = it
+                onCut?.invoke(it.hasVisualOverflow)
+            },
         )
     }
     Box(modifier) {
