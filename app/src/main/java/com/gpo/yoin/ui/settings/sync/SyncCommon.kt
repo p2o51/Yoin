@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -595,7 +596,10 @@ internal fun OutcomeHero(
     }
 }
 
-/** A flow's buttons in the floating pill: an optional text button, then the main one filling the row (with a count). */
+/**
+ * A flow's buttons in the floating pill: an optional text button, then the main one filling the row (with a count).
+ * [quiet]: the main one doesn't lead on (stopping a run), so it is tonal.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RowScope.FlowButtons(
@@ -605,6 +609,7 @@ internal fun RowScope.FlowButtons(
     badge: Int? = null,
     secondary: String? = null,
     onSecondary: () -> Unit = {},
+    quiet: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     val height = LocalFlowButtonHeight.current
@@ -617,6 +622,7 @@ internal fun RowScope.FlowButtons(
             onPrimary()
         },
         enabled = primaryEnabled,
+        colors = if (quiet) ButtonDefaults.filledTonalButtonColors() else ButtonDefaults.buttonColors(),
         contentPadding = YoinButtonDefaults.ExpressiveContentPadding,
         modifier = Modifier
             .weight(1f)

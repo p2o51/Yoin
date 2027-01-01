@@ -2,8 +2,10 @@ package com.gpo.yoin.desktop.shell
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,22 +35,29 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.pages.LibraryPage
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.res.library_collapse
+import com.gpo.yoin.desktop.res.rail_expand
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.library_resize
 import org.jetbrains.compose.resources.stringResource
 
 /** Test tags of the Library panel, the gap and the page. */
@@ -67,8 +77,8 @@ private const val LIBRARY_STATE = "library"
  *  - **the Library panel**: the rail of covers (collapsed, [ShellLayout.RAIL_COLLAPSED]) or, open, [LibraryPanel] —
  *    title, Search / Full screen / Collapse, filters, the library as rows. Its width is the user's: drag the gap
  *    ([ShellLayout.dragWidth]: under the snap it folds to the rail; the most is [ShellLayout.Metrics.libraryMaxWidth]),
- *    double-click the gap or ⌘B to fold / unfold. Width and state are kept (settings `libraryWidth`, `railExpanded`).
- *  - **the gap** ([ShellLayout.GAP]): the resize cursor, a hairline while hovered or dragged.
+ *    click the gap (YOI-250) or ⌘B to fold / unfold. Width and state are kept (settings `libraryWidth`, `railExpanded`).
+ *  - **the gap** ([ShellLayout.GAP]): the hand, the resize cursor while it is dragged, a hairline while hovered or dragged.
  *  - **the page** (Home or whatever is open) in the rest, laid out live as the gap moves: Home picks one or two
  *    columns by its width ([ShellLayout.homeTwoColumns]) — one column is the phone's Home, not a list.
  *
@@ -124,7 +134,9 @@ fun LibraryAndPage(
         val pageW = rooms - ShellLayout.GAP - library
         val railAlpha = (1f - (library - ShellLayout.RAIL_COLLAPSED) / 70f).coerceIn(0f, 1f) * fadeOut(fade)
         val panelAlpha = ((library - 130f) / 90f).coerceIn(0f, 1f) * fadeOut(fade)
-        Row(Modifier.fillMaxSize()) {
+        // The gap moves away under the pointer: a double-click's second click would open whatever row has come there.
+        val clicked = remember { longArrayOf(Long.MIN_VALUE) }
+        Row(Modifier.fillMaxSize().ignoreClicksAfter(clicked)) {
             Box(
                 Modifier.width(libraryRoom.dp).fillMaxHeight().testTag(ShellTags.LIBRARY).clip(YoinShapeTokens.ExtraLarge).drawBehind {
                     drawRect(small)
@@ -149,7 +161,7 @@ fun LibraryAndPage(
                     }
                 }
             }
-            if (gap > 0.5f) Gutter(app, m, { width.value }, Modifier.width(gap.dp))
+            if (gap > 0.5f) Gutter(app, m, { width.value }, { clicked[0] = it }, Modifier.width(gap.dp).zIndex(1f))
             if (pageRoom > 0.5f) {
                 Box(Modifier.width(pageRoom.dp).fillMaxHeight().testTag(ShellTags.PAGE).clip(YoinShapeTokens.ExtraLarge).background(large)) {
                     if (fade < 1f) {
@@ -164,52 +176,81 @@ fun LibraryAndPage(
 }
 
 /**
- * The gap between the Library and the page: drag it to size the Library (it follows the pointer; under the snap it
- * folds to the rail), double-click to fold / unfold. The resize cursor over it, a hairline while hovered or dragged.
+ * The gap between the Library and the page: a click folds / unfolds the Library (51, YOI-250; a double-click is one click
+ * with a slip), a drag sizes it (it follows the pointer; under the snap it folds to the rail). The hand over it, the
+ * resize cursor while it is dragged, a hairline while hovered or dragged. It can be hit [GutterReach] into the page too.
  */
 @Composable
-private fun Gutter(app: YoinApp, m: ShellLayout.Metrics, current: () -> Float, modifier: Modifier) {
+private fun Gutter(app: YoinApp, m: ShellLayout.Metrics, current: () -> Float, onClicked: (uptimeMs: Long) -> Unit, modifier: Modifier) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
     val max by rememberUpdatedState(m.libraryMaxWidth)
-    val label = stringResource(Res.string.library_resize)
+    val label = stringResource(if (m.libraryOpen) Res.string.library_collapse else Res.string.rail_expand)
     val line = when {
         dragging -> MaterialTheme.colorScheme.primary
         hovered -> MaterialTheme.colorScheme.outline
         else -> Color.Transparent
     }
-    Box(
-        modifier.fillMaxHeight().testTag(ShellTags.GUTTER).hoverable(hover)
-            .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)))
-            .pointerInput(Unit) {
-                var raw = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        raw = current()
-                        dragging = true
-                    },
-                    onDragEnd = {
-                        dragging = false
-                        app.endLibraryDrag()
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        app.endLibraryDrag()
-                    },
-                ) { change, dx ->
-                    change.consume()
-                    raw += dx.toDp().value
-                    app.dragLibrary(ShellLayout.dragWidth(raw, max))
+    Box(modifier.fillMaxHeight().testTag(ShellTags.GUTTER)) {
+        Box(Modifier.align(Alignment.Center).padding(vertical = 24.dp).width(2.dp).fillMaxHeight().clip(CircleShape).background(line))
+        Box(
+            Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start, unbounded = true).width(ShellLayout.GAP.dp + GutterReach)
+                .hoverable(hover)
+                .pointerHoverIcon(if (dragging) PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)) else PointerIcon.Hand)
+                .pointerInput(Unit) {
+                    var raw = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            raw = current()
+                            dragging = true
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            app.endLibraryDrag()
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            app.endLibraryDrag()
+                        },
+                    ) { change, dx ->
+                        change.consume()
+                        raw += dx.toDp().value
+                        app.dragLibrary(ShellLayout.dragWidth(raw, max))
+                    }
                 }
-            }
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { app.toggleLibrary() }) }
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.padding(vertical = 24.dp).width(2.dp).fillMaxHeight().clip(CircleShape).background(line))
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown()
+                        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                        onClicked(up.uptimeMillis)
+                        app.toggleLibrary()
+                    }
+                }
+                .semantics {
+                    contentDescription = label
+                    role = Role.Button
+                    onClick { app.toggleLibrary(); true }
+                },
+        )
     }
 }
+
+/** Takes every press that comes within a double-click of [at] (uptime, ms), before anything inside sees it. */
+private fun Modifier.ignoreClicksAfter(at: LongArray): Modifier = pointerInput(at) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val now = e.changes.first().uptimeMillis
+            if (at[0] != Long.MIN_VALUE && now > at[0] && now - at[0] <= viewConfiguration.doubleTapTimeoutMillis && e.type != PointerEventType.Scroll) {
+                e.changes.forEach { if (it.pressed != it.previousPressed) it.consume() }
+            }
+        }
+    }
+}
+
+/** How far into the page the gap still takes a press: 8 dp alone is a thin thing to hit. */
+private val GutterReach = 6.dp
 
 /**
  * A room's content at its own [width] (at least the room's): while the room grows or shrinks it keeps its layout and the

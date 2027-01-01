@@ -10,8 +10,11 @@ import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 
 /** Where search reads the ledger from. */
 interface MemorySearchPort {
-    /** Every counted account's ledger entries. */
+    /** Every counted account's ledger entries, an original whose copy stands for it left out (MemoryCopies). */
     suspend fun ledger(): List<MemoryLedgerEntry>
+
+    /** One account's own entries, all of them: what its albums carry. */
+    suspend fun ledgerOf(profileId: String): List<MemoryLedgerEntry> = ledger().filter { it.profileId == profileId }
 
     /** AI-written memory titles by album key ([com.gpo.yoin.shared.memory.ledgerAlbumKey]). */
     suspend fun aiTitles(): Map<String, String>
@@ -28,6 +31,6 @@ class MemorySearchService(private val port: MemorySearchPort) {
     /** The memories kept on [albums] in the account in use ([memoryAttachments]); reads nothing without either. */
     suspend fun attachments(albums: List<MediaRef>, activeProfileId: String?): Map<MediaRef, MemoryAttachment> {
         if (albums.isEmpty() || activeProfileId == null) return emptyMap()
-        return memoryAttachments(albums, port.ledger(), activeProfileId, port.aiTitles())
+        return memoryAttachments(albums, port.ledgerOf(activeProfileId), activeProfileId, port.aiTitles())
     }
 }

@@ -6,49 +6,28 @@
  * padding or the line's height) with a spring scroll, both edges fade ([edgeFade], as Android's list); a
  * click seeks to a line. Translations (Mac 0.8 WP11) as Android's LyricsFullscreenPane.LyricRow: a second, smaller line
  * under each translated line (bodyLarge under headlineSmall ≈ 0.68 of the line's size; Medium on the current line,
- * Normal elsewhere; the line's colour at 82 % / 70 %; 4 dp above), unrolling in a wave from the current line
- * (32 ms a row, at most 18 rows) while the current line stays seated.
+ * Normal elsewhere; the line's colour at 82 % / 70 %; 4 dp above). They open and close in one movement around the line
+ * being sung, which stands still ([com.gpo.yoin.desktop.shell.LyricsSeat], YOI-250: Android's wave from the current line
+ * moved every row several times here and the sung line with them). Lines break as their widest cut does, so none re-wraps
+ * when it becomes the current one.
  * Lyric tools (desktop parity with Android's LyricsSelection / lyricsAutoScroll): a scroll by hand lets go of the
  * playhead until [following] comes back ([recenterTick] seats the sung line again); [selection] picks lines — click,
  * shift-click, ⌘-click (Ctrl on Windows), a drag across lines — and a right-click asks for a line's menu.
  */
 package com.gpo.yoin.desktop.ported.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.delay
-import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isCtrlPressed
-import androidx.compose.ui.input.pointer.isMetaPressed
-import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.isShiftPressed
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.onPointerEvent
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,27 +37,59 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
-import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
+import com.gpo.yoin.desktop.shell.LyricsSeat
+import com.gpo.yoin.desktop.shell.LyricsSeatRule
+import com.gpo.yoin.desktop.shell.LyricsWrap
 import com.gpo.yoin.shared.data.model.LyricLine
 import com.gpo.yoin.ui.component.edgeFade
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Lyrics as a list: the current line in the rounded cut and [activeColor], neighbours dimming with
@@ -117,6 +128,8 @@ fun LyricsList(
     songKey: Any? = null,
 ) {
     val state = key(songKey) { rememberLazyListState() }
+    val known = translations.filterValues { it.isNotBlank() }.keys
+    val seat = remember(state) { LyricsSeat(state, showTranslation, known) }
     val latestSelection by rememberUpdatedState(selection)
     val latestSeek by rememberUpdatedState(onSeek)
     val latestLines by rememberUpdatedState(lines)
@@ -181,64 +194,53 @@ fun LyricsList(
             },
     ) {
         val h = maxHeight
-        val seated = remember(lines, songKey) { mutableStateOf(false) }
-        // These lines followed the playhead, so before the first one the list goes back up (a new song's first frame can
-        // still hold the last song's position).
-        val followed = remember(lines, songKey) { booleanArrayOf(false) }
-        LaunchedEffect(currentIndex, lines, following, recenterTick, state) {
-            if (!following) return@LaunchedEffect
-            if (currentIndex < 0) {
-                if (followed[0]) state.scrollToItem(0)
-                return@LaunchedEffect
-            }
-            snapshotFlow { state.layoutInfo.viewportSize.height }.first { it > 0 }
-            // Scroll on a frame, never inside the layout pass that reported the size.
-            androidx.compose.runtime.withFrameNanos { }
-            followed[0] = true
-            fun miss(): Float? {
-                val info = state.layoutInfo
-                val it = info.visibleItemsInfo.firstOrNull { it.index == currentIndex } ?: return null
-                val centre = it.offset - info.viewportStartOffset + it.size / 2f
-                return centre - info.viewportSize.height * anchor
-            }
-            var d = miss()
-            if (d == null) {
-                state.scrollToItem(currentIndex)
-                d = miss() ?: return@LaunchedEffect
-                state.scrollBy(d)
-            } else if (!seated.value) {
-                state.scrollBy(d)
-            } else {
-                state.animateScrollBy(d, YoinMotion.ambientSpring())
-            }
-            seated.value = true
-        }
-        // Translations unrolling or folding change the rows' heights for a while: keep the current line seated
-        // every frame until they settle (Android re-pins the focus line until the row sizes settle).
-        LaunchedEffect(showTranslation) {
-            if (!seated.value || currentIndex < 0 || !following) return@LaunchedEffect
-            val until = System.nanoTime() + 1_600_000_000L
-            while (System.nanoTime() < until) {
-                androidx.compose.runtime.withFrameNanos { }
-                val info = state.layoutInfo
-                val row = info.visibleItemsInfo.firstOrNull { it.index == currentIndex } ?: continue
-                val d = row.offset - info.viewportStartOffset + row.size / 2f - info.viewportSize.height * anchor
-                if (abs(d) > 0.5f) state.scrollBy(d)
-            }
-        }
         val rounded = GoogleSansFlexRounded
-        // Where the wave starts: the current line, or the first one on screen.
-        val waveFrom = if (currentIndex >= 0) currentIndex else state.firstVisibleItemIndex
+        val measurer = rememberTextMeasurer(cacheSize = 0)
+        val density = LocalDensity.current
+        val textWidth = with(density) { (maxWidth - horizontalPadding * 2).roundToPx() }
+        val translationStyle = lineStyle.scaled(TRANSLATION_SCALE)
+        val wrap = remember(measurer, density, textWidth, lineStyle) {
+            LyricsWrap(measurer, lineStyle.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold), textWidth)
+        }
+        val translationWrap = remember(measurer, density, textWidth, lineStyle) {
+            LyricsWrap(measurer, translationStyle.copy(fontWeight = FontWeight.Medium), textWidth)
+        }
+        // Without times nothing is sung: the list starts at its first line and stays where it is scrolled.
+        val follows = following && lines.any { it.timeMs > 0 }
+        // The held line: the sung one; before the first, the first.
+        val held = currentIndex.coerceIn(0, lines.lastIndex.coerceAtLeast(0))
+        val half = with(density) { linePadding.toPx() } + lines.getOrNull(held).let { wrap.of(it.shown).height } / 2f
+        // New lines, another size or width, following again: the held line is on its seat in this very frame.
+        val latestHeld by rememberUpdatedState(held to half)
+        val frame = listOf(state, lines, h, textWidth)
+        val seatedFor = remember { arrayOfNulls<Any>(1) }
+        SideEffect {
+            seat.following = follows
+            if (seatedFor[0] != frame) {
+                seatedFor[0] = frame
+                if (follows) seat.seat(held, half)
+                seat.hold()
+            }
+        }
+        LaunchedEffect(seat, held, lines, follows, recenterTick) {
+            if (!follows) return@LaunchedEffect
+            val (line, middle) = latestHeld
+            seat.seat(line, middle)
+            seat.glide()
+        }
+        LaunchedEffect(seat, showTranslation) { seat.open(showTranslation) }
+        val arriving = rememberCoroutineScope()
+        LaunchedEffect(seat, known) { arriving.launch { seat.arrive(known) } }
+        val open by remember(seat) { derivedStateOf { seat.room.value > 0f } }
         LazyColumn(
             state = state, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = horizontalPadding, end = horizontalPadding, top = h * anchor, bottom = h * (1f - anchor)),
         ) {
             itemsIndexed(lines) { i, line ->
-                val translation = translations[i]?.takeIf { it.isNotBlank() }
+                val translation = translations[i]?.takeIf { it.isNotBlank() && (showTranslation || open) }
                 LyricRow(
-                    line, i, currentIndex, onSeek, lineStyle, rounded, activeColor, restColor, linePadding,
-                    translation = translation, showTranslation = showTranslation && translation != null,
-                    waveDelayMs = minOf(abs(i - waveFrom), 18) * 32L,
+                    line, wrap, i, currentIndex, onSeek, lineStyle, rounded, activeColor, restColor, linePadding,
+                    translation = translation, translationWrap = translationWrap, translationStyle = translationStyle, seat = seat,
                     pick = when {
                         selection == null || !selection.selecting -> null
                         i in selection.selected -> LinePick.PICKED
@@ -254,6 +256,7 @@ fun LyricsList(
 @Composable
 private fun LyricRow(
     line: LyricLine,
+    wrap: LyricsWrap,
     i: Int,
     currentIndex: Int,
     onSeek: ((Long) -> Unit)?,
@@ -262,9 +265,10 @@ private fun LyricRow(
     activeColor: Color,
     restColor: Color,
     linePadding: Dp,
-    translation: String? = null,
-    showTranslation: Boolean = false,
-    waveDelayMs: Long = 0L,
+    translation: String?,
+    translationWrap: LyricsWrap,
+    translationStyle: TextStyle,
+    seat: LyricsSeat,
     /** In select mode, how the line stands in the pick; null outside it. */
     pick: LinePick? = null,
 ) {
@@ -327,32 +331,40 @@ private fun LyricRow(
                 transformOrigin = TransformOrigin(0f, 0.5f)
             },
         ) {
-            Text(line.text.ifBlank { "♪" }, style = style, color = color, modifier = Modifier.fillMaxWidth())
-            // A row composed while translations show starts open; a toggle reaches it after its wave delay.
-            var shown by remember { mutableStateOf(showTranslation) }
-            LaunchedEffect(showTranslation) {
-                if (shown != showTranslation) {
-                    delay(waveDelayMs)
-                    shown = showTranslation
+            WrappedText(line.shown, wrap, style, color)
+            if (translation != null) {
+                // The words stand in their place under the line; the row's room opens over them.
+                Box(
+                    Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
+                        val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                        layout(p.width, LyricsSeatRule.roomHeight(p.height, seat.room.value, seat.arrival(i))) { p.place(0, 0) }
+                    }.graphicsLayer { this.alpha = LyricsSeatRule.ink(seat.room.value * seat.arrival(i)) * seat.fade.value },
+                ) {
+                    WrappedText(
+                        translation, translationWrap, translationStyle.copy(fontWeight = if (active) FontWeight.Medium else FontWeight.Normal),
+                        color.copy(alpha = if (active) 0.82f else 0.7f),
+                        Modifier.padding(top = 4.dp).testTag(LyricsTags.TRANSLATION),
+                    )
                 }
-            }
-            var lastText by remember { mutableStateOf(translation) }
-            if (translation != null) lastText = translation
-            AnimatedVisibility(shown && lastText != null, enter = YoinMotion.translationEnter(), exit = YoinMotion.translationExit()) {
-                Text(
-                    lastText.orEmpty(),
-                    style = lineStyle.copy(
-                        fontSize = lineStyle.fontSize.takeIf { it.isSpecified }?.times(TRANSLATION_SCALE) ?: lineStyle.fontSize,
-                        lineHeight = lineStyle.lineHeight.takeIf { it.isSpecified }?.times(TRANSLATION_SCALE) ?: lineStyle.lineHeight,
-                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                    ),
-                    color = color.copy(alpha = if (active) 0.82f else 0.7f),
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag(LyricsTags.TRANSLATION),
-                )
             }
         }
     }
 }
+
+/** What a line shows: its words, a note for an instrumental stretch. */
+private val LyricLine?.shown: String get() = this?.text.orEmpty().ifBlank { "♪" }
+
+/** [text] on the rows [wrap] gives it; read aloud as it was written. */
+@Composable
+private fun WrappedText(text: String, wrap: LyricsWrap, style: TextStyle, color: Color, modifier: Modifier = Modifier) = Text(
+    wrap.of(text).text, style = style, color = color, softWrap = false, overflow = TextOverflow.Visible,
+    modifier = modifier.fillMaxWidth().clearAndSetSemantics { this.text = AnnotatedString(text) },
+)
+
+private fun TextStyle.scaled(by: Float): TextStyle = copy(
+    fontSize = fontSize.takeIf { it.isSpecified }?.times(by) ?: fontSize,
+    lineHeight = lineHeight.takeIf { it.isSpecified }?.times(by) ?: lineHeight,
+)
 
 /** A translation's size against its line's (Android: bodyLarge 16 under headlineSmall 24 ≈ 0.67). */
 private const val TRANSLATION_SCALE = 0.68f

@@ -126,7 +126,6 @@
     <string name="library_collapse">收起资料库</string>
     <string name="library_full_screen">全屏</string>
     <string name="library_exit_full_screen">退出全屏</string>
-    <string name="library_resize">调整资料库宽度</string>
     <string name="rail_expand">展开资料库</string>
     <string name="retry">重试</string>
     <string name="sc_esc">返回上一层或关闭</string>
@@ -640,7 +639,6 @@
     <string name="album_review">评论</string>
     <string name="album_review_count">%1$d / %2$d</string>
     <string name="album_edit_comment">编辑评论</string>
-    <string name="album_write_comment">写评论</string>
     <string name="album_rated">%1$d / %2$d 首有评分</string>
     <string name="edit_home_drag">拖动排序</string>
     <string name="edit_home_beside_previous">与上一项并排</string>

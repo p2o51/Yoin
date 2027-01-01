@@ -1,14 +1,19 @@
 package com.gpo.yoin.ui.settings.sync
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -16,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinActivityRoot
@@ -260,54 +266,43 @@ class MemoriesTransferActivity : ComponentActivity() {
         setContent {
             YoinActivityRoot {
                 val viewModel: TransferViewModel = viewModel(
-                    factory = TransferViewModel.Factory(AppMemoriesOps(container), container.cloudSync, args),
+                    factory = TransferViewModel.Factory(AppMemoriesOps(container), container.cloudSync, container.memoryTransfers, args),
                 )
                 val state by viewModel.state.collectAsState()
                 val snackbar = remember { SnackbarHostState() }
                 val context = LocalContext.current
                 val resources = LocalResources.current
+                // The run's Live Update needs the notification permission: asked once, as the first one starts.
+                val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
                 LaunchedEffect(viewModel) {
                     viewModel.events.collect { event ->
                         when (event) {
-                            is TransferEvent.Finished -> {
-                                event.message?.let { message ->
-                                    val text = when (message) {
-                                        is TransferFinishMessage.Copied -> resources.getString(R.string.settings_xfer_finished, message.sourceName)
-                                        is TransferFinishMessage.CardRemoved ->
-                                            resources.getString(R.string.settings_xfer_card_removed, message.sourceName)
-                                    }
-                                    Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-                                }
-                                finish()
-                            }
-                            is TransferEvent.Message -> snackbar.showSnackbar(
-                                when (val text = event.text) {
-                                    is TransferMessage.Cleaned -> resources.getString(R.string.settings_xfer_cleaned, text.sourceName)
-                                    is TransferMessage.CleanFailed -> resources.getString(R.string.settings_sync_remove_failed, text.sourceName)
-                                    TransferMessage.Busy -> resources.getString(R.string.settings_sync_busy)
-                                },
+                            TransferEvent.Finished -> finish()
+                            is TransferEvent.Cleaned -> snackbar.showSnackbar(
+                                resources.getString(
+                                    if (event.ok) R.string.settings_xfer_cleaned else R.string.settings_sync_remove_failed,
+                                    event.sourceName,
+                                ),
                             )
                         }
                     }
                 }
                 val onBack = { if (!viewModel.back()) finish() }
-                BackHandler { onBack() }
+                BackHandler(enabled = state.step == TransferStep.Done || state.step == TransferStep.Review) { onBack() }
                 TransferFlow(
                     state = state,
                     onBack = onBack,
-                    actions = TransferActions(
-                        pickSource = viewModel::pickSource,
-                        pickTarget = viewModel::pickTarget,
-                        next = viewModel::next,
-                        changeSource = viewModel::changeSource,
-                        start = viewModel::start,
-                        cancel = viewModel::cancel,
-                        setChecked = viewModel::setChecked,
-                        choose = viewModel::choose,
-                        copy = viewModel::copyReviewed,
-                        setRemoveCard = viewModel::setRemoveCard,
-                        clean = viewModel::cleanSource,
-                        finish = viewModel::finish,
+                    actions = transferActions(
+                        viewModel,
+                        onStart = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            viewModel.start()
+                        },
                         addAccount = { startActivity(com.gpo.yoin.ui.settings.SettingsActivity.intent(context)) },
                     ),
                     snackbarHostState = snackbar,
@@ -316,7 +311,22 @@ class MemoriesTransferActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        inFront = true
+        MemoryTransferLiveUpdate(this, null).clearResult()
+    }
+
+    override fun onStop() {
+        inFront = false
+        super.onStop()
+    }
+
     companion object {
+        /** The page is on screen: it shows what came of a run itself. */
+        internal var inFront = false
+            private set
+
         private const val EXTRA_SOURCE_PROFILE = "sourceProfile"
         private const val EXTRA_SOURCE_CLOUD = "sourceCloud"
         private const val EXTRA_TARGET_PROFILE = "targetProfile"
@@ -330,3 +340,22 @@ class MemoriesTransferActivity : ComponentActivity() {
                 .putExtra(EXTRA_SOURCE_PROVIDER, args.sourceProvider)
     }
 }
+
+/** [viewModel] behind the page's buttons. */
+internal fun transferActions(viewModel: TransferViewModel, onStart: () -> Unit, addAccount: () -> Unit) = TransferActions(
+    pickSource = viewModel::pickSource,
+    pickTarget = viewModel::pickTarget,
+    pickOthers = viewModel::pickOthers,
+    swap = viewModel::swap,
+    start = onStart,
+    stop = viewModel::stop,
+    resume = viewModel::resume,
+    chooseAgain = viewModel::chooseAgain,
+    review = viewModel::review,
+    setChecked = viewModel::setChecked,
+    choose = viewModel::choose,
+    copyPicked = viewModel::copyPicked,
+    clean = viewModel::cleanSource,
+    finish = viewModel::finish,
+    addAccount = addAccount,
+)

@@ -15,11 +15,9 @@ import com.gpo.yoin.data.sync.adapters.YoinSyncAdapters
 import com.gpo.yoin.data.sync.engine.toWire
 import com.gpo.yoin.data.sync.identity.AccountFingerprints
 import com.gpo.yoin.data.sync.identity.CloudAccountDescriptor
-import com.gpo.yoin.data.transfer.memories.MemoryCatalog
-import com.gpo.yoin.data.transfer.memories.MemorySource
-import com.gpo.yoin.data.transfer.memories.MemoryTransfer
+import com.gpo.yoin.data.transfer.memories.RoomTransferSink
+import com.gpo.yoin.data.transfer.memories.ServiceTransferCatalog
 import com.gpo.yoin.data.transfer.memories.SyncMetaTransferLedger
-import com.gpo.yoin.data.transfer.memories.TransferPlan
 import com.gpo.yoin.data.transfer.memories.fromProfile
 import com.gpo.yoin.data.transfer.memories.fromRecords
 import com.gpo.yoin.shared.portability.BackupFormat
@@ -34,10 +32,12 @@ import com.gpo.yoin.shared.portability.ReadableAlbum
 import com.gpo.yoin.shared.portability.ReadableLabels
 import com.gpo.yoin.shared.portability.ReadableNames
 import com.gpo.yoin.shared.portability.ReadableTrack
-import com.gpo.yoin.shared.portability.memories.InMemoryTransferLedger
 import com.gpo.yoin.shared.portability.memories.MemoryItems
+import com.gpo.yoin.shared.portability.memories.MemorySource
 import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.shared.portability.memories.TransferResult
+import com.gpo.yoin.shared.portability.memories.TransferBackend
+import com.gpo.yoin.shared.portability.memories.TransferCatalog
+import com.gpo.yoin.shared.portability.memories.TransferInput
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.ZoneId
@@ -59,7 +59,9 @@ class MemoriesPortability(
     private val versionName: String,
     private val versionCode: Int,
     private val clock: () -> Long = System::currentTimeMillis,
-) {
+    // A profile's key as every device knows it (what a mention's `acc` names); null when it has none.
+    private val accountKey: suspend (profileId: String) -> String? = { null },
+) : TransferBackend {
     private val appContext = context.applicationContext
 
     private suspend fun profiles(): List<Profile> = db.profileDao().getAll()
@@ -171,41 +173,63 @@ class MemoriesPortability(
         }
     }
 
-    /** Reads [source], matches what needs matching on the target through [catalog] and returns the plan. */
-    suspend fun planTransfer(
-        source: MemorySource,
-        targetProfileId: String,
-        catalog: MemoryCatalog?,
-        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
-    ): TransferPlan = withContext(Dispatchers.IO) {
-        // Matching may search the network: read everything (ledger included) under the lock, match outside it.
-        val read = cloudSync.withReplica(createIfMissing = true) { replica ->
-            val syncDb = requireNotNull(replica) { "No sync database" }.db
-            val dao = syncDb.syncDao()
-            val targetProfile = requireNotNull(profiles().firstOrNull { it.id == targetProfileId }) { "No such profile" }
-            val (account, items) = read(source, dao)
-            require(account.localProfileId != targetProfileId) { "Source and target are the same profile" }
-            PlanInput(account, items, accountOf(targetProfile, dao), SyncMetaTransferLedger(syncDb).read(account.scope, targetProfileId))
+    /**
+     * Everything a transfer reads before it starts, and where it writes: [source]'s Memories and the ledger under the
+     * sync lock, the services only afterwards ([TransferBackend]).
+     */
+    override suspend fun open(source: MemorySource, targetProfileId: String, sourceScope: String?): TransferInput =
+        withContext(Dispatchers.IO) {
+            val key = when (source) {
+                is MemorySource.LocalProfile -> accountKey(source.profileId)
+                is MemorySource.CloudAccount -> source.syncProfileId
+                is MemorySource.BackupAccount -> null
+            }
+            cloudSync.withReplica(createIfMissing = true) { replica ->
+                val syncDb = requireNotNull(replica) { "No sync database" }.db
+                val dao = syncDb.syncDao()
+                val targetProfile = requireNotNull(profiles().firstOrNull { it.id == targetProfileId }) { "No such profile" }
+                val (now, items) = read(source, dao)
+                require(now.localProfileId != targetProfileId) { "Source and target are the same profile" }
+                val target = accountOf(targetProfile, dao)
+                val ledger = SyncMetaTransferLedger(syncDb)
+                // An account gets another scope when it starts syncing: what was copied under the one before counts.
+                val before = profiles().firstOrNull { it.id == now.localProfileId }?.let { AccountScopes.derived(it, credentials(it), dao) }
+                val known = listOfNotNull(sourceScope, now.scope, before).distinct().map { it to ledger.read(it, targetProfileId) }
+                val (scope, previous) = known.firstOrNull { it.second.isNotEmpty() } ?: known.first()
+                val account = now.copy(scope = scope)
+                TransferInput(
+                    source = account,
+                    target = target,
+                    items = items,
+                    sourceKey = key,
+                    ledger = previous,
+                    sink = RoomTransferSink(
+                        db,
+                        account,
+                        target,
+                        locked = { block ->
+                            cloudSync.withReplica(createIfMissing = true) { block(SyncMetaTransferLedger(requireNotNull(it).db)) }
+                        },
+                        clock = clock,
+                    ),
+                )
+            }
         }
-        // The plan never touches the ledger: [PlanInput.previous] is what it would have read.
-        MemoryTransfer(db, InMemoryTransferLedger(), clock = clock)
-            .plan(read.from, read.items, read.to, catalog, onProgress, previous = read.previous)
-    }
 
-    private class PlanInput(
-        val from: TransferAccount,
-        val items: MemoryItems,
-        val to: TransferAccount,
-        val previous: Map<String, String>,
-    )
-
-    /** Copies what [plan] maps (picks included) into its target profile. */
-    suspend fun runTransfer(plan: TransferPlan): TransferResult = withContext(Dispatchers.IO) {
-        val result = cloudSync.withReplica(createIfMissing = true) { replica ->
-            MemoryTransfer(db, SyncMetaTransferLedger(requireNotNull(replica).db), clock = clock).execute(plan)
+    override suspend fun <T> withCatalog(source: MemorySource, targetProfileId: String, block: suspend (TransferCatalog) -> T): T? =
+        profileManager.withSourceFor(targetProfileId) { target ->
+            val sourceProfile = (source as? MemorySource.LocalProfile)?.profileId
+            if (sourceProfile == null) {
+                block(ServiceTransferCatalog(target, null))
+            } else {
+                // The source service only fills gaps (names, ISRC); missing is fine.
+                profileManager.withSourceFor(sourceProfile) { from -> block(ServiceTransferCatalog(target, from)) }
+                    ?: block(ServiceTransferCatalog(target, null))
+            }
         }
-        if (result.copied.total + result.updated.total > 0) cloudSync.onLocalDataImported()
-        result
+
+    override fun onWritten() {
+        cloudSync.onLocalDataImported()
     }
 
     private suspend fun read(source: MemorySource, dao: SyncDao?): Pair<TransferAccount, MemoryItems> = when (source) {

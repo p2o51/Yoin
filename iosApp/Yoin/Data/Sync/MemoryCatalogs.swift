@@ -31,7 +31,7 @@ enum MemoryCatalogs {
     }
 
     /// How the source's service describes one of its songs (title, artist, album, duration, ISRC).
-    typealias Describe = @MainActor (_ provider: String, _ trackId: String) async -> MatchTrack?
+    typealias Describe = @MainActor (_ provider: String, _ trackId: String) async throws -> MatchTrack?
 
     private static func describer(for profileId: String, model: AppModel) -> Describe? {
         guard let p = model.profiles.profile(profileId) else { return nil }
@@ -40,7 +40,7 @@ enum MemoryCatalogs {
             guard let spotify = model.spotifySource(forProfile: p.id) else { return nil }
             return { provider, trackId in
                 guard provider == SpotifyMapping.provider,
-                      let entry = try? await spotify.track(trackId) else { return nil }
+                      let entry = try await spotify.track(trackId) else { return nil }
                 let isrc = await spotify.isrc(trackId: trackId)
                 return MatchTrack(id: "\(provider):\(trackId)", title: entry.track.title,
                                   artist: entry.track.artist ?? entry.album.artist, album: entry.album.title,
@@ -83,12 +83,23 @@ final class SubsonicMemoryCatalog: MemoryCatalog {
         }
     }
 
-    func searchAlbums(_ query: String) async -> [CatalogAlbum] {
-        guard let found = try? await client.get().search3(query: query, artistCount: 0, albumCount: 20, songCount: 0) else { return [] }
-        return found.albums.map { CatalogAlbum(provider: $0.ref.provider, id: $0.id, name: $0.name, artist: $0.artist) }
+    func searchAlbums(_ query: String) async -> [CatalogAlbum] { (try? await searchAlbumsOrThrow(query)) ?? [] }
+
+    func searchAlbumsOrThrow(_ query: String) async throws -> [CatalogAlbum] {
+        try await client.get().search3(query: query, artistCount: 0, albumCount: 20, songCount: 0).albums
+            .map { CatalogAlbum(provider: $0.ref.provider, id: $0.id, name: $0.name, artist: $0.artist) }
     }
 
-    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { await describe?(provider, trackId) }
+    func searchArtistsOrThrow(_ query: String) async throws -> [FoundArtist] {
+        try await client.get().search3(query: query, artistCount: 20, albumCount: 0, songCount: 0).artists
+            .map { FoundArtist(ref: TargetRef(provider: $0.ref.provider, id: $0.id), name: $0.name) }
+    }
+
+    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { try? await describe?(provider, trackId) }
+
+    func describeSourceTrackOrThrow(provider: String, trackId: String) async throws -> MatchTrack? {
+        try await describe?(provider, trackId)
+    }
 
     func close() { client.close() }
 }
@@ -121,12 +132,26 @@ final class AppleMusicMemoryCatalog: MemoryCatalog {
         await apple.catalogSongsByIsrc(isrcs).mapValues { $0.map(Self.track) }
     }
 
-    func searchAlbums(_ query: String) async -> [CatalogAlbum] {
-        guard let found = try? await apple.search(query) else { return [] }
-        return found.albums.map { CatalogAlbum(provider: $0.id.provider, id: $0.id.rawId, name: $0.title, artist: $0.artist) }
+    func tracksByIsrcOrThrow(_ isrcs: [String]) async throws -> [String: [CatalogTrack]] {
+        try await apple.catalogSongsByIsrcThrowing(isrcs).mapValues { $0.map(Self.track) }
     }
 
-    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { await describe?(provider, trackId) }
+    func searchAlbums(_ query: String) async -> [CatalogAlbum] { (try? await searchAlbumsOrThrow(query)) ?? [] }
+
+    func searchAlbumsOrThrow(_ query: String) async throws -> [CatalogAlbum] {
+        try await apple.search(query).albums
+            .map { CatalogAlbum(provider: $0.id.provider, id: $0.id.rawId, name: $0.title, artist: $0.artist) }
+    }
+
+    func searchArtistsOrThrow(_ query: String) async throws -> [FoundArtist] {
+        try await apple.search(query, kinds: [.artists]).artists.map(FoundArtist.init(item:))
+    }
+
+    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { try? await describe?(provider, trackId) }
+
+    func describeSourceTrackOrThrow(provider: String, trackId: String) async throws -> MatchTrack? {
+        try await describe?(provider, trackId)
+    }
 }
 
 /// A Spotify account's catalog (its Web API): songs, `isrc:` searches and albums.
@@ -161,19 +186,41 @@ final class SpotifyMemoryCatalog: MemoryCatalog {
     /// One `isrc:` search per code (Android `tracksByIsrc`), keeping the album each song is on.
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]] {
         var found: [String: [CatalogTrack]] = [:]
-        for code in Set(isrcs.map { $0.trimmingCharacters(in: .whitespaces).uppercased() }) where !code.isEmpty {
-            let songs = ((try? await spotify.search("isrc:\(code)", kinds: [.songs]))?.songs ?? []).map(Self.track)
-            if !songs.isEmpty { found[code] = songs }
-        }
+        for code in Self.codes(isrcs) { found[code] = try? await songs(ofIsrc: code) }
         return found
     }
 
-    func searchAlbums(_ query: String) async -> [CatalogAlbum] {
-        ((try? await spotify.search(query, kinds: [.albums]))?.albums ?? [])
+    func tracksByIsrcOrThrow(_ isrcs: [String]) async throws -> [String: [CatalogTrack]] {
+        var found: [String: [CatalogTrack]] = [:]
+        for code in Self.codes(isrcs) { found[code] = try await songs(ofIsrc: code) }
+        return found
+    }
+
+    private static func codes(_ isrcs: [String]) -> Set<String> {
+        Set(isrcs.map { $0.trimmingCharacters(in: .whitespaces).uppercased() }).subtracting([""])
+    }
+
+    private func songs(ofIsrc code: String) async throws -> [CatalogTrack]? {
+        let songs = try await spotify.search("isrc:\(code)", kinds: [.songs]).songs.map(Self.track)
+        return songs.isEmpty ? nil : songs
+    }
+
+    func searchAlbums(_ query: String) async -> [CatalogAlbum] { (try? await searchAlbumsOrThrow(query)) ?? [] }
+
+    func searchAlbumsOrThrow(_ query: String) async throws -> [CatalogAlbum] {
+        try await spotify.search(query, kinds: [.albums]).albums
             .map { CatalogAlbum(provider: $0.id.provider, id: $0.id.rawId, name: $0.title, artist: $0.artist.isEmpty ? nil : $0.artist) }
     }
 
-    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { await describe?(provider, trackId) }
+    func searchArtistsOrThrow(_ query: String) async throws -> [FoundArtist] {
+        try await spotify.search(query, kinds: [.artists]).artists.map(FoundArtist.init(item:))
+    }
+
+    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { try? await describe?(provider, trackId) }
+
+    func describeSourceTrackOrThrow(provider: String, trackId: String) async throws -> MatchTrack? {
+        try await describe?(provider, trackId)
+    }
 }
 
 /// A Plex server's music library: its songs and albums by name (no ISRC lookup).
@@ -205,10 +252,20 @@ final class PlexMemoryCatalog: MemoryCatalog {
         try await plex.search(query).songs.map(Self.track)
     }
 
-    func searchAlbums(_ query: String) async -> [CatalogAlbum] {
-        ((try? await plex.search(query))?.albums ?? [])
+    func searchAlbums(_ query: String) async -> [CatalogAlbum] { (try? await searchAlbumsOrThrow(query)) ?? [] }
+
+    func searchAlbumsOrThrow(_ query: String) async throws -> [CatalogAlbum] {
+        try await plex.search(query).albums
             .map { CatalogAlbum(provider: $0.id.provider, id: $0.id.rawId, name: $0.title, artist: $0.artist.isEmpty ? nil : $0.artist) }
     }
 
-    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { await describe?(provider, trackId) }
+    func searchArtistsOrThrow(_ query: String) async throws -> [FoundArtist] {
+        try await plex.search(query).artists.map(FoundArtist.init(item:))
+    }
+
+    func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { try? await describe?(provider, trackId) }
+
+    func describeSourceTrackOrThrow(provider: String, trackId: String) async throws -> MatchTrack? {
+        try await describe?(provider, trackId)
+    }
 }

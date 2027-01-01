@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,16 +53,15 @@ internal enum class CloudDemoPage { Sync, Exported, Transfer }
 /**
  * Your data is yours: Settings › Sync & storage › Cloud sync, the real page, scrolled down to its 备份与迁移 group.
  * The dot downloads everything (the system's save sheet, kept plain, then the real "saved" page and its Done), then
- * opens Transfer Memories on its first step, picks the account they come from, goes on, and picks the one they go to.
+ * opens Transfer Memories with the two accounts in it, and one tap later the Memories are over there.
  * Nothing is read or written: the pages show the samples the sync pages' previews use.
  */
 @Composable
 internal fun CloudExportTransferDemo(playing: Boolean) {
     var page by remember { mutableStateOf(CloudDemoPage.Sync) }
     var saving by remember { mutableStateOf(false) }
-    var step by remember { mutableStateOf(TransferStep.Source) }
-    var source by remember { mutableStateOf<String?>(null) }
-    var target by remember { mutableStateOf<String?>(null) }
+    var step by remember { mutableStateOf(TransferStep.Choose) }
+    var done by remember { mutableIntStateOf(0) }
     // At its end the page shows the whole group. The film starts a little above it.
     val scroll = rememberScrollState(Int.MAX_VALUE)
     val travel = with(LocalDensity.current) { ScrollTravel.toPx() }
@@ -84,17 +84,20 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
         saved = false
     }
     fun openTransfer() {
-        step = TransferStep.Source
-        source = null
-        target = null
+        step = TransferStep.Choose
+        done = 0
         page = CloudDemoPage.Transfer
     }
-    // As TransferViewModel.back: the second step goes to the first, the first closes the flow.
-    fun transferBack() {
-        if (step == TransferStep.Target) step = TransferStep.Source else page = CloudDemoPage.Sync
+    fun closeTransfer() {
+        page = CloudDemoPage.Sync
     }
-    fun transferNext() {
-        if (step == TransferStep.Source && source != null) step = TransferStep.Target
+    LaunchedEffect(step) {
+        if (step != TransferStep.Running) return@LaunchedEffect
+        repeat(TransferTicks) { tick ->
+            done = DemoMemories * tick / TransferTicks
+            delay(TransferTickMs)
+        }
+        step = TransferStep.Done
     }
     DemoPhone(playing = playing, script = {
         page = CloudDemoPage.Sync
@@ -120,29 +123,20 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
         tap { page = CloudDemoPage.Sync }
         lift()
         delay(300)
-        // Transfer Memories: from this account, to that one.
+        // Transfer Memories: one tap, and they go over.
         moveTo("sync-transfer", fx = 0.5f)
         delay(200)
         tap { openTransfer() }
-        delay(400)
-        moveTo("xferSource-$DemoSource", fx = 0.5f)
-        delay(150)
-        tap { source = DemoSource }
-        delay(150)
+        delay(900)
         moveTo("syncPrimary")
         delay(150)
-        tap { transferNext() }
-        delay(300)
-        moveTo("xferTarget-$DemoTarget", fx = 0.5f)
+        tap { step = TransferStep.Running }
+        lift()
+        delay(TransferTicks * TransferTickMs + 1_400)
+        // Done, then up to where the film starts.
+        moveTo("syncPrimary")
         delay(150)
-        tap { target = DemoTarget }
-        delay(1_000)
-        // Back out: to the first step, then out of the flow, then up to where the film starts.
-        moveTo("syncBack")
-        delay(150)
-        tap { transferBack() }
-        delay(200)
-        tap { transferBack() }
+        tap { closeTransfer() }
         delay(200)
         moveTo(0.5f, ScrollFromFy - ScrollShare)
         dragPage(scroll, -travel, to = ScrollFromFy)
@@ -152,18 +146,12 @@ internal fun CloudExportTransferDemo(playing: Boolean) {
                 page = page,
                 scroll = scroll,
                 step = step,
-                source = source,
-                target = target,
+                done = done,
                 onExport = { saving = true },
                 onDone = { page = CloudDemoPage.Sync },
                 onOpenTransfer = ::openTransfer,
-                onTransferBack = ::transferBack,
-                transferActions = TransferActions(
-                    pickSource = { source = it },
-                    pickTarget = { target = it },
-                    next = ::transferNext,
-                    changeSource = { step = TransferStep.Source },
-                ),
+                onTransferBack = ::closeTransfer,
+                transferActions = TransferActions(start = { step = TransferStep.Running }, finish = ::closeTransfer),
             )
         }
         DemoSheet(open = saving, onDismiss = { saving = false }) { DemoSaveFile(onSave = ::save) }
@@ -182,8 +170,7 @@ private fun CloudDemoPages(
     page: CloudDemoPage,
     scroll: ScrollState,
     step: TransferStep,
-    source: String?,
-    target: String?,
+    done: Int,
     onExport: () -> Unit,
     onDone: () -> Unit,
     onOpenTransfer: () -> Unit,
@@ -194,7 +181,7 @@ private fun CloudDemoPages(
         opened = page == CloudDemoPage.Transfer,
         page = {
             TransferFlow(
-                state = remember(step, source, target) { demoTransfer(step, source, target) },
+                state = remember(step, done) { demoTransfer(step, done) },
                 onBack = onTransferBack,
                 actions = transferActions,
             )
@@ -266,12 +253,10 @@ private fun demoCloudSync() = CloudSyncSamples.proto(DemoNow).copy(
     cloudOnlyAccounts = emptyList(),
 )
 
-/** Transfer Memories on [step], between the same three accounts. */
-private fun demoTransfer(step: TransferStep, source: String?, target: String?) =
-    SyncRedoSamples.transfer(step, sourceKey = source, targetKey = target).let { state ->
-        // Gone back a step, the flow keeps the account picked.
-        state.copy(accounts = state.accounts.filterNot { it.cloudOnly }, targetKey = target, draft = null)
-    }
+/** Transfer Memories on [step], from Spotify to Apple Music, with [done] of them through. */
+private fun demoTransfer(step: TransferStep, done: Int) = SyncRedoSamples.transfer(step, done = done).let { state ->
+    state.copy(accounts = state.accounts.filter { it.key == state.sourceKey || it.key == state.targetKey })
+}
 
 /** What the download holds: the same three accounts again (the previews' has two that are only in the cloud). */
 private fun demoExportSummary() = SyncRedoSamples.exportSummary().let { summary ->
@@ -292,9 +277,10 @@ private const val DemoBackupBytes = 486 * 1024L
 /** The day of [DemoBackupFile]. */
 private const val DemoNow = 1_795_402_800_000L
 
-/** The accounts the dot picks (the samples' keys). */
-private const val DemoSource = "local:nav"
-private const val DemoTarget = "local:sp"
+/** How many Memories the demo's run counts up to ([SyncRedoSamples]' sample), and how fast. */
+private const val DemoMemories = 428
+private const val TransferTicks = 12
+private const val TransferTickMs = 130L
 
 /** How far the page scrolls to its group, the same as a share of the phone's 643dp, and how long it takes. */
 private val ScrollTravel = 270.dp

@@ -19,6 +19,25 @@ final class MemoriesTransferTests: XCTestCase {
         func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { described[trackId] }
     }
 
+    /// The app as the shared runner asks it, with [catalog] as both accounts' services.
+    private final class FakeApp: NSObject, YoinTransferApp, @unchecked Sendable {
+        let catalog: any MemoryCatalog
+        var record: String?
+        var written = 0
+        init(catalog: any MemoryCatalog) { self.catalog = catalog }
+
+        func readRecord() -> String? { record }
+        func writeRecord(json: String?) { record = json }
+        func accountKey(profileId: String) -> String? { nil }
+        func trackFacts(profileId: String) -> [SourceRef: SourceTrackFacts] { [:] }
+        func services(targetProfileId: String, sourceProfileId: String?) -> (any YoinTransferServices)? {
+            let services = MainActor.assumeIsolated { MemoryTransferServices(catalog: catalog) }
+            return services
+        }
+        func onRunning() {}
+        func onWritten() { written += 1 }
+    }
+
     private let now: Int64 = 1_795_400_000_000
     private let from = TransferAccount(scope: "s-home", provider: "subsonic", displayName: "kiri", serverKey: "music.example.com",
                                        localProfileId: "p-home")
@@ -95,6 +114,60 @@ final class MemoriesTransferTests: XCTestCase {
         XCTAssertEqual(tracks[0].chosen?.track.id, "spotify:s1")
         XCTAssertEqual(tracks[1].status, .matched)
         XCTAssertEqual(tracks[1].chosen?.track.id, "spotify:s2-isrc")
+    }
+
+    /// :shared's runner over this app's stores, its questions answered in Swift (YOI-248).
+    func test_should_copyWhatIsSure_when_theSharedRunnerAsksSwift() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let notes = NotesStore(fileURL: dir.appending(path: "notes.json"), scopes: .shared)
+        let ratings = LocalRatings(fileURL: dir.appending(path: "ratings.json"), scopes: .shared)
+        let albums = AlbumMemoryStore(fileURL: dir.appending(path: "albums.json"), scopes: .shared)
+        let bridge = SyncDomainBridge(accounts: {
+            .init(subsonic: [.init(profileId: "p-a", url: "https://a.example", username: "me", scope: "https://a.example|me"),
+                             .init(profileId: "p-b", url: "https://b.example", username: "me", scope: "https://b.example|me")],
+                  appleMusic: false, storefront: nil)
+        }, notes: { notes }, ratings: { ratings }, albums: { albums })
+        func note(_ id: String, _ track: String, _ title: String) -> SongNoteRow {
+            SongNoteRow(id: id, profileId: "p-a", trackId: track, provider: "subsonic", content: "rain", createdAt: now, updatedAt: now,
+                        title: title, artist: "Kiri Ono", positionMs: nil)
+        }
+        XCTAssertTrue(bridge.putNote(row: note("n1", "t1", "Paper Lanterns")))
+        XCTAssertTrue(bridge.putNote(row: note("n2", "t2", "Nowhere")))
+        let catalog = FakeCatalog()
+        catalog.tracks["Paper Lanterns Kiri Ono"] = [
+            CatalogTrack(track: MatchTrack(id: "subsonic:b1", title: "Paper Lanterns", artist: "Kiri Ono", album: nil, durationSec: nil, isrc: nil)),
+        ]
+        let app = FakeApp(catalog: catalog)
+        let transfer = YoinMemoryTransfer(domain: bridge, links: TrackAlbumLinkStore(fileURL: nil), kit: nil, app: app)
+        func account(_ id: String) -> TransferAccount {
+            TransferAccount(scope: "local-\(id)", provider: "subsonic", displayName: id, serverKey: "\(id).example", localProfileId: id)
+        }
+        let done = expectation(description: "done")
+        transfer.onStateChange = { if $0?.record.phase == .done { done.fulfill() } }
+
+        transfer.start(source: account("p-a"), target: account("p-b"))
+        await fulfillment(of: [done], timeout: 20)
+
+        let record = try XCTUnwrap(transfer.state?.record)
+        XCTAssertEqual(record.moved, 1)
+        XCTAssertEqual(record.left.map(\.key), ["track:subsonic:t2"])
+        XCTAssertEqual(bridge.notes(profileId: "p-b").map(\.trackId), ["b1"])
+        XCTAssertEqual(bridge.notes(profileId: "p-a").count, 2)
+        XCTAssertNotNil(app.record)
+    }
+
+    func test_should_tellARestFromAMiss_byWhatTheServiceSaid() {
+        func reason(_ error: Error) -> PauseReason? { MemoryTransferServices.answer(to: error).pause?.reason }
+        XCTAssertEqual(reason(SpotifyAPIError.rateLimited(retryAfter: 7)), .limited)
+        XCTAssertEqual(MemoryTransferServices.answer(to: SpotifyAPIError.rateLimited(retryAfter: 7)).pause?.retryAfterMs, 7_000)
+        XCTAssertEqual(reason(SpotifyAPIError.unauthorized), .signedout)
+        XCTAssertEqual(reason(SpotifyAPIError.http(status: 503, message: nil)), .offline)
+        XCTAssertNil(reason(SpotifyAPIError.http(status: 404, message: nil)))
+        XCTAssertEqual(reason(AppleMusicSource.RequestError(message: "busy", status: 429)), .limited)
+        XCTAssertEqual(reason(URLError(.notConnectedToInternet)), .offline)
+        XCTAssertEqual(reason(SubsonicException(kind: .wrongCredentials, code: 40, message: "no", httpStatus: nil, cause: nil).asError()), .signedout)
     }
 
     @MainActor

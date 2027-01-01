@@ -29,7 +29,7 @@ internal class RoomTransferStore(private val db: YoinDatabase) : MemoryTransferS
     private val titles get() = db.albumMemoryTitleDao()
 
     override suspend fun songNote(id: String): TransferNoteState? =
-        dao.noteById(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt) }
+        dao.noteById(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt, it.content) }
 
     override suspend fun putSongNote(note: TransferSongNote) {
         dao.writeNote(
@@ -48,8 +48,12 @@ internal class RoomTransferStore(private val db: YoinDatabase) : MemoryTransferS
         )
     }
 
+    override suspend fun rewriteSongNote(id: String, content: String, updatedAt: Long) {
+        dao.noteById(id)?.let { dao.writeNote(it.copy(content = content, updatedAt = updatedAt)) }
+    }
+
     override suspend fun albumNote(id: String): TransferNoteState? =
-        dao.albumNoteById(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt) }
+        dao.albumNoteById(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt, it.content) }
 
     override suspend fun putAlbumNote(note: TransferAlbumNote) {
         dao.writeAlbumNote(
@@ -65,6 +69,10 @@ internal class RoomTransferStore(private val db: YoinDatabase) : MemoryTransferS
                 artist = note.artist,
             ),
         )
+    }
+
+    override suspend fun rewriteAlbumNote(id: String, content: String, updatedAt: Long) {
+        dao.albumNoteById(id)?.let { dao.writeAlbumNote(it.copy(content = content, updatedAt = updatedAt)) }
     }
 
     override suspend fun trackRating(profileId: String, provider: String, songId: String): TransferTrackRating? =

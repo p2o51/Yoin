@@ -221,10 +221,18 @@ class MemoriesDeckCoordinator(
         if (existing != null && candidatesFinal) return existing
         val own = repository.getAlbumMemoryCandidates(limit = 48)
         val others = otherProfileCandidates()
-        val loaded = own + others
+        val loaded = withoutTransferCopies(own + others)
         if (loaded.isNotEmpty()) candidateAlbums = loaded
         candidatesFinal = own.isNotEmpty() || (others.isNotEmpty() && repository.awaitActiveSource(0L) != null)
         return loaded
+    }
+
+    private suspend fun withoutTransferCopies(all: List<AlbumMemoryCandidate>): List<AlbumMemoryCandidate> = try {
+        repository.withoutTransferCopies(all)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        all
     }
 
     private suspend fun listOtherSources(): List<MemoryProfileSource> = try {

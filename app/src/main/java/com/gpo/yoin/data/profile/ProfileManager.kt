@@ -225,7 +225,7 @@ class ProfileManager(
                 _switchingState.value = SwitchState.Idle
                 throw t
             }
-            _switchingState.value = SwitchState.Error(id, t.message ?: t.toString())
+            _switchingState.value = SwitchState.Error(id, t.message ?: t.toString(), t)
         }
     }
 
@@ -420,7 +420,8 @@ class ProfileManager(
 
         data class Switching(val profileId: String, val stage: Stage) : SwitchState
 
-        data class Error(val profileId: String, val message: String) : SwitchState
+        /** [cause] has the line a listener can read, where there is one; [message] is the failure's own. */
+        data class Error(val profileId: String, val message: String, val cause: Throwable? = null) : SwitchState
 
         enum class Stage {
             /** Target source is being constructed and pinged; the account in use plays on. */

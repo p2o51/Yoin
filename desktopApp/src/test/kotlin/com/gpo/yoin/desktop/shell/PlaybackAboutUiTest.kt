@@ -59,6 +59,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -288,7 +289,7 @@ class PlaybackAboutUiTest {
                 val credits = text(AlbumAboutTags.CREDITS)
                 assertTrue("Harbor Records" in credits && "Mika Hale" in credits && "Ono Studio" in credits, credits)
                 assertTrue(text(AlbumAboutTags.CREDITS).indexOf("Harbor Records") < credits.indexOf("Mika Hale"), "the service's label first")
-                assertEquals("Released May 3, 2021", text(AlbumAboutTags.RELEASED))
+                assertFalse(exists(AlbumAboutTags.RELEASED), "the list beside it ends with the release date")
                 assertTrue(exists(AlbumAboutTags.READ_ALL), "a long paragraph and a question: Read all")
                 shot("about-card-$mode", this)
                 // Read all opens it in place: the whole paragraph, then the question asked on the phone.

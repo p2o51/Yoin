@@ -379,6 +379,13 @@ final class CloudSync {
         return result
     }
 
+    /// :shared's transfer runner over the same stores, which takes the sync lock for each portion; nil before
+    /// `start` (and in the DEBUG demo).
+    func memoryTransfer(app: any YoinTransferApp) -> YoinMemoryTransfer? {
+        guard let kit, let domain else { return nil }
+        return YoinMemoryTransfer(domain: domain, links: TrackAlbumLinkStore.shared, kit: kit, app: app)
+    }
+
     /// An import or transfer wrote something: publish it now when sync is on (Android onLocalDataImported).
     func localDataImported() {
         guard kit != nil, state.phase.enabled else { return }

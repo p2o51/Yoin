@@ -633,6 +633,9 @@ class YoinRepository(
     ): List<AlbumMemoryCandidate> =
         notesAndMemories.getOtherProfileAlbumMemoryCandidates(profileId, provider, resolveCoverUrl, limit)
 
+    suspend fun withoutTransferCopies(candidates: List<AlbumMemoryCandidate>): List<AlbumMemoryCandidate> =
+        notesAndMemories.withoutTransferCopies(candidates)
+
     suspend fun coverForTrack(trackId: MediaId, allowNetwork: Boolean = false): CoverRef? =
         notesAndMemories.coverForTrack(trackId, allowNetwork)
 

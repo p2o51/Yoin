@@ -12,16 +12,24 @@ class FakeTransferStore : MemoryTransferStore {
     val memories = LinkedHashMap<List<String>, TransferMemoryRow>()
     val links = LinkedHashMap<List<String>, BackupTrackAlbumLink>()
 
-    override suspend fun songNote(id: String) = songNotes[id]?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt) }
+    override suspend fun songNote(id: String) = songNotes[id]?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt, it.content) }
 
     override suspend fun putSongNote(note: TransferSongNote) {
         songNotes[note.id] = note
     }
 
-    override suspend fun albumNote(id: String) = albumNotes[id]?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt) }
+    override suspend fun rewriteSongNote(id: String, content: String, updatedAt: Long) {
+        songNotes[id] = songNotes.getValue(id).copy(content = content, updatedAt = updatedAt)
+    }
+
+    override suspend fun albumNote(id: String) = albumNotes[id]?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt, it.content) }
 
     override suspend fun putAlbumNote(note: TransferAlbumNote) {
         albumNotes[note.id] = note
+    }
+
+    override suspend fun rewriteAlbumNote(id: String, content: String, updatedAt: Long) {
+        albumNotes[id] = albumNotes.getValue(id).copy(content = content, updatedAt = updatedAt)
     }
 
     override suspend fun trackRating(profileId: String, provider: String, songId: String) = trackRatings[listOf(profileId, provider, songId)]
