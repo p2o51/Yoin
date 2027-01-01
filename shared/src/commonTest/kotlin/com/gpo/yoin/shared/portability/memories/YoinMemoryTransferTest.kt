@@ -16,7 +16,9 @@ import com.gpo.yoin.shared.sync.testing.FakeSyncDomain
 import com.gpo.yoin.shared.sync.testing.assertEquals
 import com.gpo.yoin.shared.sync.testing.assertNull
 import com.gpo.yoin.shared.sync.testing.assertTrue
+import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -24,8 +26,10 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 
 /** 转移 Memories as Swift drives it: the facade over the iOS stores, Cloud sync's replica and its lock. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -120,7 +124,15 @@ class YoinMemoryTransferTest {
             FoundTrack(TargetRef("applemusic", id), title, "Band", album = "Record", albumId = "x-al", durationSec = 200, isrc = isrc)
     }
 
+    /** Cloud sync holds its lock on iOS's main thread, which a test never gives back. */
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
     private inner class Process(test: TestScope) {
+        init {
+            Dispatchers.setMain(StandardTestDispatcher(test.testScheduler))
+        }
+
         val app = App()
         val kit = CloudSyncKit(
             domain = domain,
