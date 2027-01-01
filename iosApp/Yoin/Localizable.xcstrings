@@ -11174,7 +11174,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务器返回了 %lld"
+            "value": "服务器返回错误（%lld）"
           }
         }
       }
@@ -11185,7 +11185,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法识别的音频类型"
+            "value": "无法识别的音频格式"
           }
         }
       }
@@ -11984,7 +11984,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此版本的 Yoin 未配置 %@。"
+            "value": "当前版本的 Yoin 未配置 %@。"
           }
         }
       }
@@ -12140,7 +12140,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法先备份云端数据，未删除任何内容。"
+            "value": "删除前无法备份云端数据，未删除任何内容。"
           }
         }
       }
@@ -12320,7 +12320,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法先备份当前云端数据，未切换同步位置。"
+            "value": "切换前无法备份当前云端数据，未切换同步位置。"
           }
         }
       }
@@ -12332,7 +12332,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法先备份新位置中的现有数据，未切换同步位置。"
+            "value": "切换前无法备份新位置中的现有数据，未切换同步位置。"
           }
         }
       }
@@ -12560,7 +12560,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法先备份旧的云端副本，未删除任何内容。"
+            "value": "删除前无法备份旧的云端副本，未删除任何内容。"
           }
         }
       }
@@ -12812,7 +12812,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此版本的 Yoin 未配置 Google Drive。"
+            "value": "当前版本的 Yoin 未配置 Google Drive。"
           }
         }
       }
@@ -16889,7 +16889,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下载超时"
+            "value": "请求超时"
           }
         }
       }
