@@ -88,7 +88,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 31
         targetSdk = 36
-        versionCode = 61
+        versionCode = 62
         versionName = "0.6.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
