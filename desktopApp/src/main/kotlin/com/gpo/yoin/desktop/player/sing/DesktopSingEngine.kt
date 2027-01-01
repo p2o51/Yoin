@@ -10,6 +10,8 @@ import com.gpo.yoin.shared.sing.dsp.LiveVocalSeparator
 import com.gpo.yoin.shared.sing.dsp.SeparationModel
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -522,7 +524,8 @@ class DesktopSingEngine(
         val track = SingVocalTrack.create(fresh, old.sampleRate, frames)
         track.copyReadyFrom(old)
         old.file?.let(cache::unpin)
-        check(fresh.renameTo(file)) { "could not move the remade track in" }
+        // Over the old track's file: File.renameTo doesn't replace one on Windows.
+        Files.move(fresh.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         cache.unpin(fresh)
         track.file = file
         cache.pin(file)
