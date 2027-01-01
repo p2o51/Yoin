@@ -187,4 +187,14 @@ final class FocusStageRulesTests: XCTestCase {
         // the largest text size: 3x; asked for smaller, it lands at 1.15x
         XCTAssertEqual(YoinFont.rowSize(36, limit: 1.15, scale: 3) * 3, 36 * 1.15, accuracy: 0.001)
     }
+
+    func test_should_stopTitlesAtSixtyPoints_when_theTextSizeIsTheLargest() {
+        XCTAssertEqual(YoinFont.growth(32, limit: nil), 60.0 / 32)
+        XCTAssertEqual(YoinFont.growth(72, limit: nil), 1)
+        // what is read, not headed, grows as far as the system goes
+        XCTAssertNil(YoinFont.growth(16, limit: nil))
+        // a row's own limit counts when it is the smaller
+        XCTAssertEqual(YoinFont.growth(32, limit: 1.1), 1.1)
+        XCTAssertEqual(YoinFont.growth(16, limit: 1.4), 1.4)
+    }
 }

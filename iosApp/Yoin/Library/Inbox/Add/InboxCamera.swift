@@ -1,4 +1,6 @@
 @preconcurrency import AVFoundation
+import Accelerate
+import os
 import SwiftUI
 import UIKit
 import YoinShared
@@ -224,9 +226,16 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
     @MainActor var onLit: () -> Void = {}
     @MainActor var onAway: (Bool) -> Void = { _ in }
 
+    /// The back camera. Where the phone has one that goes over to its ultra wide lens by itself once something is nearer
+    /// than the wide one can focus, that one: a phone held up close is then sharp.
     static var device: AVCaptureDevice? {
-        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video)
+        for type in [AVCaptureDevice.DeviceType.builtInTripleCamera, .builtInDualWideCamera, .builtInWideAngleCamera] {
+            if let back = AVCaptureDevice.default(type, for: .video, position: .back) { return back }
+        }
+        return AVCaptureDevice.default(for: .video)
     }
+
+    nonisolated fileprivate static let log = Logger(subsystem: "com.gpo.yoin", category: "inbox.camera")
 
     // Set up, run and asked on [work] alone, once the preview has the session.
     nonisolated(unsafe) private let session = AVCaptureSession()
@@ -255,6 +264,7 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         let made = InboxPreviewView()
         made.preview.session = session
         made.preview.videoGravity = .resizeAspectFill
+        made.onShape = { [reader] in reader.view = $0 }
         preview = made
         return made
     }
@@ -274,16 +284,13 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         // or started elsewhere.
         _ = makePreview()
         reader.onLit = { [weak self] in Task { @MainActor in self?.onLit() } }
-        reader.onTide = { [weak self] seen, frame in
-            Task { @MainActor in
-                guard let self, let size = self.preview?.bounds.size, size.height > 0 else { return }
-                self.saw(InboxSighting(code: seen.code, corners: Self.filled(seen.corners, frame: frame, view: size.width / size.height)),
-                    tide: true)
-            }
-        }
+        reader.onTide = { [weak self] seen in Task { @MainActor in self?.saw(seen, tide: true) } }
         work.async { [self] in
             let ok = configure(device)
-            if ok { session.startRunning() }
+            if ok {
+                comeNear(device)
+                session.startRunning()
+            }
             Task { @MainActor [self] in
                 guard !stopped else { return }
                 if ok { follow() } else { on(.notStarted) }
@@ -331,12 +338,50 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         codes.metadataObjectTypes = wanted.filter(codes.availableMetadataObjectTypes.contains)
         session.addOutput(frames)
         frames.alwaysDiscardsLateVideoFrames = true
+        // Its first plane is the brightness, a byte a pixel.
+        let planes = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        if frames.availableVideoPixelFormatTypes.contains(planes) {
+            frames.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: planes]
+        }
         frames.setSampleBufferDelegate(reader, queue: reading)
         if (try? device.lockForConfiguration()) != nil {
             if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
             device.unlockForConfiguration()
         }
         return true
+    }
+
+    /// Zoomed in as far as [zoom] asks. Once the session is set up: that settles the camera's format, and a new one
+    /// starts unzoomed.
+    nonisolated private func comeNear(_ device: AVCaptureDevice) {
+        let format = device.activeFormat
+        let z = Self.zoom(nearest: device.minimumFocusDistance, fieldOfView: format.videoFieldOfView,
+                          wide: device.virtualDeviceSwitchOverVideoZoomFactors.first.map { CGFloat(truncating: $0) } ?? 1,
+                          most: device.maxAvailableVideoZoomFactor)
+        if z != device.videoZoomFactor, (try? device.lockForConfiguration()) != nil {
+            device.videoZoomFactor = z
+            device.unlockForConfiguration()
+        }
+        let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+        Self.log.notice("""
+            \(device.deviceType.rawValue, privacy: .public) \(size.width)x\(size.height), nearest \(device.minimumFocusDistance) mm, \
+            fov \(format.videoFieldOfView), zoom \(z)
+            """)
+    }
+
+    /// How wide a phone showing a share card is, in mm, and how much of the viewfinder's width it should fill at least where
+    /// the camera can still focus: one that looks small is brought nearer, until it blurs.
+    nonisolated private static let phone: CGFloat = 70, filled: CGFloat = 0.6
+
+    /// The zoom at which something as wide as a phone fills the viewfinder well from as near as the camera can focus, so that
+    /// nobody is led nearer (Apple's AVCamBarcode does so for small codes). [nearest]: the camera's minimum focus distance
+    /// in mm, -1 unknown. [fieldOfView]: along the frame's long side, in degrees, unzoomed. [wide]: the zoom at which the
+    /// wide camera shows all it sees, which is where the viewfinder starts.
+    nonisolated static func zoom(nearest: Int, fieldOfView: Float, wide: CGFloat, most: CGFloat) -> CGFloat {
+        guard nearest > 0, fieldOfView > 0 else { return min(wide, most) }
+        // The viewfinder shows the frame's short side, three quarters of the long one.
+        let across = 2 * CGFloat(nearest) * tan(CGFloat(fieldOfView) * .pi / 360) * 0.75 / wide
+        return min(wide * max(1, across * filled / phone), most)
     }
 
     /// The picture stays upright as the device turns: the preview, the frames read and the photo. Once it is set up.
@@ -432,16 +477,6 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
         return InboxShotPicture(data: jpeg, image: image)
     }
 
-    /// [points] of a picture [frame] wide for its height, where they lie across a view [view] wide for its own that the
-    /// picture fills.
-    nonisolated static func filled(_ points: [CGPoint], frame: CGFloat, view: CGFloat) -> [CGPoint] {
-        guard frame > 0, view > 0 else { return points }
-        return points.map { p in
-            frame < view ? CGPoint(x: p.x, y: (p.y - 0.5) * view / frame + 0.5)
-                : CGPoint(x: (p.x - 0.5) * frame / view + 0.5, y: p.y)
-        }
-    }
-
     @MainActor
     private func saw(_ seen: InboxSighting?, tide: Bool = false) {
         guard let seen else { return }
@@ -505,14 +540,19 @@ extension InboxLiveCamera: AVCapturePhotoCaptureDelegate {
 /// Reads the camera's frames for a tide code, a few a second, on its own queue; and says when the first real one came.
 private final class InboxFrameReader: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     var onLit: @Sendable () -> Void = {}
-    /// What it read, and how wide the frame is for its height.
-    var onTide: @Sendable (InboxSighting, CGFloat) -> Void = { _, _ in }
-    private let tide = TideScanner(reticle: 0.5)
+    var onTide: @Sendable (InboxSighting) -> Void = { _ in }
+    /// How wide the viewfinder is for its height: only what it shows is read.
+    var view: CGFloat {
+        get { shape.withLock { $0 } }
+        set { shape.withLock { $0 = newValue } }
+    }
+    private let shape = OSAllocatedUnfairLock<CGFloat>(initialState: 0)
+    /// All of what the viewfinder shows: a share card held up whole has its code down by the edge.
+    private let tide = TideScanner(reticle: 1)
     private var dark = 0
     private var last: CMTime = .zero
     /// Darker than this (of 255) is no picture yet, for this many frames at most: a room can be dark too.
     private static let black = 14, darkFrames = 12
-    private static let across = 720
 
     /// It starts over: black frames first, again.
     func again() { dark = 0 }
@@ -535,28 +575,73 @@ private final class InboxFrameReader: NSObject, AVCaptureVideoDataOutputSampleBu
             dark += 1
             if dark > Self.darkFrames || (count > 0 && sum / count > Self.black) {
                 dark = -1
+                InboxLiveCamera.log.notice("frames \(w)x\(h), view \(self.view)")
                 onLit()
             }
         }
         let at = CMSampleBufferGetPresentationTimeStamp(sample)
         guard CMTimeGetSeconds(CMTimeSubtract(at, last)) > 0.12 else { return }
         last = at
-        let by = max(1, w / Self.across)
-        let gw = w / by, gh = h / by
-        var luma = [UInt8](repeating: 0, count: gw * gh)
-        for y in 0..<gh { for x in 0..<gw { luma[y * gw + x] = bytes[y * by * row + x * by] } }
-        guard let read = tide.offer(frame: InboxPictureReader.gray(luma, width: gw, height: gh)) else { return }
-        let corners = read.corners.map(\.doubleValue)
-        let points = stride(from: 0, to: corners.count - 1, by: 2).map {
-            CGPoint(x: corners[$0] / Double(gw), y: corners[$0 + 1] / Double(gh))
+        guard let seen = InboxFrame(bytes, width: w, height: h, row: row, view: view) else { return }
+        // A code of a kind this Yoin doesn't know reads as none.
+        guard let read = tide.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)),
+              TideCodeContent.companion.read(id: read.id) != nil else { return }
+        onTide(InboxSighting(code: .tide(read.id), corners: seen.across(read.corners.map(\.doubleValue))))
+    }
+}
+
+/// What the viewfinder shows of a camera frame, as the tide reader takes it: the brightness alone, every pixel of the frame
+/// counted in. A code needs about 32 px of height in it (docs/tidecode-prototype.md).
+struct InboxFrame {
+    /// Wider than this, it is made smaller: more would read from farther away, and take longer.
+    static let widest = 1200
+
+    var width: Int
+    var height: Int
+    var luma: [UInt8]
+
+    /// [bytes]: the frame's brightness, [row] bytes a line. [view]: how wide the viewfinder is for its height; 0: unknown.
+    init?(_ bytes: UnsafePointer<UInt8>, width w: Int, height h: Int, row: Int, view: CGFloat, widest: Int = InboxFrame.widest) {
+        guard let part = Self.shown(width: w, height: h, view: view) else { return nil }
+        let k = min(1, Double(widest) / Double(part.width))
+        width = max(1, Int((Double(part.width) * k).rounded()))
+        height = max(1, Int((Double(part.height) * k).rounded()))
+        luma = [UInt8](repeating: 0, count: width * height)
+        var from = vImage_Buffer(data: UnsafeMutablePointer(mutating: bytes + part.y * row + part.x), height: vImagePixelCount(part.height),
+                                 width: vImagePixelCount(part.width), rowBytes: row)
+        let done = luma.withUnsafeMutableBytes { out in
+            var to = vImage_Buffer(data: out.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
+            return vImageScale_Planar8(&from, &to, nil, vImage_Flags(kvImageNoFlags))
         }
-        onTide(InboxSighting(code: .tide(read.id), corners: points), CGFloat(gw) / CGFloat(gh))
+        guard done == kvImageNoError else { return nil }
+    }
+
+    /// The part of a [width] × [height] frame that fills a view [view] wide for its height: its middle.
+    static func shown(width w: Int, height h: Int, view: CGFloat) -> (x: Int, y: Int, width: Int, height: Int)? {
+        guard w > 0, h > 0 else { return nil }
+        guard view > 0 else { return (0, 0, w, h) }
+        let pw = min(w, max(1, Int((CGFloat(h) * view).rounded()))), ph = min(h, max(1, Int((CGFloat(w) / view).rounded())))
+        return ((w - pw) / 2, (h - ph) / 2, pw, ph)
+    }
+
+    /// [corners], x and y in turn in this picture, as points 0…1 across the viewfinder.
+    func across(_ corners: [Double]) -> [CGPoint] {
+        stride(from: 0, to: corners.count - 1, by: 2).map {
+            CGPoint(x: corners[$0] / Double(width), y: corners[$0 + 1] / Double(height))
+        }
     }
 }
 
 final class InboxPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    /// How wide it is for its height, each time it is laid out.
+    var onShape: (CGFloat) -> Void = { _ in }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.height > 0 { onShape(bounds.width / bounds.height) }
+    }
 }
 
 private struct InboxPreview: UIViewRepresentable {

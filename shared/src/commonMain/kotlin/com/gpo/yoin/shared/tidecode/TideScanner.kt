@@ -23,9 +23,10 @@ internal data class TideReadOptions(
 
 /**
  * Reads codes from a camera's frames. Only the frame's middle [reticle] (a band, full width, that share of the
- * height: what the viewfinder's guide frames) is read; a code counts once two of the last [WINDOW] frames read the
+ * height: what the viewfinder's guide frames; 1: all of it) is read; a code counts once two of the last [WINDOW] frames read the
  * same ID (a single frame's misread can't get through); every [V1_EVERY]th frame looks for the old v1 codes instead
- * (v1's ring search runs over the whole band, so it gets a frame of its own), and two v1 reads still fit the window.
+ * (v1's ring search runs over the whole band, so it gets a frame of its own and never more than the middle
+ * [V1_RETICLE]), and two v1 reads still fit the window.
  * One scanner per camera session; not thread-safe.
  */
 class TideScanner(private val reticle: Double = 0.5) {
@@ -38,8 +39,10 @@ class TideScanner(private val reticle: Double = 0.5) {
 
     /** The code in [frame] once a second frame agrees; null until then (and for frames without a code). */
     fun offer(frame: TideGray): TideCodeReading? {
-        val options = if (frames++ % V1_EVERY == V1_EVERY - 1) TideReadOptions.FRAME_V1 else TideReadOptions.FRAME
-        val bandHeight = (frame.height * reticle).toInt().coerceIn(1, frame.height)
+        val v1 = frames++ % V1_EVERY == V1_EVERY - 1
+        val options = if (v1) TideReadOptions.FRAME_V1 else TideReadOptions.FRAME
+        val share = if (v1) minOf(reticle, V1_RETICLE) else reticle
+        val bandHeight = (frame.height * share).toInt().coerceIn(1, frame.height)
         val top = (frame.height - bandHeight) / 2
         val band = if (bandHeight == frame.height) {
             frame
@@ -63,5 +66,6 @@ class TideScanner(private val reticle: Double = 0.5) {
     companion object {
         const val WINDOW = 4
         const val V1_EVERY = 3
+        const val V1_RETICLE = 0.5
     }
 }

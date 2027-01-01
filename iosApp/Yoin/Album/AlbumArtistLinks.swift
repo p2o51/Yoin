@@ -89,7 +89,7 @@ struct AlbumHeaderArtistLink: View {
 
     var body: some View {
         let links = AlbumArtistLinks.links(album)
-        let name = Text(album.artist).yoinRole(Tokens.type.bodyMedium).foregroundStyle(color)
+        let name = Text(album.artist).yoinRole(Tokens.type.bodyMedium, limit: AlbumDetailView.headerTextLimit).foregroundStyle(color)
         if let onOpen {
             Button(action: onOpen) { name }
                 .buttonStyle(AlbumArtistLinkStyle())

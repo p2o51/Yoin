@@ -3,6 +3,7 @@ package com.gpo.yoin.shared.tidecode
 import com.gpo.yoin.shared.share.ShareSong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -74,6 +75,30 @@ class IosTideCodesTest {
         assertEquals("https://music.apple.com/jp/song/77", codes.link(code(4242)))
         answer = { path -> if (path[0] == "tw") TideCatalogReply(200, """{"data":[${resource("4242")}]}""") else TideCatalogReply(404) }
         assertEquals("https://music.apple.com/tw/album/4242", codes.link(TideCodeContent(TideCodeKind.Album, 4242).id))
+    }
+
+    @Test
+    fun should_sayWhatTheCodeNames_asAppleSaysIt() = runTest {
+        answer = { TideCatalogReply(200, """{"data":[${resource("77")}]}""") }
+        val found = codes.find(code(4242))
+        assertEquals("https://music.apple.com/jp/song/77", found.link)
+        assertTrue("\"artistName\":\"The Paper Lamps\"" in found.resource.orEmpty())
+        assertFalse(found.unreached)
+    }
+
+    @Test
+    fun should_tellNoStoreHasIt_fromNotReached() = runTest {
+        answer = { TideCatalogReply(404) }
+        assertFalse(codes.find(code(4242)).unreached)
+        for (status in listOf(0, 429, 503)) {
+            answer = { TideCatalogReply(status) }
+            val missed = codes.find(code(4242))
+            assertTrue(missed.unreached, "$status")
+            assertNull(missed.link)
+        }
+        enabled = false
+        assertFalse(codes.find(code(4242)).unreached, "off is an answer")
+        assertFalse(codes.find(4242).unreached, "so is a code of no kind Yoin knows")
     }
 
     @Test

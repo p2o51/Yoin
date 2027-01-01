@@ -139,7 +139,24 @@ final class AVAudioOutput: AudioOutput {
     /// Where the current song is when the player's own clock says [time].
     private func songTime(_ time: CMTime) -> Double {
         let sec = time.seconds.isFinite ? time.seconds : 0
-        return sec + (current?.plex?.baseSec ?? 0)
+        let told = sec + (current?.plex?.baseSec ?? 0)
+        guard let beginning, beginning.item === current else { return told }
+        return max(told, beginning.sec)
+    }
+
+    /// The song on its way to where it was asked to begin. The player's clock may still say 0, and whoever asked then
+    /// (Sing taking over, a pause) would go on from the song's very start.
+    private var beginning: (item: AVPlayerItem, sec: Double)?
+
+    /// [item] plays from [sec] on, sought before it has made a sound.
+    private func begin(_ item: AVPlayerItem, at sec: Double) {
+        beginning = (item, sec)
+        item.seek(to: CMTime(seconds: sec, preferredTimescale: 600)) { [weak self, weak item] finished in
+            Task { @MainActor in
+                guard let self, finished, let item, self.beginning?.item === item else { return }
+                self.beginning = nil
+            }
+        }
     }
 
     /// The same counted from the song's beginning, where the engine keeps the stream's place in it (a transcode opened
@@ -164,13 +181,12 @@ final class AVAudioOutput: AudioOutput {
 
     private func replaceItems(_ url: URL, next nextURL: URL?, startSec: Double) {
         helpedAt = nil
+        beginning = nil
         player.removeAllItems()
         let item = makeItem(url, startSec: startSec)
         current = item
         // A Plex song begins there by itself.
-        if startSec > 0, item.plex == nil {
-            item.seek(to: CMTime(seconds: startSec, preferredTimescale: 600), completionHandler: nil)
-        }
+        if startSec > 0, item.plex == nil { begin(item, at: startSec) }
         player.insert(item, after: nil)
         observeCurrent(item)
         next = nil
@@ -200,10 +216,13 @@ final class AVAudioOutput: AudioOutput {
     func seek(to sec: Double) {
         singSought = sec
         if let plex = current?.plex, plex.state != .file { return reopen(plex, at: sec) }
+        // Sought before it began: it begins there instead.
+        if let item = beginning?.item { beginning = item === current ? (item, sec) : nil }
         player.seek(to: CMTime(seconds: sec, preferredTimescale: 600),
-                    toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                    toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             Task { @MainActor in
                 guard let self else { return }
+                if finished { self.beginning = nil }
                 self.events?.outputTimeDidChange(self.currentTimeSec)
             }
         }
@@ -218,6 +237,7 @@ final class AVAudioOutput: AudioOutput {
         current = nil
         next = nil
         nextURL = nil
+        beginning = nil
         itemObservations = []
         nextObservation = nil
     }
@@ -541,9 +561,7 @@ final class AVAudioOutput: AudioOutput {
                 let error = item.error
                 Task { @MainActor in
                     guard let self, failed, self.isCurrent(id) else { return }
-                    guard let (message, network) = self.report(error, String(localized: "unknown error")) else { return }
-                    Self.log.error("item failed: \(PlayTrace.maskHosts(message), privacy: .public) network=\(network)")
-                    self.events?.outputDidFail(message, network: network)
+                    self.tell(error, String(localized: "unknown error"), of: item)
                 }
             },
             item.observe(\.duration, options: [.new]) { [weak self] item, _ in
@@ -560,12 +578,11 @@ final class AVAudioOutput: AudioOutput {
         endObservers = [
             NotificationCenter.default.addObserver(
                 forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
-            ) { [weak self] note in
+            ) { [weak self, weak item] note in
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 MainActor.assumeIsolated {
-                    guard let self, self.isCurrent(id) else { return }
-                    guard let (message, network) = self.report(error, String(localized: "playback stopped")) else { return }
-                    self.events?.outputDidFail(message, network: network)
+                    guard let self, let item, self.isCurrent(id) else { return }
+                    self.tell(error, String(localized: "playback stopped"), of: item)
                 }
             },
         ]
@@ -580,7 +597,7 @@ final class AVAudioOutput: AudioOutput {
         let now = player.currentItem
         guard now !== current else { return }
         // The player goes past an item that failed on its own; what comes of that is the engine's to say (`report`).
-        if let current, current.plex != nil, current.status == .failed { return }
+        if let current, current.status == .failed { return }
         if let now, now === next {
             leaveSing(for: itemURLs[ObjectIdentifier(now)] ?? (now.asset as? AVURLAsset)?.url)
             current = now
@@ -591,8 +608,8 @@ final class AVAudioOutput: AudioOutput {
             observeCurrent(now)
             Self.log.info("advanced to preloaded item")
             events?.outputDidAdvanceToPreloaded()
-        } else if now == nil, current != nil, let url = nextURL, PlexUrls.song(of: url) != nil {
-            // It couldn't be preloaded: it gets its chance now.
+        } else if now == nil, current != nil, let url = nextURL {
+            // It couldn't be preloaded: it gets its chance now, and its failure is heard of.
             leaveSing(for: url)
             let item = makeItem(url)
             current = item
@@ -616,9 +633,7 @@ final class AVAudioOutput: AudioOutput {
         item.plex = plex
         plex.onOpened = { [weak self, weak item] plex in
             guard let self, let item else { return }
-            if plex.state == .file, plex.startSec > 0 {
-                item.seek(to: CMTime(seconds: plex.startSec, preferredTimescale: 600), completionHandler: nil)
-            }
+            if plex.state == .file, plex.startSec > 0 { begin(item, at: plex.startSec) }
             if item === current, let sec = plex.durationSec { events?.outputDurationDidChange(sec) }
         }
         plex.onEndKnown = { [weak item] sec in
@@ -646,27 +661,47 @@ final class AVAudioOutput: AudioOutput {
         events?.outputTimeDidChange(sec)
     }
 
+    /// Passes the current item's failure on to the engine.
+    private func tell(_ error: Error?, _ otherwise: String, of item: AVPlayerItem) {
+        guard let (message, network) = report(error, otherwise) else { return }
+        Self.log.error("item failed: \(PlayTrace.maskHosts(message), privacy: .public) network=\(network)")
+        // A transcode opened partway in is AVFoundation's to fetch, and it doesn't say what the server said.
+        guard let url = (item.asset as? AVURLAsset)?.url, url.scheme?.hasPrefix("http") == true else {
+            events?.outputDidFail(message, network: network)
+            return
+        }
+        Task { @MainActor in
+            let refusal = await CachedAudio.refusal(of: url)
+            guard self.current === item else { return }
+            self.events?.outputDidFail(refusal?.localizedDescription ?? message,
+                                       network: refusal.map(PlaybackFailureKind.isNetwork) ?? network)
+        }
+    }
+
     /// What the engine is told of the current item's failure; nil when a Plex song goes on by another stream instead.
-    private func report(_ error: Error?, _ otherwise: String) -> (message: String, network: Bool)? {
+    private func report(_ played: Error?, _ otherwise: String) -> (message: String, network: Bool)? {
+        // What the server said, over what AVFoundation makes of it.
+        let error = current.flatMap { CachedAudio.failure(of: $0.asset) } ?? played
         guard let plex = current?.plex else {
             return (error?.localizedDescription ?? otherwise, PlaybackFailureKind.isNetwork(error))
         }
+        // The song's own record of it comes a little after its bytes stop.
+        let refused = plex.error ?? error as? PlexError
         let at = currentTimeSec
         if helpedAt.map({ at > $0 + 1 }) ?? true {
             // The server sends it another way now, or AVFoundation can't read the file as it is.
-            if plex.mustReopen || (plex.state == .file && plex.error == nil && !PlaybackFailureKind.isNetwork(error)) {
+            if plex.mustReopen || (plex.state == .file && refused == nil && !PlaybackFailureKind.isNetwork(error)) {
                 helpedAt = at
                 reopen(plex, at: at, pin: plex.mustReopen ? nil : plexStreams.pin(plex.song, converted: true))
                 return nil
             }
         }
-        guard let own = plex.error else { return (error?.localizedDescription ?? otherwise, PlaybackFailureKind.isNetwork(error)) }
-        return (own.localizedDescription, plex.failureIsNetwork)
+        return (refused?.localizedDescription ?? error?.localizedDescription ?? otherwise, PlaybackFailureKind.isNetwork(refused ?? error))
     }
 
     /// AVQueuePlayer drops an item that failed before its turn, and the queue would end there: it is tried again then.
     private func watchPreloaded(_ item: AVPlayerItem) {
-        nextObservation = item.plex == nil ? nil : item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        nextObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
             Task { @MainActor in
                 guard let self, self.next === item else { return }

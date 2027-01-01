@@ -25,6 +25,7 @@ struct AiSettingsView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var settings = GeminiSettings.shared
     @State private var providerKeyDraft = GeminiSettings.shared.key(for: GeminiSettings.shared.prefs.provider)
@@ -98,7 +99,7 @@ struct AiSettingsView: View {
     // MARK: - Provider Grid
 
     private var providerGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
             ForEach(AiProvider.allCases) { provider in
                 let selected = prefs.provider == provider
                 Button {
@@ -110,11 +111,13 @@ struct AiSettingsView: View {
                         Text(providerName(provider))
                             .yoinRole(Tokens.type.labelLarge)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                         if provider.isDirectInChina {
                             Spacer(minLength: 2)
                             Text(copy("Direct in China", zhHans: "中国直连"))
                                 .font(.gsf(10, .medium))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.5)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(
@@ -743,6 +746,10 @@ struct AiTradeoffChart: View {
     @State private var viewIndex = 0
     @State private var flipTurns: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The chart is as tall as it is: its words grow a little, then would lie over each other.
+    private static let textLimit: CGFloat = 1.3
 
     /// Dots and names together; under Reduce Motion both are simply at their new places.
     private var placeMotion: Animation? { reduceMotion ? nil : Yoin.spatial }
@@ -779,23 +786,23 @@ struct AiTradeoffChart: View {
 
                     // Axis range corner labels + titles
                     Text(axes.y.axisValue(in: activeSet, worst: false))
-                        .font(.gsf(10)).foregroundStyle(app.onSurfaceVariant)
+                        .font(.gsf(YoinFont.rowSize(10, limit: Self.textLimit))).foregroundStyle(app.onSurfaceVariant)
                         .position(x: 20, y: plot.minY + 6)
                     Text(axes.y.axisValue(in: activeSet, worst: true))
-                        .font(.gsf(10)).foregroundStyle(app.onSurfaceVariant)
+                        .font(.gsf(YoinFont.rowSize(10, limit: Self.textLimit))).foregroundStyle(app.onSurfaceVariant)
                         .position(x: 20, y: plot.maxY - 6)
                     Text(axisLabel(axes.y))
-                        .font(.gsf(11, .semibold)).foregroundStyle(app.onSurface)
+                        .font(.gsf(YoinFont.rowSize(11, limit: Self.textLimit), .semibold)).foregroundStyle(app.onSurface)
                         .position(x: plot.minX + 54, y: plot.minY + 8)
 
                     Text(axes.x.axisValue(in: activeSet, worst: true))
-                        .font(.gsf(10)).foregroundStyle(app.onSurfaceVariant)
+                        .font(.gsf(YoinFont.rowSize(10, limit: Self.textLimit))).foregroundStyle(app.onSurfaceVariant)
                         .position(x: plot.minX + 16, y: plot.maxY + 12)
                     Text(axes.x.axisValue(in: activeSet, worst: false))
-                        .font(.gsf(10)).foregroundStyle(app.onSurfaceVariant)
+                        .font(.gsf(YoinFont.rowSize(10, limit: Self.textLimit))).foregroundStyle(app.onSurfaceVariant)
                         .position(x: plot.maxX - 16, y: plot.maxY + 12)
                     Text(axisLabel(axes.x))
-                        .font(.gsf(11, .semibold)).foregroundStyle(app.onSurface)
+                        .font(.gsf(YoinFont.rowSize(11, limit: Self.textLimit), .semibold)).foregroundStyle(app.onSurface)
                         .position(x: plot.midX, y: plot.maxY + 22)
 
                     let entries = currentDotEntries()
@@ -823,7 +830,7 @@ struct AiTradeoffChart: View {
                         let entry = entries[item.index]
                         let dotPos = positions[item.index]
                         Text(entry.label)
-                            .font(.gsf(11, entry.chosen ? .bold : .medium))
+                            .font(.gsf(YoinFont.rowSize(11, limit: Self.textLimit), entry.chosen ? .bold : .medium))
                             .foregroundStyle(app.onSurface.opacity(entry.dimmed ? 0.5 : 1))
                             .position(
                                 x: dotPos.x + offset.x + item.size.width / 2,
@@ -838,9 +845,11 @@ struct AiTradeoffChart: View {
             .animation(placeMotion, value: tier)
             .animation(placeMotion, value: searchService)
 
-            HStack(alignment: .center, spacing: 8) {
+            let foot = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                    : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+            foot {
                 legendRow
-                Spacer(minLength: 4)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
                 Button {
                     viewIndex = (viewIndex + 1) % aiChartViews.count
                     flipTurns += 1
@@ -854,7 +863,7 @@ struct AiTradeoffChart: View {
                     }
                     .foregroundStyle(app.onSurface)
                     .padding(.horizontal, 12)
-                    .frame(height: 32)
+                    .frame(minHeight: 32)
                     .background(row, in: .capsule)
                 }
                 .buttonStyle(.plain)

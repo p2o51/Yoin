@@ -83,10 +83,27 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 
 - **Shared, not ported:** `SongTideCodes`, `TideCodePages` and the reader are `:shared`'s own (the look-ups moved from `jvmCommonMain` to `commonMain`), through `IosTideCodes`, which turns every failure into "no code": a Kotlin exception Swift doesn't expect ends the app. `Data/TideCodes.swift` gives them the public catalogue (MusicKit's developer token), the region, the Magic links switch, and the ISRC Apple Music and Spotify know. Kotlin calls those closures from any thread, so they are `@Sendable`; one that belonged to the main actor would trap.
 - **Images:** all ten layouts, Card and Story, with Android's feet (`Share/ShareBrand.swift`): the brand row on a story's backdrop, the posters' foot, the clipping's paper blank around the code. There are no album images on iOS yet, so no album's code is printed.
-- **Inbox:** one picture picked, pasted or shared alone is read at most 1600 px on its long side and goes in as the link its code names; else it is the picture it was. A shared one is noted while it is read, so Yoin being closed over it loses nothing (the next start keeps it as it is, unread). The camera recognises a code but does nothing with it yet.
+- **Inbox:** one picture picked, pasted or shared alone is read at most 1600 px on its long side and goes in as the link its code names; else it is the picture it was. A shared one is noted while it is read, so Yoin being closed over it loses nothing (the next start keeps it as it is, unread).
 - **Read back:** 368 exports (ten layouts, Card and Story, light and dark, every tone): 184 of 184 codes, nothing off the 184 without one. Of those, 40 with and 40 without through the 50 app, chat, crop and screenshot pipelines (4,000 images): 1,990 of 2,000, **no wrong ID**, nothing read off the 2,000 without. The ten misses are the 360 px chat bubble sent on, the code about 12 px tall. The unit test reads a smaller set each run (`TideCodeTests`; `TIDE_CARDS_DIR` writes them all).
 - **Speed** (Release, one thread's CPU time, iOS simulator on the Mac while it was busy): 274 ms median / 417 p90 with a code, 556 / 687 without. A Debug build takes seconds.
 - **Not proven:** a real iPhone or iPad (its speed too), real chat apps, the live catalogue from iOS.
+
+### The viewfinder (2027-01-02)
+
+- **What it does:** as on Android, and as an album's barcode: a code is looked up and its song or album named on the shutter, which adds it; offline it is 重试; a number no store has changes nothing. A photo taken of a share card shows that song alone, its words are not read.
+- **The frame:** up to then every n-th pixel of the whole camera frame was read (1440 px across became 720, 1260 stayed; which of them an iPhone gives isn't known yet, and 1260 read as well as now), and only its middle half. Now `InboxFrame` takes the part the viewfinder shows, all of its height, scaled down with every pixel counted to 1200 px across. The old v1 codes are looked for in the middle half alone (`TideScanner.V1_RETICLE`).
+- **Near things:** the zoom starts where a phone fills 60% of the viewfinder from the nearest distance the camera can focus (Apple's AVCamBarcode does so for small codes): 1.35× for 15 cm, 1.8× for 20 cm. A phone with an ultra wide lens that focuses gets the camera that goes over to it by itself, unzoomed.
+- **Simulated frames** (16 Android cards on a phone's screen, seen at an angle with moiré, blur and noise; 128 sharp, 96 a little out of focus; codes read, by how much of the viewfinder's width the phone fills):
+
+  | Sharp | 90–62% | 52% | 44% | 37% | 31% | 26% | all | out of focus |
+  |---|---|---|---|---|---|---|---|---|
+  | iOS before, 1440 px frames | 48/48 | 14 | 6 | 2 | 0 | 0 | 70/128 | 73/96 |
+  | Android (960 px, middle half) | 48/48 | 16 | 16 | 11 | 5 | 0 | 96/128 | 88/96 |
+  | iOS now | 48/48 | 15 | 16 | 16 | 10 | 5 | 110/128 | 92/96 |
+
+  **No wrong ID**, nothing read off the 18 without a code. With the whole card in the middle of the viewfinder, not its code (64 frames): before 18, Android 28, now 57, as the middle half often misses the code at a card's foot.
+- **Speed** (Release, one thread's CPU time, iOS simulator on the Mac): 51 ms a frame with a code (p90 109), 94 without (p90 112), every third frame, which looks for v1, 83 (p90 132). A frame is read every 0.12 s at most, late ones are dropped. Android's size takes 33 and 56 ms there.
+- **Not proven:** a real iPhone: the size of the frames it gives, focus, the change of lenses. The camera, its frame, nearest focus and zoom are logged (`inbox.camera`).
 
 ## On HarmonyOS (2027-01-01)
 

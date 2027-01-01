@@ -167,7 +167,7 @@ final class TideCodeTests: XCTestCase {
         var status = 200
         func answer(_ path: [String]) -> (status: Int, body: String?) {
             asked.append(path.joined(separator: "/"))
-            let song = #"{"id":"4242","attributes":{"name":"Glass Harbour","artistName":"The Paper Lamps","durationInMillis":200500,"isrc":"JPAB02100001"}}"#
+            let song = #"{"id":"4242","attributes":{"name":"Glass Harbour","artistName":"The Paper Lamps","durationInMillis":200500,"isrc":"JPAB02100001","artwork":{"url":"https://art.example/{w}x{h}.jpg"}}}"#
             guard status == 200 else { return (status, nil) }
             return (200, path.contains("search") ? #"{"results":{"songs":{"data":[\#(song)]}}}"# : #"{"data":[\#(song)]}"#)
         }
@@ -230,5 +230,35 @@ final class TideCodeTests: XCTestCase {
         XCTAssertNil(code)
         let asked = await off.asked
         XCTAssertTrue(asked.isEmpty, "Apple Music's links turned off: nothing is looked up")
+    }
+
+    func test_should_sayWhatACodeNames_withItsArtistAndCover() async throws {
+        let found = try await codes(Catalogue()).find(id42)
+        let item = try XCTUnwrap(found)
+        XCTAssertEqual(item.url, "https://music.apple.com/jp/song/4242")
+        XCTAssertEqual(item.metadata.kind, .track)
+        XCTAssertEqual(item.metadata.title, "Glass Harbour")
+        XCTAssertEqual(item.metadata.artist, "The Paper Lamps")
+        XCTAssertEqual(item.metadata.artworkUrl?.absoluteString, "https://art.example/600x600.jpg")
+    }
+
+    /// No store has the number: nothing. Not reached: an error, so that it can be asked again.
+    func test_should_tellANumberNoStoreHas_fromOneNotLookedUp() async throws {
+        let catalogue = Catalogue()
+        let codes = codes(catalogue)
+        await catalogue.set(404)
+        let none = try await codes.find(id42)
+        XCTAssertNil(none)
+        for status in [0, 429, 503] {
+            await catalogue.set(status)
+            do {
+                let found = try await codes.find(id42)
+                XCTFail("\(status): \(String(describing: found))")
+            } catch { XCTAssertTrue(error is TideCodes.Unreached, "\(status): \(error)") }
+        }
+        await catalogue.set(200)
+        let later = try await codes.find(id42), off = try await self.codes(catalogue, enabled: false).find(id42)
+        XCTAssertNotNil(later)
+        XCTAssertNil(off)
     }
 }

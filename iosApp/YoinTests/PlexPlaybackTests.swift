@@ -340,6 +340,17 @@ final class PlexPlaybackTests: XCTestCase {
         XCTAssertEqual(offsets().last, 3)
     }
 
+    func test_should_sayWhatTheServerSaid_when_theSongIsRefused() async {
+        for (status, kind) in [(500, PlexError.Kind.http), (403, .forbidden), (404, .notFound)] {
+            fake.edit { $0.instead = { $0.path.hasPrefix("/library/parts/") || $0.path.contains("/transcode/") ? .status(status) : nil } }
+            engine.play(queue: [song("302")])
+            await wait("the failure", 25) { self.engine.failure != nil }
+            XCTAssertEqual(engine.failure?.message, PlexError(kind: kind).localizedDescription, "\(status)")
+            XCTAssertEqual(engine.failure?.network, false, "\(status)")
+            engine.stop()
+        }
+    }
+
     func test_should_skipTheSong_when_itIsGoneFromTheServer() async {
         var gone = song("302")
         gone.streamURL = PlexUrls.song(profileId: "plex-a", serverId: PlexFake.serverId, ratingKey: "999", sourceKbps: nil,

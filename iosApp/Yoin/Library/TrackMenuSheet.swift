@@ -914,7 +914,7 @@ struct TrackMenuBody<Player: View>: View {
             Text(q.label)
                 .yoinRole(Tokens.type.labelMedium)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.5)
         }
         .foregroundStyle(q.checked ? scheme.onPrimaryContainer : scheme.onSurface)
         .padding(.horizontal, 4)
@@ -1100,7 +1100,7 @@ private struct PlaylistActionsHost: ViewModifier {
                     let lifted = !model.isPad && model.player.failure != nil
                     ToastPill(toast: toast)
                         .padding(.horizontal, 24)
-                        .padding(.bottom, 96 + (lifted ? PlaybackFailureBanner.toastLift : 0))
+                        .padding(.bottom, 96 + (lifted ? PlaybackFailureBanner.toastLift(model.failureBannerHeight) : 0))
                         .animation(Yoin.spatial, value: lifted)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .id(toast.id)

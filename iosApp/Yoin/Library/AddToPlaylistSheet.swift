@@ -17,6 +17,7 @@ struct AddToPlaylistSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var naming = false
     @State private var name = ""
     @State private var ticks = 0
@@ -104,11 +105,14 @@ struct AddToPlaylistSheet: View {
 
     /// The sheet's head, fixed above the list.
     private var titleRow: some View {
-        HStack(spacing: 0) {
+        let large = typeSize.isAccessibilitySize
+        // The largest sizes leave no room for the button beside the title.
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
             Text(session.single ? "Saved in" : "Add to playlist")
                 .yoinRole(Tokens.type.headlineSmall, weight: .semibold)
                 .foregroundStyle(app.onSurface)
-                .lineLimit(1)
+                .lineLimit(large ? 2 : 1)
                 .accessibilityAddTraits(.isHeader)
             if session.checking {
                 AboutMorphIndicator(color: app.primary, size: 26)
@@ -117,7 +121,7 @@ struct AddToPlaylistSheet: View {
                     .accessibilityHidden(false)
                     .accessibilityLabel("Checking playlists")
             }
-            Spacer(minLength: 8)
+            if !large { Spacer(minLength: 8) }
             if session.canCreate {
                 Button {
                     name = session.query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -128,7 +132,7 @@ struct AddToPlaylistSheet: View {
                         Text("New playlist").yoinRole(Tokens.type.titleSmall)
                     }
                     .foregroundStyle(app.primary)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, large ? 0 : 12)
                     .frame(minHeight: 44)
                     .contentShape(.capsule)
                 }
@@ -138,11 +142,13 @@ struct AddToPlaylistSheet: View {
         .animation(Yoin.effects, value: session.checking)
         .padding(.leading, 24)
         .padding(.trailing, 12)
-        .frame(minHeight: 56)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
     }
 
     private var findAndSort: some View {
-        HStack(spacing: 8) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                  : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             HStack(spacing: 10) {
                 YoinIcon("search", size: 20).foregroundStyle(app.onSurfaceVariant)
                 TextField("Find a playlist", text: Bindable(session).query)

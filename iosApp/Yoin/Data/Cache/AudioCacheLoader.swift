@@ -257,6 +257,11 @@ final class AudioCacheLoader: CacheRequestServer, @unchecked Sendable {
         f.answered = true
         let type = Self.uti(mime: r.mimeType, url: origin)
         switch r.status {
+        case 200 where Self.isDocument(r.mimeType), 206 where Self.isDocument(r.mimeType):
+            // Subsonic says no with a 200 and a JSON or XML body: nothing to play, and nothing to keep.
+            stop(f)
+            failure = AudioCacheError.noContentType
+            log.error("fetch answered with a document")
         case 206 where !sequential:
             let start = r.rangeStart ?? f.start
             f.next = start
@@ -305,6 +310,12 @@ final class AudioCacheLoader: CacheRequestServer, @unchecked Sendable {
     }
 
     // MARK: Types
+
+    /// What a server answers instead of a song: an error's body, or a network's sign-in page.
+    static func isDocument(_ mime: String?) -> Bool {
+        guard let m = mime?.split(separator: ";").first.map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }) else { return false }
+        return ["application/json", "application/xml", "text/xml", "text/json", "text/html"].contains(m)
+    }
 
     /// The response's MIME type (or the file suffix) as a UTI AVFoundation reads.
     static func uti(mime: String?, url: URL) -> String? {
@@ -370,7 +381,40 @@ enum CachedAudio {
         return asset
     }
 
+    /// Why [asset]'s bytes stopped coming, in the words of whoever asked for them. AVFoundation keeps an error of its
+    /// own for the player instead ("The operation could not be completed"), and nothing of this one.
+    static func failure(of asset: AVAsset) -> Error? {
+        (objc_getAssociatedObject(asset, &associationKey) as? AudioCacheResourceDelegate)?.failure.error
+    }
+
+    /// What the server says to [url] now, when AVFoundation fetched it by itself; nil when it sends the song.
+    static func refusal(of url: URL) async -> Error? {
+        do {
+            let (body, response) = try await URLSession.shared.bytes(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10))
+            body.task.cancel()
+            guard let http = response as? HTTPURLResponse else { return nil }
+            guard (200..<300).contains(http.statusCode) else { return AudioCacheError.http(http.statusCode) }
+            return AudioCacheLoader.isDocument(http.mimeType) ? AudioCacheError.noContentType : nil
+        } catch {
+            return error
+        }
+    }
+
     nonisolated(unsafe) private static var associationKey: UInt8 = 0
+}
+
+/// The error the last request of one stream ended with; none while bytes come.
+final class CacheFailure: Sendable {
+    private let held = OSAllocatedUnfairLock<Error?>(initialState: nil)
+
+    var error: Error? { held.withLock { $0 } }
+
+    /// A request given up, not failed, says nothing.
+    func note(_ error: Error?) {
+        if error is CancellationError { return }
+        if let ns = error as NSError?, ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+        held.withLock { $0 = error }
+    }
 }
 
 /// AVFoundation's side of [AudioCacheLoader]. Called on the cache's queue.
@@ -378,6 +422,7 @@ final class AudioCacheResourceDelegate: NSObject, AVAssetResourceLoaderDelegate,
     private let loader: any CacheRequestServer & Sendable
     private let queue: DispatchQueue
     private var adapters: [ObjectIdentifier: AVLoadingRequestAdapter] = [:]
+    let failure = CacheFailure()
 
     init(loader: any CacheRequestServer & Sendable, queue: DispatchQueue) {
         self.loader = loader
@@ -391,7 +436,7 @@ final class AudioCacheResourceDelegate: NSObject, AVAssetResourceLoaderDelegate,
 
     func resourceLoader(_ resourceLoader: AVAssetResourceLoader,
                         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest) -> Bool {
-        let adapter = AVLoadingRequestAdapter(loadingRequest)
+        let adapter = AVLoadingRequestAdapter(loadingRequest, failure: failure)
         adapters[ObjectIdentifier(loadingRequest)] = adapter
         adapters = adapters.filter { !$0.value.isDone }
         loader.add(adapter)
@@ -406,9 +451,13 @@ final class AudioCacheResourceDelegate: NSObject, AVAssetResourceLoaderDelegate,
 
 final class AVLoadingRequestAdapter: CacheLoadingRequest {
     private let request: AVAssetResourceLoadingRequest
+    private let failure: CacheFailure
     private var infoGiven = false
 
-    init(_ request: AVAssetResourceLoadingRequest) { self.request = request }
+    init(_ request: AVAssetResourceLoadingRequest, failure: CacheFailure) {
+        self.request = request
+        self.failure = failure
+    }
 
     var wantsInfo: Bool { request.contentInformationRequest != nil && !infoGiven }
 
@@ -427,9 +476,16 @@ final class AVLoadingRequestAdapter: CacheLoadingRequest {
     }
 
     var currentOffset: Int64 { request.dataRequest?.currentOffset ?? 0 }
-    func respond(_ data: Data) { request.dataRequest?.respond(with: data) }
+    func respond(_ data: Data) {
+        failure.note(nil)
+        request.dataRequest?.respond(with: data)
+    }
     func finish() { if !isDone { request.finishLoading() } }
-    func fail(_ error: Error) { if !isDone { request.finishLoading(with: error) } }
+    func fail(_ error: Error) {
+        guard !isDone else { return }
+        failure.note(error)
+        request.finishLoading(with: error)
+    }
     var isDone: Bool { request.isFinished || request.isCancelled }
 }
 

@@ -31,6 +31,16 @@ final class TideCodes: ShareCodeFinding {
         var explicit: Bool?
     }
 
+    /// What a code names: its Apple Music page, kept as if it had been pasted, and what that says of it (Android
+    /// TideCodeItem).
+    struct Item: Sendable, Equatable {
+        var url: String
+        var metadata: MusicLinkMetadata
+    }
+
+    /// A code couldn't be looked up: that says nothing about the code.
+    struct Unreached: Error {}
+
     private struct Ground: Sendable {
         var storefront = "us"
         var enabled = false
@@ -95,6 +105,18 @@ final class TideCodes: ShareCodeFinding {
     func link(_ id: Int64) async -> String? {
         refresh()
         return try? await lookups.link(id: id)
+    }
+
+    /// The song or album the code [id] names; nil when no store has it, or Apple Music's links are off. Throws when it
+    /// couldn't be looked up.
+    func find(_ id: Int64) async throws -> Item? {
+        refresh()
+        let answer = try await lookups.find(id: id)
+        if answer.unreached { throw Unreached() }
+        guard let url = answer.link, let kind = OpenInLink.findFirst(url)?.kind, let data = answer.resource?.data(using: .utf8),
+              let resource = try? JSONSerialization.jsonObject(with: data) as? AppleMusicJSON.Object,
+              let metadata = MusicLinkMetadata.fromAppleMusicResource(kind, resource) else { return nil }
+        return Item(url: url, metadata: metadata)
     }
 
     // MARK: The app's own
