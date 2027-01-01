@@ -12,6 +12,7 @@ import YoinShared
 @MainActor
 @Observable
 final class NowPlayingData {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = NowPlayingData()
 
     enum LyricsState: Equatable {

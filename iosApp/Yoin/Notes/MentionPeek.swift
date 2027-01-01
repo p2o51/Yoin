@@ -106,6 +106,7 @@ final class MentionPeekPresenter {
 @MainActor
 @Observable
 final class MentionPeekModel {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     struct Peek: Equatable {
         var title: String
         var artist: String?

@@ -34,6 +34,8 @@ final class SingSessionController {
 
     @ObservationIgnored private var activeTrackKey: String?
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
+    /// The output was given this song's stream (`enterSingMode`).
+    @ObservationIgnored private var handedOver = false
     @ObservationIgnored private var capabilitiesCache: [String: (enabled: Bool, checkedAt: Date)] = [:]
     @ObservationIgnored private let localSeparator: SingStreamProvider
     @ObservationIgnored private let urlSession: URLSession
@@ -138,7 +140,11 @@ final class SingSessionController {
     /// Carry Sing over on track change: new song plays normally until its quad stream is buffered, then glides in.
     func onTrackChanged(_ track: PlayableTrack?) {
         let nextKey = track.map { "\($0.provider):\($0.id)" }
-        guard nextKey != activeTrackKey else { return }
+        if nextKey == activeTrackKey {
+            // The same song loaded again (repeat one, Retry, picked anew) plays its own stream: Sing goes back in.
+            if isEnabled, handedOver, let track, avOutputProvider()?.lacksSing == true { startPreparing(for: track) }
+            return
+        }
         guard isEnabled else {
             activeTrackKey = nextKey
             return
@@ -165,6 +171,7 @@ final class SingSessionController {
         prepareTask?.cancel()
         let trackKey = "\(track.provider):\(track.id)"
         activeTrackKey = trackKey
+        handedOver = false
         phase = .preparing
         if track.provider == PlexSource.provider { return startPreparingPlex(track, trackKey) }
 
@@ -243,6 +250,7 @@ final class SingSessionController {
                 return true
             }
             // Keep phase == .preparing (button quietly spinning) until pre-buffer handover completes!
+            handedOver = true
             av.enterSingMode(
                 source: source,
                 sliderPosition: sliderPosition,

@@ -32,6 +32,7 @@ struct LyricHighlightRow: Codable, Hashable, Sendable, Identifiable {
 @MainActor
 @Observable
 final class LyricHighlightStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = LyricHighlightStore(fileURL: LyricHighlightStore.defaultURL)
     nonisolated static let userPick = "user"
     nonisolated static let maxUserPickLines = 4

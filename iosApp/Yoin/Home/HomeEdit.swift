@@ -16,6 +16,7 @@ import YoinShared
 @MainActor
 @Observable
 final class HomeEditController {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// 0 = the feed, 1 = editing (the stage-settle spring).
     private(set) var progress: CGFloat = 0
     private(set) var isEditing = false

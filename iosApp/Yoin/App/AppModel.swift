@@ -30,6 +30,7 @@ enum ShellSection: Hashable {
 @MainActor
 @Observable
 final class AppModel {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// The app's one model (see RootView).
     static let shared = AppModel()
 
@@ -41,26 +42,14 @@ final class AppModel {
         // a push, HomeView): Memories goes with it, unseen.
         didSet { if section != .home { memories.snapClosed() } }
     }
-    /// The pages on the stack. Its readers are told of a change once it is made (`pathTurn`), not before, as
-    /// `@Observable` does: SwiftUI sometimes draws inside that notice (another change was waiting, Search closing).
-    /// The stack then read the old path, was told nothing more, and the page never came (iOS 27.2, YOI-224).
-    var path: [Route] {
-        get {
-            _ = pathTurn
-            return pages
-        }
-        set {
-            let old = pages
-            pages = newValue
+    /// The pages on the stack.
+    var path: [Route] = [] {
+        didSet {
             // A page shown on the stack is the newest step entered (in the iPad's column, Android's pushPane).
-            if newValue.count > old.count { noteBackSurface(.column, open: true) }
-            else if newValue.isEmpty, padSelection == nil { noteBackSurface(.column, open: false) }
-            // The stack writes back the path it was given: no news.
-            if newValue != old { pathTurn &+= 1 }
+            if path.count > oldValue.count { noteBackSurface(.column, open: true) }
+            else if path.isEmpty, padSelection == nil { noteBackSurface(.column, open: false) }
         }
     }
-    @ObservationIgnored private var pages: [Route] = []
-    private var pathTurn = 0
     /// A Settings page to open on arrival (the scrapbook's "Sign in to sync" → NeoDB); taken once.
     var settingsDestination: SettingsDestination?
     /// The pages pushed on the two-pane Settings' page side, topmost last: ⌘[ pops the topmost
@@ -316,6 +305,9 @@ final class AppModel {
         #endif
         glassFlavor = GlassFlavor(rawValue: LaunchConfig.glass) ?? .system
         switch LaunchConfig.baseScreen {
+        #if DEBUG
+        case "home": loadQueueDemo()
+        #endif
         case "library": section = .library
         case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists", "library-inbox",
              "library-favorites": section = .library
@@ -350,17 +342,7 @@ final class AppModel {
         case "np", "np-touch": npExpanded = true
         case "np-queue":
             #if DEBUG
-            // `-queueDemo YES`: a paused queue of mock songs in it (UI tests of its rows).
-            if UserDefaults.standard.bool(forKey: "queueDemo") {
-                let silence = Self.demoSilence()
-                player.play(queue: MockLibrary.allAlbums.prefix(5).flatMap { album in
-                    album.tracks.prefix(2).map { track in
-                        PlayableTrack(id: "demo-\(album.id.rawId)-\(track.number)", provider: "mock", title: track.title, artist: album.artist,
-                                      album: album.title, albumId: album.id.rawId, durationSec: Double(track.durationSec),
-                                      streamURL: silence, coverURL: nil)
-                    }
-                }, paused: true)
-            }
+            loadQueueDemo()
             #endif
             npExpanded = true; queueSheetOpen = true
         case "np-airplay": npExpanded = true
@@ -1369,6 +1351,20 @@ extension View {
 
 #if DEBUG
 extension AppModel {
+    /// `-queueDemo YES`: a paused queue of mock songs is loaded (UI tests of the queue's rows, and of what opens Now
+    /// Playing on a launch).
+    private func loadQueueDemo() {
+        guard UserDefaults.standard.bool(forKey: "queueDemo") else { return }
+        let silence = Self.demoSilence()
+        player.play(queue: MockLibrary.allAlbums.prefix(5).flatMap { album in
+            album.tracks.prefix(2).map { track in
+                PlayableTrack(id: "demo-\(album.id.rawId)-\(track.number)", provider: "mock", title: track.title, artist: album.artist,
+                              album: album.title, albumId: album.id.rawId, durationSec: Double(track.durationSec),
+                              streamURL: silence, coverURL: nil)
+            }
+        }, paused: true)
+    }
+
     /// A minute of silence on the disk (8 kHz, 8 bits): something the demo queue's player can open.
     static func demoSilence() -> URL {
         func little<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }

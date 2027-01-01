@@ -21,6 +21,7 @@ import os
 @MainActor
 @Observable
 final class PlaylistActions {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = PlaylistActions()
 
     /// The song sheet's target (root host presents it).

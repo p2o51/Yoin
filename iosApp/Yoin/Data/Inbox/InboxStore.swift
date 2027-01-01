@@ -462,6 +462,7 @@ struct InboxEntitlement {
 @MainActor
 @Observable
 final class InboxStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// The device's Inbox; the demo's (memory only) under `-inboxDemo` in a debug build.
     static let shared: InboxStore = InboxDemo.store() ?? InboxStore()
 

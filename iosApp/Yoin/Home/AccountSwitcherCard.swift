@@ -120,6 +120,7 @@ enum AccountCardLogic {
 /// The card's state, read by the root's layer. One at a time.
 @MainActor @Observable
 final class AccountSwitcher {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = AccountSwitcher()
 
     /// The layer is up (from the tap until the card is back in the avatar). The header avatar steps aside

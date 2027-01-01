@@ -9,6 +9,7 @@ import YoinShared
 @MainActor
 @Observable
 final class LyricsActions {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = LyricsActions()
 
     /// Android `LyricsAction`.

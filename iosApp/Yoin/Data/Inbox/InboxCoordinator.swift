@@ -51,6 +51,7 @@ struct InboxWriteError: LocalizedError {
 @MainActor
 @Observable
 final class InboxCoordinator {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared: InboxCoordinator = {
         let c = InboxCoordinator(store: .shared)
         InboxDemo.install(c)

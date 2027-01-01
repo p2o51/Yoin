@@ -30,6 +30,7 @@ final class PlaybackProgress {
 @MainActor
 @Observable
 final class PlayerEngine {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// Previous restarts the song past this point (Media3 maxSeekToPreviousPosition, owner W2).
     static let previousRestartThresholdSec: Double = 3
     /// Submission rule (Last.fm / Subsonic scrobble): half the song or 4 min, songs over 30 s.
@@ -123,7 +124,12 @@ final class PlayerEngine {
     @ObservationIgnored private var deliveries: [UUID: StreamDelivery] = [:]
     /// Where the current item's stream starts in the song: a transcode
     /// reopened with `timeOffset` reports time from its own start.
-    @ObservationIgnored private var timeBaseSec: Double = 0
+    @ObservationIgnored private var timeBaseSec: Double = 0 {
+        // Another stream, which may be a transcode again.
+        didSet { outputHasWholeSong = false }
+    }
+    /// The output plays the current song from a whole file of its own (Sing), not the stream it was given.
+    @ObservationIgnored private var outputHasWholeSong = false
 
     private struct ScrobbleState {
         var itemID: UUID?
@@ -314,7 +320,7 @@ final class PlayerEngine {
             loadCurrent(play: false, startSec: target)
             return
         }
-        if let item = currentItem, delivery(for: item).seeksByTime {
+        if let item = currentItem, !outputHasWholeSong, delivery(for: item).seeksByTime {
             reopenTranscode(item, at: target)
             return
         }
@@ -658,7 +664,7 @@ final class PlayerEngine {
         let offset = Self.wholeSeconds(sec)
         timeBaseSec = Double(offset)
         isBuffering = true
-        output.load(streamURL(for: item, timeOffsetSec: offset), next: preloadedURL, startSec: 0)
+        output.reopen(streamURL(for: item, timeOffsetSec: offset), next: preloadedURL, at: Double(offset))
         if isPlaying { output.play() }
         progress.positionSec = Double(offset)
         // A seek is a jump, not listening time.
@@ -872,6 +878,13 @@ extension PlayerEngine: AudioOutputEvents {
         guard let i = autoAdvanceIndex, queue.indices.contains(i) else { return reachEnd() }
         currentIndex = i
         loadCurrent(play: true, kind: .auto)
+    }
+
+    func outputStreamStartSec() -> Double { timeBaseSec }
+
+    func outputDidTakeWholeSong() {
+        timeBaseSec = 0
+        outputHasWholeSong = true
     }
 
     func outputDidFail(_ message: String, network: Bool) {

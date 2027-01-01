@@ -11,6 +11,7 @@ import UIKit
 @MainActor
 @Observable
 final class InboxRecognizeModel {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     enum State: Equatable {
         /// Before the system prompt: why Yoin wants the microphone.
         case rationale

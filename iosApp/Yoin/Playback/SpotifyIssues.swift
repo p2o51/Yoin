@@ -30,6 +30,7 @@ enum SpotifyApp {
 @MainActor
 @Observable
 final class SpotifyIssues {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = SpotifyIssues()
 
     enum Issue: Equatable, Sendable {

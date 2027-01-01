@@ -59,6 +59,7 @@ final class CoverArtwork: @unchecked Sendable {
 
     @Observable
     final class Slot: @unchecked Sendable {
+        @ObservationIgnored private let _$observationRegistrar = StoreFirst()
         var image: UIImage?
         var cardImage: UIImage?
         var colors: Colors?
