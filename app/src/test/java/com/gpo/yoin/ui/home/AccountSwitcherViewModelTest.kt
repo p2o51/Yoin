@@ -1,14 +1,19 @@
 package com.gpo.yoin.ui.home
 
 import app.cash.turbine.test
+import com.gpo.yoin.R
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.settings.ProfileCard
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +62,13 @@ class AccountSwitcherViewModelTest {
 
     private fun viewModel() = AccountSwitcherViewModel(profiles, cards, needsReconnect)
 
+    /** As Android's trust manager turns down a server whose root isn't installed. */
+    private fun untrustedRoot(id: String): ProfileManager.SwitchState.Error {
+        val path = CertPathValidatorException("Trust anchor for certification path not found.")
+        val handshake = SSLHandshakeException(path.toString()).apply { initCause(CertificateException(path)) }
+        return ProfileManager.SwitchState.Error(id, path.toString(), handshake)
+    }
+
     private fun land(id: String) {
         outcome.complete {
             active.value = id
@@ -103,11 +115,46 @@ class AccountSwitcherViewModelTest {
 
             outcome.complete { state.value = ProfileManager.SwitchState.Error("b", "Server did not respond within 8s") }
 
-            awaitItem()
+            // No cause, no reason to give: the plain line.
+            assertNull(awaitItem())
             assertNull(vm.pendingTarget.value)
             // Back to the account in use: Home's header springs back to it.
             assertEquals("a", active.value)
             // Once: the snackbar says it one time.
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun should_giveSettingsReason_when_theServersCertificateIsNotTrusted() = runTest {
+        val vm = viewModel()
+        vm.switchFailures.test {
+            vm.switchTo("b")
+
+            outcome.complete { state.value = untrustedRoot("b") }
+
+            assertEquals(UiText.Res(R.string.cmp_error_untrusted_root), awaitItem())
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun should_waitForTheCardToGo_when_theSwitchFailsUnderIt() = runTest {
+        val vm = viewModel()
+        vm.onCardUp(true)
+        vm.switchFailures.test {
+            vm.switchTo("b")
+
+            outcome.complete { state.value = untrustedRoot("b") }
+
+            // The card's window lies over the snackbar: its time would run out unseen.
+            expectNoEvents()
+            assertNull(vm.pendingTarget.value)
+
+            vm.onCardUp(false)
+            assertEquals(UiText.Res(R.string.cmp_error_untrusted_root), awaitItem())
             expectNoEvents()
             cancelAndIgnoreRemainingEvents()
         }

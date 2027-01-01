@@ -31,6 +31,7 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
+import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.settings.ProfileCard
@@ -85,7 +86,7 @@ class HomeAccountSwitcherHostTest {
     }
     private val switcher = AccountSwitcherViewModel(profiles, cards, MutableStateFlow(false))
     private val collector = CoroutineScope(Dispatchers.Main)
-    private val failures = mutableListOf<Unit>()
+    private val failures = mutableListOf<UiText?>()
     private var editHomeTaps = 0
 
     // Home under the host: how often it is composed, and what it was last handed.
@@ -218,6 +219,27 @@ class HomeAccountSwitcherHostTest {
         // A's feed is back with A's avatar in the header, and Home says it, once.
         standIn().assertDoesNotExist()
         headerAvatar("qa").assertIsEnabled()
+        assertEquals(1, failures.size)
+    }
+
+    @Test
+    fun should_sayItOnlyOnceTheCardsWindowIsGone_when_theSwitchFailsAtOnce() {
+        setHome()
+        pickB()
+        rule.onNode(isDialog()).assertExists()
+
+        // A refused handshake is back before the card has even left.
+        rule.runOnIdle {
+            outcome.complete { state.value = ProfileManager.SwitchState.Error("b", "Server did not respond within 8s") }
+        }
+        frame()
+        frame()
+        rule.onNode(isDialog()).assertExists()
+        assertTrue(failures.isEmpty())
+
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNode(isDialog()).assertDoesNotExist()
         assertEquals(1, failures.size)
     }
 

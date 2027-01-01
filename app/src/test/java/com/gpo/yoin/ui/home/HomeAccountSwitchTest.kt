@@ -5,6 +5,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.io.IOException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
@@ -26,11 +27,13 @@ class HomeAccountSwitchTest {
     @Test
     fun should_reportAndAcknowledgeFailure_when_switchFromHomeFails() = runTest {
         // Home tells the failure, so Settings mustn't open on it later.
+        // Its cause goes along: acknowledged, ProfileManager no longer has it.
+        val cause = IOException("unreachable")
         coEvery { profiles.switchTo("b") } answers {
-            state.value = ProfileManager.SwitchState.Error("b", "Server did not respond within 8s")
+            state.value = ProfileManager.SwitchState.Error("b", "Server did not respond within 8s", cause)
         }
 
-        assertEquals(HomeSwitchOutcome.Failed, profiles.switchFromHome("b"))
+        assertEquals(HomeSwitchOutcome.Failed(cause), profiles.switchFromHome("b"))
         verify(exactly = 1) { profiles.acknowledgeSwitchError() }
         assertEquals(ProfileManager.SwitchState.Idle, state.value)
     }

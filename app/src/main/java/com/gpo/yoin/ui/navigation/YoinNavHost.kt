@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.navigation
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import com.gpo.yoin.data.memory.mediaId
+import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.TakingTurns
 import com.gpo.yoin.ui.component.takesTurns
 import com.gpo.yoin.ui.experience.EdgeSplitContentStart
@@ -1500,10 +1501,11 @@ private fun YoinShell(
     val echoes: EchoesViewModel = viewModel(factory = EchoesViewModel.Factory(app.container, app))
     val switchFailedMessage by rememberUpdatedState(stringResource(R.string.settings_switch_failed))
     LaunchedEffect(accountSwitcher) {
-        accountSwitcher.switchFailures.collect {
+        accountSwitcher.switchFailures.collect { reason ->
+            // A reason is a sentence and what to do about it: the longer time to read it.
             snackbarHostState.showSnackbar(
-                message = switchFailedMessage,
-                duration = SnackbarDuration.Short
+                message = reason?.asString(shellContext) ?: switchFailedMessage,
+                duration = if (reason != null) SnackbarDuration.Long else SnackbarDuration.Short
             )
         }
     }
