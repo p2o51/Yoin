@@ -63,7 +63,7 @@ enum MemoryTitles {
     /// Restore shows only over a user title with Yoin's own under it.
     static func canRestore(_ card: MemoryCard) -> Bool { card.titleKind == .user && card.yoinTitle != nil }
 
-    static let restoreLabel = "Restore AI title"
+    static var restoreLabel: String { String(localized: "Restore AI title") }
 
     /// One line: breaks become spaces, at most [maxLength].
     static func sanitize(_ text: String) -> String {

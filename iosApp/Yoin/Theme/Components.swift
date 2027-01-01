@@ -50,7 +50,7 @@ struct CookieBadge: View {
                 .foregroundStyle(.white)
         }
         .frame(width: size, height: size)
-        .accessibilityLabel(String(format: "Rating %.1f", score))
+        .accessibilityLabel("Rating \(String(format: "%.1f", score))")
     }
 }
 

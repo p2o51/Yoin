@@ -153,14 +153,13 @@ final class LyricsActions {
             guard let r = try? await registry.searchAndFetchWithTranslation(providerName: candidate, title: t.title,
                                                                             artist: t.artist),
                   !r.translations.isEmpty else { continue }
-            let label = LyricsSource.label(r.providerName)
             // Android: a snackbar with Switch; the switched set is the user's choice.
-            PlaylistActions.shared.show(String(localized: "\(label) translation is available"),
+            PlaylistActions.shared.show(LyricsSource.copy(String(localized: "%@ translation is available"), r.providerName),
                                         action: .init(label: String(localized: "Switch")) { [weak self] in
                 let source = LyricsSource(provider: r.providerName, songId: r.providerSongId)
                 guard NowPlayingData.shared.applyUserLyrics(r.lrc, for: t, source: source) else { return }
                 self?.show(r, key: k, language: language)
-                self?.toast(String(localized: "Lyrics translated from \(label)"))
+                self?.toast(LyricsSource.copy(String(localized: "Lyrics translated from %@"), r.providerName))
             })
             return true
         }
@@ -270,7 +269,7 @@ final class LyricsActions {
                             candidates: s.candidates.map {
                                 Candidate(provider: $0.providerName, songId: $0.songId, title: $0.title, artist: $0.artist)
                             },
-                            error: s.errorMessage == nil ? nil : String(localized: "Couldn't search \(LyricsSource.label(s.providerName))"))
+                            error: s.errorMessage == nil ? nil : LyricsSource.copy(String(localized: "Couldn't search %@"), s.providerName))
                 }
                 search.answered = true
             } catch {
@@ -315,7 +314,7 @@ final class LyricsActions {
                 if let hit, NowPlayingData.shared.applyUserLyrics(hit.lrc, for: t, source: source) {
                     reset(NowPlayingData.key(t))
                     search = Search()
-                    toast(String(localized: "Lyrics applied from \(LyricsSource.label(source.provider))"))
+                    toast(LyricsSource.copy(String(localized: "Lyrics applied from %@"), source.provider))
                 } else {
                     search.applyingId = nil
                     search.errorMessage = String(localized: "Couldn't apply lyrics")

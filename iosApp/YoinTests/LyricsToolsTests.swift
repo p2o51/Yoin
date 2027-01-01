@@ -21,7 +21,7 @@ final class LyricsToolsTests: XCTestCase {
     }
 
     func test_should_labelPick_when_counting() {
-        XCTAssertEqual(LyricsRules.selectionLabel(0), "Select lines")
+        XCTAssertEqual(LyricsRules.selectionLabel(0), loc("Select lines"))
         XCTAssertEqual(LyricsRules.selectionLabel(2), "2 / 15")
         XCTAssertEqual(LyricsRules.selectionLabel(3, limitNudge: true), "15 / 15")
     }
