@@ -52,6 +52,7 @@ extension HomeDragHost {
 @MainActor
 @Observable
 final class HomeDragController {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     // MARK: Lift
 
     /// The lifted block (lifted, dragged, or still settling its lift down).

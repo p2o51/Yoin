@@ -135,8 +135,11 @@ final class OpenInTests: XCTestCase {
 
     private final class Box { var requests: [OpenInRequest] = [] }
 
-    private func settle() async {
-        for _ in 0..<20 { await Task.yield() }
+    /// Waits until [done]: how many turns the coordinator's own tasks take is theirs (a busy machine gives them later).
+    private func until(_ done: () -> Bool, line: UInt = #line) async {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !done(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(2)) }
+        XCTAssertTrue(done(), "it never came", line: line)
     }
 
     func testPastedHitLinkShowsRichCardAndListenOpensItInItsAccount() async throws {
@@ -146,14 +149,14 @@ final class OpenInTests: XCTestCase {
         c.offerPaste()
         XCTAssertEqual(c.prompt?.paste, true, "nothing read before the tap: the Paste card")
         c.pasted(spotifyTrack)
-        await settle()
+        await until { c.prompt?.metadata != nil }
         let card = try XCTUnwrap(c.prompt)
         XCTAssertFalse(card.paste)
         XCTAssertTrue(card.target.isHit)
         XCTAssertTrue(card.listens)
         XCTAssertEqual(card.metadata?.title, "Mr. Brightside")
         c.accept()
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertNil(c.prompt)
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
         XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: lookup.metadata)])
@@ -167,13 +170,13 @@ final class OpenInTests: XCTestCase {
                                    active: "sub", lookup: lookup)
         c.offerPaste()
         c.pasted("look \(spotifyTrack)")
-        await settle()
+        await until { c.prompt?.metadata != nil }
         let prompt = try XCTUnwrap(c.prompt)
         XCTAssertEqual(prompt.target, .found(profileId: "sub", profileName: "Nav", service: .subsonic))
         XCTAssertEqual(prompt.accounts.map(\.profileId), ["sub", "sp"])
         XCTAssertEqual(prompt.accounts.map(\.directOpen), [false, true])
         c.acceptProfile("sp")
-        await settle()
+        await until { !box.requests.isEmpty }
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
         XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: lookup.metadata)])
     }
@@ -184,9 +187,9 @@ final class OpenInTests: XCTestCase {
         let (c, box) = coordinator([profile("sub", .subsonic, created: 1, name: "Nav")], active: "sub", lookup: lookup)
         c.offerPaste()
         c.pasted("look \(spotifyTrack)")
-        await settle()
+        await until { c.prompt?.metadata != nil }
         c.accept()
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.searchTarget(profileId: "sub", service: .subsonic,
                                                     query: "Mr. Brightside The Killers", metadata: lookup.metadata)])
     }
@@ -196,12 +199,12 @@ final class OpenInTests: XCTestCase {
         let (c, box) = coordinator([profile("sp", .spotify, created: 1, name: "51")], active: "sp", lookup: FakeLookup())
         c.offerPaste()
         c.pasted(qobuz)
-        await settle()
+        await until { c.prompt?.resolved == true }
         let prompt = try XCTUnwrap(c.prompt)
         XCTAssertFalse(prompt.target.isHit)
         XCTAssertEqual(prompt.target, .found(profileId: "sp", profileName: "51", service: .spotify))
         c.accept()
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.searchTarget(profileId: "sp", service: .spotify, query: "after hours")])
     }
 
@@ -242,29 +245,29 @@ final class OpenInTests: XCTestCase {
                                     profile("sub", .subsonic, created: 2, name: "Nav")],
                                    active: "sub", lookup: lookup)
         c.offerShared("Mr. Brightside by The Killers \(spotifyTrack)")
-        await settle()
+        await until { c.prompt?.metadata != nil }
         let prompt = try XCTUnwrap(c.prompt)
         XCTAssertTrue(prompt.fromShare)
         XCTAssertEqual(prompt.accounts.map(\.profileId), ["sub", "sp"])
         c.acceptProfile("sp")
-        await settle()
+        await until { !box.requests.isEmpty }
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
         XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: lookup.metadata)])
         XCTAssertNil(c.prompt)
         box.requests = []
         c.offerShared("  Mr.   Brightside  ")
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.searchLibrary("Mr. Brightside")])
     }
 
     func testShortLinkThatLeadsNowhereSearchesTheRestOfTheText() async {
         let (c, box) = coordinator([profile("sp", .spotify, created: 1)], active: "sp")
         c.offerShared("Brightside https://spotify.link/AbCdEf1234")
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.searchLibrary("Brightside")])
         box.requests = []
         c.offerShared("https://spotify.link/AbCdEf1234")
-        await settle()
+        try? await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(box.requests.isEmpty, "only the dead link was shared: nothing")
     }
 
@@ -273,9 +276,10 @@ final class OpenInTests: XCTestCase {
         c.lookup = FakeLookup()
         c.profiles = { [] }
         c.offerShared("Brightside")
-        await settle()
+        try? await Task.sleep(for: .milliseconds(100))
         var got: [OpenInRequest] = []
         c.perform = { got.append($0) }
+        await until { !got.isEmpty }
         XCTAssertEqual(got, [.searchLibrary("Brightside")])
     }
 
@@ -649,9 +653,9 @@ final class OpenInTests: XCTestCase {
         let amazon = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z"))
         let (c, box) = coordinator([profile("am", .appleMusic, created: 1)], active: "am")
         c.offerShared(amazon.url)
-        await settle()
+        await until { c.prompt != nil }
         c.accept()
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(
             box.requests,
             [.searchTarget(profileId: "am", service: .appleMusic, query: "", metadata: nil, unresolvedLink: amazon)]
@@ -717,9 +721,9 @@ final class OpenInTests: XCTestCase {
 
         // Card accept on NetEase playlist -> openExternal, never searchTarget.
         c.offer(neteasePlaylist)
-        await settle()
+        await until { c.prompt?.resolved == true }
         c.accept()
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.openExternal(try XCTUnwrap(URL(string: neteasePlaylist.canonicalUrl)))])
 
         // Direct open() on Spotify playlist while Apple Music is active -> openHit on Spotify, leaving any prompt alone.
@@ -727,14 +731,14 @@ final class OpenInTests: XCTestCase {
         c.offer(try XCTUnwrap(OpenInLink.findFirst(spotifyTrack)))
         let activePromptSerial = c.prompt?.serial
         c.open(spPlaylist)
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.openHit(spPlaylist, profileId: "sp", metadata: nil)])
         XCTAssertEqual(c.prompt?.serial, activePromptSerial, "direct open() must not dismiss an active clipboard card")
 
         // Direct open() on Apple Music artist when user only has Spotify -> openExternal.
         let (cSp, boxSp) = coordinator([profile("sp", .spotify, created: 1, name: "51")], active: "sp", lookup: lookup)
         cSp.open(amArtist)
-        await settle()
+        await until { !boxSp.requests.isEmpty }
         XCTAssertEqual(boxSp.requests, [.openExternal(try XCTUnwrap(URL(string: amArtist.canonicalUrl)))])
     }
 
@@ -771,7 +775,7 @@ final class OpenInTests: XCTestCase {
             for fromShare in [false, true] {
                 let (openIn, box) = coordinator(c.accounts, active: c.accounts[0].id)
                 openIn.offer(try XCTUnwrap(OpenInLink.findFirst(c.url), c.url), fromShare: fromShare)
-                await settle()
+                await until { openIn.prompt?.resolved == true }
                 let prompt = try XCTUnwrap(openIn.prompt)
                 let what = "\(c.url) on \(c.accounts.map(\.id))"
                 XCTAssertEqual(prompt.action, c.action, what)
@@ -798,14 +802,14 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(c.prompt?.action, .search)
         let before = try XCTUnwrap(c.prompt)
         XCTAssertFalse(OpenInToInbox.keepsLink(before), "not followed yet")
-        await settle()
+        await until { c.prompt?.resolved == true }
         let after = try XCTUnwrap(c.prompt)
         XCTAssertEqual(after.serial, before.serial, "the same card")
         XCTAssertEqual(after.action, .outside)
         XCTAssertTrue(after.accounts.isEmpty)
         XCTAssertTrue(OpenInToInbox.keepsLink(after))
         c.accept()
-        await settle()
+        await until { !box.requests.isEmpty }
         XCTAssertEqual(box.requests, [.openExternal(try XCTUnwrap(URL(string: followed.canonicalUrl)))])
     }
 }

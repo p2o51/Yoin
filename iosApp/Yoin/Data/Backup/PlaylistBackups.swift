@@ -21,6 +21,7 @@ import os
 @MainActor
 @Observable
 final class PlaylistBackups {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = PlaylistBackups()
 
     /// How often a followed playlist is read again (Android FOLLOW_INTERVAL_MS).

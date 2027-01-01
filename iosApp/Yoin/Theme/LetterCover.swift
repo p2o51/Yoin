@@ -7,6 +7,7 @@ import YoinShared
 /// (`AppModel.accent`), handed over by the app's root; Yoin's own until then.
 @Observable
 final class LetterTheme: @unchecked Sendable {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = LetterTheme()
 
     private(set) var colors: CoverArtwork.Colors

@@ -21,6 +21,7 @@ import Observation
 @MainActor
 @Observable
 final class SongAboutStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = SongAboutStore(fileURL: SongAboutStore.launchURL)
 
     struct Entry: Codable, Hashable, Sendable {

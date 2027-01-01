@@ -711,6 +711,28 @@ final class StreamQualityTests: XCTestCase {
         XCTAssertEqual(engine.progress.positionSec, 76, accuracy: 0.001, "no invented time base")
     }
 
+    /// Sing plays the whole song from its own file: the output's clock is the song's until another stream is opened (YOI-221).
+    func test_should_countAndSeekInTheSongsTime_when_theOutputHasTheWholeSong() {
+        engine.play(queue: [track(1), track(2)])
+        engine.seek(to: 75)
+        XCTAssertEqual(query(output.loaded)["timeOffset"], "75")
+        XCTAssertEqual(output.events?.outputStreamStartSec(), 75)
+        output.events?.outputDidTakeWholeSong()
+        output.tick(to: 76)
+        XCTAssertEqual(engine.progress.positionSec, 76, accuracy: 0.001)
+        let loads = output.loads
+        engine.seek(to: 120)
+        XCTAssertEqual(output.loads, loads, "sought in the file it has")
+        XCTAssertEqual(output.seeks, [120])
+        // The next song is a transcode again.
+        engine.next()
+        engine.seek(to: 30)
+        XCTAssertEqual(output.seeks, [120])
+        XCTAssertEqual(query(output.loaded)["timeOffset"], "30")
+        output.tick(to: 2)
+        XCTAssertEqual(engine.progress.positionSec, 32, accuracy: 0.001)
+    }
+
     // MARK: Rule (shared StreamQualityPolicy, Android StreamQuality.kt; O01)
 
     func test_should_offer_androids_choices_and_labels() {

@@ -9,6 +9,7 @@ import Observation
 @MainActor
 @Observable
 final class OpenInToInbox {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = OpenInToInbox(share: .shared)
 
     /// The card the last add came from, and what to undo. [title] is empty while a kept link hasn't been read.

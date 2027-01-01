@@ -251,6 +251,7 @@ final class AppleMusicRestoreDestination: RestoreDestination {
 @MainActor
 @Observable
 final class PlaylistRestoreModel {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     enum Phase: Equatable {
         case idle
         case choosing

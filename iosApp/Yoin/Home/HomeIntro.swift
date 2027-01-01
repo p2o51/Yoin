@@ -14,6 +14,7 @@ import UIKit
  */
 @MainActor @Observable
 final class HomeIntro {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = HomeIntro()
 
     /// All 0 → 1; at rest (played, or Reduce Motion) everything is 1.

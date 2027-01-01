@@ -11,6 +11,7 @@ import os
 @MainActor
 @Observable
 final class PlaylistPickerSession: Identifiable {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     enum ListState: Equatable { case loading, ready, failed(String) }
     /// What the sheet calls the heart's row: Spotify's Liked Songs, or Favorites (Subsonic's star).
     enum LikedKind { case likedSongs, favorites }

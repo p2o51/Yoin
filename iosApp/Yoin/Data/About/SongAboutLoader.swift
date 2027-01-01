@@ -7,6 +7,7 @@ import Observation
 @MainActor
 @Observable
 final class SongAboutLoader {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = SongAboutLoader()
 
     enum Phase: Equatable {

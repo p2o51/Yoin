@@ -1534,6 +1534,7 @@ private struct LibraryScrollerOverlay: View {
 @MainActor
 @Observable
 final class LibraryOrderMemo {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     struct Key: Equatable {
         var filter: LibraryKind?
         var sort: LibrarySortOrder
@@ -1569,6 +1570,7 @@ final class LibraryOrderMemo {
 @MainActor
 @Observable
 final class LibraryMemory {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = LibraryMemory()
 
     enum Tab: Hashable {
