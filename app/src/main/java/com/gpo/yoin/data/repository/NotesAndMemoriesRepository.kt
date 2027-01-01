@@ -16,6 +16,8 @@ import com.gpo.yoin.data.local.SongNoteKey
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.memory.AlbumMemoryCandidate
 import com.gpo.yoin.data.memory.AlbumMemoryCandidateBuilder
+import com.gpo.yoin.data.memory.MemoryLedgerRows
+import com.gpo.yoin.data.memory.readMemoryLedger
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.CoverRef
@@ -25,6 +27,9 @@ import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.shared.albumlink.AlbumLinks
 import com.gpo.yoin.shared.albumlink.AlbumRef
+import com.gpo.yoin.shared.memory.MemoryCopies
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.memory.ledgerAlbumKey
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.util.runSuspendCatching
@@ -464,6 +469,36 @@ internal class NotesAndMemoriesRepository(
         songAboutEntryDao = songAboutEntryDao,
         resolveCoverUrl = resolveCoverUrl,
     ).build(limit).withoutLinkedCopies(profileId, provider)
+
+    /**
+     * [candidates] of several accounts as one pool: an album whose every memory is on another one's card too, as a
+     * transfer's original or copy, is left out ([MemoryCopies.albumsLeftOut]). Local reads only.
+     */
+    suspend fun withoutTransferCopies(candidates: List<AlbumMemoryCandidate>): List<AlbumMemoryCandidate> {
+        val profiles = candidates.mapTo(HashSet()) { it.profileId }
+        if (profiles.size < 2) return candidates
+        fun AlbumMemoryCandidate.key() = ledgerAlbumKey(profileId, provider, MediaId.storedRawId(provider, albumId))
+        val dao = database.memoryLedgerDao()
+        val names = candidates.associateBy { it.key() }
+        val read = readMemoryLedger(
+            MemoryLedgerRows(
+                albumNotes = dao.albumNotes(),
+                songNotes = dao.songNotes(),
+                albumRatings = dao.albumRatings(),
+                trackRatings = dao.trackRatings(),
+                titles = dao.titles(),
+                albumFacts = dao.albumFacts(),
+            ),
+            profiles,
+            lookup = { profileId, provider, albumId ->
+                names[ledgerAlbumKey(profileId, provider, albumId)]?.let {
+                    MemoryLedgerAlbum(profileId, provider, albumId, it.albumName, it.artistName.orEmpty(), coverKey = null)
+                }
+            },
+        )
+        val leftOut = MemoryCopies.albumsLeftOut(read.all, read.copies, names.keys, activeProfileId.value)
+        return candidates.filterNot { it.key() in leftOut }
+    }
 
     private suspend fun List<AlbumMemoryCandidate>.withoutLinkedCopies(
         profileId: String,

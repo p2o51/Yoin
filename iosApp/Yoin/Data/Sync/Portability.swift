@@ -238,6 +238,12 @@ protocol MemoryCatalog: AnyObject {
     func searchAlbums(_ query: String) async -> [CatalogAlbum]
     /// The source song as its own service describes it (ISRC included), when the source is on this device.
     func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack?
+    /// The same questions for a transfer, which waits for a service that can't answer (`MemoryTransferServices`):
+    /// what the service threw, never "nothing found" in its place.
+    func tracksByIsrcOrThrow(_ isrcs: [String]) async throws -> [String: [CatalogTrack]]
+    func searchAlbumsOrThrow(_ query: String) async throws -> [CatalogAlbum]
+    func searchArtistsOrThrow(_ query: String) async throws -> [FoundArtist]
+    func describeSourceTrackOrThrow(provider: String, trackId: String) async throws -> MatchTrack?
     func close()
 }
 
@@ -245,6 +251,12 @@ extension MemoryCatalog {
     func searchTracksOrThrow(_ query: String) async throws -> [CatalogTrack] { await searchTracks(query) }
     func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]] { [:] }
     func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { nil }
+    func tracksByIsrcOrThrow(_ isrcs: [String]) async throws -> [String: [CatalogTrack]] { await tracksByIsrc(isrcs) }
+    func searchAlbumsOrThrow(_ query: String) async throws -> [CatalogAlbum] { await searchAlbums(query) }
+    func searchArtistsOrThrow(_ query: String) async throws -> [FoundArtist] { [] }
+    func describeSourceTrackOrThrow(provider: String, trackId: String) async throws -> MatchTrack? {
+        await describeSourceTrack(provider: provider, trackId: trackId)
+    }
     func close() {}
 }
 

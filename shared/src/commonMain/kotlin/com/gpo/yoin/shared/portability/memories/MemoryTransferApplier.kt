@@ -1,10 +1,11 @@
 package com.gpo.yoin.shared.portability.memories
 
+import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.portability.BackupTrackAlbumLink
 import com.gpo.yoin.shared.sync.SyncFormat
 
 /** A song or album note as the target holds it (only what a copy decides on). */
-data class TransferNoteState(val profileId: String, val createdAt: Long, val updatedAt: Long)
+data class TransferNoteState(val profileId: String, val createdAt: Long, val updatedAt: Long, val content: String)
 
 /** A song note a transfer writes (song_notes; [id] is global). */
 data class TransferSongNote(
@@ -63,9 +64,15 @@ interface MemoryTransferStore {
 
     suspend fun putSongNote(note: TransferSongNote)
 
+    /** Only the words and updatedAt of an existing song note. */
+    suspend fun rewriteSongNote(id: String, content: String, updatedAt: Long)
+
     suspend fun albumNote(id: String): TransferNoteState?
 
     suspend fun putAlbumNote(note: TransferAlbumNote)
+
+    /** Only the words and updatedAt of an existing album note. */
+    suspend fun rewriteAlbumNote(id: String, content: String, updatedAt: Long)
 
     suspend fun trackRating(profileId: String, provider: String, songId: String): TransferTrackRating?
 
@@ -102,6 +109,9 @@ interface MemoryTransferStore {
     suspend fun putTrackAlbumLink(profileId: String, link: BackupTrackAlbumLink)
 }
 
+/** What [MemoryTransferApplier.relink] did: how many copies it changed, and the ledger entries to store. */
+data class RelinkOutcome(val changed: Int, val ledgerEntries: Map<String, String>)
+
 /** What [MemoryTransferApplier.apply] did, and the ledger entries to store for the next run. */
 data class TransferOutcome(val result: TransferResult, val ledgerEntries: Map<String, String>)
 
@@ -129,6 +139,33 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
         albums: List<AlbumPick>,
         ledger: Map<String, String>,
         clock: () -> Long,
+    ): TransferOutcome = apply(source, target, items, tracks, albums, ledger, mentions = null, clock)
+
+    /**
+     * [apply] with [mentions] saying where the links in the notes go (null: only the songs and albums of this run's
+     * own picks). The ledger then also keeps when each copy with links was written ([TransferRules.writtenKey]), so
+     * [relink] can tell a copy the person has edited since.
+     */
+    suspend fun applyPart(
+        source: TransferAccount,
+        target: TransferAccount,
+        items: MemoryItems,
+        tracks: List<TrackPick>,
+        albums: List<AlbumPick>,
+        ledger: Map<String, String>,
+        mentions: TransferMentions,
+        clock: () -> Long,
+    ): TransferOutcome = apply(source, target, items, tracks, albums, ledger, mentions, clock)
+
+    private suspend fun apply(
+        source: TransferAccount,
+        target: TransferAccount,
+        items: MemoryItems,
+        tracks: List<TrackPick>,
+        albums: List<AlbumPick>,
+        ledger: Map<String, String>,
+        mentions: TransferMentions?,
+        clock: () -> Long,
     ): TransferOutcome {
         val profileId = requireNotNull(target.localProfileId) { "Memories are copied into a local profile" }
         val pending = TransferRules.pendingItems(items, ledger)
@@ -149,7 +186,8 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
                 albumMatches[ref]?.takeIf { it.status == MatchStatus.Matched || it.status == MatchStatus.Picked }?.chosen?.ref
             }
 
-        fun remapMentions(text: String): String = TransferRules.remapMentions(text, ::trackTarget, ::albumTarget)
+        fun remapMentions(text: String): String =
+            mentions?.rewrite(text) ?: TransferRules.remapMentions(text, ::trackTarget, ::albumTarget)
 
         fun memoryEntityTarget(provider: String, entityType: String, entityId: String): TargetRef? {
             val ref = SourceRef(provider, entityId)
@@ -166,6 +204,9 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
         val unmatched = Counter()
         var joined = 0
         val entries = LinkedHashMap<String, String>()
+        fun written(ledgerKey: String, text: String, at: Long) {
+            if (mentions != null && NoteMarkup.hasMentions(text)) entries[TransferRules.writtenKey(ledgerKey)] = at.toString()
+        }
 
         for (note in pending.songNotes) {
             val ledgerKey = TransferRules.songNoteKey(note)
@@ -193,11 +234,13 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
             when {
                 existing == null -> {
                     store.putSongNote(row)
+                    written(ledgerKey, row.content, row.updatedAt)
                     copied.songNotes++
                 }
                 existing.profileId != profileId || existing.updatedAt >= note.updatedAt -> kept.songNotes++
                 else -> {
                     store.putSongNote(row.copy(createdAt = existing.createdAt))
+                    written(ledgerKey, row.content, row.updatedAt)
                     updated.songNotes++
                 }
             }
@@ -273,6 +316,7 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
             when {
                 existing == null -> {
                     store.insertAlbumRow(profileId, album.provider, album.id, TransferAlbumRow(0f, text, writtenAt, review.updatedAt))
+                    written(ledgerKey, text, writtenAt)
                     copied.albumReviews++
                 }
                 existingReview.isNullOrBlank() -> {
@@ -285,18 +329,21 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
                         writtenAt,
                         maxOf(existing.updatedAt, review.updatedAt),
                     )
+                    written(ledgerKey, text, writtenAt)
                     copied.albumReviews++
                 }
                 existingReview.contains(text) -> kept.albumReviews++
                 else -> {
+                    val joinedAt = maxOf(existing.reviewUpdatedAt ?: existing.updatedAt, writtenAt)
                     store.updateAlbumReview(
                         profileId,
                         album.provider,
                         album.id,
                         TransferRules.joinReviews(existingReview, text, source.displayName),
-                        maxOf(existing.reviewUpdatedAt ?: existing.updatedAt, writtenAt),
+                        joinedAt,
                         maxOf(existing.updatedAt, review.updatedAt),
                     )
+                    written(ledgerKey, text, joinedAt)
                     updated.albumReviews++
                     joined++
                 }
@@ -329,11 +376,13 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
             when {
                 existing == null -> {
                     store.putAlbumNote(row)
+                    written(ledgerKey, row.content, row.updatedAt)
                     copied.albumNotes++
                 }
                 existing.profileId != profileId || existing.updatedAt >= note.updatedAt -> kept.albumNotes++
                 else -> {
                     store.putAlbumNote(row.copy(createdAt = existing.createdAt))
+                    written(ledgerKey, row.content, row.updatedAt)
                     updated.albumNotes++
                 }
             }
@@ -464,6 +513,72 @@ class MemoryTransferApplier(private val store: MemoryTransferStore) {
             skippedPreviously = TransferRules.countItems(items) - TransferRules.countItems(pending),
         )
         return TransferOutcome(result, entries)
+    }
+
+    /**
+     * The links in notes an earlier part or run already copied: [mentions] knows more counterparts now, so a copy
+     * that still names the source's item names the target's. Only links change, and only in a copy nobody has
+     * edited since it was written; a deleted copy stays deleted. Run it inside the target's transaction too.
+     */
+    suspend fun relink(
+        source: TransferAccount,
+        target: TransferAccount,
+        items: MemoryItems,
+        ledger: Map<String, String>,
+        mentions: TransferMentions,
+    ): RelinkOutcome {
+        val profileId = requireNotNull(target.localProfileId) { "Memories are copied into a local profile" }
+        val entries = LinkedHashMap<String, String>()
+        var changed = 0
+
+        fun copyOf(key: String): String? =
+            ledger[key]?.takeIf { it.startsWith(TransferLedger.COPIED) }?.removePrefix(TransferLedger.COPIED)
+
+        /** When the copy was written: kept with it, or (copied before links were kept) the original's own time. */
+        fun writtenAt(key: String, original: Long): Long = ledger[TransferRules.writtenKey(key)]?.toLongOrNull() ?: original
+
+        for (note in items.songNotes) {
+            if (!NoteMarkup.hasMentions(note.content)) continue
+            val key = TransferRules.songNoteKey(note)
+            val id = copyOf(key) ?: continue
+            val copy = store.songNote(id)?.takeIf { it.profileId == profileId } ?: continue
+            if (copy.updatedAt != writtenAt(key, note.updatedAt)) continue
+            val text = mentions.rewrite(copy.content)
+            if (text == copy.content) continue
+            store.rewriteSongNote(id, text, copy.updatedAt + 1)
+            entries[TransferRules.writtenKey(key)] = (copy.updatedAt + 1).toString()
+            changed++
+        }
+        for (note in items.albumNotes) {
+            if (!NoteMarkup.hasMentions(note.content)) continue
+            val key = TransferRules.albumNoteKey(note)
+            val id = copyOf(key) ?: continue
+            val copy = store.albumNote(id)?.takeIf { it.profileId == profileId } ?: continue
+            if (copy.updatedAt != writtenAt(key, note.updatedAt)) continue
+            val text = mentions.rewrite(copy.content)
+            if (text == copy.content) continue
+            store.rewriteAlbumNote(id, text, copy.updatedAt + 1)
+            entries[TransferRules.writtenKey(key)] = (copy.updatedAt + 1).toString()
+            changed++
+        }
+        for (review in items.albumReviews) {
+            if (!NoteMarkup.hasMentions(review.review)) continue
+            val key = TransferRules.albumReviewKey(review)
+            val (provider, albumId) = copyOf(key)?.split(SyncFormat.KEY_SEPARATOR)?.takeIf { it.size == 2 } ?: continue
+            val row = store.albumRow(profileId, provider, albumId) ?: continue
+            val words = row.review ?: continue
+            val at = row.reviewUpdatedAt ?: row.updatedAt
+            if (at != writtenAt(key, review.reviewUpdatedAt ?: review.updatedAt)) continue
+            // Joined under the target's own review: its words above the divider are the person's, not a copy.
+            val divider = TransferRules.reviewDivider(source.displayName)
+            val copyStart = words.lastIndexOf(divider).let { if (it < 0) 0 else it + divider.length }
+            val text = words.substring(0, copyStart) + mentions.rewrite(words.substring(copyStart))
+            if (text == words) continue
+            store.updateAlbumReview(profileId, provider, albumId, text, at + 1, maxOf(row.updatedAt, at + 1))
+            entries[TransferRules.writtenKey(key)] = (at + 1).toString()
+            changed++
+        }
+        return RelinkOutcome(changed, entries)
     }
 
     private suspend fun writeLink(profileId: String, track: TargetRef, albumId: String, source: String, updatedAt: Long): Boolean {

@@ -3,7 +3,8 @@ package com.gpo.yoin.data.search
 import com.gpo.yoin.data.local.MemoryLedgerDao
 import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.memory.MemoryLedgerRows
-import com.gpo.yoin.data.memory.buildMemoryLedger
+import com.gpo.yoin.data.memory.MemoryLedgerRead
+import com.gpo.yoin.data.memory.readMemoryLedger
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
@@ -32,7 +33,9 @@ class MemorySearchSource(
 ) {
     private val service = MemorySearchService(
         object : MemorySearchPort {
-            override suspend fun ledger(): List<MemoryLedgerEntry> = this@MemorySearchSource.ledger()
+            override suspend fun ledger(): List<MemoryLedgerEntry> = this@MemorySearchSource.read().together
+
+            override suspend fun ledgerOf(profileId: String): List<MemoryLedgerEntry> = this@MemorySearchSource.read().all.filter { it.profileId == profileId }
 
             override suspend fun aiTitles(): Map<String, String> = this@MemorySearchSource.aiTitles()
         },
@@ -40,7 +43,7 @@ class MemorySearchSource(
     private val mutex = Mutex()
     private var stamp: Long? = null
     private var accounts: Set<String>? = null
-    private var entries: List<MemoryLedgerEntry> = emptyList()
+    private var read = MemoryLedgerRead(emptyList(), emptyList())
 
     /** The memories and notes [query] meets, best first. Blank finds nothing (and reads nothing). */
     suspend fun search(query: String, activeProfileId: String?): MemorySearchMatches =
@@ -50,10 +53,10 @@ class MemorySearchSource(
     suspend fun attachments(albums: List<Album>, activeProfileId: String?): Map<MediaId, MemoryAttachment> =
         service.attachments(albums.map { it.id.toRef() }, activeProfileId).mapKeys { (ref, _) -> ref.toMediaId() }
 
-    private suspend fun ledger(): List<MemoryLedgerEntry> = mutex.withLock {
+    private suspend fun read(): MemoryLedgerRead = mutex.withLock {
         val now = dao.changes().first()
         val counted = profileIds()
-        if (stamp == now && accounts == counted) return entries
+        if (stamp == now && accounts == counted) return read
         val rows = MemoryLedgerRows(
             albumNotes = dao.albumNotes(),
             songNotes = dao.songNotes(),
@@ -62,10 +65,10 @@ class MemorySearchSource(
             titles = dao.titles(),
             albumFacts = dao.albumFacts(),
         )
-        entries = buildMemoryLedger(rows, counted, lookup = lookup)
+        read = readMemoryLedger(rows, counted, lookup = lookup)
         stamp = now
         accounts = counted
-        entries
+        read
     }
 
     // Read each time: an AI title lands without the ledger changing, and the read is one small table.

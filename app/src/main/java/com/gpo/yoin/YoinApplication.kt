@@ -14,6 +14,7 @@ import androidx.compose.ui.contentcapture.ContentCaptureManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.window.embedding.RuleController
 import androidx.window.embedding.SplitController
 import coil3.ImageLoader
@@ -34,6 +35,7 @@ import com.gpo.yoin.ui.theme.FontWarmup
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.wear.WearBridge
 import com.gpo.yoin.widget.WidgetRefresher
+import kotlinx.coroutines.launch
 
 class YoinApplication : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
@@ -102,8 +104,19 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
             WearBridge.start(this, container)
             PlaylistBackupFollower.start(container)
             BlendPlaylistFollower.start(container)
+            resumeMemoryTransfer()
             container.startBackgroundServices()
         }
+    }
+
+    /** A 转移 Memories run cut off with the process goes on once Yoin is in front again (its service may start then). */
+    private fun resumeMemoryTransfer() {
+        val owner = ProcessLifecycleOwner.get()
+        owner.lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START) owner.lifecycleScope.launch { container.memoryTransfers.restore() }
+            },
+        )
     }
 
     /**

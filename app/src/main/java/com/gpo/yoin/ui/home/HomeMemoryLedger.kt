@@ -298,7 +298,7 @@ private fun MemoryLedgerUnits(
 ) {
     val half = LocalHomeColumn.current.half
     val plan = memoryUnitLayout(half, units)
-    val rated = remember(state.entries, state.activeProfileId) { memoryRatedAlbums(state.entries, state.activeProfileId) }
+    val rated = remember(state.ownEntries, state.activeProfileId) { memoryRatedAlbums(state.ownEntries, state.activeProfileId) }
     val interactionSource = remember { MutableInteractionSource() }
     val openLabel = stringResource(R.string.memory_ledger_open)
     val firstDay = remember { java.time.temporal.WeekFields.of(java.util.Locale.getDefault()).firstDayOfWeek }

@@ -9,6 +9,9 @@ import com.gpo.yoin.data.local.LedgerSongNoteRow
 import com.gpo.yoin.data.local.LedgerTrackRatingRow
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.albumlink.AlbumLinks
+import com.gpo.yoin.shared.memory.MemoryCopies
+import com.gpo.yoin.shared.memory.MemoryCopyDirections
+import com.gpo.yoin.shared.memory.MemoryCopyPair
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind
@@ -103,13 +106,55 @@ fun interface LedgerAlbumLookup {
     suspend fun find(profileId: String, provider: String, albumId: String): MemoryLedgerAlbum?
 }
 
+/** The ledger as read: [all] accounts' entries, newest first, and the [copies] a transfer made among them. */
+class MemoryLedgerRead(val all: List<MemoryLedgerEntry>, val copies: List<MemoryCopyPair>) {
+    /** What is shown where the accounts are shown together: an original whose copy stands for it is left out. */
+    val together: List<MemoryLedgerEntry> = MemoryCopies.together(all, copies)
+}
+
+/**
+ * [readMemoryLedger] for a page that shows every account together ([MemoryLedgerRead.together]).
+ */
+suspend fun buildMemoryLedger(
+    rows: MemoryLedgerRows,
+    profileIds: Set<String>?,
+    trackTitle: suspend (album: MemoryLedgerAlbum, songId: String) -> String? = { _, _ -> null },
+    lookup: LedgerAlbumLookup = LedgerAlbumLookup { _, _, _ -> null },
+    knownTrack: (profileId: String, provider: String, songId: String) -> LedgerTrack? = { _, _, _ -> null },
+    copied: MemoryCopyDirections? = null,
+): List<MemoryLedgerEntry> = readMemoryLedger(rows, profileIds, trackTitle, lookup, knownTrack, copied).together
+
+/** Which account was copied into which, from every note (for a ledger built from some of them only). */
+fun memoryCopyDirections(albumNotes: List<AlbumNote>, songNotes: List<LedgerSongNoteRow>, profileIds: Set<String>): MemoryCopyDirections =
+    MemoryCopies.directions(
+        albumNotes.filter { it.profileId in profileIds }.map { note ->
+            MemoryLedgerEntry(albumNoteEntryId(note.id), MemoryLedgerKind.AlbumNote, note.createdAt, note.profileId, null, text = note.content)
+        } + songNotes.filter { it.note.profileId in profileIds }.map { row ->
+            MemoryLedgerEntry(
+                songNoteEntryId(row.note.id),
+                MemoryLedgerKind.SongNote,
+                row.note.createdAt,
+                row.note.profileId,
+                null,
+                text = row.note.content,
+            )
+        },
+    )
+
+internal fun songNoteEntryId(noteId: String) = "song-note:$noteId"
+
+internal fun albumNoteEntryId(noteId: String) = "album-note:$noteId"
+
+internal fun reviewEntryId(profileId: String, provider: String, albumId: String) = "review:$profileId|$provider|$albumId"
+
 /**
  * Turns [rows] into entries, newest first. Only accounts in [profileIds] count (a removed account's rows
  * don't); null counts every row. An album's name, artist and cover come from, in order: Yoin's own plays,
  * an album note (which carries the name), then [lookup] (which also fills a missing cover). A song note or track score whose album is
- * unknown keeps a null album; an album entry whose album can't be named at all is left out.
+ * unknown keeps a null album; an album entry whose album can't be named at all is left out. [copied]: which account
+ * was copied into which, when [rows] are only a part of what says so.
  */
-suspend fun buildMemoryLedger(
+suspend fun readMemoryLedger(
     rows: MemoryLedgerRows,
     profileIds: Set<String>?,
     // A scored song's name Yoin never saw played or noted: from its album's cached tracks.
@@ -117,7 +162,8 @@ suspend fun buildMemoryLedger(
     lookup: LedgerAlbumLookup = LedgerAlbumLookup { _, _, _ -> null },
     // A song looked up on its service already (profileId, provider, raw song id): read only, never fetched here.
     knownTrack: (profileId: String, provider: String, songId: String) -> LedgerTrack? = { _, _, _ -> null },
-): List<MemoryLedgerEntry> {
+    copied: MemoryCopyDirections? = null,
+): MemoryLedgerRead {
     fun counts(profileId: String) = profileIds == null || profileId in profileIds
     val albums = HashMap<String, MemoryLedgerAlbum?>()
     rows.albumFacts.forEach { fact ->
@@ -188,7 +234,7 @@ suspend fun buildMemoryLedger(
         val songId = MediaId.storedRawId(note.provider, note.trackId)
         val track = knownTrack(note.profileId, note.provider, songId)
         out += MemoryLedgerEntry(
-            id = "song-note:${note.id}",
+            id = songNoteEntryId(note.id),
             kind = MemoryLedgerKind.SongNote,
             at = note.createdAt,
             profileId = note.profileId,
@@ -198,6 +244,7 @@ suspend fun buildMemoryLedger(
             songId = MediaId.storedRawId(note.provider, note.trackId),
             songProvider = note.provider,
             positionMs = note.positionMs,
+            editedAt = note.updatedAt,
         )
     }
     rows.trackRatings.filter { counts(it.profileId) }.forEach { row ->
@@ -231,12 +278,13 @@ suspend fun buildMemoryLedger(
     rows.albumNotes.filter { counts(it.profileId) }.forEach { note ->
         val album = album(note.profileId, note.provider, note.albumId) ?: return@forEach
         out += MemoryLedgerEntry(
-            id = "album-note:${note.id}",
+            id = albumNoteEntryId(note.id),
             kind = MemoryLedgerKind.AlbumNote,
             at = note.createdAt,
             profileId = note.profileId,
             album = album,
             text = note.content,
+            editedAt = note.updatedAt,
         )
     }
     rows.albumRatings.filter { counts(it.profileId) }.forEach { rating ->
@@ -255,7 +303,7 @@ suspend fun buildMemoryLedger(
         val review = rating.review?.trim()
         if (!review.isNullOrEmpty()) {
             out += MemoryLedgerEntry(
-                id = "review:$base",
+                id = reviewEntryId(rating.profileId, rating.provider, album.albumId),
                 kind = MemoryLedgerKind.Review,
                 at = rating.reviewUpdatedAt ?: rating.updatedAt,
                 profileId = rating.profileId,
@@ -275,5 +323,6 @@ suspend fun buildMemoryLedger(
             text = title.title,
         )
     }
-    return out.sortedWith(compareByDescending<MemoryLedgerEntry> { it.at }.thenBy { it.id })
+    val sorted = out.sortedWith(compareByDescending<MemoryLedgerEntry> { it.at }.thenBy { it.id })
+    return MemoryLedgerRead(sorted, if (copied == null) MemoryCopies.pairs(sorted) else MemoryCopies.pairs(sorted, copied))
 }

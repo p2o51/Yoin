@@ -75,7 +75,14 @@ object TransferRules {
 
     /** The divider a joined review gets above the source's text. */
     fun joinReviews(target: String, source: String, sourceAccount: String): String =
-        target.trimEnd() + "\n\n— 来自 " + sourceAccount + "\n" + source.trim()
+        target.trimEnd() + reviewDivider(sourceAccount) + source.trim()
+
+    internal fun reviewDivider(sourceAccount: String): String = "\n\n— 来自 " + sourceAccount + "\n"
+
+    /** The reviews [joinReviews] put under the target's own in [text]; none in a review that stands alone. */
+    internal fun joinedReviews(text: String): List<String> = text.split(reviewDividers).drop(1).map(String::trim)
+
+    private val reviewDividers = Regex("\\n\\n— 来自 [^\\n]*\\n")
 
     /**
      * Whether [ref]'s id means the same song/album on [target]: same provider, and Spotify, an Apple Music
@@ -132,7 +139,8 @@ object TransferRules {
             if (to.provider == mention.provider && to.id == mention.id) {
                 null
             } else {
-                mention.copy(provider = to.provider, id = to.id)
+                // The new id isn't the account's the link named.
+                mention.copy(provider = to.provider, id = to.id, account = null)
             }
         }
     }
@@ -140,6 +148,11 @@ object TransferRules {
     fun trackKey(ref: SourceRef): String = "track:$ref"
 
     fun albumKey(ref: SourceRef): String = "album:$ref"
+
+    fun artistKey(ref: SourceRef): String = "artist:$ref"
+
+    /** When the copy of [itemKey] (a note or review with links) was written: its updatedAt then. */
+    fun writtenKey(itemKey: String): String = "written:$itemKey"
 
     fun songNoteKey(note: SourceNote): String = "note:${note.id}"
 

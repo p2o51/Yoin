@@ -2,13 +2,7 @@ package com.gpo.yoin.ui.settings.sync
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
-import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.transfer.memories.MemoryCatalog
-import com.gpo.yoin.data.transfer.memories.MemorySource
-import com.gpo.yoin.data.transfer.memories.TrackMatch
-import com.gpo.yoin.data.transfer.memories.TransferPlan
 import com.gpo.yoin.shared.portability.BackupAccount
 import com.gpo.yoin.shared.portability.BackupManifest
 import com.gpo.yoin.shared.portability.BackupSnapshotInfo
@@ -21,17 +15,15 @@ import com.gpo.yoin.shared.portability.ImportProfileOption
 import com.gpo.yoin.shared.portability.ImportResult
 import com.gpo.yoin.shared.portability.ImportTarget
 import com.gpo.yoin.shared.portability.ParsedBackup
-import com.gpo.yoin.shared.portability.memories.MatchStatus
-import com.gpo.yoin.shared.portability.memories.MemoryItems
-import com.gpo.yoin.shared.portability.memories.SourceAlbumRating
-import com.gpo.yoin.shared.portability.memories.SourceAlbumTitle
-import com.gpo.yoin.shared.portability.memories.SourceMemoryTitle
-import com.gpo.yoin.shared.portability.memories.SourceNote
-import com.gpo.yoin.shared.portability.memories.SourceRef
-import com.gpo.yoin.shared.portability.memories.SourceTrackRating
+import com.gpo.yoin.shared.portability.memories.ChoiceRecord
+import com.gpo.yoin.shared.portability.memories.LeftRecord
+import com.gpo.yoin.shared.portability.memories.MemorySource
+import com.gpo.yoin.shared.portability.memories.PauseReason
 import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.shared.portability.memories.TransferCounts
-import com.gpo.yoin.shared.portability.memories.TransferResult
+import com.gpo.yoin.shared.portability.memories.TransferParty
+import com.gpo.yoin.shared.portability.memories.TransferPhase
+import com.gpo.yoin.shared.portability.memories.TransferRecord
+import com.gpo.yoin.shared.portability.memories.TransferRunState
 import com.gpo.yoin.shared.sync.SyncEnvelope
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.InputStream
@@ -70,123 +62,78 @@ object SyncRedoSamples {
         )
     }
 
-    private fun ref(id: String) = SourceRef(MediaId.PROVIDER_SUBSONIC, id)
+    private fun choice(id: String, title: String, artist: String, album: String, seconds: Int) =
+        ChoiceRecord(MediaId.PROVIDER_APPLE_MUSIC, id, title, artist, album, null, seconds)
 
-    private val songs = listOf(
-        "t1" to ("分裂" to "伊能静"), // i18n-allow: sample data or a symbol around data
-        "t2" to ("Cherry-coloured Funk" to "Cocteau Twins"),
-        "t3" to ("Movies" to "Weyes Blood"),
-        "t4" to ("关不住" to "伊能静"), // i18n-allow: sample data or a symbol around data
-        "t5" to ("Heaven or Las Vegas" to "Cocteau Twins"),
-        "t6" to ("当我醒来" to "Tuno桐音"), // i18n-allow: sample data or a symbol around data
-        "t7" to ("蜉蝣玉響嗚呼哀哉 (demo)" to "PostmodernHippie"), // i18n-allow: sample data or a symbol around data
-        "t8" to ("南北寻光 (Live at 家里)" to "Tuno桐音"), // i18n-allow: sample data or a symbol around data
+    private fun left(id: String, title: String, artist: String, vararg choices: ChoiceRecord, album: Boolean = false) =
+        LeftRecord(album, MediaId.PROVIDER_SPOTIFY, id, title, artist, null, choices.toList())
+
+    /** What the sample run couldn't settle: three unsure songs, an unsure album, two not found. */
+    private val leftBehind = listOf(
+        left("t4", "关不住", "伊能静", choice("c41", "关不住", "伊能静", "关不住", 246), choice("c42", "关不住 (Live)", "伊能静", "2003 演唱会", 271)), // i18n-allow: sample data or a symbol around data
+        left(
+            "t5",
+            "Heaven or Las Vegas",
+            "Cocteau Twins",
+            choice("c51", "Heaven or Las Vegas (Remastered 2014)", "Cocteau Twins", "Heaven or Las Vegas", 298),
+            choice("c52", "Heaven or Las Vegas", "Cocteau Twins", "Stars and Topsoil", 297),
+        ),
+        left("t6", "当我醒来", "Tuno桐音", choice("c61", "当我醒来", "Tuno桐音", "南北寻光", 241)), // i18n-allow: sample data or a symbol around data
+        left(
+            "al2",
+            "Titanic Rising",
+            "Weyes Blood",
+            ChoiceRecord(MediaId.PROVIDER_APPLE_MUSIC, "cal2", "Titanic Rising", "Weyes Blood"),
+            ChoiceRecord(MediaId.PROVIDER_APPLE_MUSIC, "cal3", "Titanic Rising (Deluxe)", "Weyes Blood"),
+            album = true,
+        ),
+        left("t7", "蜉蝣玉響嗚呼哀哉 (demo)", "PostmodernHippie"), // i18n-allow: sample data or a symbol around data
+        left("t8", "南北寻光 (Live at 家里)", "Tuno桐音"), // i18n-allow: sample data or a symbol around data
     )
 
-    fun items(): MemoryItems = MemoryItems(
-        songNotes = songs.mapIndexed { i, (id, song) ->
-            SourceNote("n$i", ref(id), "副歌前那半拍停顿。", 1L, 2L, song.first, song.second, 72_000L) // i18n-allow: sample data or a symbol around data
-        },
-        trackRatings = songs.take(5).map { (id, _) -> SourceTrackRating(ref(id), 8.5f, 3L) },
-        albumRatings = listOf(SourceAlbumRating(SourceRef(MediaId.PROVIDER_SUBSONIC, "al1"), 9f, 3L)),
-        albumTitles = listOf(SourceAlbumTitle(SourceRef(MediaId.PROVIDER_SUBSONIC, "al1"), "关不住的十月", 3L)), // i18n-allow: sample data or a symbol around data
-        memoryTitles = listOf(SourceMemoryTitle(MediaId.PROVIDER_SUBSONIC, "album", "al1", "冬天骑车的那几首", null, 3L)), // i18n-allow: sample data or a symbol around data
-    )
-
-    fun track(id: String, title: String, artist: String, album: String, seconds: Int) = Track(
-        id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, id),
-        title = title,
-        artist = artist,
-        artistId = null,
-        album = album,
-        albumId = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "alb-$album"),
-        coverArt = null,
-        durationSec = seconds,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-    )
-
-    private fun sourceTrack(id: String): Track? = songs.firstOrNull { it.first == id }?.second?.let { (title, artist) ->
-        Track(MediaId(MediaId.PROVIDER_SUBSONIC, id), title, artist, null, null, null, null, 240, null, null, null, null)
-    }
-
-    /** Subsonic → Apple Music before matching: every song needs a counterpart. */
-    fun draft(source: TransferAccount = navidrome, target: TransferAccount = apple, previouslyCopied: Int = 0): TransferPlan {
-        val crossService = source.provider != target.provider
-        return TransferPlan(
-            source = source,
-            target = target,
-            items = items(),
-            tracks = if (crossService) {
-                songs.map { (id, _) -> TrackMatch(ref(id), sourceTrack(id), MatchStatus.Unmatched, emptyList(), null) }
-            } else {
-                emptyList()
-            },
-            albums = emptyList(),
-            previouslyCopied = previouslyCopied,
-            toCopy = TransferCounts(songNotes = 8),
-            ledger = emptyMap(),
-        )
-    }
-
-    /** After matching: four matched, three unsure, one not found. */
-    fun matched(source: TransferAccount = navidrome, target: TransferAccount = apple): TransferPlan {
-        val base = draft(source, target)
-        fun found(id: String, title: String, artist: String, album: String, s: Int): TrackMatch {
-            val t = track("a$id", title, artist, album, s)
-            return TrackMatch(ref(id), sourceTrack(id), MatchStatus.Matched, listOf(t), t)
-        }
-        fun unsure(id: String, vararg candidates: Track) =
-            TrackMatch(ref(id), sourceTrack(id), MatchStatus.Uncertain, candidates.toList(), null)
-        return base.copy(
-            tracks = listOf(
-                found("t1", "分裂", "伊能静", "关不住", 228), // i18n-allow: sample data or a symbol around data
-                found("t2", "Cherry-coloured Funk", "Cocteau Twins", "Heaven or Las Vegas", 193),
-                found("t3", "Movies", "Weyes Blood", "Titanic Rising", 352),
-                unsure("t4", track("c41", "关不住", "伊能静", "关不住", 246), track("c42", "关不住 (Live)", "伊能静", "2003 演唱会", 271)), // i18n-allow: sample data or a symbol around data
-                unsure(
-                    "t5",
-                    track("c51", "Heaven or Las Vegas (Remastered 2014)", "Cocteau Twins", "Heaven or Las Vegas", 298),
-                    track("c52", "Heaven or Las Vegas", "Cocteau Twins", "Stars and Topsoil", 297),
-                ),
-                unsure("t6", track("c61", "当我醒来", "Tuno桐音", "南北寻光", 241)), // i18n-allow: sample data or a symbol around data
-                TrackMatch(ref("t7"), sourceTrack("t7"), MatchStatus.Unmatched, emptyList(), null),
-                found("t8", "南北寻光", "Tuno桐音", "南北寻光", 312), // i18n-allow: sample data or a symbol around data
-            ),
-        )
-    }
-
-    fun result() = TransferResult(
-        copied = TransferCounts(songNotes = 7, trackRatings = 5, albumRatings = 1, albumTitles = 1, memoryTitles = 1),
-        updated = TransferCounts(),
-        kept = TransferCounts(),
-        reviewsJoined = 0,
-        unmatched = TransferCounts(songNotes = 1),
-        skippedPreviously = 12,
-    )
-
-    fun transfer(step: TransferStep, sourceKey: String? = "local:nav", targetKey: String? = "local:am"): TransferUiState {
-        val accounts = accounts()
-        val source = accounts.firstOrNull { it.key == sourceKey }?.account ?: navidrome
+    /** The page on [step], from [sourceKey] to [targetKey], with [done] of the sample's 428 Memories through. */
+    fun transfer(
+        step: TransferStep,
+        sourceKey: String? = "local:sp",
+        targetKey: String? = "local:am",
+        done: Int = 263,
+        waiting: PauseReason? = null,
+        stoppedBy: PauseReason? = PauseReason.Limited,
+        allMoved: Boolean = false,
+    ): TransferUiState {
+        val accounts = accounts().filterNot { it.cloudOnly }
+        val source = accounts.firstOrNull { it.key == sourceKey }?.account ?: spotify
         val target = accounts.firstOrNull { it.key == targetKey }?.account ?: apple
-        val plan = matched(source, target)
+        val finished = step == TransferStep.Done || step == TransferStep.Review
+        val left = if (finished && !allMoved) leftBehind else emptyList()
+        val record = TransferRecord(
+            source = TransferParty.of(source),
+            target = TransferParty.of(target),
+            phase = when (step) {
+                TransferStep.Stopped -> TransferPhase.Stopped
+                TransferStep.Done, TransferStep.Review -> TransferPhase.Done
+                else -> TransferPhase.Running
+            },
+            stoppedBy = stoppedBy.takeIf { step == TransferStep.Stopped },
+            total = SampleTotal,
+            moved = if (finished) SampleTotal - left.size else done - done / 24 - done / 40,
+            unsure = if (finished) left.count { it.choices.isNotEmpty() } else done / 24,
+            notFound = if (finished) left.count { it.choices.isEmpty() } else done / 40,
+            left = left,
+        )
         return TransferUiState(
             step = step,
-            firstStep = TransferStep.Source,
             accounts = accounts,
             sourceKey = sourceKey,
-            targetKey = targetKey.takeIf { step != TransferStep.Source },
-            draft = draft(source, target, previouslyCopied = if (step == TransferStep.Summary) 12 else 0),
-            plan = plan,
-            rows = reviewRowsOf(plan),
-            progressDone = 5,
-            progressTotal = 8,
-            result = result(),
+            targetKey = targetKey,
+            paired = sourceKey != null && targetKey != null,
+            run = TransferRunState(record, waiting).takeIf { step != TransferStep.Choose && step != TransferStep.Loading },
+            rows = leftRowsOf(left),
             cloudSyncOn = true,
         )
     }
+
+    private const val SampleTotal = 428
 
     private val manifest = BackupManifest(
         exportedAt = 1_763_818_800_000L,
@@ -252,37 +199,8 @@ class PreviewMemoriesOps : MemoriesOps {
 
     override suspend fun transferSources() = SyncRedoSamples.sources
 
-    override suspend fun planTransfer(
-        source: MemorySource,
-        targetProfileId: String,
-        catalog: MemoryCatalog?,
-        onProgress: (done: Int, total: Int) -> Unit,
-    ): TransferPlan {
-        val from = SyncRedoSamples.sources.first { it.first == source }.second
-        val to = SyncRedoSamples.sources.first { it.second.localProfileId == targetProfileId }.second
-        if (catalog == null) {
-            delay(400)
-            return SyncRedoSamples.draft(from, to, previouslyCopied = if (from.scope == "sp-old") 12 else 0)
-        }
-        for (i in 1..8) {
-            delay(250)
-            onProgress(i, 8)
-        }
-        return SyncRedoSamples.matched(from, to)
-    }
+    override fun activeProfileId(): String = "am"
 
-    override suspend fun runTransfer(plan: TransferPlan) = SyncRedoSamples.result().also { delay(1500) }
-
-    override suspend fun <T> withCatalog(source: MemorySource, targetProfileId: String, block: suspend (MemoryCatalog) -> T): T =
-        block(
-            object : MemoryCatalog {
-                override suspend fun searchTracks(query: String): List<Track> = emptyList()
-
-                override suspend fun searchAlbums(query: String): List<Album> = emptyList()
-            },
-        )
-
-    override suspend fun removeProfile(profileId: String) = Unit
 }
 
 // ── Previews ─────────────────────────────────────────────────────────
@@ -364,32 +282,38 @@ private fun ImportDonePreview() {
     YoinTheme { BackupPage(SyncRedoSamples.imported(), {}, { _, _ -> }, {}, {}) }
 }
 
-@Preview(name = "Transfer: target", showBackground = true, heightDp = 1300)
+@Preview(name = "Transfer: pair", showBackground = true, heightDp = 900)
 @Composable
-private fun TransferTargetPreview() {
-    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Target, targetKey = null), {}, TransferActions()) }
+private fun TransferPairPreview() {
+    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Choose), {}, TransferActions()) }
 }
 
-@Preview(name = "Transfer: summary", showBackground = true, heightDp = 2000)
+@Preview(name = "Transfer: lists", showBackground = true, heightDp = 1500)
 @Composable
-private fun TransferSummaryPreview() {
-    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Summary), {}, TransferActions()) }
+private fun TransferListsPreview() {
+    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Choose, sourceKey = null), {}, TransferActions()) }
 }
 
-@Preview(name = "Transfer: matching", showBackground = true, heightDp = 900)
+@Preview(name = "Transfer: running", showBackground = true, heightDp = 900)
 @Composable
-private fun TransferMatchingPreview() {
-    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Matching), {}, TransferActions()) }
+private fun TransferRunningPreview() {
+    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Running, waiting = PauseReason.Limited), {}, TransferActions()) }
 }
 
-@Preview(name = "Transfer: review", showBackground = true, heightDp = 1600)
+@Preview(name = "Transfer: stopped", showBackground = true, heightDp = 900)
 @Composable
-private fun TransferReviewPreview() {
-    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Review), {}, TransferActions()) }
+private fun TransferStoppedPreview() {
+    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Stopped), {}, TransferActions()) }
 }
 
-@Preview(name = "Transfer: done", showBackground = true, heightDp = 1200)
+@Preview(name = "Transfer: done", showBackground = true, heightDp = 1000)
 @Composable
 private fun TransferDonePreview() {
     YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Done), {}, TransferActions()) }
+}
+
+@Preview(name = "Transfer: review", showBackground = true, heightDp = 1400)
+@Composable
+private fun TransferReviewPreview() {
+    YoinTheme { TransferFlow(SyncRedoSamples.transfer(TransferStep.Review), {}, TransferActions()) }
 }
