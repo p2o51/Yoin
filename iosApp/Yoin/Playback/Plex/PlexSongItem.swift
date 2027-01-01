@@ -52,17 +52,6 @@ final class PlexSongItem {
     /// Another item plays the song from here on: ends its connections at once.
     func close() { streams.cache.queue.async { [loader] in loader.close() } }
 
-    /// The engine holds playback on such a failure; any other is this song's own, and the next one plays.
-    var failureIsNetwork: Bool {
-        guard let error else { return false }
-        return switch error.kind {
-        case .unauthorized, .unreachable, .noSecureConnection: true
-        // One song the server stumbles over isn't the server's end.
-        case .http: error.isTransient && error.httpStatus != 500
-        default: error.isTransient
-        }
-    }
-
     // MARK: Opening
 
     private func open() async {

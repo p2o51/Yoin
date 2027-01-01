@@ -286,6 +286,20 @@ final class PlexSingTests: XCTestCase {
         output.stop()
     }
 
+    /// However late the player's thread takes the seek: Sing taking over in between would begin at the song's start.
+    func test_should_tellTheStartAskedFor_when_theSeekIsStillOnItsWay() async {
+        let url = song("302").streamURL
+        output.load(url, next: nil, startSec: 3)
+        XCTAssertEqual(output.currentTimeSec, 3)
+        // Seen in the same turn in which the file opens, or soon after.
+        while output.plexSong(url)?.state == .opening { await Task.yield() }
+        XCTAssertGreaterThan(output.currentTimeSec, 2.9)
+        output.stop()
+
+        output.load(directory.appending(path: "any.wav"), next: nil, startSec: 3)
+        XCTAssertEqual(output.currentTimeSec, 3, "any other file too")
+    }
+
     func test_should_takeOverThere_when_soughtMeanwhile() async throws {
         let source = try await quad(5.99)
         await play("303")
