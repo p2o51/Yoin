@@ -84,6 +84,7 @@ class InboxViewModelCameraTest {
     private val shared = mutableListOf<String>()
     private var discarded = 0
     private var refused: ShareToInboxState.Refused.Reason? = null
+    private var sharing: MutableStateFlow<ShareToInboxState>? = null
 
     private fun viewModel(scope: CoroutineScope): InboxViewModel {
         val coordinator = InboxCoordinator(
@@ -109,7 +110,7 @@ class InboxViewModelCameraTest {
             notices = AppNotices(),
             shareLink = { text ->
                 shared += text
-                refused?.let { MutableStateFlow(ShareToInboxState.Refused(text, it)) } ?: MutableStateFlow(ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false))
+                sharing ?: refused?.let { MutableStateFlow(ShareToInboxState.Refused(text, it)) } ?: MutableStateFlow(ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = "Ajala", resolving = false))
             },
             pictureCodes = InboxPictureCodeReader { codeOnPhoto },
             tideItem = { tideItem(it) },
@@ -199,6 +200,51 @@ class InboxViewModelCameraTest {
         advanceUntilIdle()
         assertEquals(listOf("https://music.apple.com/jp/song/9001"), shared)
         assertTrue(vm.sheet.value.leaving)
+    }
+
+    private val reading = ShareToInboxState.Kept("link", link = null, kind = InboxKind.Song, title = null, resolving = true)
+
+    /** The link, read, joined the entry its song was kept as before: its own is gone. */
+    private val joined = reading.copy(entryId = "before", title = "Ajala", resolving = false, alreadyListed = true)
+
+    @Test
+    fun should_flyToThePieceKeptBefore_when_theLinkJoinsItOnTheWay() = runTest {
+        val share = MutableStateFlow<ShareToInboxState>(reading)
+        sharing = share
+        val vm = viewModel(backgroundScope)
+        vm.onSight(tide)
+        advanceUntilIdle()
+        vm.takeSight()
+        advanceUntilIdle()
+        val flying = vm.landing.value
+        assertEquals("link", flying?.entryId)
+        assertTrue("it flies before the link is read", vm.sheet.value.leaving)
+
+        share.value = joined
+        advanceUntilIdle()
+        assertEquals("before", vm.landing.value?.entryId)
+        assertEquals("the same cover, still on its way", flying?.hit to false, vm.landing.value?.hit to vm.landing.value?.landed)
+        vm.onLandingFlown()
+        assertFalse(vm.sheet.value.open)
+    }
+
+    @Test
+    fun should_notFlyAgain_when_theLinkJoinsAPieceKeptBefore_afterTheLanding() = runTest {
+        val share = MutableStateFlow<ShareToInboxState>(reading)
+        sharing = share
+        val vm = viewModel(backgroundScope)
+        vm.onSight(tide)
+        advanceUntilIdle()
+        vm.takeSight()
+        advanceUntilIdle()
+        vm.onLandingFlown()
+        share.value = joined
+        advanceUntilIdle()
+        assertEquals("link", vm.landing.value?.entryId)
+        assertEquals(true, vm.landing.value?.landed)
+        vm.onLandingShown()
+        advanceUntilIdle()
+        assertNull(vm.landing.value)
     }
 
     @Test
