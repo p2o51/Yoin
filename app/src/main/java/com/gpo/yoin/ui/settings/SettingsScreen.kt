@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.settings
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.ui.component.YoinButton
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.toUserMessageText
 import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -2523,7 +2524,7 @@ internal fun ProfileSwitchOverlay(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = state.message,
+                                text = state.cause?.toUserMessageText()?.asString() ?: state.message,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
