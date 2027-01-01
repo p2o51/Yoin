@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
@@ -14,7 +15,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * The export and transfer tip: Cloud sync's real 备份与迁移 rows in the demo phone; the dot downloads
- * everything (the real "saved" page), then opens Transfer Memories on the step that picks the account.
+ * everything (the real "saved" page), then opens Transfer Memories and has it done with one tap.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -45,9 +46,15 @@ class TipCloudSyncSceneTest {
         rule.onNodeWithText(resources.getString(R.string.settings_sync_export_done_bar), useUnmergedTree = true)
             .assertExists()
 
-        // Back on the rows, then past Transfer Memories and its first step: the one that asks for the other account.
-        rule.mainClock.advanceTimeBy(6_000)
-        rule.onNodeWithText(resources.getString(R.string.settings_xfer_head_target), useUnmergedTree = true)
-            .assertExists()
+        // Back on the rows, then Transfer Memories with its two accounts, and one tap later the run.
+        rule.mainClock.advanceTimeBy(4_200)
+        rule.onNodeWithText(resources.getString(R.string.settings_xfer_start), useUnmergedTree = true).assertExists()
+        val ended = hasText(resources.getString(R.string.playlist_restore_to_check))
+        var waited = 0
+        while (rule.onAllNodes(ended, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() && waited < 8_000) {
+            rule.mainClock.advanceTimeBy(200)
+            waited += 200
+        }
+        rule.onNode(ended, useUnmergedTree = true).assertExists()
     }
 }

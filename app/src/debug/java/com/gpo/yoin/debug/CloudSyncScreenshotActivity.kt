@@ -4,13 +4,22 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.enableYoinEdgeToEdge
+import com.gpo.yoin.shared.portability.memories.PauseReason
+import com.gpo.yoin.ui.settings.SettingsPageBackground
+import com.gpo.yoin.ui.settings.TransferMemoriesRow
 import com.gpo.yoin.ui.settings.sync.BackupPage
 import com.gpo.yoin.ui.settings.sync.BackupViewModel
 import com.gpo.yoin.ui.settings.sync.CloudAccountPage
@@ -22,10 +31,15 @@ import com.gpo.yoin.ui.settings.sync.CloudSyncSamples
 import com.gpo.yoin.ui.settings.sync.FakeCloudSyncController
 import com.gpo.yoin.ui.settings.sync.PreviewMemoriesOps
 import com.gpo.yoin.ui.settings.sync.SyncLocationPage
+import com.gpo.yoin.ui.settings.sync.SyncRedoSamples
 import com.gpo.yoin.ui.settings.sync.TransferActions
 import com.gpo.yoin.ui.settings.sync.TransferArgs
+import com.gpo.yoin.ui.settings.sync.TransferEvent
 import com.gpo.yoin.ui.settings.sync.TransferFlow
+import com.gpo.yoin.ui.settings.sync.TransferStep
+import com.gpo.yoin.ui.settings.sync.TransferUiState
 import com.gpo.yoin.ui.settings.sync.TransferViewModel
+import com.gpo.yoin.ui.settings.sync.transferActions
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
@@ -34,8 +48,10 @@ import java.io.ByteArrayOutputStream
  * [FakeCloudSyncController] and [PreviewMemoriesOps] (the prototype's fictional library). Nothing touches
  * Google, Drive or the app's profiles.
  *   adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.CloudSyncScreenshotActivity --es screen main
- * screen: main | changed | files | account | global | location | export | import | xfer
- * xfer extras: --es source local:nav|cloud:sp-old  --es target nav|am|sp
+ * screen: main | changed | files | account | global | location | export | import | xfer | xfer-entry | xfer-<state>
+ * xfer: the real run over made-up data ([DemoMemoryTransfers]); extras: --es source local:nav|cloud:sp-old
+ *   --es target nav|am|sp, --ez fresh true (forget earlier runs)
+ * xfer-<state>: a still of choose | lists | running | waiting | stopped | done | all | review
  */
 class CloudSyncScreenshotActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,30 +137,37 @@ class CloudSyncScreenshotActivity : ComponentActivity() {
                         BackupPage(backup, { home() }, vm::choose, vm::confirmImport, { home() })
                     }
                     "xfer" -> {
-                        val vm = remember(xferArgs) { TransferViewModel(PreviewMemoriesOps(), controller, xferArgs) }
+                        val vm = remember(xferArgs) {
+                            if (intent.getBooleanExtra("fresh", false)) DemoMemoryTransfers.reset(this)
+                            TransferViewModel(PreviewMemoriesOps(), controller, DemoMemoryTransfers.runner(this), xferArgs)
+                        }
                         val xfer by vm.state.collectAsState()
+                        LaunchedEffect(vm) { vm.events.collect { if (it is TransferEvent.Finished) home() } }
                         BackHandler { if (!vm.back()) home() }
                         TransferFlow(
                             state = xfer,
                             onBack = { if (!vm.back()) home() },
-                            actions = TransferActions(
-                                pickSource = vm::pickSource,
-                                pickTarget = vm::pickTarget,
-                                next = vm::next,
-                                changeSource = vm::changeSource,
-                                start = vm::start,
-                                cancel = { home() },
-                                setChecked = vm::setChecked,
-                                choose = vm::choose,
-                                copy = vm::copyReviewed,
-                                setRemoveCard = vm::setRemoveCard,
-                                clean = vm::cleanSource,
-                                finish = { home() },
-                            ),
+                            actions = transferActions(vm, onStart = vm::start, addAccount = {}),
                         )
                     }
+                    "xfer-entry" -> SettingsPageBackground {
+                        Column(modifier = Modifier.statusBarsPadding().padding(16.dp)) { TransferMemoriesRow(fromSpotify = true, onClick = {}) }
+                    }
+                    else -> transferStill(screen)?.let { TransferFlow(state = it, onBack = { home() }, actions = TransferActions()) }
                 }
             }
         }
     }
+}
+
+private fun transferStill(screen: String): TransferUiState? = when (screen.removePrefix("xfer-")) {
+    "choose" -> SyncRedoSamples.transfer(TransferStep.Choose)
+    "lists" -> SyncRedoSamples.transfer(TransferStep.Choose, sourceKey = null)
+    "running" -> SyncRedoSamples.transfer(TransferStep.Running)
+    "waiting" -> SyncRedoSamples.transfer(TransferStep.Running, waiting = PauseReason.Limited)
+    "stopped" -> SyncRedoSamples.transfer(TransferStep.Stopped)
+    "done" -> SyncRedoSamples.transfer(TransferStep.Done)
+    "all" -> SyncRedoSamples.transfer(TransferStep.Done, allMoved = true)
+    "review" -> SyncRedoSamples.transfer(TransferStep.Review)
+    else -> null
 }

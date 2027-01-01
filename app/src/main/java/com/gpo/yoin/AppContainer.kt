@@ -58,6 +58,7 @@ import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.sync.CloudSyncManager
 import com.gpo.yoin.data.sync.backup.MemoriesPortability
+import com.gpo.yoin.data.transfer.memories.MemoryTransfers
 import com.gpo.yoin.di.AppStartupCoordinator
 import com.gpo.yoin.di.FeatureGraph
 import com.gpo.yoin.di.NetworkGraph
@@ -285,6 +286,7 @@ class AppContainer(private val context: Context) {
         com.gpo.yoin.ui.blend.BlendQuickAddHost()
     }
     val memoriesPortability: MemoriesPortability get() = featureGraph.memoriesPortability
+    val memoryTransfers: MemoryTransfers get() = featureGraph.memoryTransfers
     val lyricHighlightProcessor: LyricHighlightProcessor get() = featureGraph.lyricHighlightProcessor
     val aboutFollowUpGenerator: AboutFollowUpGenerator get() = featureGraph.aboutFollowUpGenerator
     val neoDbSyncService: NeoDBSyncService get() = featureGraph.neoDbSyncService

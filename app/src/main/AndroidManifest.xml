@@ -505,6 +505,12 @@
             android:exported="false"
             android:foregroundServiceType="shortService" />
 
+        <!-- 转移 Memories: matching and copying go on with the page closed or the screen locked (YOI-248). -->
+        <service
+            android:name=".ui.settings.sync.MemoryTransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- The browser comes back from Plex's sign-in page here. It carries nothing and opens nothing: the screen that
              is waiting comes forward by itself. -->
         <activity

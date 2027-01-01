@@ -46,12 +46,10 @@ import com.gpo.yoin.ui.settings.backup.previewBackup
 import com.gpo.yoin.ui.settings.sync.CloudDataLoad
 import com.gpo.yoin.ui.settings.sync.CloudFilesPage
 import com.gpo.yoin.ui.settings.sync.CloudSyncSamples
-import com.gpo.yoin.ui.settings.sync.TransferAccountUi
+import com.gpo.yoin.ui.settings.sync.SyncRedoSamples
 import com.gpo.yoin.ui.settings.sync.TransferActions
 import com.gpo.yoin.ui.settings.sync.TransferFlow
-import com.gpo.yoin.ui.settings.sync.TransferSamples
 import com.gpo.yoin.ui.settings.sync.TransferStep
-import com.gpo.yoin.ui.settings.sync.TransferUiState
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -160,24 +158,13 @@ class MotionRendersSwaps {
         }) { busy = false }
     }
 
-    @Test fun transferSummary() = transfer("transfer-summary", { it.copy(draft = null, draftLoading = true) }) { it }
+    @Test fun transferStarts() = transfer("transfer-starts", TransferStep.Choose, TransferStep.Running)
 
-    @Test fun transferFooterGoes() = transfer("transfer-footer-goes", { it }) { it.copy(step = TransferStep.Copying) }
+    @Test fun transferEnds() = transfer("transfer-ends", TransferStep.Running, TransferStep.Done)
 
-    @Test fun transferFooterComes() =
-        transfer("transfer-footer-comes", { it.copy(step = TransferStep.Loading) }) { it.copy(step = TransferStep.Source) }
-
-    private fun transfer(name: String, from: (TransferUiState) -> TransferUiState, to: (TransferUiState) -> TransferUiState) {
-        val accounts = TransferSamples.sources.map { (source, account) -> TransferAccountUi(account.scope, source, account) }
-        val summary = TransferUiState(
-            step = TransferStep.Summary,
-            accounts = accounts,
-            sourceKey = "s-nav",
-            targetKey = "am-cn",
-            draft = TransferSamples.unmatchedDraft(TransferSamples.sources.first().first, "am"),
-        )
-        var state by mutableStateOf(from(summary))
-        spot(name, { TransferFlow(state, onBack = {}, actions = TransferActions()) }) { state = to(summary) }
+    private fun transfer(name: String, from: TransferStep, to: TransferStep) {
+        var state by mutableStateOf(SyncRedoSamples.transfer(from))
+        spot(name, { TransferFlow(state, onBack = {}, actions = TransferActions()) }) { state = SyncRedoSamples.transfer(to) }
     }
 
     @Test fun playerConnected() = player("player-connected", Launching, Playing)

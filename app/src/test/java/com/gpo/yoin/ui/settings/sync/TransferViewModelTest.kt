@@ -2,10 +2,10 @@ package com.gpo.yoin.ui.settings.sync
 
 import app.cash.turbine.test
 import com.gpo.yoin.data.transfer.ReviewStatus
-import com.gpo.yoin.data.transfer.memories.MemorySource
-import com.gpo.yoin.shared.portability.memories.MatchStatus
+import com.gpo.yoin.data.transfer.memories.TransferPhase
+import com.gpo.yoin.data.transfer.memories.TransferRunState
+import com.gpo.yoin.shared.portability.memories.PauseReason
 import com.gpo.yoin.testutil.MainDispatcherRule
-import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,298 +20,195 @@ class TransferViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val ops = FakeMemoriesOps()
+    private val transfers = FakeMemoryTransfers()
     private val controller = FakeCloudSyncController(initial = CloudSyncSamples.proto(0L), clock = { 0L })
 
-    private fun viewModel(args: TransferArgs = TransferArgs()) = TransferViewModel(ops, controller, args)
+    private fun viewModel(args: TransferArgs = TransferArgs()) = TransferViewModel(ops, controller, transfers, args)
+
+    private fun only(vararg scopes: String) {
+        ops.sources = TransferSamples.sources.filter { it.second.scope in scopes }
+    }
+
+    // ------------------------------------------------------------ choosing
 
     @Test
-    fun should_startAtTheSource_when_nothingIsPreset() {
+    fun should_presetBoth_when_thereAreExactlyTwoAccounts() {
+        only("sp-mika", "am-cn")
         val vm = viewModel()
         val state = vm.state.value
-        assertEquals(TransferStep.Source, state.step)
-        assertEquals(TransferStep.Source, state.firstStep)
-        assertEquals(4, state.sources.size)
-        assertFalse(vm.back())
+        assertEquals(TransferStep.Choose, state.step)
+        assertEquals("local:sp" to "local:am", state.sourceKey to state.targetKey)
+        assertTrue(state.paired && state.canStart && state.canSwap)
+        assertFalse(state.hasOthers)
+
+        vm.swap()
+        assertEquals("local:am" to "local:sp", vm.state.value.sourceKey to vm.state.value.targetKey)
+
+        vm.start()
+        assertEquals(TransferStep.Running, vm.state.value.step)
+        assertEquals(listOf("restore", "start am-cn sp-mika"), transfers.calls)
     }
 
     @Test
-    fun should_startAtTheTarget_when_theSourceIsPreset_andListOnlyOtherLocalProfiles() {
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-old"))
+    fun should_onlyGoFromTheCloud_when_oneOfTheTwoIsNotOnThisDevice() {
+        only("sp-old", "am-cn")
+        val vm = viewModel()
         val state = vm.state.value
-        assertEquals(TransferStep.Target, state.step)
-        assertEquals("cloud:sp-old", state.sourceKey)
-        assertTrue(state.source!!.cloudOnly)
-        assertEquals(listOf("local:nav", "local:am", "local:sp"), state.targets.map { it.key })
-        // Counts come from the cloud summary.
-        assertEquals(212, state.source!!.counts?.notes)
+        assertEquals("cloud:sp-old" to "local:am", state.sourceKey to state.targetKey)
+        assertEquals("counts come from the cloud summary", 212, state.source!!.counts?.notes)
+        assertFalse(state.canSwap)
+        vm.swap()
+        assertEquals("cloud:sp-old", vm.state.value.sourceKey)
     }
 
     @Test
-    fun should_copyStraightAway_when_theIdsCarryOver() = runTest {
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-old"))
+    fun should_askForTheSource_when_thereAreMore_withTheAccountInUseAsTarget() {
+        val vm = viewModel()
+        assertEquals(null to "local:am", vm.state.value.sourceKey to vm.state.value.targetKey)
+        assertFalse(vm.state.value.paired || vm.state.value.canStart)
+
+        vm.pickSource("local:am")
+        assertNull("an account isn't its own target", vm.state.value.targetKey)
+        assertEquals(listOf("local:nav", "local:sp"), vm.state.value.targets.map { it.key })
+        vm.pickTarget("cloud:sp-old")
+        assertNull("only accounts on this device", vm.state.value.targetKey)
         vm.pickTarget("local:sp")
-        vm.next()
-
-        var state = vm.state.value
-        assertEquals(TransferStep.Summary, state.step)
-        assertFalse(state.needsMatching)
-        assertEquals(4, state.stepCount)
-        assertEquals(2, state.remainingItems)
-        assertEquals(TransferKind.Direct, transferKindOf(state.source!!.account, state.target!!.account))
-
-        vm.start()
-
-        state = vm.state.value
-        assertEquals(TransferStep.Done, state.step)
-        assertEquals(listOf("draft", "run"), ops.calls)
-        assertEquals(2, state.result!!.copied.total)
+        assertTrue(vm.state.value.canStart)
     }
 
     @Test
-    fun should_offerNothing_when_everythingWasCopiedBefore() = runTest {
-        ops.draft = { source, target -> TransferSamples.directPlan(source, target, previouslyCopied = 2) }
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-old", targetProfileId = "sp"))
-
-        val state = vm.state.value
-        assertEquals(TransferStep.Summary, state.step)
-        assertEquals(TransferStep.Summary, state.firstStep)
-        assertEquals(0, state.remainingItems)
-        vm.start()
-        assertEquals(TransferStep.Summary, vm.state.value.step)
-        assertFalse("run" in ops.calls)
+    fun should_showThePair_when_theEntryNamesBoth_andLetOthersBePicked() {
+        val vm = viewModel(TransferArgs(sourceProfileId = "sp", targetProfileId = "am"))
+        assertTrue(vm.state.value.paired && vm.state.value.hasOthers)
+        vm.pickOthers()
+        assertFalse(vm.state.value.paired)
+        assertTrue("the pair stays picked", vm.state.value.canStart)
     }
 
     @Test
-    fun should_matchThenReview_withUnsureSongsPreselectedButUnchecked() = runTest {
-        ops.draft = TransferSamples::unmatchedDraft
-        val vm = viewModel(TransferArgs(sourceProfileId = "nav", targetProfileId = "am"))
-        assertTrue(vm.state.value.needsMatching)
-        assertEquals(5, vm.state.value.stepCount)
-
-        vm.start()
-
-        val state = vm.state.value
-        assertEquals(TransferStep.Review, state.step)
-        assertEquals(2, state.progressDone)
-        val rows = state.rows
-        assertEquals(ReviewStatus.Matched, rows[0].status)
-        assertTrue(rows[0].checked)
-        assertEquals(ReviewStatus.Uncertain, rows[1].status)
-        assertFalse(rows[1].checked)
-        assertEquals("Everyday", rows[1].choice?.title)
-        assertEquals(ReviewStatus.NotFound, rows[2].status)
-        assertFalse(rows[2].checkable)
-        assertEquals(1, state.songsToCopy)
+    fun should_readACloudSource_when_theListDoesNotNameIt() {
+        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-gone", sourceProvider = "spotify", targetProfileId = "sp"))
+        val source = vm.state.value.source!!
+        assertEquals("spotify", source.account.provider)
+        assertTrue(source.cloudOnly)
+        assertTrue(vm.state.value.canStart)
     }
 
     @Test
-    fun should_copyThePicks_andLeaveTheRestInTheSource() = runTest {
-        ops.draft = TransferSamples::unmatchedDraft
-        val vm = viewModel(TransferArgs(sourceProfileId = "nav", targetProfileId = "am"))
-        vm.start()
-
-        vm.choose(position = 1, index = 1)
-        vm.setChecked(position = 0, checked = false)
-        vm.setChecked(position = 2, checked = true)
-        assertEquals(1, vm.state.value.songsToCopy)
-
-        vm.copyReviewed()
-
-        val plan = ops.ranWith!!
-        assertNull(plan.tracks[0].chosen)
-        assertEquals(MatchStatus.Picked, plan.tracks[1].status)
-        assertEquals("Everyday (Live)", plan.tracks[1].chosen?.title)
-        assertNull(plan.tracks[2].chosen)
-        assertEquals(TransferStep.Done, vm.state.value.step)
+    fun should_doNothing_when_startedWithoutAPair() {
+        viewModel().start()
+        assertEquals(listOf("restore"), transfers.calls)
     }
 
-    @Test
-    fun should_keepAMatchAsMatched_when_itStaysChecked() {
-        val plan = TransferSamples.matchedPlan(MemorySource.LocalProfile("nav"), "am")
-        val applied = applyReview(plan, reviewRowsOf(plan))
-        assertEquals(MatchStatus.Matched, applied.tracks[0].status)
-        assertEquals(MatchStatus.Uncertain, applied.tracks[1].status)
-    }
+    // ------------------------------------------------------------ the run
 
     @Test
-    fun should_fail_when_theTargetServiceCantBeReached() = runTest {
-        ops.draft = TransferSamples::unmatchedDraft
-        ops.catalogAvailable = false
-        val vm = viewModel(TransferArgs(sourceProfileId = "nav", targetProfileId = "am"))
-
-        vm.start()
-
-        assertEquals(TransferStep.Failed, vm.state.value.step)
-        assertEquals(TransferFailure.TargetUnreachable, vm.state.value.failure)
-        assertFalse("run" in ops.calls)
-    }
-
-    @Test
-    fun should_goBackAStep_andClose_fromTheFirstStep() {
-        val vm = viewModel()
-        vm.pickSource("local:nav")
-        vm.next()
-        assertEquals(TransferStep.Target, vm.state.value.step)
-        assertTrue(vm.back())
-        assertEquals(TransferStep.Source, vm.state.value.step)
-        assertEquals("local:nav", vm.state.value.sourceKey)
-        assertFalse(vm.back())
-    }
-
-    @Test
-    fun should_dropATargetEqualToTheNewSource() {
+    fun should_showTheRun_when_openedWhileOneIsGoing() {
+        transfers.state.value = TransferRunState(TransferSamples.done().copy(phase = TransferPhase.Running))
         val vm = viewModel(TransferArgs(sourceProfileId = "nav"))
-        vm.pickTarget("local:sp")
-        vm.changeSource()
-        vm.pickSource("local:sp")
-        assertNull(vm.state.value.targetKey)
+        assertEquals("another entry doesn't hide it", TransferStep.Running, vm.state.value.step)
+        assertFalse("leaving the page leaves it running", vm.back())
+        assertEquals(listOf("restore"), transfers.calls)
+
+        vm.stop()
+        transfers.state.value = TransferRunState(TransferSamples.done().copy(phase = TransferPhase.Stopped, stoppedBy = PauseReason.Limited))
+        assertEquals(TransferStep.Stopped, vm.state.value.step)
+        vm.resume()
+        assertEquals(listOf("restore", "stop", "resume"), transfers.calls)
     }
 
     @Test
-    fun should_removeTheSourceCard_when_askedOnTheDonePage() = runTest {
-        val vm = viewModel(TransferArgs(sourceProfileId = "sp", targetProfileId = "nav"))
-        vm.start()
+    fun should_goBackToTheAccounts_when_aStoppedRunIsGivenUp() {
+        transfers.state.value = TransferRunState(TransferSamples.done().copy(phase = TransferPhase.Stopped))
+        val vm = viewModel()
+        vm.chooseAgain()
+        assertEquals(TransferStep.Choose, vm.state.value.step)
+        assertEquals("local:sp" to "local:am", vm.state.value.sourceKey to vm.state.value.targetKey)
+        assertFalse("there are others to pick", vm.state.value.paired)
+    }
+
+    @Test
+    fun should_makeRoom_when_theEntryAsksForAnotherAccountThanTheLastResult() {
+        transfers.state.value = TransferRunState(TransferSamples.done())
+        val vm = viewModel(TransferArgs(sourceProfileId = "nav"))
+        assertEquals(TransferStep.Choose, vm.state.value.step)
+        assertEquals("local:nav", vm.state.value.sourceKey)
+    }
+
+    // ------------------------------------------------------------ after it
+
+    @Test
+    fun should_copyOnlyThePicks_when_theUnsureOnesAreReviewed() {
+        transfers.state.value = TransferRunState(TransferSamples.done(TransferSamples.missing, TransferSamples.unsure))
+        val vm = viewModel()
         assertEquals(TransferStep.Done, vm.state.value.step)
+        vm.review()
+        assertEquals(TransferStep.Review, vm.state.value.step)
+        assertEquals("unsure first", listOf(ReviewStatus.Uncertain, ReviewStatus.NotFound), vm.state.value.rows.map { it.status })
+        assertEquals("nothing is picked for the person", 0, vm.state.value.picked)
+        vm.copyPicked()
+        assertNull(transfers.settled)
 
-        vm.events.test {
-            vm.setRemoveCard(true)
-            vm.finish()
-            assertEquals(TransferEvent.Finished(TransferFinishMessage.CardRemoved("Mika")), awaitItem())
-        }
-        assertEquals(listOf("sp"), ops.removedProfiles)
+        val position = vm.state.value.rows.first().position
+        vm.choose(position, 1)
+        vm.copyPicked()
+        assertEquals(mapOf("track:spotify:t2" to TransferSamples.unsure.choices[1]), transfers.settled)
+        assertEquals(TransferStep.Running, vm.state.value.step)
+
+        transfers.state.value = TransferRunState(TransferSamples.done(TransferSamples.missing))
+        assertEquals(TransferStep.Done, vm.state.value.step)
+        assertEquals(1, vm.state.value.rows.size)
     }
 
     @Test
-    fun should_notOfferRemovingTheCard_when_theSourceIsOnlyInTheCloud() = runTest {
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-old", targetProfileId = "sp"))
-        vm.start()
-        vm.setRemoveCard(true)
-        assertFalse(vm.state.value.removeCard)
-        vm.events.test {
-            vm.finish()
-            assertEquals(TransferEvent.Finished(TransferFinishMessage.Copied("mika.old")), awaitItem())
+    fun should_keepTheUnsureOnesForLater_when_leftWithBack() {
+        transfers.state.value = TransferRunState(TransferSamples.done())
+        val vm = viewModel()
+        vm.review()
+        assertTrue("back to the end page", vm.back())
+        assertFalse(vm.back())
+        assertFalse("dismiss" in transfers.calls)
+
+        transfers.state.value = TransferRunState(TransferSamples.done(TransferSamples.missing))
+        assertFalse(vm.back())
+        assertTrue("nothing left to decide", "dismiss" in transfers.calls)
+        assertEquals("the closing page keeps what it showed", TransferStep.Done, vm.state.value.step)
+    }
+
+    @Test
+    fun should_removeTheCardOnlyWhenAsked_andOnlyWhenNothingStays() = runTest {
+        transfers.state.value = TransferRunState(TransferSamples.done(TransferSamples.missing))
+        val some = viewModel()
+        some.setRemoveCard(true)
+        some.events.test {
+            some.finish()
+            assertEquals(TransferEvent.Finished(null), awaitItem())
         }
         assertTrue(ops.removedProfiles.isEmpty())
-    }
 
-    @Test
-    fun should_removeTheSourceFromTheCloud_when_cleanupIsConfirmed() = runTest {
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-old", targetProfileId = "sp"))
-        vm.start()
-
-        vm.events.test {
-            vm.cleanSource()
-            assertEquals(TransferEvent.Message(TransferMessage.Cleaned("mika.old")), awaitItem())
+        transfers.state.value = TransferRunState(TransferSamples.done(left = emptyArray()))
+        val all = viewModel()
+        assertTrue(all.state.value.allMoved)
+        all.setRemoveCard(true)
+        all.events.test {
+            all.finish()
+            all.finish()
+            assertEquals(TransferEvent.Finished("Mika"), awaitItem())
+            expectNoEvents()
         }
-        assertTrue("removeAccountFromCloud(sp-old)" in controller.calls)
-        assertTrue(vm.state.value.cleaned)
-    }
-
-    @Test
-    fun should_reportFailure_when_theCopyThrows() = runTest {
-        ops.runResult = Result.failure(IOException("db"))
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-old", targetProfileId = "sp"))
-        vm.start()
-        assertEquals(TransferStep.Failed, vm.state.value.step)
-        assertEquals(TransferFailure.RunFailed, vm.state.value.failure)
-    }
-
-    @Test
-    fun should_refuseBack_whileCopying() = runTest {
-        ops.draft = TransferSamples::unmatchedDraft
-        val vm = viewModel(TransferArgs(sourceProfileId = "nav", targetProfileId = "am"))
-        vm.start()
-        assertEquals(TransferStep.Review, vm.state.value.step)
-        assertTrue(vm.back())
-        assertEquals(TransferStep.Summary, vm.state.value.step)
-    }
-
-    @Test
-    fun should_readAPresetCloudSource_evenWhenTheListDoesntNameIt() {
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-previous", targetProfileId = "sp"))
-        val state = vm.state.value
-        assertEquals("cloud:sp-previous", state.sourceKey)
-        assertEquals(TransferStep.Summary, state.step)
-    }
-
-    @Test
-    fun should_countOnlySongsLeftToCopy_when_rerun() {
-        val source = MemorySource.CloudAccount("sp-old")
-        val fresh = TransferUiState(draft = TransferSamples.directPlan(source, "sp"))
-        assertEquals(2, fresh.directSongs)
-
-        // n0 (song t1) went over in an earlier run: only t2 is left.
-        val rerun = TransferUiState(
-            draft = TransferSamples.directPlan(source, "sp", previouslyCopied = 1).copy(ledger = mapOf("note:n0" to "copied|x")),
-        )
-        assertEquals(1, rerun.directSongs)
-        assertEquals(1, rerun.songsToCopy)
-    }
-
-    @Test
-    fun should_removeTheCardOnce_when_doneIsPressedTwice() = runTest {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val slowOps = object : MemoriesOps by ops {
-            override suspend fun removeProfile(profileId: String) {
-                gate.await()
-                ops.removeProfile(profileId)
-            }
-        }
-        val vm = TransferViewModel(slowOps, controller, TransferArgs(sourceProfileId = "sp", targetProfileId = "nav"))
-        vm.start()
-        vm.setRemoveCard(true)
-
-        vm.finish()
-        vm.finish()
-        assertTrue(vm.back())
-        assertTrue(vm.state.value.finishing)
-        gate.complete(Unit)
-
         assertEquals(listOf("sp"), ops.removedProfiles)
     }
 
     @Test
-    fun should_removeFromTheCloudOnce_when_cleanupIsConfirmedTwice() = runTest {
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        var removals = 0
-        val slowController = object : com.gpo.yoin.data.sync.CloudSyncController by controller {
-            override suspend fun removeAccountFromCloud(syncProfileId: String): Result<Unit> {
-                removals++
-                gate.await()
-                return Result.success(Unit)
-            }
+    fun should_removeTheCloudCopyOnce_when_confirmed() = runTest {
+        transfers.state.value = TransferRunState(TransferSamples.done(left = emptyArray(), source = TransferSamples.spotifyOld))
+        val vm = viewModel()
+        vm.events.test {
+            vm.cleanSource()
+            assertEquals(TransferEvent.Cleaned("mika.old", ok = true), awaitItem())
+            vm.cleanSource()
+            expectNoEvents()
         }
-        val vm = TransferViewModel(ops, slowController, TransferArgs(sourceCloudScope = "sp-old", targetProfileId = "sp"))
-        vm.start()
-
-        vm.cleanSource()
-        assertTrue(vm.state.value.cleaning)
-        vm.cleanSource()
-        gate.complete(Unit)
-
-        assertEquals(1, removals)
         assertTrue(vm.state.value.cleaned)
-        assertFalse(vm.state.value.cleaning)
-    }
-
-    @Test
-    fun should_keepTheServiceOfAPresetCloudSource_whenTheListDoesntNameIt() {
-        val vm = viewModel(TransferArgs(sourceCloudScope = "sp-previous", targetProfileId = "sp", sourceProvider = "spotify"))
-        val state = vm.state.value
-        assertEquals("spotify", state.source?.account?.provider)
-        assertEquals(TransferKind.Direct, transferKindOf(state.source!!.account, state.target!!.account))
-    }
-
-    @Test
-    fun should_notOfferCopying_when_theReviewLeavesNothingToCopy() = runTest {
-        ops.draft = TransferSamples::unmatchedDraft
-        val vm = viewModel(TransferArgs(sourceProfileId = "nav", targetProfileId = "am"))
-        vm.start()
-        assertTrue(vm.state.value.canCopyReviewed)
-
-        vm.setChecked(position = 0, checked = false)
-
-        assertEquals(0, vm.state.value.songsToCopy)
-        assertFalse(vm.state.value.canCopyReviewed)
     }
 }

@@ -1,10 +1,14 @@
 package com.gpo.yoin.ui.settings.sync
 
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.transfer.memories.MemoryCatalog
+import com.gpo.yoin.data.transfer.memories.ChoiceRecord
+import com.gpo.yoin.data.transfer.memories.LeftRecord
 import com.gpo.yoin.data.transfer.memories.MemorySource
-import com.gpo.yoin.data.transfer.memories.TransferPlan
+import com.gpo.yoin.data.transfer.memories.MemoryTransfers
+import com.gpo.yoin.data.transfer.memories.TransferParty
+import com.gpo.yoin.data.transfer.memories.TransferPhase
+import com.gpo.yoin.data.transfer.memories.TransferRecord
+import com.gpo.yoin.data.transfer.memories.TransferRunState
 import com.gpo.yoin.shared.portability.BackupAccount
 import com.gpo.yoin.shared.portability.BackupManifest
 import com.gpo.yoin.shared.portability.BackupSnapshotInfo
@@ -16,15 +20,11 @@ import com.gpo.yoin.shared.portability.ImportProfileOption
 import com.gpo.yoin.shared.portability.ImportResult
 import com.gpo.yoin.shared.portability.ImportTarget
 import com.gpo.yoin.shared.portability.ParsedBackup
-import com.gpo.yoin.shared.portability.memories.MemoryItems
-import com.gpo.yoin.shared.portability.memories.SourceNote
-import com.gpo.yoin.shared.portability.memories.SourceRef
 import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.shared.portability.memories.TransferCounts
-import com.gpo.yoin.shared.portability.memories.TransferResult
 import com.gpo.yoin.shared.sync.SyncEnvelope
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** In-memory [MemoriesOps]: answers what each test sets, records what was asked. */
 class FakeMemoriesOps : MemoriesOps {
@@ -36,11 +36,7 @@ class FakeMemoriesOps : MemoriesOps {
     var importedWith: Map<String, ImportTarget>? = null
 
     var sources: List<Pair<MemorySource, TransferAccount>> = TransferSamples.sources
-    var draft: (MemorySource, String) -> TransferPlan = { source, target -> TransferSamples.directPlan(source, target) }
-    var matched: (MemorySource, String) -> TransferPlan = { source, target -> TransferSamples.matchedPlan(source, target) }
-    var catalogAvailable = true
-    var runResult: Result<TransferResult> = Result.success(TransferSamples.result())
-    var ranWith: TransferPlan? = null
+    var activeProfile: String? = "am"
     val removedProfiles = mutableListOf<String>()
 
     override fun backupFileName(): String = "yoin-backup-2026-11-23.zip"
@@ -63,38 +59,44 @@ class FakeMemoriesOps : MemoriesOps {
 
     override suspend fun transferSources(): List<Pair<MemorySource, TransferAccount>> = sources
 
-    override suspend fun planTransfer(
-        source: MemorySource,
-        targetProfileId: String,
-        catalog: MemoryCatalog?,
-        onProgress: (done: Int, total: Int) -> Unit,
-    ): TransferPlan {
-        calls += if (catalog == null) "draft" else "match"
-        if (catalog == null) return draft(source, targetProfileId)
-        onProgress(1, 2)
-        onProgress(2, 2)
-        return matched(source, targetProfileId)
-    }
-
-    override suspend fun runTransfer(plan: TransferPlan): TransferResult {
-        calls += "run"
-        ranWith = plan
-        return runResult.getOrThrow()
-    }
-
-    override suspend fun <T> withCatalog(source: MemorySource, targetProfileId: String, block: suspend (MemoryCatalog) -> T): T? {
-        if (!catalogAvailable) return null
-        return block(
-            object : MemoryCatalog {
-                override suspend fun searchTracks(query: String): List<Track> = emptyList()
-
-                override suspend fun searchAlbums(query: String) = emptyList<com.gpo.yoin.data.model.Album>()
-            },
-        )
-    }
+    override fun activeProfileId(): String? = activeProfile
 
     override suspend fun removeProfile(profileId: String) {
         removedProfiles += profileId
+    }
+}
+
+/** [MemoryTransfers] that does nothing but remember what was asked; tests set [state]. */
+class FakeMemoryTransfers(initial: TransferRunState? = null) : MemoryTransfers {
+    override val state = MutableStateFlow(initial)
+    val calls = mutableListOf<String>()
+    var settled: Map<String, ChoiceRecord>? = null
+
+    override suspend fun restore() {
+        calls += "restore"
+    }
+
+    override fun start(source: TransferAccount, target: TransferAccount) {
+        calls += "start ${source.scope} ${target.scope}"
+        state.value = TransferRunState(TransferRecord(TransferParty.of(source), TransferParty.of(target)))
+    }
+
+    override fun resume() {
+        calls += "resume"
+    }
+
+    override fun stop() {
+        calls += "stop"
+    }
+
+    override fun settle(picks: Map<String, ChoiceRecord>) {
+        settled = picks
+        state.value = state.value?.copy(settling = true)
+    }
+
+    override fun dismiss() {
+        calls += "dismiss"
+        state.value = null
     }
 }
 
@@ -111,97 +113,30 @@ object TransferSamples {
         MemorySource.CloudAccount("sp-old") to spotifyOld,
     )
 
-    fun track(id: String, title: String, provider: String = MediaId.PROVIDER_APPLE_MUSIC) = Track(
-        id = MediaId(provider, id),
-        title = title,
+    /** A finished transfer from Spotify to Apple Music: one unsure between two, one not found. */
+    fun done(vararg left: LeftRecord = arrayOf(unsure, missing), source: TransferAccount = spotify) = TransferRecord(
+        source = TransferParty.of(source),
+        target = TransferParty.of(apple),
+        phase = TransferPhase.Done,
+        total = 10,
+        moved = 10 - left.size,
+        unsure = left.count { it.choices.isNotEmpty() },
+        notFound = left.count { it.choices.isEmpty() },
+        left = left.toList(),
+    )
+
+    val missing = LeftRecord(album = false, provider = MediaId.PROVIDER_SPOTIFY, id = "t3", title = "Andromeda", artist = "Weyes Blood")
+
+    val unsure = LeftRecord(
+        album = false,
+        provider = MediaId.PROVIDER_SPOTIFY,
+        id = "t2",
+        title = "Everyday",
         artist = "Weyes Blood",
-        artistId = null,
-        album = "Titanic Rising",
-        albumId = null,
-        coverArt = null,
-        durationSec = 283,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-    )
-
-    private fun items(vararg tracks: String) = MemoryItems(
-        songNotes = tracks.mapIndexed { i, t ->
-            SourceNote("n$i", SourceRef(MediaId.PROVIDER_SUBSONIC, t), "note $i", 1L, 2L, "Song $t", "Weyes Blood", null)
-        },
-    )
-
-    private fun accountOf(source: MemorySource): TransferAccount = sources.firstOrNull { it.first == source }?.second
-        ?: TransferAccount((source as MemorySource.CloudAccount).syncProfileId, MediaId.PROVIDER_SPOTIFY, "previous", null, null)
-
-    private fun targetOf(id: String): TransferAccount = sources.first { it.second.localProfileId == id }.second
-
-    /** Nothing to match (the same id space): copied as it is. */
-    fun directPlan(source: MemorySource, target: String, previouslyCopied: Int = 0) = TransferPlan(
-        source = accountOf(source),
-        target = targetOf(target),
-        items = items("t1", "t2"),
-        tracks = emptyList(),
-        albums = emptyList(),
-        previouslyCopied = previouslyCopied,
-        toCopy = TransferCounts(songNotes = 2),
-        ledger = emptyMap(),
-    )
-
-    /** Three songs need matching; with no catalog all three read as not found. */
-    fun unmatchedDraft(source: MemorySource, target: String) = directPlan(source, target).copy(
-        tracks = listOf("t1", "t2", "t3").map { ref ->
-            com.gpo.yoin.data.transfer.memories.TrackMatch(
-                SourceRef(MediaId.PROVIDER_SUBSONIC, ref),
-                null,
-                com.gpo.yoin.shared.portability.memories.MatchStatus.Unmatched,
-                emptyList(),
-                null,
-            )
-        },
-        items = items("t1", "t2", "t3"),
-    )
-
-    /** t1 matched, t2 unsure between two, t3 not found. */
-    fun matchedPlan(source: MemorySource, target: String): TransferPlan {
-        val matched = track("a1", "Andromeda")
-        val first = track("a2", "Everyday")
-        val second = track("a3", "Everyday (Live)")
-        return unmatchedDraft(source, target).copy(
-            tracks = listOf(
-                com.gpo.yoin.data.transfer.memories.TrackMatch(
-                    SourceRef(MediaId.PROVIDER_SUBSONIC, "t1"),
-                    null,
-                    com.gpo.yoin.shared.portability.memories.MatchStatus.Matched,
-                    listOf(matched),
-                    matched,
-                ),
-                com.gpo.yoin.data.transfer.memories.TrackMatch(
-                    SourceRef(MediaId.PROVIDER_SUBSONIC, "t2"),
-                    null,
-                    com.gpo.yoin.shared.portability.memories.MatchStatus.Uncertain,
-                    listOf(first, second),
-                    null,
-                ),
-                com.gpo.yoin.data.transfer.memories.TrackMatch(
-                    SourceRef(MediaId.PROVIDER_SUBSONIC, "t3"),
-                    null,
-                    com.gpo.yoin.shared.portability.memories.MatchStatus.Unmatched,
-                    emptyList(),
-                    null,
-                ),
-            ),
-        )
-    }
-
-    fun result(copied: Int = 2, skipped: Int = 0) = TransferResult(
-        copied = TransferCounts(songNotes = copied),
-        updated = TransferCounts(),
-        kept = TransferCounts(),
-        reviewsJoined = 0,
-        unmatched = TransferCounts(),
-        skippedPreviously = skipped,
+        choices = listOf(
+            ChoiceRecord(MediaId.PROVIDER_APPLE_MUSIC, "a2", "Everyday", "Weyes Blood"),
+            ChoiceRecord(MediaId.PROVIDER_APPLE_MUSIC, "a3", "Everyday (Live)", "Weyes Blood"),
+        ),
     )
 
     private val manifest = BackupManifest(

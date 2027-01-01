@@ -52,6 +52,8 @@ import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.sync.CloudSyncManager
 import com.gpo.yoin.data.sync.backup.MemoriesPortability
+import com.gpo.yoin.data.transfer.memories.MemoryTransferRunner
+import com.gpo.yoin.data.transfer.memories.TransferRecordStore
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.notes.MentionKind
@@ -60,6 +62,7 @@ import com.gpo.yoin.ui.experience.ExperienceSessionStore
 import com.gpo.yoin.ui.library.PlaylistDeletions
 import com.gpo.yoin.ui.memories.AlbumMemoryTitleResolver
 import com.gpo.yoin.ui.memories.MemoriesDeckCoordinator
+import com.gpo.yoin.ui.settings.sync.MemoryTransferService
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -264,6 +267,18 @@ internal class FeatureGraph(
             cloudSync = cloudSync(),
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
+            accountKey = { profileId -> mentionAccounts.keyOf(profileId) },
+        )
+    }
+
+    /** 转移 Memories: its run outlives the page, and the process being killed (YOI-248). */
+    val memoryTransfers: MemoryTransferRunner by lazy {
+        MemoryTransferRunner(
+            scope = scope,
+            backend = { memoriesPortability },
+            store = TransferRecordStore { File(context.noBackupFilesDir, "memories_transfer.json") },
+            onRunning = { MemoryTransferService.start(context, memoryTransfers) },
+            ready = { profileStartupDone.first { it } },
         )
     }
 
