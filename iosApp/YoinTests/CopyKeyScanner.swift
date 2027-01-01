@@ -41,6 +41,42 @@ enum CopyKeyScanner {
         return found
     }
 
+    /// Plain literals a listener would read as an error: `SomeError(message: "…")`, and the ones an error's own
+    /// `message` or `errorDescription` gives back. Neither reaches a catalogue. [except]: types nobody is shown.
+    static func plainMessages(in source: String, except: Set<String> = []) -> [String] {
+        var reader = Reader(source: Array(withoutDebug(source)))
+        let (code, literals) = reader.read()
+        let text = String(code) as NSString
+        var found: [String] = []
+        func literal(at location: Int) -> String {
+            literals[text.substring(to: location).count { $0 == hole }]
+        }
+        let made = try! NSRegularExpression(pattern: #"\b(\w*(?:Failure|Error))\(\s*message:\s*(\x01)"#)
+        for match in made.matches(in: text as String, range: NSRange(location: 0, length: text.length))
+        where !except.contains(text.substring(with: match.range(at: 1))) {
+            found.append(literal(at: match.range(at: 2).location))
+        }
+        let property = try! NSRegularExpression(pattern: #"\bvar (?:message|errorDescription): String\??\s*\{"#)
+        // A value given back, not an argument (`localized: "…"`).
+        let given = try! NSRegularExpression(pattern: #"(?:return|[?:{])\s*(\x01)"#)
+        let argument = try! NSRegularExpression(pattern: #"[(,]\s*\w+:\s*$"#)
+        for match in property.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
+            var depth = 1, end = match.range.upperBound
+            while depth > 0, end < text.length {
+                depth += text.character(at: end) == 123 ? 1 : text.character(at: end) == 125 ? -1 : 0
+                end += 1
+            }
+            for value in given.matches(in: text as String, range: NSRange(location: match.range.upperBound - 1, length: end - match.range.upperBound + 1)) {
+                let at = value.range(at: 1).location
+                let before = text.substring(with: NSRange(location: max(0, at - 40), length: min(40, at)))
+                if argument.firstMatch(in: before, range: NSRange(location: 0, length: (before as NSString).length)) == nil {
+                    found.append(literal(at: at))
+                }
+            }
+        }
+        return found.filter { $0.replacingOccurrences(of: "%@", with: "").contains(where: \.isLetter) }
+    }
+
     /// A key as the catalogue writes it (`%lld`, `%2$@`, `%%`), in this scanner's form.
     static func plain(_ key: String) -> String {
         key.replacingOccurrences(of: #"%(?:\d+\$)?(?:\.\d+)?l{0,2}[@duf]"#, with: "%@", options: .regularExpression)

@@ -47,8 +47,8 @@ enum AudioCacheError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .http(let code): "Server answered \(code)"
-        case .noContentType: "Unknown audio type"
+        case .http(let code): String(localized: "Server answered \(code)")
+        case .noContentType: String(localized: "Unknown audio type")
         }
     }
 }

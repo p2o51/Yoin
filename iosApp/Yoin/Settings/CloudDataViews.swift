@@ -158,7 +158,7 @@ struct CloudFilesView: View {
         }()
         let subtitle: String = {
             if device.isThisDevice { return String(localized: "This device") }
-            if let last = device.lastSyncAt { return "Last synced \(CloudSyncTexts.relative(last))" }
+            if let last = device.lastSyncAt { return CloudSyncTexts.lastSynced(last) }
             return String(localized: "Hasn't synced yet")
         }()
         let icon = device.deviceName.localizedCaseInsensitiveContains("pad")
@@ -177,7 +177,7 @@ struct CloudFilesView: View {
                         kit.rowIcon(icon)
                         VStack(alignment: .leading, spacing: 2) {
                             SyncMetaFlow(spacing: 8, lineSpacing: 2) {
-                                Text(device.deviceName).yoinRole(Tokens.type.titleMedium).foregroundStyle(s.onSurface)
+                                Text(CloudSyncTexts.said(device.deviceName)).yoinRole(Tokens.type.titleMedium).foregroundStyle(s.onSurface)
                                 if let stale {
                                     kit.pill(SyncCopy.plural("settings_sync_stale_days", stale),
                                              container: s.surfaceContainerHighest, content: s.onSurfaceVariant)

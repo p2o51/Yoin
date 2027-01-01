@@ -1,4 +1,5 @@
 import XCTest
+import YoinShared
 @testable import Yoin
 
 /// What a Chinese phone reads, whatever language the tests run in: read from the built app's zh-Hans tables.
@@ -151,6 +152,51 @@ final class ChineseCopyTests: XCTestCase {
             "Hello %@, %@ songs", "On", "Off", "Switch", "Couldn't \"play\"", "Next Song", "50% off", "release",
         ].map { CopyKeyScanner.Key(text: $0, table: "Localizable") } + [CopyKeyScanner.Key(text: "Saved", table: "Share")]))
         XCTAssertEqual(CopyKeyScanner.plain("%1$@ of %2$lld, 50%%"), "%@ of %@, 50%")
+    }
+
+    /// An error's text handed on as a plain String goes past every catalogue.
+    func test_should_localizeTheTextOfErrors_thatAreShown() throws {
+        // Nobody is shown these: the Inbox says its own sentence, the others go to the log.
+        let silentTypes: Set<String> = ["InboxWriteError"]
+        let silentFiles: Set<String> = ["SingModelODRProvider.swift", "SingQuadMixer.swift", "NeoDBVoicesService.swift", "ElsewhereLinks.swift"]
+        for folder in ["Yoin", "YoinWidgets", "YoinShare"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: iosApp.appending(path: folder), includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" && !silentFiles.contains(file.lastPathComponent) {
+                let plain = CopyKeyScanner.plainMessages(in: try String(contentsOf: file, encoding: .utf8), except: silentTypes)
+                XCTAssertEqual(plain, [], "\(file.lastPathComponent): an error's text isn't in the catalogue")
+            }
+        }
+        let source = #"""
+        throw Failure(message: "Plain \(why)")
+        throw Failure(message: String(localized: "Fine"))
+        throw QuietError(message: "Logged")
+        var message: String {
+            switch self {
+            case .a: return "Returned"
+            case .b: text.isEmpty ? "Chosen" : String(localized: "Fine", comment: "Why")
+            case .c(let m): m
+            }
+        }
+        var other: String { "Not an error" }
+        """#
+        XCTAssertEqual(CopyKeyScanner.plainMessages(in: source, except: ["QuietError"]), ["Plain %@", "Returned", "Chosen"])
+    }
+
+    func test_should_sayWhyTheAiDidNotAnswer_inPlainChinese() throws {
+        let zh = table("Localizable", "zh-Hans")
+        func said(_ key: String, _ name: String, _ others: String...) throws -> String {
+            let args = [name] + others
+            return YoinAlbumAbout.shared.tightenCjkSpaces(text: String(format: try XCTUnwrap(zh[key]), arguments: args))
+        }
+        let qwen = try XCTUnwrap(zh["ai.provider.qwen"])
+        XCTAssertEqual(try said("%@ couldn't answer. Try again.", qwen), "千问没能回答，再试一次")
+        XCTAssertEqual(try said("%@ timed out", qwen), "千问响应超时")
+        XCTAssertEqual(try said("%@ error (%@): %@", "Gemini API", "403", "Permission denied"), "Gemini API 出错（403）：Permission denied")
+        XCTAssertEqual(try said("%@ error: %@", try XCTUnwrap(zh["Doubao"]), "Daily limit"), "豆包出错：Daily limit")
+        // The Sing model's download: our own errors in a sentence, the system's as the system says them.
+        XCTAssertEqual(SingModelLabsController.said(SingModelODRProvider.ODRError.timedOut(tag: "t", seconds: 45)), loc("the download timed out"))
+        XCTAssertEqual(SingModelLabsController.said(NSError(domain: "SingZipExtractor", code: 2)), loc("the model file can't be used"))
+        XCTAssertEqual(SingModelLabsController.said(URLError(.notConnectedToInternet)), URLError(.notConnectedToInternet).localizedDescription)
     }
 
     // MARK: - Said by other parts

@@ -518,7 +518,7 @@ final class AVAudioOutput: AudioOutput {
                 let error = item.error
                 Task { @MainActor in
                     guard let self, failed, self.isCurrent(id) else { return }
-                    guard let (message, network) = self.report(error, "unknown error") else { return }
+                    guard let (message, network) = self.report(error, String(localized: "unknown error")) else { return }
                     Self.log.error("item failed: \(PlayTrace.maskHosts(message), privacy: .public) network=\(network)")
                     self.events?.outputDidFail(message, network: network)
                 }
@@ -541,7 +541,7 @@ final class AVAudioOutput: AudioOutput {
                 let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
                 MainActor.assumeIsolated {
                     guard let self, self.isCurrent(id) else { return }
-                    guard let (message, network) = self.report(error, "playback stopped") else { return }
+                    guard let (message, network) = self.report(error, String(localized: "playback stopped")) else { return }
                     self.events?.outputDidFail(message, network: network)
                 }
             },

@@ -11168,6 +11168,50 @@
         }
       }
     },
+    "Server answered %lld": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器返回了 %lld"
+          }
+        }
+      }
+    },
+    "Unknown audio type": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法识别的音频类型"
+          }
+        }
+      }
+    },
+    "unknown error": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误"
+          }
+        }
+      }
+    },
+    "playback stopped": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放已停止"
+          }
+        }
+      }
+    },
     "Spotify returned no token": {
       "localizations": {
         "zh-Hans": {
@@ -16839,6 +16883,28 @@
         }
       }
     },
+    "the download timed out": {
+      "comment": "After the words Download failed (Yoin Labs, the Sing model).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载超时"
+          }
+        }
+      }
+    },
+    "the model file can't be used": {
+      "comment": "After the words Download failed (Yoin Labs, the Sing model).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型文件无法使用"
+          }
+        }
+      }
+    },
     "Download model": {
       "localizations": {
         "zh-Hans": {
@@ -16941,6 +17007,105 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法获取 AI 的回答"
+          }
+        }
+      }
+    },
+    "%@ error (%@): %@": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 出错（%2$@）：%3$@"
+          }
+        }
+      }
+    },
+    "%@ error: %@": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 出错：%2$@"
+          }
+        }
+      }
+    },
+    "%@ reply was cut off at the output limit": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的回答太长，没有写完"
+          }
+        }
+      }
+    },
+    "Unreadable response from %@": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 %@ 的回答"
+          }
+        }
+      }
+    },
+    "Invalid endpoint URL": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口地址无效"
+          }
+        }
+      }
+    },
+    "No internet connection": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有网络连接"
+          }
+        }
+      }
+    },
+    "%@ timed out": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 响应超时"
+          }
+        }
+      }
+    },
+    "DeepSeek Search": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DeepSeek 搜索"
+          }
+        }
+      }
+    },
+    "Doubao": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "豆包"
           }
         }
       }
