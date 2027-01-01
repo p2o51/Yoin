@@ -669,6 +669,17 @@ final class NowPlayingData {
         }
     }
 
+    /// [t]'s artist is known now and wasn't when its lyrics were looked for: none found then isn't an answer, and a look
+    /// still going on has the wrong words. The shell looks again (`LyricsPrefetchHost`).
+    func named(_ t: PlayableTrack) {
+        let k = Self.key(t)
+        if let running = inFlightProviderLoads[k] { running.cancel() }
+        if lyrics[k] == LyricsState.none { lyricsRetry.insert(k) }
+        aiAttempted.remove(k)
+        nonAiExhausted[k] = nil
+        releaseNamesCache[k] = nil
+    }
+
     /// Retries a track currently marked in `lyricsRetry` (e.g., when playback resumes).
     func retryPendingIfNeeded(_ t: PlayableTrack, client: SubsonicClient?, apple: AppleMusicSource? = nil,
                               spotify: SpotifySource? = nil) async {
