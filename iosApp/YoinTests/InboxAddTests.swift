@@ -267,7 +267,7 @@ final class InboxAddTests: XCTestCase {
         for (w, h) in [(1512, 2016), (2016, 1512)] {
             let row = w + 64
             let bytes = try frame(w, h, code: id, wide: 0.2, row: row)
-            let scanner = TideScanner(reticle: 1)
+            let scanner = TideScanner(reticle: 1, middleToo: false)
             let seen = try XCTUnwrap(InboxFrame(bytes, width: w, height: h, row: row, view: 1 / 1.2))
             XCTAssertNil(scanner.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)), "once is not enough")
             let read = try XCTUnwrap(scanner.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)))
