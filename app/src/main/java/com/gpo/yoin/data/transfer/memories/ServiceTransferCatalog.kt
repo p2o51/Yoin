@@ -8,9 +8,9 @@ import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyAuthException
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
-import com.gpo.yoin.shared.portability.memories.CatalogAlbum
-import com.gpo.yoin.shared.portability.memories.CatalogArtist
-import com.gpo.yoin.shared.portability.memories.CatalogTrack
+import com.gpo.yoin.shared.portability.memories.FoundAlbum
+import com.gpo.yoin.shared.portability.memories.FoundArtist
+import com.gpo.yoin.shared.portability.memories.FoundTrack
 import com.gpo.yoin.shared.portability.memories.PauseReason
 import com.gpo.yoin.shared.portability.memories.SourceRef
 import com.gpo.yoin.shared.portability.memories.TargetRef
@@ -30,7 +30,7 @@ class ServiceTransferCatalog(
     private val target: MusicSource,
     private val source: MusicSource?,
 ) : TransferCatalog {
-    override suspend fun describeTrack(ref: SourceRef): CatalogTrack? {
+    override suspend fun describeTrack(ref: SourceRef): FoundTrack? {
         val from = source?.takeIf { it.id == ref.provider } ?: return null
         val id = mediaId(ref) ?: return null
         val track = asked { from.library().getTrack(id) } ?: return null
@@ -38,23 +38,23 @@ class ServiceTransferCatalog(
         return track.toCatalog().copy(isrc = asked { from.metadata().isrc(id) })
     }
 
-    override suspend fun describeAlbum(ref: SourceRef): CatalogAlbum? {
+    override suspend fun describeAlbum(ref: SourceRef): FoundAlbum? {
         val from = source?.takeIf { it.id == ref.provider } ?: return null
         val id = mediaId(ref) ?: return null
         return asked { from.library().getAlbum(id) }?.toCatalog()
     }
 
-    override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<CatalogTrack>> =
+    override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<FoundTrack>> =
         asked { target.library().tracksByIsrc(isrcs) }.orEmpty().mapValues { (_, tracks) -> tracks.map { it.toCatalog() } }
 
-    override suspend fun searchTracks(query: String): List<CatalogTrack> =
+    override suspend fun searchTracks(query: String): List<FoundTrack> =
         asked { target.library().search(query).tracks }.orEmpty().map { it.toCatalog() }
 
-    override suspend fun searchAlbums(query: String): List<CatalogAlbum> =
+    override suspend fun searchAlbums(query: String): List<FoundAlbum> =
         asked { target.library().search(query).albums }.orEmpty().map { it.toCatalog() }
 
-    override suspend fun searchArtists(query: String): List<CatalogArtist> =
-        asked { target.library().search(query).artists }.orEmpty().map { CatalogArtist(TargetRef(it.id.provider, it.id.rawId), it.name) }
+    override suspend fun searchArtists(query: String): List<FoundArtist> =
+        asked { target.library().search(query).artists }.orEmpty().map { FoundArtist(TargetRef(it.id.provider, it.id.rawId), it.name) }
 
     private suspend fun <T> asked(block: suspend () -> T): T? = try {
         withContext(Dispatchers.IO) { block() }
@@ -67,7 +67,7 @@ class ServiceTransferCatalog(
     companion object {
         private fun mediaId(ref: SourceRef): MediaId? = runCatching { MediaId(ref.provider, ref.id) }.getOrNull()
 
-        internal fun Track.toCatalog() = CatalogTrack(
+        internal fun Track.toCatalog() = FoundTrack(
             ref = TargetRef(id.provider, id.rawId),
             title = title,
             artist = artist,
@@ -78,7 +78,7 @@ class ServiceTransferCatalog(
             isrc = extras[Track.EXTRA_ISRC],
         )
 
-        internal fun Album.toCatalog() = CatalogAlbum(TargetRef(id.provider, id.rawId), name, artist)
+        internal fun Album.toCatalog() = FoundAlbum(TargetRef(id.provider, id.rawId), name, artist)
 
         /** [error] as a pause when the service couldn't answer; null when it did, with a no. */
         internal fun pauseOf(error: Throwable): TransferPause? = when (error) {

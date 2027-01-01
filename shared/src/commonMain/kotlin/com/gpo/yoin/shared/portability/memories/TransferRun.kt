@@ -109,8 +109,8 @@ class TransferRun(
     private val artists = HashMap<SourceRef, TargetRef>()
 
     /** What this run's matches were, by song: the album votes and the artists' ids come from them. */
-    private val found = HashMap<SourceRef, CatalogTrack>()
-    private val described = HashMap<SourceRef, CatalogTrack?>()
+    private val found = HashMap<SourceRef, FoundTrack>()
+    private val described = HashMap<SourceRef, FoundTrack?>()
 
     private val mentioned = TransferMentions.toMatch(items, source, target, sourceKey)
     private val mentionedTracks = mentioned.filter { it.kind == MentionKind.Track }.associateBy { it.ref }
@@ -302,7 +302,7 @@ class TransferRun(
         each(open.filter { nameOf(it) == null && it !in described }) { ref -> ref to describe(ref) }
         val sources = open.associateWith(::matchTrackOf)
         val decided = HashMap<SourceRef, MatchDecision>()
-        val seen = HashMap<String, CatalogTrack>()
+        val seen = HashMap<String, FoundTrack>()
 
         fun decide(ref: SourceRef, decision: MatchDecision) {
             val before = decided[ref]
@@ -328,7 +328,7 @@ class TransferRun(
         each(open.filter { sources[it] != null && decided[it] !is MatchDecision.Matched }) { ref ->
             val song = sources.getValue(ref)!!
             val query = TrackMatcher.searchQuery(song)
-            val answers = ArrayList<CatalogTrack>()
+            val answers = ArrayList<FoundTrack>()
             suspend fun search(words: String): MatchDecision {
                 val songs = ask(emptyList()) { catalog.searchTracks(words) }
                 answers += songs
@@ -379,7 +379,7 @@ class TransferRun(
         return refs.map(out::getValue)
     }
 
-    private suspend fun describe(ref: SourceRef): CatalogTrack? {
+    private suspend fun describe(ref: SourceRef): FoundTrack? {
         if (ref in described) return described[ref]
         return askSource { catalog.describeTrack(ref) }.also { described[ref] = it }
     }
@@ -459,7 +459,7 @@ class TransferRun(
         val chosen: AlbumTarget?,
         val name: String?,
         val artist: String?,
-        val offers: List<CatalogAlbum> = emptyList(),
+        val offers: List<FoundAlbum> = emptyList(),
     )
 
     private suspend fun matchAlbum(ref: SourceRef, votes: List<Vote>): Pair<SourceRef, AlbumFound> {
@@ -502,7 +502,7 @@ class TransferRun(
         // 3. Another name there (「范特西」 and Fantasy), but several of its songs are on it.
         sureVote(name, votes)?.let { return ref to voted(it) }
 
-        val offered = leaders.map { CatalogAlbum(it.album, it.name.orEmpty(), it.artist) }.filter { it.name.isNotBlank() }
+        val offered = leaders.map { FoundAlbum(it.album, it.name.orEmpty(), it.artist) }.filter { it.name.isNotBlank() }
         val offers = (offered + scored.map { it.first }).distinctBy { it.ref }
         return ref to AlbumFound(if (offers.isEmpty()) MatchStatus.Unmatched else MatchStatus.Uncertain, null, name, artist, offers)
     }
@@ -540,7 +540,7 @@ class TransferRun(
         !a.isNullOrBlank() && !b.isNullOrBlank() && TrackMatcher.sameVersion(a, b) &&
             TrackMatcher.titleSimilarity(a, b) >= TrackMatcher.MATCH_SCORE
 
-    private fun albumScore(name: String, artist: String?, candidate: CatalogAlbum): Double {
+    private fun albumScore(name: String, artist: String?, candidate: FoundAlbum): Double {
         val title = TrackMatcher.titleSimilarity(name, candidate.name)
         if (title < 0.6) return 0.0
         val credit = if (artist.isNullOrBlank() || candidate.artist.isNullOrBlank()) {
@@ -617,18 +617,18 @@ class TransferRun(
             sink.albumOf(to)?.let { track.copy(albumId = it) } ?: track.copy(albumProvider = null)
         }
 
-    private fun trackPick(ref: SourceRef, status: MatchStatus, to: CatalogTrack) = TrackPick(
+    private fun trackPick(ref: SourceRef, status: MatchStatus, to: FoundTrack) = TrackPick(
         ref,
         status,
         TrackTarget(to.ref.provider, to.ref.id, to.title, to.artist, to.albumId?.let { to.ref.provider }, to.albumId),
     )
 
-    private fun candidate(track: CatalogTrack) =
+    private fun candidate(track: FoundTrack) =
         MatchTrack(track.ref.toString(), track.title, track.artist, track.album, track.durationSec, track.isrc)
 
-    private fun CatalogTrack.toChoice() = LeftChoice(ref, title, artist, album, albumId, durationSec)
+    private fun FoundTrack.toChoice() = LeftChoice(ref, title, artist, album, albumId, durationSec)
 
-    private fun LeftChoice.toTrack() = CatalogTrack(ref, title, artist, null, album, albumId, durationSec)
+    private fun LeftChoice.toTrack() = FoundTrack(ref, title, artist, null, album, albumId, durationSec)
 
     // ------------------------------------------------------------------ progress
 

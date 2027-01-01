@@ -58,7 +58,6 @@ import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.sync.CloudSyncManager
 import com.gpo.yoin.data.sync.backup.MemoriesPortability
-import com.gpo.yoin.data.transfer.memories.MemoryTransfers
 import com.gpo.yoin.di.AppStartupCoordinator
 import com.gpo.yoin.di.FeatureGraph
 import com.gpo.yoin.di.NetworkGraph
@@ -73,6 +72,7 @@ import com.gpo.yoin.player.blend.BlendPlaybackCoordinator
 import com.gpo.yoin.player.continueon.ContinueOn
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.player.scrobble.ScrobbleReporter
+import com.gpo.yoin.shared.portability.memories.MemoryTransfers
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.component.PlaybackProgressSmoother
 import com.gpo.yoin.ui.experience.ExperienceSessionStore

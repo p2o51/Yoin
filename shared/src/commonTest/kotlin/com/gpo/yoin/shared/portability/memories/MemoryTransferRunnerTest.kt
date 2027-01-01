@@ -1,23 +1,10 @@
-package com.gpo.yoin.data.transfer.memories
+package com.gpo.yoin.shared.portability.memories
 
-import com.gpo.yoin.shared.portability.memories.AlbumPick
-import com.gpo.yoin.shared.portability.memories.CatalogAlbum
-import com.gpo.yoin.shared.portability.memories.CatalogTrack
-import com.gpo.yoin.shared.portability.memories.MemoryItems
-import com.gpo.yoin.shared.portability.memories.PauseReason
-import com.gpo.yoin.shared.portability.memories.SourceNote
-import com.gpo.yoin.shared.portability.memories.SourceRef
-import com.gpo.yoin.shared.portability.memories.TargetRef
-import com.gpo.yoin.shared.portability.memories.TrackPick
-import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.shared.portability.memories.TransferCatalog
-import com.gpo.yoin.shared.portability.memories.TransferLedger
-import com.gpo.yoin.shared.portability.memories.TransferMentions
-import com.gpo.yoin.shared.portability.memories.TransferPause
-import com.gpo.yoin.shared.portability.memories.TransferRules
-import com.gpo.yoin.shared.portability.memories.TransferSink
-import java.io.File
-import java.io.IOException
+import com.gpo.yoin.shared.sync.testing.assertEquals
+import com.gpo.yoin.shared.sync.testing.assertFalse
+import com.gpo.yoin.shared.sync.testing.assertNull
+import com.gpo.yoin.shared.sync.testing.assertTrue
+import kotlin.test.Test
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -30,20 +17,10 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 /** The run behind 转移 Memories: it lives without a page, and goes on after the process was killed (YOI-248). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MemoryTransferRunnerTest {
-    @get:Rule
-    val folder = TemporaryFolder()
-
     private val spotify = TransferAccount("s-spot", "spotify", "Mika", null, "spot")
     private val apple = TransferAccount("s-apple", "applemusic", "Apple Music", null, "apple")
 
@@ -58,7 +35,7 @@ class MemoryTransferRunnerTest {
         var pause: TransferPause? = null
 
         override suspend fun open(source: MemorySource, targetProfileId: String, sourceScope: String?): TransferInput {
-            if (unreadable) throw IOException("closed")
+            if (unreadable) throw IllegalStateException("closed")
             assertEquals(MemorySource.LocalProfile("spot"), source)
             assertEquals("apple", targetProfileId)
             val items = MemoryItems(
@@ -99,24 +76,33 @@ class MemoryTransferRunnerTest {
         }
 
         private inner class Catalog : TransferCatalog {
-            override suspend fun searchTracks(query: String): List<CatalogTrack> {
+            override suspend fun searchTracks(query: String): List<FoundTrack> {
                 delay(1_000)
                 pause?.let { throw it }
                 searched += query
                 val i = Regex("\\d+").find(query)!!.value.toInt()
                 return when (i) {
-                    7 -> listOf(CatalogTrack(TargetRef("applemusic", "a7"), "Song 7 (Live)", "Artist"))
+                    7 -> listOf(FoundTrack(TargetRef("applemusic", "a7"), "Song 7 (Live)", "Artist"))
                     8 -> emptyList()
-                    else -> listOf(CatalogTrack(TargetRef("applemusic", "a$i"), "Song $i", "Artist"))
+                    else -> listOf(FoundTrack(TargetRef("applemusic", "a$i"), "Song $i", "Artist"))
                 }
             }
 
-            override suspend fun searchAlbums(query: String): List<CatalogAlbum> = emptyList()
+            override suspend fun searchAlbums(query: String): List<FoundAlbum> = emptyList()
         }
     }
 
     private val backend = Backend()
-    private val file by lazy { File(folder.root, "transfer.json") }
+
+    /** The record's file: what it says stays when the process is gone. */
+    private var file: String? = null
+    private val store = object : TransferRecordStore {
+        override fun read() = file?.let(TransferRecord::fromJson)
+
+        override fun write(record: TransferRecord?) {
+            file = record?.toJson()
+        }
+    }
     private var services = 0
     private lateinit var life: CoroutineScope
 
@@ -126,7 +112,7 @@ class MemoryTransferRunnerTest {
         return MemoryTransferRunner(
             scope = CoroutineScope(dispatcher + SupervisorJob()).also { life = it },
             backend = { backend },
-            store = TransferRecordStore { file },
+            store = store,
             onRunning = { services++ },
             clock = { currentTime },
             dispatcher = dispatcher,
@@ -162,10 +148,10 @@ class MemoryTransferRunnerTest {
         val before = backend.ledger.keys.count { it.startsWith("note:") }
         assertEquals(38, before)
         val asked = backend.searched.toList()
-        val dead = file.readText()
+        val dead = file
         life.cancel()
         advanceUntilIdle()
-        file.writeText(dead) // a killed process writes no last word
+        file = dead // a killed process writes no last word
         backend.searched.clear()
 
         val runner = process()

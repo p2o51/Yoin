@@ -1,11 +1,11 @@
 package com.gpo.yoin.ui.settings.sync
 
 import com.gpo.yoin.AppContainer
-import com.gpo.yoin.data.transfer.memories.MemorySource
 import com.gpo.yoin.shared.portability.ExportSummary
 import com.gpo.yoin.shared.portability.ImportPlan
 import com.gpo.yoin.shared.portability.ImportResult
 import com.gpo.yoin.shared.portability.ImportTarget
+import com.gpo.yoin.shared.portability.memories.MemorySource
 import com.gpo.yoin.shared.portability.memories.TransferAccount
 import java.io.InputStream
 import java.io.OutputStream

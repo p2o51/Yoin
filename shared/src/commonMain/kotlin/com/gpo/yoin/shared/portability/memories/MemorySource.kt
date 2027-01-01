@@ -1,4 +1,4 @@
-package com.gpo.yoin.data.transfer.memories
+package com.gpo.yoin.shared.portability.memories
 
 import com.gpo.yoin.shared.portability.ParsedBackup
 

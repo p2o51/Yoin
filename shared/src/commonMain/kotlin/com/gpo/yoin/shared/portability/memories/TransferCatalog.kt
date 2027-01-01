@@ -1,7 +1,7 @@
 package com.gpo.yoin.shared.portability.memories
 
 /** A song as a service describes it. */
-data class CatalogTrack(
+data class FoundTrack(
     val ref: TargetRef,
     val title: String?,
     val artist: String?,
@@ -13,9 +13,9 @@ data class CatalogTrack(
     val isrc: String? = null,
 )
 
-data class CatalogAlbum(val ref: TargetRef, val name: String, val artist: String?)
+data class FoundAlbum(val ref: TargetRef, val name: String, val artist: String?)
 
-data class CatalogArtist(val ref: TargetRef, val name: String)
+data class FoundArtist(val ref: TargetRef, val name: String)
 
 /**
  * The two services as a transfer asks them: the target's search and ISRC lookup, and what the source knows of its
@@ -23,17 +23,17 @@ data class CatalogArtist(val ref: TargetRef, val name: String)
  * no network, signed out) it throws [TransferPause], so that is never taken for "not found".
  */
 interface TransferCatalog {
-    suspend fun describeTrack(ref: SourceRef): CatalogTrack? = null
+    suspend fun describeTrack(ref: SourceRef): FoundTrack? = null
 
-    suspend fun describeAlbum(ref: SourceRef): CatalogAlbum? = null
+    suspend fun describeAlbum(ref: SourceRef): FoundAlbum? = null
 
-    suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<CatalogTrack>> = emptyMap()
+    suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<FoundTrack>> = emptyMap()
 
-    suspend fun searchTracks(query: String): List<CatalogTrack>
+    suspend fun searchTracks(query: String): List<FoundTrack>
 
-    suspend fun searchAlbums(query: String): List<CatalogAlbum>
+    suspend fun searchAlbums(query: String): List<FoundAlbum>
 
-    suspend fun searchArtists(query: String): List<CatalogArtist> = emptyList()
+    suspend fun searchArtists(query: String): List<FoundArtist> = emptyList()
 }
 
 enum class PauseReason {

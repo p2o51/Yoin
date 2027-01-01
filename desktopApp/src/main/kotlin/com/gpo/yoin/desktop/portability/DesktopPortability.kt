@@ -6,6 +6,7 @@ import com.gpo.yoin.desktop.data.TrackAlbumLinkRecord
 import com.gpo.yoin.desktop.data.androidAlbumId
 import com.gpo.yoin.desktop.data.androidSongId
 import com.gpo.yoin.desktop.data.provider
+import com.gpo.yoin.desktop.notes.mentionAccountKey
 import com.gpo.yoin.desktop.sync.MacCloudSync
 import com.gpo.yoin.desktop.sync.MacSyncDomain
 import com.gpo.yoin.desktop.sync.NoteKeys
@@ -36,7 +37,6 @@ import com.gpo.yoin.shared.portability.memories.AlbumTarget
 import com.gpo.yoin.shared.portability.memories.MatchStatus
 import com.gpo.yoin.shared.portability.memories.MemoryItems
 import com.gpo.yoin.shared.portability.memories.MemoryTransferApplier
-import com.gpo.yoin.shared.portability.memories.SourceAlbumFacts
 import com.gpo.yoin.shared.portability.memories.SourceRef
 import com.gpo.yoin.shared.portability.memories.SourceTrackFacts
 import com.gpo.yoin.shared.portability.memories.SyncDomainTransferStore
@@ -45,11 +45,14 @@ import com.gpo.yoin.shared.portability.memories.TargetRef
 import com.gpo.yoin.shared.portability.memories.TrackPick
 import com.gpo.yoin.shared.portability.memories.TrackTarget
 import com.gpo.yoin.shared.portability.memories.TransferAccount
+import com.gpo.yoin.shared.portability.memories.TransferAccounts
 import com.gpo.yoin.shared.portability.memories.TransferCounts
 import com.gpo.yoin.shared.portability.memories.TransferLedger
 import com.gpo.yoin.shared.portability.memories.TransferResult
 import com.gpo.yoin.shared.portability.memories.TransferRules
+import com.gpo.yoin.shared.portability.memories.TransferStores
 import com.gpo.yoin.shared.portability.memories.fromDomain
+import com.gpo.yoin.shared.portability.memories.withFacts
 import com.gpo.yoin.shared.sync.InMemorySyncStore
 import com.gpo.yoin.shared.sync.SyncAdapter
 import com.gpo.yoin.shared.sync.SyncFormat
@@ -171,7 +174,7 @@ class DesktopPortability(
         withReplica(createIfMissing = false) { ctx ->
             val replica = ctx.backupReplica(clock())
             val local = domain.profiles().sortedWith(compareBy(SyncProfile::createdAt, SyncProfile::id)).map { profile ->
-                val account = accountOf(profile, replica)
+                val account = TransferAccounts.of(profile, replica)
                 TransferSource(
                     TransferSourceKind.LOCAL,
                     account,
@@ -185,7 +188,7 @@ class DesktopPortability(
                 .mapNotNull { CloudAccountDescriptor.fromPayload(it.key, it.payload!!) }
                 .map { d ->
                     val items = MemoryItems.fromRecords(replica!!.recordsInScope(d.syncProfileId), d.syncProfileId)
-                    TransferSource(TransferSourceKind.CLOUD, accountOf(d), ScopeCounts.of(items), hint = d.hint, fromDevice = d.deviceName)
+                    TransferSource(TransferSourceKind.CLOUD, TransferAccounts.of(d), ScopeCounts.of(items), hint = d.hint, fromDevice = d.deviceName)
                 }
             local + cloud
         }
@@ -195,7 +198,7 @@ class DesktopPortability(
     suspend fun planTransfer(source: TransferSource, targetProfileId: String): TransferDraft = withContext(Dispatchers.IO) {
         withReplica(createIfMissing = true) { ctx ->
             val replica = ctx.backupReplica(clock())
-            val target = accountOf(requireNotNull(domain.profiles().firstOrNull { it.id == targetProfileId }) { "No such account" }, replica)
+            val target = TransferAccounts.of(requireNotNull(domain.profiles().firstOrNull { it.id == targetProfileId }) { "No such account" }, replica)
             require(source.account.localProfileId != targetProfileId) { "Source and target are the same account" }
             val items = when (source.kind) {
                 TransferSourceKind.LOCAL -> localItems(requireNotNull(source.account.localProfileId))
@@ -282,42 +285,40 @@ class DesktopPortability(
         override suspend fun albumNoteOwner(id: String): String? = domain.albumNote(id)?.profileId
     }
 
-    private suspend fun accountOf(profile: SyncProfile, replica: BackupReplica?) = TransferAccount(
-        scope = BackupScopes.of(profile, replica),
-        provider = profile.provider,
-        displayName = profile.displayName,
-        serverKey = BackupScopes.serverKeyOf(BackupScopes.subsonicHint(profile)),
-        localProfileId = profile.id,
-    )
+    /** An account's Memories from the store, with what this computer's plays know about them. */
+    private fun localItems(profileId: String): MemoryItems = MemoryItems.fromDomain(domain, links, profileId).withFacts(trackFacts(profileId))
 
-    private fun accountOf(d: CloudAccountDescriptor) = TransferAccount(
-        scope = d.syncProfileId,
-        provider = d.provider,
-        displayName = d.displayName.ifBlank { d.syncProfileId },
-        serverKey = BackupScopes.serverKeyOf(d.hint),
-        localProfileId = null,
-    )
-
-    /**
-     * An account's Memories from the store, with what this computer's plays know about its songs (title, artist, album,
-     * length: the matcher's input, Android's play facts) and its album notes' names.
-     */
-    private fun localItems(profileId: String): MemoryItems {
-        val base = MemoryItems.fromDomain(domain, links, profileId)
-        val d = store.data.value
+    /** What this computer's plays know about an account's songs (title, artist, album, length): what matching searches with. */
+    internal fun trackFacts(profileId: String): Map<SourceRef, SourceTrackFacts> {
         val facts = LinkedHashMap<SourceRef, SourceTrackFacts>()
-        val albums = LinkedHashMap<SourceRef, SourceAlbumFacts>()
-        d.plays.filter { it.accountId == profileId }.forEach { play ->
+        store.data.value.plays.filter { it.accountId == profileId }.forEach { play ->
             val t = play.track
-            val provider = t.source.provider()
-            val albumId = t.albumId?.takeIf(String::isNotBlank)?.let { androidAlbumId(t.source, it) }
             facts.putIfAbsent(
-                SourceRef(provider, androidSongId(t.source, t.id)),
-                SourceTrackFacts(t.title, t.artist, t.album, albumId, t.durationMs?.let { (it / 1000).toInt() }),
+                SourceRef(t.source.provider(), androidSongId(t.source, t.id)),
+                SourceTrackFacts(
+                    t.title,
+                    t.artist,
+                    t.album,
+                    t.albumId?.takeIf(String::isNotBlank)?.let { androidAlbumId(t.source, it) },
+                    t.durationMs?.let { (it / 1000).toInt() },
+                ),
             )
-            if (albumId != null && !t.album.isNullOrBlank()) albums.putIfAbsent(SourceRef(provider, albumId), SourceAlbumFacts(t.album, t.artist))
         }
-        return base.copy(trackFacts = facts + base.trackFacts, albumFacts = albums + base.albumFacts)
+        return facts
+    }
+
+    /** This computer's stores and the transfer ledger, under the sync lock. */
+    internal suspend fun <T> withStores(block: suspend (TransferStores) -> T): T = withReplica(createIfMissing = true) { ctx ->
+        block(TransferStores(domain, links, ctx.backupReplica(clock()), ledger(ctx)))
+    }
+
+    /** An account's key as every device knows it ([mentionAccountKey]). */
+    internal suspend fun accountKey(accountId: String): String? =
+        store.data.value.accounts.firstOrNull { it.id == accountId }?.let { mentionAccountKey(it, sync?.activeBindingId(accountId)) }
+
+    /** Copies were written: Cloud sync publishes them when it is on. */
+    internal fun onTransferred() {
+        sync?.localDataImported()
     }
 
     /** The plan before matching (iOS `YoinBackup.planTransfer`): pending items, what needs a match, what earlier runs left. */

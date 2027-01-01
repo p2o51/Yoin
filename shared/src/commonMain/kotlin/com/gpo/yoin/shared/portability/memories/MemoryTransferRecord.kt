@@ -1,15 +1,5 @@
-package com.gpo.yoin.data.transfer.memories
+package com.gpo.yoin.shared.portability.memories
 
-import com.gpo.yoin.shared.portability.memories.LeftChoice
-import com.gpo.yoin.shared.portability.memories.LeftItem
-import com.gpo.yoin.shared.portability.memories.LeftKind
-import com.gpo.yoin.shared.portability.memories.MatchStatus
-import com.gpo.yoin.shared.portability.memories.PauseReason
-import com.gpo.yoin.shared.portability.memories.SourceRef
-import com.gpo.yoin.shared.portability.memories.TargetRef
-import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.shared.portability.memories.TransferProgress
-import java.io.File
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -66,6 +56,15 @@ data class TransferRecord(
         notFound = progress.notFound,
         left = progress.left.map(LeftRecord::of),
     )
+
+    fun toJson(): String = json.encodeToString(serializer(), this)
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+
+        /** @throws IllegalArgumentException when [text] is no record. */
+        fun fromJson(text: String): TransferRecord = json.decodeFromString(serializer(), text)
+    }
 }
 
 /** A [LeftItem] as the file keeps it. */
@@ -120,24 +119,10 @@ data class ChoiceRecord(
     fun toChoice() = LeftChoice(TargetRef(provider, id), title, artist, album, albumId, durationSec)
 }
 
-/** The [TransferRecord]'s file (in no_backup: it names accounts of this device). An unreadable one is none. */
-class TransferRecordStore(private val file: () -> File) {
-    fun read(): TransferRecord? = runCatching { json.decodeFromString<TransferRecord>(file().readText()) }.getOrNull()
+/** Where the last [TransferRecord] is kept, on this device only (it names its accounts). An unreadable one is none. */
+interface TransferRecordStore {
+    fun read(): TransferRecord?
 
-    fun write(record: TransferRecord?) {
-        runCatching {
-            val to = file()
-            if (record == null) {
-                to.delete()
-            } else {
-                val fresh = File(to.path + ".new")
-                fresh.writeText(json.encodeToString(TransferRecord.serializer(), record))
-                fresh.renameTo(to)
-            }
-        }
-    }
-
-    private companion object {
-        val json = Json { ignoreUnknownKeys = true }
-    }
+    /** Null: nothing to keep any more. */
+    fun write(record: TransferRecord?)
 }

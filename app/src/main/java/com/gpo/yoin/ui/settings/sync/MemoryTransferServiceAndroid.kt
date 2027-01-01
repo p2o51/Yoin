@@ -19,11 +19,11 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.gpo.yoin.R
-import com.gpo.yoin.data.transfer.memories.MemoryTransfers
-import com.gpo.yoin.data.transfer.memories.TransferPhase
-import com.gpo.yoin.data.transfer.memories.TransferRecord
-import com.gpo.yoin.data.transfer.memories.TransferRunState
+import com.gpo.yoin.shared.portability.memories.MemoryTransfers
 import com.gpo.yoin.shared.portability.memories.PauseReason
+import com.gpo.yoin.shared.portability.memories.TransferPhase
+import com.gpo.yoin.shared.portability.memories.TransferRecord
+import com.gpo.yoin.shared.portability.memories.TransferRunState
 import com.gpo.yoin.ui.settings.backup.LiveSegment
 import com.gpo.yoin.ui.settings.backup.RestoreLiveUpdate
 import kotlinx.coroutines.CoroutineScope

@@ -4,9 +4,9 @@ import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.data.transfer.memories.TransferPhase
-import com.gpo.yoin.data.transfer.memories.TransferRunState
 import com.gpo.yoin.shared.portability.memories.PauseReason
+import com.gpo.yoin.shared.portability.memories.TransferPhase
+import com.gpo.yoin.shared.portability.memories.TransferRunState
 import com.gpo.yoin.ui.settings.backup.LiveSegment
 import com.gpo.yoin.ui.settings.backup.RestoreLiveUpdate
 import org.junit.Assert.assertEquals

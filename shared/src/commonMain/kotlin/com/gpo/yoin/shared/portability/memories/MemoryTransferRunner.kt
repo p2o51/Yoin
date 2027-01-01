@@ -1,17 +1,6 @@
-package com.gpo.yoin.data.transfer.memories
+package com.gpo.yoin.shared.portability.memories
 
-import com.gpo.yoin.shared.portability.memories.CatalogAlbum
-import com.gpo.yoin.shared.portability.memories.CatalogTrack
-import com.gpo.yoin.shared.portability.memories.LeftChoice
-import com.gpo.yoin.shared.portability.memories.LeftItem
-import com.gpo.yoin.shared.portability.memories.MemoryItems
-import com.gpo.yoin.shared.portability.memories.PauseReason
-import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.shared.portability.memories.TransferCatalog
-import com.gpo.yoin.shared.portability.memories.TransferProgress
-import com.gpo.yoin.shared.portability.memories.TransferRun
-import com.gpo.yoin.shared.portability.memories.TransferSink
-import com.gpo.yoin.shared.portability.memories.TransferStopped
+import com.gpo.yoin.shared.sync.syncNowMillis
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -93,10 +82,11 @@ class MemoryTransferRunner(
     private val onRunning: () -> Unit = {},
     /** Returns once the accounts are up: a run going on at the app's start would find them signed out. */
     private val ready: suspend () -> Unit = {},
-    private val clock: () -> Long = System::currentTimeMillis,
-    // One thread: a run keeps its matches in plain maps.
+    private val clock: () -> Long = ::syncNowMillis,
+    /** Reads and writes the files and the database. */
+    private val io: CoroutineDispatcher,
+    /** One thread: a run keeps its matches in plain maps. */
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
-    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : MemoryTransfers {
     private val _state = MutableStateFlow<TransferRunState?>(null)
     override val state: StateFlow<TransferRunState?> = _state.asStateFlow()
@@ -217,8 +207,8 @@ class MemoryTransferRunner(
 
     /** Picks need no search. */
     private object NoCatalog : TransferCatalog {
-        override suspend fun searchTracks(query: String) = emptyList<CatalogTrack>()
+        override suspend fun searchTracks(query: String) = emptyList<FoundTrack>()
 
-        override suspend fun searchAlbums(query: String) = emptyList<CatalogAlbum>()
+        override suspend fun searchAlbums(query: String) = emptyList<FoundAlbum>()
     }
 }

@@ -23,8 +23,8 @@ import com.gpo.yoin.shared.notes.MentionAccountRef
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.notes.NoteMention
-import com.gpo.yoin.shared.portability.memories.CatalogAlbum
-import com.gpo.yoin.shared.portability.memories.CatalogTrack
+import com.gpo.yoin.shared.portability.memories.FoundAlbum
+import com.gpo.yoin.shared.portability.memories.FoundTrack
 import com.gpo.yoin.shared.portability.memories.InMemoryTransferLedger
 import com.gpo.yoin.shared.portability.memories.LeftChoice
 import com.gpo.yoin.shared.portability.memories.LeftItem
@@ -177,28 +177,28 @@ class MemoryTransferTest {
     private val target = "spotify"
 
     private fun track(id: String, title: String, artist: String, album: String?, albumName: String? = null, isrc: String? = null, duration: Int? = 200) =
-        CatalogTrack(TargetRef(target, id), title, artist, null, albumName, album, duration, isrc)
+        FoundTrack(TargetRef(target, id), title, artist, null, albumName, album, duration, isrc)
 
     private class FakeCatalog : TransferCatalog {
-        val tracks = mutableListOf<CatalogTrack>()
-        val albums = mutableListOf<CatalogAlbum>()
-        val described = HashMap<String, CatalogTrack>()
+        val tracks = mutableListOf<FoundTrack>()
+        val albums = mutableListOf<FoundAlbum>()
+        val described = HashMap<String, FoundTrack>()
         var searches = 0
 
-        override suspend fun describeTrack(ref: SourceRef): CatalogTrack? = described[ref.id]
+        override suspend fun describeTrack(ref: SourceRef): FoundTrack? = described[ref.id]
 
-        override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<CatalogTrack>> =
+        override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<FoundTrack>> =
             isrcs.associateWith { isrc -> tracks.filter { it.isrc == isrc } }
 
         // A loose search: anything sharing a title word with the query (the matcher has to pick).
         private fun words(text: String) = text.lowercase().split(Regex("\\W+")).filter { it.length > 1 && it != "artist" }.toSet()
 
-        override suspend fun searchTracks(query: String): List<CatalogTrack> {
+        override suspend fun searchTracks(query: String): List<FoundTrack> {
             searches++
             return tracks.filter { words(it.title!!).intersect(words(query)).isNotEmpty() }
         }
 
-        override suspend fun searchAlbums(query: String): List<CatalogAlbum> {
+        override suspend fun searchAlbums(query: String): List<FoundAlbum> {
             searches++
             return albums.filter { words(it.name).intersect(words(query)).isNotEmpty() }
         }
@@ -228,7 +228,7 @@ class MemoryTransferTest {
             tracks += track("sp3a", "Wind Song (Live)", "Artist", "spW1")
             tracks += track("sp5", "Totally Different Name", "Artist", "spX", isrc = "ISRC5")
             described["t5"] = track("t5", "Fifth", "Artist", null, isrc = "ISRC5")
-            albums += CatalogAlbum(TargetRef(target, "spAl4"), "Album al4", "Artist")
+            albums += FoundAlbum(TargetRef(target, "spAl4"), "Album al4", "Artist")
         }
         val src = account(p, "s-old", "subsonic", "music.example.com", "Navidrome")
         val dst = account("spot", "s-spot", "spotify")
@@ -433,11 +433,11 @@ class MemoryTransferTest {
         val gone = link(MentionKind.Track, "spotify", "sGone", "Nowhere else")
         val record = link(MentionKind.Album, "spotify", "sAl", "Only Mentioned")
         device.note("spot", "nb", "sB", "before ${link(MentionKind.Track, "spotify", "sA", "Title sA")}, $record, $gone", at = 2_000, provider = "spotify")
-        fun apple(id: String, title: String) = CatalogTrack(TargetRef("applemusic", id), title, "Artist")
+        fun apple(id: String, title: String) = FoundTrack(TargetRef("applemusic", id), title, "Artist")
         val catalog = FakeCatalog().apply {
             tracks += apple("1001", "Title sA")
             tracks += apple("1002", "Title sB")
-            albums += CatalogAlbum(TargetRef("applemusic", "2001"), "Only Mentioned", "Artist")
+            albums += FoundAlbum(TargetRef("applemusic", "2001"), "Only Mentioned", "Artist")
         }
 
         transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
@@ -482,9 +482,9 @@ class MemoryTransferTest {
         device.played("spot", "sB", "Title sB", "sAl", "Record", at = 1_500, provider = "spotify")
         val record = TargetRef("applemusic", "2001")
         val catalog = FakeCatalog().apply {
-            tracks += CatalogTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist", album = "Record", albumId = record.id)
-            albums += CatalogAlbum(record, "Record", "Artist")
-            albums += CatalogAlbum(TargetRef("applemusic", "2002"), "Other", "Artist")
+            tracks += FoundTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist", album = "Record", albumId = record.id)
+            albums += FoundAlbum(record, "Record", "Artist")
+            albums += FoundAlbum(TargetRef("applemusic", "2002"), "Other", "Artist")
         }
         transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
         val copy = MigrationIds.derive("s-spot", "na", "s-apple")
@@ -531,7 +531,7 @@ class MemoryTransferTest {
         device.addProfile("apple", "applemusic", "Apple Music")
         val gone = NoteMarkup.serializeMention(NoteMention(MentionKind.Album, "spotify", "sGone", "Nowhere else", "Artist"))
         device.note("spot", "na", "sA", "see $gone", at = 2_000, provider = "spotify")
-        val catalog = FakeCatalog().apply { tracks += CatalogTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist") }
+        val catalog = FakeCatalog().apply { tracks += FoundTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist") }
         transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
 
         val links = NoteBacklinkRepository(device.db.noteMentionDao(), MutableStateFlow("spot"))

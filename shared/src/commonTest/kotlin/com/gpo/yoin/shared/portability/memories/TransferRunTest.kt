@@ -51,10 +51,10 @@ class TransferRunTest {
     }
 
     private class FakeCatalog : TransferCatalog {
-        val tracks = mutableListOf<CatalogTrack>()
-        val albums = mutableListOf<CatalogAlbum>()
-        val artists = mutableListOf<CatalogArtist>()
-        val described = HashMap<String, CatalogTrack>()
+        val tracks = mutableListOf<FoundTrack>()
+        val albums = mutableListOf<FoundAlbum>()
+        val artists = mutableListOf<FoundArtist>()
+        val described = HashMap<String, FoundTrack>()
         val failures = ArrayDeque<Exception>()
         val searched = mutableListOf<String>()
 
@@ -66,28 +66,28 @@ class TransferRunTest {
 
         override suspend fun describeTrack(ref: SourceRef) = described[ref.id]
 
-        override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<CatalogTrack>> {
+        override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<FoundTrack>> {
             answer()
             return isrcs.associateWith { code -> tracks.filter { it.isrc == code } }
         }
 
-        override suspend fun searchTracks(query: String): List<CatalogTrack> {
+        override suspend fun searchTracks(query: String): List<FoundTrack> {
             searched += query
             answer()
             return tracks.filter { has(query, it.title) }
         }
 
-        override suspend fun searchAlbums(query: String): List<CatalogAlbum> {
+        override suspend fun searchAlbums(query: String): List<FoundAlbum> {
             searched += query
             answer()
             return albums.filter { has(query, it.name) }
         }
 
-        override suspend fun searchArtists(query: String): List<CatalogArtist> = artists.filter { it.name == query }
+        override suspend fun searchArtists(query: String): List<FoundArtist> = artists.filter { it.name == query }
     }
 
     private fun song(id: String, title: String, album: String? = null, albumName: String? = null, artist: String = "Artist", isrc: String? = null) =
-        CatalogTrack(apple(id), title, artist, artistId = "ar-$artist", album = albumName, albumId = album, durationSec = 200, isrc = isrc)
+        FoundTrack(apple(id), title, artist, artistId = "ar-$artist", album = albumName, albumId = album, durationSec = 200, isrc = isrc)
 
     private fun note(id: String, track: String, text: String, title: String = "Song $track", at: Long = 1_000) =
         SourceNote(id, spot(track), text, at, at, title, "Artist", null)
@@ -180,7 +180,7 @@ class TransferRunTest {
         )
         var asked = 0
         val flaky = object : TransferCatalog by catalog {
-            override suspend fun searchTracks(query: String): List<CatalogTrack> =
+            override suspend fun searchTracks(query: String): List<FoundTrack> =
                 if (++asked > 24) throw TransferPause(PauseReason.Offline) else catalog.searchTracks(query)
         }
         val stopped = runCatching {
@@ -211,7 +211,7 @@ class TransferRunTest {
     @Test
     fun should_findBySongCode_when_theNamesDoNotSettleIt() = runTest {
         catalog.tracks += song("a1", "七里香", isrc = "TWK970400001", artist = "周杰伦")
-        catalog.described["one"] = CatalogTrack(apple("x"), "Common Jasmin Orange", "Jay Chou", durationSec = 200, isrc = "TWK970400001")
+        catalog.described["one"] = FoundTrack(apple("x"), "Common Jasmin Orange", "Jay Chou", durationSec = 200, isrc = "TWK970400001")
         val end = run(MemoryItems(trackRatings = listOf(SourceTrackRating(spot("one"), 9f, 1_000)))).run()
         assertEquals(1, end.moved)
         assertEquals(TransferTrackRating(9f, 1_000), store.trackRatings[listOf("apple", "applemusic", "a1")])
@@ -221,7 +221,7 @@ class TransferRunTest {
     @Test
     fun should_onlyOfferIt_when_theTitleIsClose() = runTest {
         catalog.tracks += song("a5", "Etude No. 5")
-        catalog.albums += CatalogAlbum(apple("v1"), "Anthology 1", "Artist")
+        catalog.albums += FoundAlbum(apple("v1"), "Anthology 1", "Artist")
         val items = MemoryItems(
             songNotes = listOf(note("n55", "e55", "on the other one", title = "Etude No. 55")),
             trackRatings = listOf(SourceTrackRating(spot("e56"), 9f, 1_000)),
@@ -253,7 +253,7 @@ class TransferRunTest {
         assertEquals("the best-of isn't it", MatchStatus.Uncertain, first.left.single().status)
         assertTrue(store.albums.isEmpty())
 
-        catalog.albums += CatalogAlbum(apple("right"), "First Album", "Artist")
+        catalog.albums += FoundAlbum(apple("right"), "First Album", "Artist")
         run(items).run()
         assertEquals("A review", store.albums[listOf("apple", "applemusic", "right")]?.review)
     }
@@ -301,10 +301,10 @@ class TransferRunTest {
     fun should_moveLinksToThingsWithoutMemories_and_keepTheOnesNotFound() = runTest {
         catalog.tracks += song("a1", "Song one")
         catalog.tracks += song("a9", "Just mentioned")
-        catalog.albums += CatalogAlbum(apple("al9"), "Some Album", "Artist")
-        catalog.artists += CatalogArtist(apple("ar9"), "Somebody")
-        catalog.artists += CatalogArtist(apple("tw1"), "Twins")
-        catalog.artists += CatalogArtist(apple("tw2"), "Twins")
+        catalog.albums += FoundAlbum(apple("al9"), "Some Album", "Artist")
+        catalog.artists += FoundArtist(apple("ar9"), "Somebody")
+        catalog.artists += FoundArtist(apple("tw1"), "Twins")
+        catalog.artists += FoundArtist(apple("tw2"), "Twins")
         fun text(provider: String, track: String, album: String, somebody: String, singer: String) = listOf(
             mention(MentionKind.Track, track, "Just mentioned", provider),
             mention(MentionKind.Album, album, "Some Album", provider),
@@ -338,7 +338,7 @@ class TransferRunTest {
             ),
             albumReviews = listOf(SourceAlbumReview(spot("al"), "with $link", 1_000, 1_000)),
         ).copy(albumFacts = mapOf(spot("al") to SourceAlbumFacts("Album", "Artist")))
-        catalog.albums += CatalogAlbum(apple("al1"), "Album", "Artist")
+        catalog.albums += FoundAlbum(apple("al1"), "Album", "Artist")
         store.albums[listOf("apple", "applemusic", "al1")] = TransferAlbumRow(0f, "My own $link", 500, 500)
         run(items).run()
         assertEquals("not found: as written", "see $link", copied("n1")?.content)

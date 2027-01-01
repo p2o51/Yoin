@@ -1,14 +1,6 @@
 package com.gpo.yoin.ui.settings.sync
 
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.transfer.memories.ChoiceRecord
-import com.gpo.yoin.data.transfer.memories.LeftRecord
-import com.gpo.yoin.data.transfer.memories.MemorySource
-import com.gpo.yoin.data.transfer.memories.MemoryTransfers
-import com.gpo.yoin.data.transfer.memories.TransferParty
-import com.gpo.yoin.data.transfer.memories.TransferPhase
-import com.gpo.yoin.data.transfer.memories.TransferRecord
-import com.gpo.yoin.data.transfer.memories.TransferRunState
 import com.gpo.yoin.shared.portability.BackupAccount
 import com.gpo.yoin.shared.portability.BackupManifest
 import com.gpo.yoin.shared.portability.BackupSnapshotInfo
@@ -20,7 +12,15 @@ import com.gpo.yoin.shared.portability.ImportProfileOption
 import com.gpo.yoin.shared.portability.ImportResult
 import com.gpo.yoin.shared.portability.ImportTarget
 import com.gpo.yoin.shared.portability.ParsedBackup
+import com.gpo.yoin.shared.portability.memories.ChoiceRecord
+import com.gpo.yoin.shared.portability.memories.LeftRecord
+import com.gpo.yoin.shared.portability.memories.MemorySource
+import com.gpo.yoin.shared.portability.memories.MemoryTransfers
 import com.gpo.yoin.shared.portability.memories.TransferAccount
+import com.gpo.yoin.shared.portability.memories.TransferParty
+import com.gpo.yoin.shared.portability.memories.TransferPhase
+import com.gpo.yoin.shared.portability.memories.TransferRecord
+import com.gpo.yoin.shared.portability.memories.TransferRunState
 import com.gpo.yoin.shared.sync.SyncEnvelope
 import java.io.InputStream
 import java.io.OutputStream

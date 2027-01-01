@@ -6,21 +6,21 @@ import androidx.room.Room
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.transfer.memories.MemorySource
-import com.gpo.yoin.data.transfer.memories.MemoryTransferRunner
 import com.gpo.yoin.data.transfer.memories.RoomTransferSink
-import com.gpo.yoin.data.transfer.memories.TransferBackend
-import com.gpo.yoin.data.transfer.memories.TransferInput
-import com.gpo.yoin.data.transfer.memories.TransferRecordStore
-import com.gpo.yoin.shared.portability.memories.CatalogAlbum
-import com.gpo.yoin.shared.portability.memories.CatalogTrack
+import com.gpo.yoin.shared.portability.memories.FileTransferRecordStore
+import com.gpo.yoin.shared.portability.memories.FoundAlbum
+import com.gpo.yoin.shared.portability.memories.FoundTrack
 import com.gpo.yoin.shared.portability.memories.MemoryItems
+import com.gpo.yoin.shared.portability.memories.MemorySource
+import com.gpo.yoin.shared.portability.memories.MemoryTransferRunner
 import com.gpo.yoin.shared.portability.memories.PauseReason
 import com.gpo.yoin.shared.portability.memories.SourceNote
 import com.gpo.yoin.shared.portability.memories.SourceRef
 import com.gpo.yoin.shared.portability.memories.SourceTrackRating
 import com.gpo.yoin.shared.portability.memories.TargetRef
+import com.gpo.yoin.shared.portability.memories.TransferBackend
 import com.gpo.yoin.shared.portability.memories.TransferCatalog
+import com.gpo.yoin.shared.portability.memories.TransferInput
 import com.gpo.yoin.shared.portability.memories.TransferLedger
 import com.gpo.yoin.shared.portability.memories.TransferPause
 import com.gpo.yoin.ui.settings.sync.MemoryTransferService
@@ -52,8 +52,9 @@ internal object DemoMemoryTransfers {
         runner = MemoryTransferRunner(
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
             backend = { Backend(app) },
-            store = TransferRecordStore { File(app.cacheDir, "demo_transfer.json") },
+            store = FileTransferRecordStore { File(app.cacheDir, "demo_transfer.json") },
             onRunning = { MemoryTransferService.start(app, runner, page) },
+            io = Dispatchers.IO,
         )
         return runner
     }
@@ -97,15 +98,15 @@ internal object DemoMemoryTransfers {
     private class Catalog : TransferCatalog {
         private var asked = 0
 
-        override suspend fun searchTracks(query: String): List<CatalogTrack> {
+        override suspend fun searchTracks(query: String): List<FoundTrack> {
             delay(ANSWER_MS)
             if (++asked == LIMIT_AT) throw TransferPause(PauseReason.Limited, LIMIT_MS)
             val i = query.substringAfter("Song ").substringBefore(' ').toIntOrNull() ?: return emptyList()
             val name = title(i) + if (unsure(i)) " (Live)" else ""
-            return if (missing(i)) emptyList() else listOf(CatalogTrack(TargetRef(MediaId.PROVIDER_APPLE_MUSIC, "a$i"), name, "Artist"))
+            return if (missing(i)) emptyList() else listOf(FoundTrack(TargetRef(MediaId.PROVIDER_APPLE_MUSIC, "a$i"), name, "Artist"))
         }
 
-        override suspend fun searchAlbums(query: String): List<CatalogAlbum> = emptyList()
+        override suspend fun searchAlbums(query: String): List<FoundAlbum> = emptyList()
     }
 
     private class FileLedger(private val file: File) : TransferLedger {

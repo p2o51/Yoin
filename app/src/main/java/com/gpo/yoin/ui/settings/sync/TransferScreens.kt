@@ -51,8 +51,8 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.transfer.ReviewRow
 import com.gpo.yoin.data.transfer.ReviewStatus
-import com.gpo.yoin.data.transfer.memories.LeftRecord
 import com.gpo.yoin.shared.portability.BackupFormat
+import com.gpo.yoin.shared.portability.memories.LeftRecord
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.MetaFlow
 import com.gpo.yoin.ui.component.MetaLine
