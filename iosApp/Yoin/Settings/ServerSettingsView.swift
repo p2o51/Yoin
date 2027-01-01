@@ -24,8 +24,10 @@ struct ServerSettingsView: View {
     #if DEBUG
     /// `-settingsOpenPage <page>` (QA screenshots): a Smart assist page, pushed (SmartAssistQA).
     @State private var qaPage: SmartAssistQA.Page?
-    /// `-portabilityDemo <step>` (with `-screen settings`): Cloud sync, which opens the backup / transfer page.
-    @State private var portabilityDemo = UserDefaults.standard.string(forKey: "portabilityDemo") != nil
+    /// `-syncOpenPage YES` (with `-screen settings`): Cloud sync at launch; `-portabilityDemo <step>` too, which
+    /// goes on to the backup / transfer page.
+    @State private var syncOpenPage = UserDefaults.standard.bool(forKey: "syncOpenPage")
+        || UserDefaults.standard.string(forKey: "portabilityDemo") != nil
     #endif
     /// The two-pane Settings' list (a wide iPad window): page rows pick the page beside it.
     @Environment(\.settingsList) private var list
@@ -69,7 +71,7 @@ struct ServerSettingsView: View {
         .navigationDestination(isPresented: $neodbOpen) { NeoDBSettingsPage() }
         .navigationDestination(isPresented: $musicLinksOpen) { MagicLinksSettingsPage() }
         #if DEBUG
-        .navigationDestination(isPresented: $portabilityDemo) { CloudSyncView() }
+        .navigationDestination(isPresented: $syncOpenPage) { CloudSyncView() }
         .navigationDestination(item: $qaPage) { $0.view }
         #endif
         .onAppear {
