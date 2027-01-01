@@ -155,6 +155,7 @@
     <string name="cmp_error_unreachable_connect">Can\'t reach the server. Check your connection.</string>
     <string name="cmp_error_unreachable_io">Can\'t reach the server. Check your connection.</string>
     <string name="cmp_error_timeout">The server is taking too long. Try again.</string>
+    <string name="cmp_error_untrusted_root">This server\'s certificate isn\'t trusted. Install its root certificate in system settings.</string>
     <string name="cmp_error_ssl">Secure connection failed. Check the server address.</string>
     <string name="cmp_error_spotify_busy">Spotify is busy right now. Try again in a moment.</string>
     <string name="cmp_error_spotify_reconnect">Spotify access expired. Reconnect in Settings.</string>

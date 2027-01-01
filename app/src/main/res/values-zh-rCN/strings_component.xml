@@ -137,6 +137,7 @@
     <string name="cmp_error_unreachable_connect">无法连接服务器。请检查网络连接。</string>
     <string name="cmp_error_unreachable_io">无法连接服务器。请检查网络连接。</string>
     <string name="cmp_error_timeout">服务器响应超时。请重试。</string>
+    <string name="cmp_error_untrusted_root">不信任此服务器的证书。请在系统设置里安装它的根证书。</string>
     <string name="cmp_error_ssl">安全连接失败。请检查服务器地址。</string>
     <string name="cmp_error_spotify_busy">Spotify 当前繁忙。请稍后再试。</string>
     <string name="cmp_error_spotify_reconnect">Spotify 授权已过期。请在设置中重新连接。</string>
