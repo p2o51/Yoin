@@ -408,7 +408,7 @@ struct DiaryBlocks: View {
             .disabled(!interactive)
             .animation(Yoin.effects, value: isPlaying)
             .accountSwitchNotice(deck.switchGate, anchor: MemorySwitchAnchor.track(card, g))
-            .accessibilityLabel(g.rating.map { "Track \(g.track.number), \(g.track.title), rated \(String(format: "%.1f", $0))" }
+            .accessibilityLabel(g.rating.map { String(localized: "Track \(g.track.number), \(g.track.title), rated \(String(format: "%.1f", $0))") }
                 ?? String(localized: "Track \(g.track.number), \(g.track.title)"))
             ForEach(g.notes) { n in
                 Button {
@@ -436,7 +436,7 @@ struct DiaryBlocks: View {
                 .padding(.horizontal, -MemoryDiaryTokens.rowBleed)
                 .disabled(!interactive)
                 .accountSwitchNotice(deck.switchGate, anchor: MemorySwitchAnchor.note(card, n))
-                .accessibilityLabel(n.positionMs.map { "Note at \(MemoryDiaryFormat.stamp($0)): \(NoteMarkupRender.words(n.content))" }
+                .accessibilityLabel(n.positionMs.map { String(localized: "Note at \(MemoryDiaryFormat.stamp($0)): \(NoteMarkupRender.words(n.content))") }
                     ?? String(localized: "Note: \(NoteMarkupRender.words(n.content))"))
             }
         }

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Online AI client for About, Ask, Lyric Translation, Release-Name Lookup, and Album Memories
 /// (Android `GeminiService` + `AiClient`). Routes calls to Gemini, DeepSeek, Qwen, or Custom
@@ -42,6 +43,23 @@ struct GeminiClient: Sendable {
             self.message = message
             self.httpCode = httpCode
         }
+
+        // [message] is read by the listener (About, Ask, translation, Settings): plain words in the phone's
+        // language. What a service says itself stays in its own words.
+
+        /// No answer, or none that can be used; [why] is for the log.
+        static func noAnswer(_ provider: AiProvider, _ why: String) -> Failure {
+            log.error("\(provider.rawValue, privacy: .public): \(why, privacy: .public)")
+            return Failure(message: AiProviderName.failed(AiProviderName.name(provider)))
+        }
+
+        static func refused(_ label: String, _ status: Int, _ detail: String) -> Failure {
+            Failure(message: AiProviderName.copy(String(localized: "%@ error (%@): %@"), label, String(status), detail), httpCode: status)
+        }
+
+        static var badAddress: Failure { Failure(message: String(localized: "Invalid endpoint URL")) }
+
+        private static let log = Logger(subsystem: "com.gpo.yoin", category: "AI")
     }
 
     struct SearchHit: Equatable, Sendable {
@@ -236,7 +254,7 @@ struct GeminiClient: Sendable {
         }
         title = title.replacingOccurrences(of: "\n", with: " ")
         guard !title.isEmpty else {
-            throw Failure(message: "No content in \(Self.providerLabel(settings)) response")
+            throw Failure.noAnswer(settings.provider, "empty title")
         }
         return title
     }
@@ -263,7 +281,7 @@ struct GeminiClient: Sendable {
             requireNonEmpty: true
         )
         guard let result = Self.parseMemoryNarration(raw), Self.followsMemoryVoiceRules(result) else {
-            throw Failure(message: "No usable narration in AI response")
+            throw Failure.noAnswer(settings.provider, "no usable narration")
         }
         return result
     }
@@ -317,7 +335,7 @@ struct GeminiClient: Sendable {
         case .anthropic: "\(Self.anthropicBase(trimmedBase))/models"
         }
         guard !trimmedBase.isEmpty, let url = URL(string: urlString) else {
-            throw Failure(message: "Invalid endpoint URL")
+            throw Failure.badAddress
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -330,7 +348,7 @@ struct GeminiClient: Sendable {
             request.setValue(trimmedKey, forHTTPHeaderField: "x-api-key")
             request.setValue(Self.anthropicVersion, forHTTPHeaderField: "anthropic-version")
         }
-        let json = try await executeJSON(request, label: "Models")
+        let json = try await executeJSON(request, label: AiProviderName.name(.custom))
         let rows = (json["data"] as? [[String: Any]]) ?? []
         return rows.compactMap { ($0["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -484,7 +502,7 @@ struct GeminiClient: Sendable {
         timeout: TimeInterval
     ) async throws -> String {
         guard let url = URL(string: urlString), url.scheme != nil else {
-            throw Failure(message: "Invalid endpoint URL")
+            throw Failure.badAddress
         }
 
         let label = Self.providerLabel(settings)
@@ -499,7 +517,7 @@ struct GeminiClient: Sendable {
         let choices = (root["choices"] as? [[String: Any]]) ?? []
         let content = ((choices.first?["message"] as? [String: Any])?["content"] as? String) ?? ""
         guard !content.isEmpty else {
-            throw Failure(message: "No content in \(label) response")
+            throw Failure.noAnswer(settings.provider, "no content")
         }
         return content
     }
@@ -513,7 +531,7 @@ struct GeminiClient: Sendable {
     ) async throws -> String {
         let label = Self.providerLabel(settings)
         guard !base.isEmpty, let url = URL(string: "\(Self.anthropicBase(base))/messages"), url.scheme != nil else {
-            throw Failure(message: "Invalid Anthropic URL")
+            throw Failure.badAddress
         }
         let root: [String: Any]
         do {
@@ -534,7 +552,7 @@ struct GeminiClient: Sendable {
             )
         }
         if (root["stop_reason"] as? String) == "max_tokens" {
-            throw Failure(message: "\(label) reply was cut off at the output limit")
+            throw Failure(message: AiProviderName.copy(String(localized: "%@ reply was cut off at the output limit"), label))
         }
         let blocks = (root["content"] as? [[String: Any]]) ?? []
         let text = blocks
@@ -542,7 +560,7 @@ struct GeminiClient: Sendable {
             .compactMap { $0["text"] as? String }
             .joined()
         guard !text.isEmpty else {
-            throw Failure(message: "No content in \(label) response")
+            throw Failure.noAnswer(settings.provider, "no content")
         }
         return text
     }
@@ -611,7 +629,7 @@ struct GeminiClient: Sendable {
             let root = try await postJSON(
                 urlString: "\(AiSettings.deepSeekBaseURL)/v1/tools/search",
                 body: payload,
-                label: "DeepSeek Search",
+                label: String(localized: "DeepSeek Search"),
                 headers: ["Authorization": "Bearer \(key)"]
             )
             let results = (root["results"] as? [[String: Any]]) ?? []
@@ -681,11 +699,11 @@ struct GeminiClient: Sendable {
             let root = try await postJSON(
                 urlString: Self.doubaoSearchURL,
                 body: payload,
-                label: "Doubao",
+                label: String(localized: "Doubao"),
                 headers: ["Authorization": "Bearer \(key)"]
             )
             if let errorText = Self.doubaoError(root) {
-                throw Failure(message: "Doubao error: \(errorText)")
+                throw Failure(message: AiProviderName.copy(String(localized: "%@ error: %@"), String(localized: "Doubao"), errorText))
             }
             let webResults = ((root["Result"] as? [String: Any])?["WebResults"] as? [[String: Any]]) ?? []
             rawHits = webResults.map { item in
@@ -715,7 +733,7 @@ struct GeminiClient: Sendable {
                 URLQueryItem(name: "q", value: query),
                 URLQueryItem(name: "count", value: String(Self.searchResultsLimit)),
             ] + extraQuery
-            guard let url = comps.url else { throw Failure(message: "Invalid Brave URL") }
+            guard let url = comps.url else { throw Failure.badAddress }
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.timeoutInterval = 30
@@ -764,7 +782,7 @@ struct GeminiClient: Sendable {
         timeout: TimeInterval = 30
     ) async throws -> [String: Any] {
         guard let url = URL(string: urlString), url.scheme != nil else {
-            throw Failure(message: "Invalid \(label) URL")
+            throw Failure.badAddress
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -780,10 +798,10 @@ struct GeminiClient: Sendable {
     private func executeJSON(_ request: URLRequest, label: String) async throws -> [String: Any] {
         let (status, data) = try await send(request, label: label)
         guard (200..<300).contains(status) else {
-            throw Failure(message: "\(label) error (\(status)): \(Self.errorMessage(data))", httpCode: status)
+            throw Failure.refused(label, status, Self.errorMessage(data))
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failure(message: "Unreadable response from \(label)")
+            throw Failure(message: AiProviderName.copy(String(localized: "Unreadable response from %@"), label))
         }
         return json
     }
@@ -1069,7 +1087,7 @@ struct GeminiClient: Sendable {
         var base = baseURL.absoluteString
         if !base.hasSuffix("/") { base += "/" }
         guard let url = URL(string: base + model + ":generateContent") else {
-            throw Failure(message: "Invalid Gemini URL")
+            throw Failure.badAddress
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -1118,8 +1136,8 @@ struct GeminiClient: Sendable {
         switch ai.provider {
         case .gemini: "Gemini"
         case .deepSeek: "DeepSeek"
-        case .qwen: "Qwen"
-        case .custom: ai.modelId.isEmpty ? "Custom" : ai.modelId
+        case .qwen: AiProviderName.name(.qwen)
+        case .custom: ai.modelId.isEmpty ? AiProviderName.name(.custom) : ai.modelId
         }
     }
 
@@ -1278,21 +1296,21 @@ struct GeminiClient: Sendable {
 
     static func text(status: Int, body: Data, requireNonEmpty: Bool) throws -> String {
         guard (200..<300).contains(status) else {
-            throw Failure(message: "Gemini API error (\(status)): \(errorMessage(body))", httpCode: status)
+            throw Failure.refused("Gemini API", status, errorMessage(body))
         }
         guard let response = try? JSONDecoder().decode(Response.self, from: body),
               let parts = response.candidates?.first?.content?.parts,
               !parts.isEmpty
         else {
-            throw Failure(message: "No content in Gemini response")
+            throw Failure.noAnswer(.gemini, "no content")
         }
         let textParts = parts.compactMap(\.text)
         guard !textParts.isEmpty else {
-            throw Failure(message: "No content in Gemini response")
+            throw Failure.noAnswer(.gemini, "no content")
         }
         let joined = textParts.joined()
         if requireNonEmpty && joined.isEmpty {
-            throw Failure(message: "No content in Gemini response")
+            throw Failure.noAnswer(.gemini, "no content")
         }
         return joined
     }
@@ -1428,9 +1446,9 @@ struct GeminiClient: Sendable {
 
     static func networkMessage(_ error: URLError, label: String = "Gemini") -> String {
         switch error.code {
-        case .notConnectedToInternet, .networkConnectionLost: "No internet connection"
-        case .timedOut: "\(label) timed out"
-        default: "Couldn't reach \(label)"
+        case .notConnectedToInternet, .networkConnectionLost: String(localized: "No internet connection")
+        case .timedOut: AiProviderName.copy(String(localized: "%@ timed out"), label)
+        default: AiProviderName.copy(String(localized: "Couldn't reach %@"), label)
         }
     }
 

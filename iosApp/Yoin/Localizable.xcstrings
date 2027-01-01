@@ -3050,6 +3050,17 @@
         }
       }
     },
+    "Google didn't allow Drive access.": {
+      "comment": "Cloud sync: signed in to Google without the Drive permission.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未获得 Google Drive 访问权限。"
+          }
+        }
+      }
+    },
     "Google Sans Flex · variable axes": {},
     "Google storage full": {
       "localizations": {
@@ -5178,6 +5189,17 @@
         }
       }
     },
+    "Rating %@": {
+      "comment": "VoiceOver: a score's cookie (Android detail_scrap_cd_score).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评分 %@"
+          }
+        }
+      }
+    },
     "Rating cleared": {
       "localizations": {
         "zh-Hans": {
@@ -5668,12 +5690,34 @@
         }
       }
     },
+    "Resize columns": {
+      "comment": "VoiceOver: the handle between an iPad window's two columns.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "调整栏宽"
+          }
+        }
+      }
+    },
     "Restore": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "恢复"
+          }
+        }
+      }
+    },
+    "Restore AI title": {
+      "comment": "A Memory's title editor (Android mem_title_restore_ai).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复 AI 标题"
           }
         }
       }
@@ -9524,6 +9568,24 @@
         }
       }
     },
+    "tip.key.space": {
+      "comment": "Tips: the Space key's name on its keycap (Android shortcut_key_space).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "space"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
+          }
+        }
+      }
+    },
     "Denied": {
       "localizations": {
         "zh-Hans": {
@@ -10322,6 +10384,116 @@
         }
       }
     },
+    "Yoin Widgets": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 小组件"
+          }
+        }
+      }
+    },
+    "Play • Memories": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放和 Memories"
+          }
+        }
+      }
+    },
+    "Inbox": {
+      "comment": "The widget intent's own name (WidgetIntents.swift).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收件箱"
+          }
+        }
+      }
+    },
+    "Add Widget": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加小组件"
+          }
+        }
+      }
+    },
+    "%@ • Playing nearby": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@，正在附近播放"
+          }
+        }
+      }
+    },
+    "From iPhone • Continue": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来自 iPhone，继续播放"
+          }
+        }
+      }
+    },
+    "Synced with Google Drive": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已与 Google Drive 同步"
+          }
+        }
+      }
+    },
+    "Notes & lyrics": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "笔记和歌词"
+          }
+        }
+      }
+    },
+    "Ratings": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评分"
+          }
+        }
+      }
+    },
+    "Translations": {
+      "comment": "A Tips demo.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译"
+          }
+        }
+      }
+    },
     "Notes, ratings and reviews": {
       "localizations": {
         "zh-Hans": {
@@ -10966,6 +11138,90 @@
         }
       }
     },
+    "Add your Spotify Client ID in Settings": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在设置中填写 Spotify Client ID"
+          }
+        }
+      }
+    },
+    "Spotify didn't answer locally": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotify 没有响应"
+          }
+        }
+      }
+    },
+    "Couldn't reach Spotify": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接 Spotify"
+          }
+        }
+      }
+    },
+    "Server answered %lld": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器返回错误（%lld）"
+          }
+        }
+      }
+    },
+    "Unknown audio type": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法识别的音频格式"
+          }
+        }
+      }
+    },
+    "unknown error": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误"
+          }
+        }
+      }
+    },
+    "playback stopped": {
+      "comment": "Why a song doesn't play (the banner above the bar).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放已停止"
+          }
+        }
+      }
+    },
+    "Spotify returned no token": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spotify 授权失败"
+          }
+        }
+      }
+    },
     "Sign-in cancelled": {
       "localizations": {
         "zh-Hans": {
@@ -11232,6 +11488,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "勾选 Web API 与 iOS"
+          }
+        }
+      }
+    },
+    "Select lines": {
+      "comment": "The lyrics' select mode (Android np_lyrics_select_tap).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择歌词行"
           }
         }
       }
@@ -11686,6 +11953,630 @@
         }
       }
     },
+    "Cloud sync isn't available in this build of Yoin.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前版本的 Yoin 不支持云同步。"
+          }
+        }
+      }
+    },
+    "iCloud sync isn't available in this build of Yoin.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前版本的 Yoin 不支持 iCloud 同步。"
+          }
+        }
+      }
+    },
+    "%@ isn't set up for this build of Yoin.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前版本的 Yoin 未配置 %@。"
+          }
+        }
+      }
+    },
+    "Couldn't reach %@. Check your connection.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接 %@，请检查网络连接。"
+          }
+        }
+      }
+    },
+    "Your %@ storage is full.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 存储空间已满。"
+          }
+        }
+      }
+    },
+    "Sign in to iCloud in Settings to use iCloud sync.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先在系统设置中登录 iCloud，再使用 iCloud 同步。"
+          }
+        }
+      }
+    },
+    "Google needs your permission again.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要重新授权 Google。"
+          }
+        }
+      }
+    },
+    "%@ asked Yoin to slow down. Trying again later.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 暂时限制了请求，稍后会自动重试。"
+          }
+        }
+      }
+    },
+    "%@ error (%@).": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 出错（%2$@）。"
+          }
+        }
+      }
+    },
+    "%@ conflict.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 数据冲突。"
+          }
+        }
+      }
+    },
+    "Couldn't back up your %@ data on this device.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法在此设备上备份 %@ 数据。"
+          }
+        }
+      }
+    },
+    "Couldn't read %@ sync file(s) in %@ yet; this device stays read-only.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法读取 %2$@ 中的 %1$@ 个同步文件，此设备保持只读。"
+          }
+        }
+      }
+    },
+    "Unknown device": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知设备"
+          }
+        }
+      }
+    },
+    "Sign in to the same iCloud account before deleting cloud data.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先登录同一个 iCloud 账号，再删除云端数据。"
+          }
+        }
+      }
+    },
+    "Reconnect Google before deleting cloud data.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先重新连接 Google，再删除云端数据。"
+          }
+        }
+      }
+    },
+    "Couldn't back up your cloud data first; nothing was deleted.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除前无法备份云端数据，未删除任何内容。"
+          }
+        }
+      }
+    },
+    "Couldn't delete cloud data.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法删除云端数据。"
+          }
+        }
+      }
+    },
+    "Couldn't delete %@": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法删除 %@"
+          }
+        }
+      }
+    },
+    "No account to remove.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可移除的账号。"
+          }
+        }
+      }
+    },
+    "Turn on Cloud sync to remove an account from the cloud.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先开启云同步，再从云端移除账号。"
+          }
+        }
+      }
+    },
+    "Finish the initial sync before removing an account from the cloud.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等首次同步完成后，再从云端移除账号。"
+          }
+        }
+      }
+    },
+    "Sign in to the same iCloud account before removing an account.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先登录同一个 iCloud 账号，再移除账号。"
+          }
+        }
+      }
+    },
+    "Reconnect Google before removing an account.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先重新连接 Google，再移除账号。"
+          }
+        }
+      }
+    },
+    "Couldn't remove account from cloud.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从云端移除账号。"
+          }
+        }
+      }
+    },
+    "Already syncing with this location.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在使用此同步位置。"
+          }
+        }
+      }
+    },
+    "Turn on Cloud sync before switching sync locations.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先开启云同步，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Finish the initial sync before switching sync locations.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请等首次同步完成后，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Cloud sync was turned off during sync; switch cancelled.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步期间云同步已关闭，已取消切换。"
+          }
+        }
+      }
+    },
+    "Resolve the pending review before switching sync locations.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先处理待确认的内容，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Update Yoin before switching sync locations.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先更新 Yoin，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Couldn't back up your current cloud data first; sync location wasn't changed.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换前无法备份当前云端数据，未切换同步位置。"
+          }
+        }
+      }
+    },
+    "Couldn't back up existing data in the new location first; sync location wasn't changed.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换前无法备份新位置中的现有数据，未切换同步位置。"
+          }
+        }
+      }
+    },
+    "Couldn't read %@ in the new location.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取新位置中的 %@。"
+          }
+        }
+      }
+    },
+    "Couldn't read local data cleanly before switching.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换前无法完整读取此设备上的数据。"
+          }
+        }
+      }
+    },
+    "Failed to upload %@ to %@": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法将 %1$@ 上传到 %2$@"
+          }
+        }
+      }
+    },
+    "Verification failed: uploaded files were not found in the new location.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验失败：新位置中没有找到已上传的文件。"
+          }
+        }
+      }
+    },
+    "Verification failed: couldn't read back %@ from the new location.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验失败：无法从新位置读回 %@。"
+          }
+        }
+      }
+    },
+    "Verification failed: checksum mismatch for %@.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验失败：%@ 的校验值不一致。"
+          }
+        }
+      }
+    },
+    "Verification failed: uploaded record count (%@) did not match expected (%@).": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验失败：已上传 %1$@ 条记录，应为 %2$@ 条。"
+          }
+        }
+      }
+    },
+    "Verification failed: per-account record counts did not match.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验失败：各账号的记录数不一致。"
+          }
+        }
+      }
+    },
+    "Couldn't finish syncing %@ before switching. Check your connection and try again.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换前无法完成 %@ 同步，请检查网络连接后重试。"
+          }
+        }
+      }
+    },
+    "Couldn't finish syncing %@ before switching.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换前无法完成 %@ 同步。"
+          }
+        }
+      }
+    },
+    "Sign in to iCloud before switching sync locations.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先登录 iCloud，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Reconnect Google before switching sync locations.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先重新连接 Google，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Your %@ copy was removed. Resolve that before switching.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 中的副本已移除，请先处理，再切换同步位置。"
+          }
+        }
+      }
+    },
+    "Cloud sync was already moved on another device.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他设备已切换同步位置。"
+          }
+        }
+      }
+    },
+    "Cloud sync was turned off on another device.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在另一台设备上关闭云同步。"
+          }
+        }
+      }
+    },
+    "Cannot clear the active sync location.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法清除正在使用的同步位置。"
+          }
+        }
+      }
+    },
+    "Sign in to the same iCloud account before removing the old copy.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先登录同一个 iCloud 账号，再移除旧副本。"
+          }
+        }
+      }
+    },
+    "Sign in to the same Google account before removing the old Drive copy.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先登录同一个 Google 账号，再移除旧的 Drive 副本。"
+          }
+        }
+      }
+    },
+    "Couldn't back up your old cloud copy first; nothing was deleted.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除前无法备份旧的云端副本，未删除任何内容。"
+          }
+        }
+      }
+    },
+    "Couldn't clear old sync copy.": {
+      "comment": "Said by the sync core (shared CloudSyncCore.kt), shown through CloudSyncTexts.said.",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法清除旧的同步副本。"
+          }
+        }
+      }
+    },
     "Sign in to iCloud": {
       "localizations": {
         "zh-Hans": {
@@ -11921,7 +12812,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此版本的 Yoin 未配置 Google Drive。"
+            "value": "当前版本的 Yoin 未配置 Google Drive。"
           }
         }
       }
@@ -15992,6 +16883,28 @@
         }
       }
     },
+    "the download timed out": {
+      "comment": "After the words Download failed (Yoin Labs, the Sing model).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求超时"
+          }
+        }
+      }
+    },
+    "the model file can't be used": {
+      "comment": "After the words Download failed (Yoin Labs, the Sing model).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型文件无法使用"
+          }
+        }
+      }
+    },
     "Download model": {
       "localizations": {
         "zh-Hans": {
@@ -16074,6 +16987,125 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 没能回答，再试一次"
+          }
+        }
+      }
+    },
+    "Failed to load song about info": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载歌曲背景"
+          }
+        }
+      }
+    },
+    "Failed to ask the AI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法获取 AI 的回答"
+          }
+        }
+      }
+    },
+    "%@ error (%@): %@": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 出错（%2$@）：%3$@"
+          }
+        }
+      }
+    },
+    "%@ error: %@": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 出错：%2$@"
+          }
+        }
+      }
+    },
+    "%@ reply was cut off at the output limit": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的回答太长，没有写完"
+          }
+        }
+      }
+    },
+    "Unreadable response from %@": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 %@ 的回答"
+          }
+        }
+      }
+    },
+    "Invalid endpoint URL": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接口地址无效"
+          }
+        }
+      }
+    },
+    "No internet connection": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有网络连接"
+          }
+        }
+      }
+    },
+    "%@ timed out": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 响应超时"
+          }
+        }
+      }
+    },
+    "DeepSeek Search": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DeepSeek 搜索"
+          }
+        }
+      }
+    },
+    "Doubao": {
+      "comment": "Why the AI service didn't answer (GeminiClient.Failure): About, Ask, translation, Settings.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "豆包"
           }
         }
       }
@@ -16613,6 +17645,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "网易云音乐"
+          }
+        }
+      }
+    },
+    "NetEase": {
+      "comment": "A lyrics source (Android np_lyrics_provider_netease).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网易云"
+          }
+        }
+      }
+    },
+    "Huawei Music": {
+      "comment": "A lyrics source (Android np_lyrics_provider_huawei).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "华为音乐"
           }
         }
       }
@@ -17448,6 +18502,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "歌词翻译、关于、魔法链接等"
+          }
+        }
+      }
+    },
+    "Try a song": {
+      "comment": "Tips: Online AI's button (Android ai_try).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拿一首歌试试"
           }
         }
       }
@@ -19885,6 +20950,17 @@
         }
       }
     },
+    "Local File": {
+      "comment": "A local file Spotify plays, when it has no title.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地文件"
+          }
+        }
+      }
+    },
     "No playlists you can add to yet": {
       "localizations": {
         "zh-Hans": {
@@ -22040,6 +23116,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "下一首"
+          }
+        }
+      }
+    },
+    "Play or Pause": {
+      "comment": "Siri and the Shortcuts app.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放或暂停"
+          }
+        }
+      }
+    },
+    "Next Song": {
+      "comment": "Siri and the Shortcuts app.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一首"
+          }
+        }
+      }
+    },
+    "Previous Song": {
+      "comment": "Siri and the Shortcuts app.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一首"
+          }
+        }
+      }
+    },
+    "Toggle playback in Yoin.": {
+      "comment": "Siri and the Shortcuts app.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放或暂停 Yoin 中的音乐。"
+          }
+        }
+      }
+    },
+    "Skip to the next song in Yoin.": {
+      "comment": "Siri and the Shortcuts app.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Yoin 中播放下一首。"
+          }
+        }
+      }
+    },
+    "Go back to the previous song in Yoin.": {
+      "comment": "Siri and the Shortcuts app.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Yoin 中播放上一首。"
           }
         }
       }

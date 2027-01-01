@@ -102,6 +102,41 @@ enum CloudSyncTexts {
         }
     }
 
+    /// What the sync core says in its own English (shared CloudSyncCore.kt, the same on every platform), in the
+    /// phone's language. Anything else, such as the system's own error, stays as it is.
+    static func said(_ raw: String, in bundle: Bundle = .main) -> String {
+        let whole = bundle.localizedString(forKey: raw, value: raw, table: nil)
+        guard whole == raw else { return whole }
+        for template in templates {
+            let pattern = "^" + NSRegularExpression.escapedPattern(for: template).replacingOccurrences(of: "%@", with: "(.+)") + "$"
+            guard let match = try? NSRegularExpression(pattern: pattern).firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) else { continue }
+            let parts = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: raw).map { String(raw[$0]) } }
+            return String(format: bundle.localizedString(forKey: template, value: template, table: nil), arguments: parts)
+        }
+        return raw
+    }
+
+    /// The core's sentences with a name or a number in them.
+    private static let templates = [
+        "Couldn't reach %@. Check your connection.",
+        "Your %@ storage is full.",
+        "%@ asked Yoin to slow down. Trying again later.",
+        "%@ error (%@).",
+        "%@ conflict.",
+        "%@ isn't set up for this build of Yoin.",
+        "Couldn't back up your %@ data on this device.",
+        "Couldn't read %@ sync file(s) in %@ yet; this device stays read-only.",
+        "Couldn't finish syncing %@ before switching. Check your connection and try again.",
+        "Couldn't finish syncing %@ before switching.",
+        "Your %@ copy was removed. Resolve that before switching.",
+        "Couldn't read %@ in the new location.",
+        "Failed to upload %@ to %@",
+        "Couldn't delete %@",
+        "Verification failed: couldn't read back %@ from the new location.",
+        "Verification failed: checksum mismatch for %@.",
+        "Verification failed: uploaded record count (%@) did not match expected (%@).",
+    ]
+
     static func synced(_ ms: Int64) -> String { String(localized: "Synced \(relative(ms))") }
     static func lastSynced(_ ms: Int64) -> String { String(localized: "Last synced \(relative(ms))") }
     /// Notes that disappeared on this device (Android settings_sync_review_row_title).
@@ -185,7 +220,7 @@ struct CloudSyncView: View {
                         .transition(.opacity)
                 }
                 if let message = sync.message {
-                    Text(message)
+                    Text(CloudSyncTexts.said(message))
                         .yoinRole(Tokens.type.bodyMedium)
                         .foregroundStyle(app.error)
                         .padding(.horizontal, 8)
@@ -522,7 +557,7 @@ struct CloudSyncView: View {
         case is CloudSyncPhaseSyncing: return String(localized: "Syncing…")
         case is CloudSyncPhaseOffline:
             return sync.isICloud ? String(localized: "Can't reach iCloud") : String(localized: "Can't reach Google")
-        case let e as CloudSyncPhaseError: return e.message
+        case let e as CloudSyncPhaseError: return CloudSyncTexts.said(e.message)
         default:
             if state.pendingChanges { return String(localized: "Changes waiting to upload") }
             return state.lastSyncAt.map { CloudSyncTexts.lastSynced($0.int64Value) } ?? String(localized: "Not synced yet")
@@ -532,7 +567,7 @@ struct CloudSyncView: View {
     /// Android DeviceItem: this device is info only; another one has a menu that removes its Drive copy.
     private func deviceRow(_ d: SyncDeviceRow) -> some View {
         HStack(spacing: 8) {
-            info(d.isThisDevice ? String(localized: "This device") : d.name,
+            info(d.isThisDevice ? String(localized: "This device") : CloudSyncTexts.said(d.name),
                  d.lastSyncAt.map { CloudSyncTexts.lastSynced($0.int64Value) } ?? String(localized: "Hasn't synced yet"))
             Spacer(minLength: 0)
             if CloudSyncDevices.canRemove(d) {
@@ -546,7 +581,7 @@ struct CloudSyncView: View {
                         .frame(width: 48, height: 48)
                         .contentShape(.rect)
                 }
-                .accessibilityLabel("More options for \(d.name)")
+                .accessibilityLabel("More options for \(CloudSyncTexts.said(d.name))")
                 .padding(.trailing, 4)
             }
         }

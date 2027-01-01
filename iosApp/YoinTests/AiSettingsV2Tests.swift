@@ -345,7 +345,8 @@ final class AiSettingsV2Tests: XCTestCase {
             _ = try await client.askTitle(apiKey: "", title: "S", artist: "A", album: "Al", question: "Q?", targetLanguage: "English")
             XCTFail("Expected max_tokens cut-off failure")
         } catch let failure as GeminiClient.Failure {
-            XCTAssertTrue(failure.message.contains("output limit"))
+            let cutOff = loc("%@ reply was cut off at the output limit").replacingOccurrences(of: "%@", with: "")
+            XCTAssertTrue(failure.message.hasSuffix(cutOff), failure.message)
         }
     }
 
@@ -416,7 +417,7 @@ final class AiSettingsV2Tests: XCTestCase {
             _ = try await client.search(ai: doubaoAi, query: "credits")
             XCTFail("Expected Doubao error")
         } catch let failure as GeminiClient.Failure {
-            XCTAssertEqual(failure.message, "Doubao error: Daily limit (QuotaExceeded)")
+            XCTAssertEqual(failure.message, AiProviderName.copy(loc("%@ error: %@"), loc("Doubao"), "Daily limit (QuotaExceeded)"))
         }
     }
 

@@ -122,7 +122,7 @@ final class AskGeminiLoaderTests: XCTestCase {
         let l = loader(SongAboutStore(fileURL: dir.appendingPathComponent("a.json")), key: "k")
         l.ask(title: "Starlight", artist: "Muse", album: "BH&R", question: "Q")
         await settle(l)
-        XCTAssertEqual(l.askState, .error("Gemini API error (403): Permission denied"))
+        XCTAssertEqual(l.askState, .error(String(format: loc("%@ error (%@): %@"), "Gemini API", "403", "Permission denied")))
     }
 
     func test_should_dropStaleAnswer_when_songChanges() async {

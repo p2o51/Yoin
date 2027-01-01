@@ -297,7 +297,7 @@ struct SyncLocationView: View {
                 switchResult = result
                 oldCleared = result.oldCopyCleared
             } else {
-                notice = result.error ?? String(localized: "Couldn't switch sync location.")
+                notice = result.error.map { CloudSyncTexts.said($0) } ?? String(localized: "Couldn't switch sync location.")
             }
         }
     }
@@ -307,7 +307,7 @@ struct SyncLocationView: View {
         clearingOld = true
         defer { clearingOld = false }
         if let err = await sync.clearOldLocationCopy(oldLocation: oldLocation) {
-            notice = err
+            notice = CloudSyncTexts.said(err)
         } else {
             oldCleared = true
         }

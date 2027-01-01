@@ -43,7 +43,7 @@ extension GeminiClient {
         let raw = try await generateText(ai: settings, prompt: prompt, temperature: Self.albumAboutTemperature,
                                          useSearch: true, timeout: 60, requireNonEmpty: false)
         let reply = about.storedReply(rawText: raw, hasServiceNotes: grounding.serviceNotes != nil)
-        guard reply.answered else { throw Failure(message: "No album About in AI response") }
+        guard reply.answered else { throw Failure.noAnswer(settings.provider, "no album About") }
         return AlbumAboutRun(credits: reply.credits, blurb: reply.blurb, rawText: raw,
                              searchQueries: settings.searchKind == .external ? queries : [])
     }

@@ -201,7 +201,7 @@ final class SongAboutRecordsTests: XCTestCase {
         ask(s, "Who?", "Kept")
         let ref = s.entries(k)[0].ref
         let result = await l.regenerate(ref)
-        XCTAssertEqual(result, .error("Gemini API error (403): Permission denied"))
+        XCTAssertEqual(result, .error(String(format: loc("%@ error (%@): %@"), "Gemini API", "403", "Permission denied")))
         XCTAssertEqual(s.entry(ref)?.answerText, "Kept")
     }
 

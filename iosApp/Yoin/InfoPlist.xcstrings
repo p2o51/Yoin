@@ -50,7 +50,43 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yoin 会听一听身边正在放的歌，识别后加入收件箱。ShazamKit 只用声音的特征来匹配，录音不会被保存。"
+            "value": "Yoin 会听一听身边正在放的歌，识别后加入收件箱。Apple 的 ShazamKit 只用声音的特征来匹配，录音不会被保存。"
+          }
+        }
+      }
+    },
+    "NSAppleMusicUsageDescription": {
+      "comment": "Apple Music's permission dialog (library, catalog and playback). Chinese: Rebecca, 2027-01-01.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin plays and shows your Apple Music library."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 会显示你的 Apple Music 资料库，播放其中的音乐。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "comment": "The local network dialog, for a server at home. Chinese: Rebecca, 2027-01-01.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin streams music from servers on your local network."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 会连接本地网络中的服务器，播放其中的音乐。"
           }
         }
       }
