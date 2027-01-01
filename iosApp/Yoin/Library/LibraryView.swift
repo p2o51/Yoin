@@ -1750,7 +1750,7 @@ struct LibrarySearchPillLabel: View {
         HStack(spacing: 12) {
             // Adaptive label colors: they flip with the glass over dark content.
             YoinIcon("search", size: 24).foregroundStyle(.secondary)
-            Text("Search library").font(.gsf(16)).foregroundStyle(.secondary)
+            Text("Search library").font(.gsf(YoinFont.rowSize(16, limit: 1.8))).foregroundStyle(.secondary)
             Spacer()
         }
         .padding(.horizontal, 16)

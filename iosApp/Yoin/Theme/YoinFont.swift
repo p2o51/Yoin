@@ -659,6 +659,22 @@ enum YoinFont {
         scale > limit ? size * limit / scale : size
     }
 
+    /// The size to ask for in a type role. A title stops at 60 pt, where the system's own Large Title does: larger
+    /// ones broke in the middle of a word. [limit] as in `rowSize`.
+    @MainActor static func roleSize(_ role: YoinTokens.TypographyStyle, size: CGFloat? = nil, limit: CGFloat? = nil) -> CGFloat {
+        let size = size ?? role.size.cg
+        guard let most = growth(size, limit: limit) else { return size }
+        return rowSize(size, limit: most)
+    }
+
+    /// How many times its size a text may grow: nil is as far as the system goes.
+    nonisolated static func growth(_ size: CGFloat, limit: CGFloat?) -> CGFloat? {
+        let title = size >= Tokens.type.DISPLAY_MIN_SIZE.cg ? max(1, largestTitle / size) : nil
+        return [limit, title].compactMap { $0 }.min()
+    }
+
+    nonisolated static let largestTitle: CGFloat = 60
+
     /// D2 (owner, option C): titles at `DISPLAY_MIN_SIZE` (24 pt) and up take the display optical size.
     static func isDisplaySize(_ size: CGFloat) -> Bool {
         size >= Tokens.type.DISPLAY_MIN_SIZE.cg
@@ -691,8 +707,10 @@ enum YoinFont {
 
     /// Android `GrooveType.score`: wght 690 (album rating) / 640 (average),
     /// ROND 50, wdth 76 for four characters ("10.0") else 92, opsz = size.
-    static func score(_ text: String, size: CGFloat, albumRating: Bool = true) -> Font {
+    /// It stands in an emblem of fixed size, so it doesn't grow with the text.
+    @MainActor static func score(_ text: String, size: CGFloat, albumRating: Bool = true) -> Font {
         let t = Tokens.type
+        let size = rowSize(size, limit: 1, scale: UIFontMetrics(forTextStyle: .title1).scaledValue(for: size) / size)
         return font(size: size,
                     Axes(weight: CGFloat(albumRating ? t.SCORE_WEIGHT_ALBUM : t.SCORE_WEIGHT_AVERAGE),
                          width: (text.count >= 4 ? t.SCORE_WIDTH_FOUR_CHARACTERS : t.SCORE_WIDTH).cg,

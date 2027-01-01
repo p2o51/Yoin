@@ -82,6 +82,8 @@ struct AccountsSection: View {
             .animation(Yoin.spatial, value: profiles.profiles.map(\.id))
             .animation(Yoin.spatial, value: profiles.activeId)
             .animation(Yoin.effects, value: profiles.switchingTo)
+            // Every card as tall as the tallest.
+            .fixedSize(horizontal: false, vertical: true)
         }
         // Edge to edge, past the page's 16: cards are only ever cut by the screen edge, and at rest the
         // first one sits on the page margin.
@@ -162,7 +164,8 @@ struct AccountsSection: View {
                     .yoinRole(Tokens.type.labelLarge)
             }
             .foregroundStyle(app.primary)
-            .frame(width: 112, height: AccountCard.height)
+            .frame(width: 112)
+            .frame(minHeight: AccountCard.height, maxHeight: .infinity)
             .background(row, in: RoundedRectangle(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
         }
@@ -276,6 +279,7 @@ struct AccountCard: View {
         }
     }
 
+    /// At least: larger text takes more.
     static let height: CGFloat = 176
 
     var profile: Profile
@@ -287,6 +291,7 @@ struct AccountCard: View {
     var onManage: () -> Void
     var onRemove: () -> Void
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
 
     private var isActive: Bool { model.profiles.activeId == profile.id }
@@ -335,7 +340,8 @@ struct AccountCard: View {
         .padding(.leading, 16)
         .padding(.trailing, 4)
         .padding(.vertical, 16)
-        .frame(width: 200, height: Self.height, alignment: .topLeading)
+        .frame(width: typeSize.isAccessibilitySize ? 280 : 200)
+        .frame(minHeight: Self.height, maxHeight: .infinity, alignment: .topLeading)
         .background(container, in: shapeOfCard)
         .contentShape(shapeOfCard)
         .pointerHighlight()

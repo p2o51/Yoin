@@ -807,7 +807,7 @@ private struct NowPlayingMorphStage<Page: View>: View {
             let x = lerp(fromTitle.minX, target.minX, wt)
             let y = lerp(fromTitle.midY, min(target.midY, rect.height - toTitle.height * s), wt)
             Text(p.track.title)
-                .font(.gsf(15, .semibold))
+                .font(.gsf(YoinFont.rowSize(15, limit: PillContent.textLimit), .semibold))
                 .foregroundStyle(Yoin.ink)
                 .labContrast("miniPlayer")
                 .lineLimit(1)
