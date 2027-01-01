@@ -227,6 +227,21 @@ class TideCodeTest {
         val reads = List(2 * TideScanner.V1_EVERY) { scanner.offer(v1) }
         assertEquals(99L, reads.last()?.id)
     }
+
+    @Test
+    fun should_readACodeNearTheEdge_whenTheScannerTakesTheWholeFrame() {
+        val code = TideRaster.render(TideCode.encode(1234L), 44.0, 0.0, paper = 236, ink = 38)
+        val luma = ByteArray(code.width * code.height * 6) { 236.toByte() }
+        code.luma.copyInto(luma, code.width * code.height * 5)
+        val low = TideGray(code.width, code.height * 6, luma)
+        val middle = TideScanner()
+        assertNull(List(4) { middle.offer(low) }.last(), "below the middle half")
+        val whole = TideScanner(reticle = 1.0)
+        assertNull(whole.offer(low))
+        val read = assertNotNull(whole.offer(low))
+        assertEquals(1234L, read.id)
+        assertTrue(read.corners.filterIndexed { i, _ -> i % 2 == 1 }.all { it > code.height * 5.0 }, "in the frame's own coordinates")
+    }
 }
 
 /** A tiny supersampled rasteriser for the common tests (the JVM harness draws with Java2D instead). */

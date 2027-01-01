@@ -201,6 +201,19 @@ final class InboxAddUITests: XCTestCase {
         XCTAssertTrue(onWall("OK Computer").waitForExistence(timeout: 5))
     }
 
+    /// A share card on a phone: its tide code's song is the shutter's, as an album's barcode is.
+    func test_should_addATideCodesSong_withTheShutter() {
+        launch(["-inboxCameraDemo", "tide"])
+        open()
+        key("camera").tap()
+        let named = app.buttons["Add to Inbox Low Tide Static"]
+        XCTAssertTrue(named.waitForExistence(timeout: 10), "the shutter is the song's now")
+        sleep(1)
+        shot("tide")
+        named.tap()
+        assertClosed("the song")
+    }
+
     func test_should_listen_andAddTheSong() {
         launch(["-recognizeDemo", "found"])
         open()
