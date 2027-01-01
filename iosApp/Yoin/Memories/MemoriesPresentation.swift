@@ -13,6 +13,7 @@ import YoinShared
 @MainActor
 @Observable
 final class MemoriesPresentation {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// 1 = retreated above Home, 0 = in place; past 1 only while pulled the wrong way (rubber band).
     private(set) var fraction: CGFloat = 1 { didSet { updateMounted() } }
     /// Any of it is on screen (or about to be). Stored, so a frame of q

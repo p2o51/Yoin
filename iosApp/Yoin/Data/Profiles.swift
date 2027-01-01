@@ -453,6 +453,7 @@ private struct SavedList {
 @MainActor
 @Observable
 final class ProfileManager {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     private(set) var profiles: [Profile] = []
     private(set) var activeId: String?
     /// The account a switch is asking right now.

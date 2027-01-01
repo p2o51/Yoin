@@ -32,6 +32,8 @@ final class RoutingEventsTests: XCTestCase {
         func outputDidJump(to url: URL) -> Bool { calls.append("jump"); return true }
         func outputQueueSnapshot() -> OutputQueueSnapshot { calls.append("snapshot"); return OutputQueueSnapshot(userQueued: true) }
         func outputDidRecover(playing: Bool) { calls.append("recover") }
+        func outputStreamStartSec() -> Double { calls.append("start"); return 5 }
+        func outputDidTakeWholeSong() { calls.append("whole") }
     }
 
     func test_should_forwardEveryEvent_when_theChildIsActive() {
@@ -45,7 +47,9 @@ final class RoutingEventsTests: XCTestCase {
         XCTAssertEqual(spotify.events?.outputDidJump(to: URL(string: "x://1")!), true)
         XCTAssertEqual(spotify.events?.outputQueueSnapshot().userQueued, true)
         spotify.events?.outputDidRecover(playing: true)
-        XCTAssertEqual(recorder.calls, ["upcoming", "jump", "snapshot", "recover"])
+        XCTAssertEqual(spotify.events?.outputStreamStartSec(), 5)
+        spotify.events?.outputDidTakeWholeSong()
+        XCTAssertEqual(recorder.calls, ["upcoming", "jump", "snapshot", "recover", "start", "whole"])
     }
 
     func test_should_dropEvents_when_theChildIsNotActive() {

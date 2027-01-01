@@ -35,44 +35,64 @@ final class ShareEntryUITests: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.9)
     }
 
+    /// The page's motion is over: the element stays where it is for half a second.
+    private func rest(_ element: XCUIElement, line: UInt = #line) {
+        var last = CGRect.null, since = Date()
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            let now = element.exists ? element.frame : .null
+            if now != last { (last, since) = (now, Date()) }
+            else if !now.isNull, Date().timeIntervalSince(since) >= 0.5 { return }
+            usleep(100_000)
+        }
+        XCTFail("\(element) never came to rest", line: line)
+    }
+
+    /// Share as image in a row's own sheet (the page behind it has one too, its corner's).
+    private var shareRow: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "分享图片", "np.pageShare")).firstMatch
+    }
+
     private func text(containing words: String) -> XCUIElement {
         app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
     func test_should_openTheSheetOnAbout_when_anAboutRowsShareIsTapped() {
         launch(["-npTab", "about-full", "-aboutDemo", "YES"])
-        let review = text(containing: "last train home")
+        let review = text(containing: "末班电车")
         XCTAssertTrue(review.waitForExistence(timeout: 20), "the demo review is on the expanded About page")
-        sleep(3)
+        rest(review)
 
         // Gemini's review: the long-press sheet offers Share as image.
         hold(review)
-        let share = app.buttons["分享图片"]
+        let share = shareRow
         XCTAssertTrue(share.waitForExistence(timeout: 5), "an AI row's sheet offers Share as image")
-        sleep(1)
+        rest(share)
         shot("entry-about-menu")
         share.tap()
         let aboutTab = app.buttons["shareTab:About"]
         XCTAssertTrue(aboutTab.waitForExistence(timeout: 8), "the share sheet opens")
         XCTAssertTrue(aboutTab.isSelected, "it opens on 关于")
-        XCTAssertTrue(app.buttons["shareThumb:AboutReceipt"].exists)
-        sleep(2)
+        XCTAssertTrue(app.buttons["shareThumb:AboutReceipt"].waitForExistence(timeout: 5))
+        rest(aboutTab)
         shot("entry-about-sheet")
 
         // Down again, then the listener's own entry (the page scrolled up to it): no Share as image.
         app.swipeDown(velocity: .fast)
         XCTAssertTrue(aboutTab.waitForNonExistence(timeout: 8), "the share sheet went down")
-        let own = text(containing: "radio in a taxi")
+        rest(review)
+        let own = text(containing: "出租车的电台")
         XCTAssertTrue(own.waitForExistence(timeout: 5))
         for _ in 0..<4 where own.frame.maxY > app.windows.firstMatch.frame.maxY - 120 {
             let from = review.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -260)))
-            sleep(1)
+            rest(own)
         }
         hold(own)
-        XCTAssertTrue(app.buttons["在剪贴簿里管理"].waitForExistence(timeout: 5), "the own entry's sheet is up")
-        sleep(1)
-        XCTAssertFalse(app.buttons["分享图片"].exists, "the listener's own entry has no Share as image")
+        let manage = app.buttons["在剪贴簿里管理"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 5), "the own entry's sheet is up")
+        rest(manage)
+        XCTAssertFalse(shareRow.exists, "the listener's own entry has no Share as image")
         shot("entry-about-own-menu")
     }
 

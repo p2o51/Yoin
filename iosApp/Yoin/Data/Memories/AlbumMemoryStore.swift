@@ -12,6 +12,7 @@ import Observation
 @MainActor
 @Observable
 final class AlbumMemoryStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = AlbumMemoryStore(fileURL: AlbumMemoryStore.defaultURL)
 
     struct AlbumRecord: Codable, Hashable, Sendable {

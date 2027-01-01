@@ -12,6 +12,9 @@ protocol AudioOutput: AnyObject {
     var events: AudioOutputEvents? { get set }
     /// Replaces everything: [current] starts loading at [startSec], [next] is preloaded.
     func load(_ current: URL, next: URL?, startSec: Double)
+    /// The song playing now from [sec] on, as another stream ([current], a transcode opened there): a seek, no new
+    /// start. Its clock counts from its own beginning.
+    func reopen(_ current: URL, next: URL?, at sec: Double)
     /// Swaps only the preloaded next item (nil drops it).
     func preload(_ next: URL?)
     func play()
@@ -44,6 +47,7 @@ enum OutputLoadKind: Equatable, Sendable {
 }
 
 extension AudioOutput {
+    func reopen(_ current: URL, next: URL?, at sec: Double) { load(current, next: next, startSec: 0) }
     func skipExternal(forward: Bool) {}
     func playModesDidChange(shuffle: Bool, repeatMode: RepeatMode) {}
     func nextLoad(_ kind: OutputLoadKind) {}
@@ -88,6 +92,11 @@ protocol AudioOutputEvents: AnyObject {
     /// The current song finished and the output carries on with nothing: the engine starts its next
     /// itself (or ends, when the queue has none). Not "the whole queue ran out" (outputDidReachEnd).
     func outputCurrentDidFinish()
+    /// Where in its song the stream the output was given begins (a transcode opened at `timeOffset`).
+    func outputStreamStartSec() -> Double
+    /// The output plays the whole song from its own file now (Sing), whatever stream it was given: its clock is the
+    /// song's, and it is sought in like any file.
+    func outputDidTakeWholeSong()
 }
 
 struct OutputQueueSnapshot: Equatable {
@@ -107,6 +116,8 @@ extension AudioOutputEvents {
     func outputQueueSnapshot() -> OutputQueueSnapshot { OutputQueueSnapshot() }
     func outputDidRecover(playing: Bool) {}
     func outputCurrentDidFinish() { outputDidReachEnd() }
+    func outputStreamStartSec() -> Double { 0 }
+    func outputDidTakeWholeSong() {}
 
     /// A failure of the song itself.
     func outputDidFail(_ message: String) { outputDidFail(message, network: false) }

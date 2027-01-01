@@ -167,11 +167,18 @@ final class ListMotionTests: XCTestCase {
     }
 
     private func reorderedLibrary(reduceMotion: Bool) async throws -> Double {
+        // The demo's items: with no account and no demo, Library is an empty shell and there is no grid to reorder.
+        let demo = UserDefaults.standard.object(forKey: "demo")
+        UserDefaults.standard.set(true, forKey: "demo")
+        defer { UserDefaults.standard.set(demo, forKey: "demo") }
+        let model = AppModel()
+        XCTAssertFalse(model.library.libraryItems().isEmpty, "nothing to reorder")
         let memory = LibraryMemory.shared, before = memory.sorts
         defer { memory.sorts = before }
-        memory.sorts[.all] = .recents
-        return try await straying(change: { memory.sorts[.all] = .alphabetical }) {
-            LibraryView().environment(AppModel()).environment(\._accessibilityReduceMotion, reduceMotion)
+        // Not from Recents: nothing was opened here, so that is the alphabetical order too.
+        memory.sorts[.all] = .alphabetical
+        return try await straying(change: { memory.sorts[.all] = .creator }) {
+            LibraryView().environment(model).environment(\._accessibilityReduceMotion, reduceMotion)
         }
     }
 

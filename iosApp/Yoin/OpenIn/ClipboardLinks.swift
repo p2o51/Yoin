@@ -13,6 +13,7 @@ import UIKit
 @MainActor
 @Observable
 final class OpenInSettings {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = OpenInSettings()
 
     nonisolated static let enabledKey = "openIn.clipboardEnabled"
