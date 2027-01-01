@@ -67,4 +67,149 @@ final class ChineseCopyTests: XCTestCase {
         }
         XCTAssertEqual(MemoryTitles.restoreLabel, loc("Restore AI title"))
     }
+
+    // MARK: - No new English
+
+    /// The iosApp folder this was built from.
+    private let iosApp = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+
+    /// Meant to read the same on a Chinese phone. A new name goes here; any other new text goes into the catalogue
+    /// with its zh-Hans.
+    private let staysEnglish: Set<String> = [
+        // Names.
+        "Yoin", "Apple Music", "NeoDB", "Plex", "Safari", "Spotify", "Subsonic", "Lyra Sing",
+        "Apache License 2.0", "CC0 1.0 Universal", "MIT License", "SIL Open Font License 1.1",
+        // Marks, units, and what to type or look for in somebody else's page.
+        "E", "Q", "%@ ms", "%@ ms · %@", "AIza…", "gpt-4o-mini / claude-sonnet", "iOS bundle ID",
+        // What a sample listener wrote, in demos (Android keeps them too).
+        "Bought on a rainy Tuesday in Shimokitazawa.", "Paper moons and late buses", "Sounds like a harbor at 6 a.m.",
+        "That piano drop, every single time", "The echo stays after the song is gone", "Late rain against the glass",
+        "Late summer, the last light on the water", "Play it right after %@", "Play right after @%@", "Play right after @Har",
+        "Blue Rooms • Warm analog tape feel with restrained room reverb.",
+    ]
+
+    /// Our own benches, never on a listener's screen.
+    private let benches: Set<String> = ["EmblemAwardLab.swift", "GlassLab.swift", "QAProbe.swift", "WavyProgress.swift", "YoinFont.swift"]
+
+    /// The catalogue's keys, as the scanner writes them, and whether each has a zh-Hans.
+    private func catalogue(_ path: String) throws -> [String: Bool] {
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: iosApp.appending(path: path))) as? [String: Any]
+        let strings = try XCTUnwrap(root?["strings"] as? [String: [String: Any]])
+        return Dictionary(strings.map { key, entry in
+            (CopyKeyScanner.plain(key), (entry["localizations"] as? [String: Any])?["zh-Hans"] != nil)
+        }, uniquingKeysWith: { $0 || $1 })
+    }
+
+    /// A new text key without Chinese fails here.
+    func test_should_haveChineseForEveryTextKey_exceptTheNames() throws {
+        let tables = try ["Localizable": catalogue("Yoin/Localizable.xcstrings"), "Share": catalogue("YoinShare/Share.xcstrings")]
+        var seen = 0, english: Set<String> = [], benchKeys: Set<String> = []
+        for folder in ["Yoin", "YoinWidgets", "YoinShare"] {
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: iosApp.appending(path: folder), includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                let keys = CopyKeyScanner.keys(in: try String(contentsOf: file, encoding: .utf8))
+                if benches.contains(file.lastPathComponent) {
+                    benchKeys.formUnion(keys.map(\.text))
+                    continue
+                }
+                seen += keys.count
+                for key in keys where tables[key.table]?[CopyKeyScanner.plain(key.text)] != true && !isChinese(key.text) {
+                    english.insert(key.text)
+                    XCTAssertTrue(staysEnglish.contains(key.text),
+                                  "\(file.lastPathComponent): \"\(key.text)\" has no zh-Hans in the \(key.table) catalogue")
+                }
+            }
+        }
+        // It did read the source.
+        XCTAssertGreaterThan(seen, 1500)
+        for (name, table) in tables {
+            for (key, hasChinese) in table where !hasChinese && key.replacingOccurrences(of: "%@", with: "").contains(where: \.isLetter) {
+                if !benchKeys.contains(key) { english.insert(key) }
+                XCTAssertTrue(staysEnglish.contains(key) || benchKeys.contains(key), "\(name).xcstrings: \"\(key)\" has no zh-Hans")
+            }
+        }
+        XCTAssertEqual(staysEnglish.subtracting(english), [], "No longer English, or gone: take them off the list")
+    }
+
+    func test_should_readTheKeysAsWritten_when_scanningSource() {
+        let source = #"""
+        // Text("a comment")
+        Text("Hello \(name.isEmpty ? "nobody" : name), \(n) songs")
+        Text(verbatim: "left alone")
+        Text(on ? "On" : "Off").accessibilityLabel("Switch")
+        Text("Saved", tableName: "Share", comment: "why")
+        let why = String(localized: "Couldn't \"play\"", comment: "a comment")
+        static let title: LocalizedStringResource = "Next Song"
+        Button("50% off") { print("not copy") }
+        #if DEBUG
+        Text("debug only")
+        #else
+        Text("release")
+        #endif
+        """#
+        XCTAssertEqual(CopyKeyScanner.keys(in: source), Set([
+            "Hello %@, %@ songs", "On", "Off", "Switch", "Couldn't \"play\"", "Next Song", "50% off", "release",
+        ].map { CopyKeyScanner.Key(text: $0, table: "Localizable") } + [CopyKeyScanner.Key(text: "Saved", table: "Share")]))
+        XCTAssertEqual(CopyKeyScanner.plain("%1$@ of %2$lld, 50%%"), "%@ of %@, 50%")
+    }
+
+    // MARK: - Said by other parts
+
+    private func chinese() throws -> Bundle {
+        try XCTUnwrap(Bundle(path: try XCTUnwrap(Bundle.main.path(forResource: "zh-Hans", ofType: "lproj"))))
+    }
+
+    /// Every sentence the shared sync core can hand to the screen, read from its source.
+    func test_should_sayTheSyncCoresSentencesInChinese() throws {
+        let file = iosApp.deletingLastPathComponent().appending(path: "shared/src/commonMain/kotlin/com/gpo/yoin/shared/sync/CloudSyncCore.kt")
+        let source = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            .filter { !["//", "*", "/*"].contains(where: $0.trimmingCharacters(in: .whitespaces).hasPrefix) }.joined(separator: "\n")
+        let literal = try NSRegularExpression(pattern: #""((?:[^"\\$\n]|\$\{[^}]*\}|\$\w+)*)""#)
+        // A name, and the reason inside an Unauthorized error, which the core says in its own words.
+        let leftOut = ["Google Drive", "Token belongs to a different Google account"]
+        let zh = try chinese()
+        var checked = 0
+        for match in literal.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            let raw = String(source[try XCTUnwrap(Range(match.range(at: 1), in: source))])
+                .replacingOccurrences(of: #"\$\{[^}]*\}|\$\w+"#, with: "X7", options: .regularExpression)
+            guard raw.first?.isUppercase == true || raw.hasPrefix("iCloud"), raw.split(separator: " ").count > 1, !leftOut.contains(raw) else { continue }
+            checked += 1
+            XCTAssertTrue(isChinese(CloudSyncTexts.said(raw, in: zh)), raw)
+        }
+        XCTAssertGreaterThan(checked, 50)
+        XCTAssertEqual(CloudSyncTexts.said("iCloud error (503).", in: zh), "iCloud 出错（503）。")
+        XCTAssertEqual(CloudSyncTexts.said("Couldn't read 3 sync file(s) in Drive yet; this device stays read-only.", in: zh),
+                       "暂时无法读取 Drive 中的 3 个同步文件，此设备保持只读。")
+        // English as the core says it; anyone else's words untouched.
+        let en = try XCTUnwrap(Bundle(path: try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj"))))
+        XCTAssertEqual(CloudSyncTexts.said("iCloud error (503).", in: en), "iCloud error (503).")
+        XCTAssertEqual(CloudSyncTexts.said("The request timed out.", in: zh), "The request timed out.")
+    }
+
+    /// The share card's service by its name on a Chinese phone (Android open_in_service_*).
+    func test_should_nameTheSharedLinksServiceInChinese() throws {
+        for bundle in try bundles() where bundle.path(forResource: "Share", ofType: "strings", inDirectory: nil, forLocalization: "zh-Hans") != nil {
+            let zh = table("Share", "zh-Hans", in: bundle)
+            let names = ["https://y.qq.com/n/ryqq/songDetail/1", "https://music.163.com/song?id=1"].map { zh[OpenInInbox.glance($0)?.service ?? ""] }
+            XCTAssertEqual(names, ["QQ 音乐", "网易云音乐"], bundle.bundleURL.lastPathComponent)
+        }
+    }
+
+    /// Siri takes a phrase only with the app's name in it, once.
+    func test_should_giveSiriChinesePhrases_eachWithTheAppsName() throws {
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: iosApp.appending(path: "Yoin/App/AppShortcuts.xcstrings"))) as? [String: Any]
+        let strings = try XCTUnwrap(root?["strings"] as? [String: [String: Any]])
+        XCTAssertEqual(strings.count, YoinShortcutsProvider.appShortcuts.count)
+        for (key, entry) in strings {
+            for language in ["en", "zh-Hans"] {
+                let set = ((entry["localizations"] as? [String: Any])?[language] as? [String: Any])?["stringSet"] as? [String: Any]
+                let phrases = try XCTUnwrap(set?["values"] as? [String], "\(key): no \(language)")
+                XCTAssertFalse(phrases.isEmpty)
+                for phrase in phrases {
+                    XCTAssertEqual(phrase.components(separatedBy: "${applicationName}").count, 2, phrase)
+                    if language == "zh-Hans" { XCTAssertTrue(isChinese(phrase), phrase) }
+                }
+            }
+        }
+    }
 }
