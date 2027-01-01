@@ -18,12 +18,15 @@ data class TransferParty(
     val provider: String,
     val name: String,
     val profileId: String? = null,
+    /** An account of the backup file the app keeps for the run ([TransferBackend.sourceOf]). */
+    val backup: Boolean = false,
 ) {
-    /** Where its Memories are read from: this device's profile, or the cloud copy. */
+    /** Where its Memories are read from: this device's profile, or the cloud copy; a [backup]'s are in its file. */
     val memories: MemorySource get() = profileId?.let(MemorySource::LocalProfile) ?: MemorySource.CloudAccount(scope)
 
     companion object {
-        fun of(account: TransferAccount) = TransferParty(account.scope, account.provider, account.displayName, account.localProfileId)
+        fun of(account: TransferAccount, backup: Boolean = false) =
+            TransferParty(account.scope, account.provider, account.displayName, account.localProfileId, backup)
     }
 }
 

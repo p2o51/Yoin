@@ -3,6 +3,7 @@ package com.gpo.yoin.shared.portability.memories
 import com.gpo.yoin.shared.portability.BackupReplica
 import com.gpo.yoin.shared.portability.BackupScopes
 import com.gpo.yoin.shared.portability.ImportPlanner
+import com.gpo.yoin.shared.portability.ParsedBackup
 import com.gpo.yoin.shared.portability.YoinTrackAlbumLinkStore
 import com.gpo.yoin.shared.sync.SyncFormat
 import com.gpo.yoin.shared.sync.SyncKinds
@@ -30,6 +31,9 @@ interface TransferDevice {
     /** The profile's key as every device knows it (a mention's account), null when not known. */
     suspend fun accountKey(profileId: String): String?
 
+    /** The backup file the app keeps for a run from one; null when there is none. */
+    suspend fun backup(): ParsedBackup? = null
+
     /** @see TransferBackend.withCatalog */
     suspend fun <T> withCatalog(source: MemorySource, targetProfileId: String, block: suspend (TransferCatalog) -> T): T?
 
@@ -39,6 +43,9 @@ interface TransferDevice {
 
 /** [TransferBackend] over a [TransferDevice]: what Android's `MemoriesPortability` does on Room. */
 class StoredTransferBackend(private val device: TransferDevice, private val clock: () -> Long) : TransferBackend {
+    override suspend fun sourceOf(party: TransferParty): MemorySource =
+        if (party.backup) MemorySource.BackupAccount(requireNotNull(device.backup()) { "The backup file is gone" }, party.scope) else party.memories
+
     override suspend fun open(source: MemorySource, targetProfileId: String, sourceScope: String?): TransferInput {
         val local = (source as? MemorySource.LocalProfile)?.profileId
         val key = when (source) {
