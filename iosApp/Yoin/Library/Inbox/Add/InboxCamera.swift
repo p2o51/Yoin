@@ -363,7 +363,7 @@ final class InboxLiveCamera: NSObject, InboxCameraSource {
             device.unlockForConfiguration()
         }
         let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
-        Self.log.info("""
+        Self.log.notice("""
             \(device.deviceType.rawValue, privacy: .public) \(size.width)x\(size.height), nearest \(device.minimumFocusDistance) mm, \
             fov \(format.videoFieldOfView), zoom \(z)
             """)
@@ -575,7 +575,7 @@ private final class InboxFrameReader: NSObject, AVCaptureVideoDataOutputSampleBu
             dark += 1
             if dark > Self.darkFrames || (count > 0 && sum / count > Self.black) {
                 dark = -1
-                InboxLiveCamera.log.info("frames \(w)x\(h), view \(self.view)")
+                InboxLiveCamera.log.notice("frames \(w)x\(h), view \(self.view)")
                 onLit()
             }
         }
