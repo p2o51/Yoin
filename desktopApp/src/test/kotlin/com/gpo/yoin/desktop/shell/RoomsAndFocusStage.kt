@@ -9,8 +9,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toAwtImage
@@ -161,6 +163,14 @@ internal class RoomsAndFocusStage(private val shots: File = File(System.getPrope
         var width by mutableStateOf(0f)
         var height by mutableStateOf(0f)
 
+        /**
+         * Painted only for a picture. The test renderer draws the whole window in software for every 16 ms of its clock,
+         * moving or not: about 20 ms each with Focus open, twice that on CI's Windows, where the longer tests ran out of
+         * time. Composition, layout, motion, pointer and semantics run in every frame all the same.
+         */
+        var painted by mutableStateOf(false)
+            private set
+
         fun frames(ms: Long) {
             var t = 0L
             while (t < ms) {
@@ -221,7 +231,10 @@ internal class RoomsAndFocusStage(private val shots: File = File(System.getPrope
         fun click(tag: String) = bounds(tag).center.let { clickAt(it.x, it.y) }
 
         fun image(): BufferedImage {
+            painted = true
+            Snapshot.sendApplyNotifications()
             val all = test.onNodeWithTag(STAGE).captureToImage().toAwtImage()
+            painted = false
             return all.getSubimage(0, 0, (width * scale).toInt().coerceAtMost(all.width), (height * scale).toInt().coerceAtMost(all.height))
         }
 
@@ -241,7 +254,7 @@ internal class RoomsAndFocusStage(private val shots: File = File(System.getPrope
                 CompositionLocalProvider(LocalDensity provides Density(scale)) {
                     YoinDesktopTheme(SEED, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).testTag(STAGE), contentAlignment = Alignment.TopStart) {
-                            Box(Modifier.requiredSize(window.width.dp, window.height.dp)) { YoinShell(app) }
+                            Box(Modifier.requiredSize(window.width.dp, window.height.dp).drawWithContent { if (window.painted) drawContent() }) { YoinShell(app) }
                         }
                     }
                 }
