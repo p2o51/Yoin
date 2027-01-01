@@ -74,7 +74,7 @@ final class SongAboutLoader {
         } catch is CancellationError {
             phases[key] = .idle
         } catch {
-            phases[key] = .failed((error as? GeminiClient.Failure)?.message ?? "Failed to load song about info")
+            phases[key] = .failed((error as? GeminiClient.Failure)?.message ?? String(localized: "Failed to load song about info"))
         }
     }
 

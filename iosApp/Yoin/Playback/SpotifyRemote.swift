@@ -49,12 +49,12 @@ extension SpotifyRemote {
 
         var message: String {
             switch self {
-            case .noClientId: return "Add your Spotify Client ID in Settings"
+            case .noClientId: return String(localized: "Add your Spotify Client ID in Settings")
             case .appMissing: return SpotifyFailureCopy.appMissing
-            case .premiumRequired: return "Spotify Premium is required to play"
+            case .premiumRequired: return SpotifyFailureCopy.premium
             case .auth(let m): return m.isEmpty ? String(localized: "Reconnect Spotify in Settings") : m
-            case .localRefused(let m): return m.isEmpty ? "Spotify didn't answer locally" : m
-            case .transport(let m): return m.isEmpty ? "Couldn't reach Spotify" : m
+            case .localRefused(let m): return m.isEmpty ? String(localized: "Spotify didn't answer locally") : m
+            case .transport(let m): return m.isEmpty ? String(localized: "Couldn't reach Spotify") : m
             }
         }
 
@@ -493,7 +493,7 @@ final class SpotifyRemote {
             reportFailure(failure)
             finishConnect(false)
         } else {
-            reportFailure(.auth("Spotify returned no token"))
+            reportFailure(.auth(String(localized: "Spotify returned no token")))
             finishConnect(false)
         }
         return true

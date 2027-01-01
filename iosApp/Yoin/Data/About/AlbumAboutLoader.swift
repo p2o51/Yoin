@@ -115,7 +115,7 @@ final class AlbumAboutLoader {
         } catch is CancellationError {
             return .nothingNew
         } catch {
-            return .error((error as? GeminiClient.Failure)?.message ?? "Failed to ask the AI")
+            return .error((error as? GeminiClient.Failure)?.message ?? String(localized: "Failed to ask the AI"))
         }
     }
 

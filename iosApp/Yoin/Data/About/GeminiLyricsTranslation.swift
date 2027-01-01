@@ -12,7 +12,7 @@ extension GeminiClient {
         let raw = try await generateText(ai: settings, prompt: prompt, temperature: 0.8,
                                          useSearch: false, timeout: 45, requireNonEmpty: true)
         var parsed = Self.parseLineTranslations(raw, lineCount: lines.count)
-        guard !parsed.isEmpty else { throw Failure(message: "No usable lyric translations in AI response") }
+        guard !parsed.isEmpty else { throw Failure.noAnswer(settings.provider, "no usable lyric translations") }
         // The model sometimes skips lines or stops early: ask once more for just the lines it left out, so the
         // song doesn't stay half translated (the result is cached as it is; Android translateLyricLines).
         let missing = Self.missingLyricLines(lines, translated: parsed)

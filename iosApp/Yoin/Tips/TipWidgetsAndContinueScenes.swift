@@ -83,9 +83,9 @@ struct HomeScreenWidgetsDemo: View {
 
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 16) {
                         homeAppIcon(icon: "music_note", title: "Yoin", tinted: true)
-                        homeAppIcon(icon: "album", title: "Albums", tinted: false)
-                        homeAppIcon(icon: "lyrics", title: "Lyrics", tinted: false)
-                        homeAppIcon(icon: "library", title: "Library", tinted: false)
+                        homeAppIcon(icon: "album", title: String(localized: "Albums"), tinted: false)
+                        homeAppIcon(icon: "lyrics", title: String(localized: "Lyrics"), tinted: false)
+                        homeAppIcon(icon: "library", title: String(localized: "Library"), tinted: false)
                     }
 
                     Spacer()
@@ -506,7 +506,7 @@ struct CloudSyncDemo: View {
             withAnimation(Yoin.effects) { syncing = false }
             try await DemoTiming.delay(2_000)
         }) {
-            SettingsPage(title: "Cloud sync", demoScheme: scheme) { app, row in
+            SettingsPage(title: String(localized: "Cloud sync"), demoScheme: scheme) { app, row in
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(isOn: Binding(get: { syncOn }, set: { next in
@@ -540,9 +540,9 @@ struct CloudSyncDemo: View {
                     .background(row, in: RoundedRectangle(cornerRadius: 20))
 
                     VStack(alignment: .leading, spacing: 10) {
-                        syncRow(icon: "edit_note", title: "Notes & lyrics", active: syncOn, app: app)
-                        syncRow(icon: "star_filled", title: "Ratings", active: syncOn, app: app)
-                        syncRow(icon: "translate", title: "Translations", active: syncOn, app: app)
+                        syncRow(icon: "edit_note", title: String(localized: "Notes & lyrics"), active: syncOn, app: app)
+                        syncRow(icon: "star_filled", title: String(localized: "Ratings"), active: syncOn, app: app)
+                        syncRow(icon: "translate", title: String(localized: "Translations"), active: syncOn, app: app)
                     }
                     .padding(16)
                     .background(row, in: RoundedRectangle(cornerRadius: 20))
