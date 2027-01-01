@@ -361,6 +361,7 @@ enum HomeLayoutWrite: Equatable {
 @MainActor
 @Observable
 final class HomeLayoutStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = HomeLayoutStore(fileURL: HomeLayoutStore.defaultURL)
 
     struct Entry: Equatable {

@@ -13,6 +13,7 @@ import YoinShared
 @MainActor
 @Observable
 final class ServerSession {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     struct Account: Codable, Equatable, Sendable {
         var baseUrl: String
         var username: String

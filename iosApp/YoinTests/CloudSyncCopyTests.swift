@@ -15,7 +15,9 @@ final class CloudSyncCopyTests: XCTestCase {
         let icloudLines = CloudSyncView.goodToKnowLines(isICloud: true)
         XCTAssertEqual(icloudLines.count, 3)
         XCTAssertTrue(icloudLines[0].contains("iCloud"))
-        XCTAssertTrue(icloudLines[0].contains("CloudKit"))
+        // Their own private iCloud; the Chinese line says so without Apple's name for the database (893b21894).
+        XCTAssertTrue(icloudLines[0].contains(zh ? "你私人的 iCloud" : "private iCloud database (CloudKit)"))
+        XCTAssertTrue(icloudLines[0].contains(zh ? "Apple 账号" : "Apple Account"))
     }
 
     func test_should_listWhatSyncsInChinese_when_chinese() {

@@ -41,6 +41,7 @@ struct SpotifyElsewhere: Equatable, Sendable {
 @MainActor
 @Observable
 final class SpotifyElsewhereWatch {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     private(set) var shown: SpotifyElsewhere?
     private var peek: Task<Void, Never>?
     private var hide: Task<Void, Never>?

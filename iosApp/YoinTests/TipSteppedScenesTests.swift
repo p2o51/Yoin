@@ -25,25 +25,43 @@ final class TipSteppedScenesTests: XCTestCase {
         }
     }
 
-    /// The copy is Android's, word for word (strings_home.xml, values and values-zh-rCN, as finalized in bd3287c0b).
+    /// Lines iOS words its own way since Android reworded them in 234575f88: iOS keeps those of 058ffe70f.
+    private static let own: [String: String] = [
+        "en/home_tip_magic_sharing":
+            "Hold Share to send a link for your friend's music app — and open links they send you right in Yoin",
+        "zh/home_tip_magic_sharing": "长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开",
+        "en/tip_magic_sharing_step_5": "Pin friends' apps in Smart assist › Magic links & sharing",
+        "zh/tip_magic_sharing_step_5": "在智慧辅助 › 魔法链接与魔法分享置顶朋友常用应用",
+        "zh/tip_library_collection_step_1": "播放列表、艺术家和专辑，都排在同一个网格里",
+    ]
+
+    /// The copy is Android's, word for word (values and values-zh-rCN), but for the lines above.
     func test_should_sayAndroidsFinalCopy_when_theTipOrAStepShows() throws {
-        let en = try androidStrings("values")
-        let zh = try androidStrings("values-zh-rCN")
+        let android = try ["en": androidStrings("values"), "zh": androidStrings("values-zh-rCN")]
+        func check(_ shown: String, _ language: String, _ key: String, line: UInt = #line) throws {
+            let theirs = try XCTUnwrap(android[language]?[key], "Android has no \(key)", line: line)
+            if let own = Self.own["\(language)/\(key)"] {
+                XCTAssertEqual(shown, own, "\(key) (\(language))", line: line)
+                XCTAssertNotEqual(own, theirs, "\(key) (\(language)) is Android's again: take it off the list", line: line)
+            } else {
+                XCTAssertEqual(shown, theirs, "\(key) (\(language))", line: line)
+            }
+        }
         let tips: [(id: String, key: String, steps: [DemoStepLine])] = [
             ("MagicSharing", "magic_sharing", MagicSharingDemo.steps),
             ("LibraryCollection", "library_collection", LibraryCollectionDemo.steps),
         ]
         for (id, key, steps) in tips {
             let tip = try XCTUnwrap(Tips.catalog.first { $0.id == id })
-            XCTAssertEqual(tip.title, en["home_tip_\(key)_title"])
-            XCTAssertEqual(tip.text, en["home_tip_\(key)"])
-            XCTAssertEqual(tip.titleZhHans, zh["home_tip_\(key)_title"])
-            XCTAssertEqual(tip.textZhHans, zh["home_tip_\(key)"])
-            for (i, line) in steps.enumerated() {
-                XCTAssertEqual(line.text, en["tip_\(key)_step_\(i + 1)"], "\(id) step \(i + 1)")
-                XCTAssertEqual(line.textZhHans, zh["tip_\(key)_step_\(i + 1)"], "\(id) step \(i + 1) (zh)")
+            try check(tip.title, "en", "home_tip_\(key)_title")
+            try check(tip.text, "en", "home_tip_\(key)")
+            try check(tip.titleZhHans, "zh", "home_tip_\(key)_title")
+            try check(tip.textZhHans, "zh", "home_tip_\(key)")
+            for (i, step) in steps.enumerated() {
+                try check(step.text, "en", "tip_\(key)_step_\(i + 1)")
+                try check(step.textZhHans, "zh", "tip_\(key)_step_\(i + 1)")
             }
-            XCTAssertNil(en["tip_\(key)_step_\(steps.count + 1)"], "\(id) has no step Android lacks, nor lacks one")
+            XCTAssertNil(android["en"]?["tip_\(key)_step_\(steps.count + 1)"], "\(id) has no step Android lacks, nor lacks one")
         }
     }
 
@@ -144,11 +162,15 @@ final class TipSteppedScenesTests: XCTestCase {
 
     // MARK: Android's strings
 
-    /// Android's strings_home.xml under [folder], unescaped as Android reads them.
+    /// Android's strings_home.xml and strings_tips.xml under [folder], unescaped as Android reads them.
     private func androidStrings(_ folder: String) throws -> [String: String] {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("app/src/main/res/\(folder)/strings_home.xml")
-        guard let xml = try? String(contentsOf: url, encoding: .utf8) else { throw XCTSkip("Android source not found") }
+        let res = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("app/src/main/res/\(folder)")
+        let files = ["strings_home.xml", "strings_tips.xml"].compactMap {
+            try? String(contentsOf: res.appendingPathComponent($0), encoding: .utf8)
+        }
+        if files.isEmpty { throw XCTSkip("Android source not found") }
+        let xml = files.joined()
         let regex = try NSRegularExpression(pattern: #"<string name="([^"]+)">(.*?)</string>"#)
         var out: [String: String] = [:]
         let ns = xml as NSString

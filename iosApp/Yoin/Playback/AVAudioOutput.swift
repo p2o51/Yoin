@@ -142,9 +142,27 @@ final class AVAudioOutput: AudioOutput {
         return sec + (current?.plex?.baseSec ?? 0)
     }
 
+    /// The same counted from the song's beginning, where the engine keeps the stream's place in it (a transcode opened
+    /// anew at `timeOffset`): what Sing's file, the whole song, is sought by.
+    private func wholeSongTime(_ time: CMTime) -> Double {
+        max(0, songTime(time) + (events?.outputStreamStartSec() ?? 0))
+    }
+
     func load(_ url: URL, next nextURL: URL?, startSec: Double) {
         PlayTrace.log("AV load \(Self.describe(url))")
         leaveSing(for: url)
+        replaceItems(url, next: nextURL, startSec: startSec)
+    }
+
+    func reopen(_ url: URL, next nextURL: URL?, at sec: Double) {
+        // Sing's file, taking over right now, goes to that place too instead of being dropped.
+        guard singPrebufferTask != nil else { return load(url, next: nextURL, startSec: 0) }
+        PlayTrace.log("AV reopen \(Self.describe(url)) at \(Int(sec)), Sing on its way")
+        singSought = sec
+        replaceItems(url, next: nextURL, startSec: 0)
+    }
+
+    private func replaceItems(_ url: URL, next nextURL: URL?, startSec: Double) {
         helpedAt = nil
         player.removeAllItems()
         let item = makeItem(url, startSec: startSec)
@@ -206,7 +224,10 @@ final class AVAudioOutput: AudioOutput {
 
     // MARK: - Sing 4-channel quad playback
 
-    /// Another song, or none, plays from here on.
+    /// A song is loaded, and Sing's stream neither plays in its place nor is about to: a load dropped it.
+    var lacksSing: Bool { current != nil && !singActive && singPrebufferTask == nil }
+
+    /// Another song, or none, plays from here on; or the same one from its own stream again.
     private func leaveSing(for url: URL?) {
         cancelSingTransitions()
         singActive = false
@@ -281,6 +302,7 @@ final class AVAudioOutput: AudioOutput {
             guard let self else { return }
             var adoptedIncoming = false
             defer {
+                if !Task.isCancelled { self.singPrebufferTask = nil }
                 if !adoptedIncoming {
                     self.singStandbyPlayer?.pause()
                     self.singStandbyPlayer?.replaceCurrentItem(with: nil)
@@ -288,13 +310,13 @@ final class AVAudioOutput: AudioOutput {
                 self.singStandbyPlayer = nil
             }
 
-            guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
-                  let track = tracks.first else {
+            let tracks = try? await asset.loadTracks(withMediaType: .audio)
+            guard !Task.isCancelled else { return }
+            guard let track = tracks?.first else {
                 PlayTrace.log("AV Sing track load failed")
                 onFailure?()
                 return
             }
-            guard !Task.isCancelled else { return }
 
             // Lock mixer at unity (1.0 = exact original stereo mix) BEFORE creating the tap/item so cut-in is inaudible.
             self.singMixer.setVocalGain(1.0, rampSeconds: 0)
@@ -329,7 +351,7 @@ final class AVAudioOutput: AudioOutput {
                     if isLocal {
                         break
                     }
-                    let ahead = Self.bufferedAheadSeconds(for: liveItem, at: self.currentTimeSec)
+                    let ahead = Self.bufferedAheadSeconds(for: liveItem, at: self.wholeSongTime(self.player.currentTime()))
                     if liveItem.isPlaybackLikelyToKeepUp || ahead >= 2.0 {
                         break
                     }
@@ -357,8 +379,8 @@ final class AVAudioOutput: AudioOutput {
                 for _ in 0..<2 {
                     let leadSec: Double = 0.45
                     self.singSought = nil
-                    // The song's own time: a Plex mp3's clock may count from the middle of the song.
-                    let targetSec = max(0, self.songTime(oldPlayer.currentTime())) + leadSec
+                    // The song's own time: an mp3's clock may count from the middle of the song.
+                    let targetSec = self.wholeSongTime(oldPlayer.currentTime()) + leadSec
                     let targetTime = CMTime(seconds: targetSec, preferredTimescale: 600)
                     await incoming.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
                     guard !Task.isCancelled else { return }
@@ -366,7 +388,7 @@ final class AVAudioOutput: AudioOutput {
                     guard !Task.isCancelled else { return }
 
                     let nowHost = CMClockGetTime(CMClockGetHostTimeClock())
-                    let waitSec = targetTime.seconds - self.songTime(oldPlayer.currentTime())
+                    let waitSec = targetTime.seconds - self.wholeSongTime(oldPlayer.currentTime())
                     if waitSec >= 0.05 && waitSec <= 1.2 {
                         let launchHost = CMTimeAdd(
                             nowHost,
@@ -387,7 +409,7 @@ final class AVAudioOutput: AudioOutput {
                 }
                 guard !Task.isCancelled else { return }
                 if !synced {
-                    let pos = self.singSought ?? max(0, self.songTime(oldPlayer.currentTime()))
+                    let pos = self.singSought ?? self.wholeSongTime(oldPlayer.currentTime())
                     self.singSought = nil
                     await incoming.seek(
                         to: CMTime(seconds: pos, preferredTimescale: 600),
@@ -413,7 +435,7 @@ final class AVAudioOutput: AudioOutput {
                 incoming.volume = 1
                 oldPlayer.volume = 0
             } else {
-                let initialPos = self.currentTimeSec
+                let initialPos = self.wholeSongTime(self.player.currentTime())
                 if initialPos > 0 {
                     await incoming.seek(
                         to: CMTime(seconds: initialPos, preferredTimescale: 600),
@@ -442,6 +464,7 @@ final class AVAudioOutput: AudioOutput {
             self.current = liveItem
             self.singLoadedSource = source
             self.singActive = true
+            self.events?.outputDidTakeWholeSong()
             self.attachPlayerObservers(to: incoming)
             self.observeCurrent(liveItem)
             let nextURL = self.nextURL

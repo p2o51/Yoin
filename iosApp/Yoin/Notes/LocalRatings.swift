@@ -36,6 +36,7 @@ enum RatingScale {
 @MainActor
 @Observable
 final class LocalRatings {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = LocalRatings(fileURL: LocalRatings.defaultURL, scopes: .shared, asyncWrites: true)
 
     struct Row: Codable, Hashable, Sendable {

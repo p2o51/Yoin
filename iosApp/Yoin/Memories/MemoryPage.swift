@@ -107,6 +107,7 @@ final class MemoriesDeckModel {
 @MainActor
 @Observable
 final class MemoriesPagerModel {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     var position: CGFloat = 0 { didSet { refresh() } }
     private(set) var currentIndex: Int = 0
     private(set) var visibleStart: Int = 0

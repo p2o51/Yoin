@@ -66,6 +66,7 @@ enum OpenInRequest: Equatable, Sendable {
 @MainActor
 @Observable
 final class OpenInCoordinator {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     private(set) var prompt: OpenInPrompt?
     /// QA screenshots only (`-openInDemo share-confirm`): the share extension's confirmation over the app.
     var demoShareConfirm = false

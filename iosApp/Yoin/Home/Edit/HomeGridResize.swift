@@ -57,6 +57,7 @@ struct HomeGridPlace: Equatable {
 @MainActor
 @Observable
 final class HomeGridResize {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     // MARK: Span (horizontal)
 
     /// The section whose width is dragged (or springing to where it lands); nil: none.

@@ -286,6 +286,12 @@ final class RoutingAudioOutput: AudioOutput {
         active.load(current, next: output(for: next) === target ? next : nil, startSec: startSec)
     }
 
+    func reopen(_ current: URL, next: URL?, at sec: Double) {
+        let target = output(for: current)
+        guard target === active else { return load(current, next: next, startSec: 0) }
+        active.reopen(current, next: output(for: next) === target ? next : nil, at: sec)
+    }
+
     func preload(_ next: URL?) {
         // A song from another source can't be preloaded: the queue stops there.
         let sameKind = next == nil || output(for: next) === active
@@ -352,5 +358,7 @@ final class RoutingAudioOutput: AudioOutput {
         func outputQueueSnapshot() -> OutputQueueSnapshot { target?.outputQueueSnapshot() ?? OutputQueueSnapshot() }
         func outputDidRecover(playing: Bool) { target?.outputDidRecover(playing: playing) }
         func outputCurrentDidFinish() { target?.outputCurrentDidFinish() }
+        func outputStreamStartSec() -> Double { target?.outputStreamStartSec() ?? 0 }
+        func outputDidTakeWholeSong() { target?.outputDidTakeWholeSong() }
     }
 }

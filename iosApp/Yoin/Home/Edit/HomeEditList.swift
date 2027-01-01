@@ -31,6 +31,7 @@ enum HomeEditListTokens {
 @MainActor
 @Observable
 final class HomeEditListMode {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     /// 0: the feed; 1: the list over it.
     private(set) var progress: CGFloat = 0
     /// Where the list is going: shown (a pinch in landed) or not. Presses go to the list while on.

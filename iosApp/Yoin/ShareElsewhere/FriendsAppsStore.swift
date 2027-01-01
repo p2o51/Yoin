@@ -10,6 +10,7 @@ import Observation
 @MainActor
 @Observable
 final class FriendsAppsStore {
+    @ObservationIgnored private let _$observationRegistrar = StoreFirst()
     static let shared = FriendsAppsStore()
 
     /// Android `friends_music_apps`: the shared `YoinMusicLinkService` names, in the listener's order.
