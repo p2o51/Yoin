@@ -8,9 +8,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -19,16 +18,16 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
+import com.gpo.yoin.desktop.player.DesktopPlaybackState
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
-import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.focus_leave
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * YOI-61 phase 3 in the real composables: the wave seeks on the press and drags from the first pixel; moving the
@@ -41,7 +40,7 @@ class DesktopFeel3UiTest {
         override suspend fun userToken(): String? = null
     }
 
-    private fun app() = YoinApp(LocalStore(null), InMemorySecretStore(), NoTokens, FakeDesktopPlayer())
+    private fun app(player: FakeDesktopPlayer = FakeDesktopPlayer()) = YoinApp(LocalStore(null), InMemorySecretStore(), NoTokens, player)
 
     private fun DesktopComposeUiTest.frames(ms: Long) {
         var t = 0L
@@ -131,24 +130,30 @@ class DesktopFeel3UiTest {
         }
     }
 
-    /** YOI-167: at the top right Windows draws its own close button; a click there quit Yoin instead of leaving Focus. */
+    /** YOI-167: at the top right Windows draws its own caption buttons; the tools stand clear of them, and the bar's key leaves. */
     @Test
     fun focusLeavesTheCaptionButtonsTheirRoomAndItsLeaveKeyLeaves() {
-        val app = app()
+        val track = DesktopTrack("s-1", DesktopSource.SUBSONIC, "Paper Lanterns", "Kiri Ono", "Harbor Lights", null, 220_000)
+        val app = app(FakeDesktopPlayer(DesktopPlaybackState(queue = listOf(track), index = 0, durationMs = 220_000)))
         app.focusMode = true
         val caption = 138f
         runDesktopComposeUiTest(960, 640) {
             mainClock.autoAdvance = false
-            var leave = ""
             setContent {
-                leave = stringResource(Res.string.focus_leave)
-                YoinDesktopTheme(SEED, ThemeMode.DARK) { FocusMode(app, ShellLayout.compute(960f, false, false), endInset = caption) }
+                YoinDesktopTheme(SEED, ThemeMode.DARK) {
+                    Box(Modifier.fillMaxSize().testTag("stage")) { FocusMode(app, ShellLayout.compute(960f, false, false), endInset = caption) }
+                }
             }
-            frames(500)
-            val key = onNodeWithContentDescription(leave)
-            val right = key.fetchSemanticsNode().boundsInRoot.right
-            assertTrue(right <= 960f - caption, "the leave key ends at $right, under the caption buttons")
-            key.performClick()
+            frames(1_200)
+            fun point(y: Float) {
+                onNodeWithTag("stage").performMouseInput { moveTo(Offset(400f, 300f)); moveTo(Offset(400f, y)) }
+                frames(500)
+            }
+            point(20f)
+            val right = onNodeWithTag(LyricsToolTags.PILL, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.right
+            assertTrue(right <= 960f - caption, "the lyric tools end at $right, under the caption buttons")
+            point(620f)
+            onNodeWithTag(FocusTags.LEAVE, useUnmergedTree = true).performMouseInput { click(center) }
             frames(100)
             assertFalse(app.focusMode)
         }

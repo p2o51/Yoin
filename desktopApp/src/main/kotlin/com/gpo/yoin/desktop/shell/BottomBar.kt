@@ -122,6 +122,7 @@ import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
+import com.gpo.yoin.desktop.res.focus_leave
 import com.gpo.yoin.desktop.res.bar_like
 import com.gpo.yoin.desktop.res.bar_unlike
 import com.gpo.yoin.desktop.res.bar_library_add
@@ -228,7 +229,7 @@ object BarTags {
  * score ring stacked above the heart (hold the ring to rate, [RateHoldState]; hold the heart to add to a playlist), the title and artist
  * right-aligned, the cover and the arrow that opens / closes the panel.
  *
- * [translucent]: Focus's copy, over the aurora.
+ * [inFocus]: Focus's copy, translucent over the aurora; its Focus key is the one that leaves.
  */
 /** The subset of [DesktopPlaybackState] that [BottomBar] renders outside the progress wave (excludes 4 Hz positionMs). */
 private data class BarPlaybackSlice(
@@ -243,7 +244,7 @@ private data class BarPlaybackSlice(
 private fun DesktopPlaybackState.barSlice() = BarPlaybackSlice(current, isPlaying, playMode, durationMs, volume, playingOn)
 
 @Composable
-fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier, translucent: Boolean = false) {
+fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier, inFocus: Boolean = false) {
     // Counted always (an atomic increment): verifies 0 recompositions/s during playback ticks and unrelated store writes.
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("bar") }
     // YOI-61 phase 4: exclude 4 Hz positionMs/positionSampledAtMs from BottomBar's playback slice and narrow store &
@@ -268,14 +269,19 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
         Row(
             // No clip: the rating bar rises out of the room, over the page.
             Modifier.testTag(BarTags.BAR).fillMaxSize()
-                .background(if (translucent) room.copy(alpha = 0.6f) else room, BarShape)
+                .background(if (inFocus) room.copy(alpha = 0.6f) else room, BarShape)
                 .padding(start = ShellLayout.BAR_START.dp, end = ShellLayout.BAR_END.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TransportColumn(app, s, dur, m.waveWidth.dp)
             VolumeControl(app, s, m.barVolumeSlider)
             Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
-            RoundKey(YoinSymbols.OpenInFull, stringResource(Res.string.bar_focus), { app.focusMode = !app.focusMode }, keys = "$CMD L", tipAbove = true, size = ToolKey, iconSize = 20.dp)
+            RoundKey(
+                if (inFocus) YoinSymbols.CloseFullscreen else YoinSymbols.OpenInFull,
+                stringResource(if (inFocus) Res.string.focus_leave else Res.string.bar_focus), { app.focusMode = !inFocus },
+                keys = if (inFocus) "Esc" else "$CMD L", selected = inFocus, tipAbove = true, size = ToolKey, iconSize = 20.dp,
+                modifier = if (inFocus) Modifier.testTag(FocusTags.LEAVE) else Modifier,
+            )
             RoundKey(
                 YoinSymbols.Queue, stringResource(Res.string.bar_queue), { app.togglePopover(Popover.Queue()) },
                 selected = app.popover is Popover.Queue, tipAbove = true, size = ToolKey, iconSize = 22.dp, fire = ClickFire.Press,
