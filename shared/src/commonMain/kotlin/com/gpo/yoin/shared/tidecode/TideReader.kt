@@ -54,12 +54,17 @@ internal class TideReader(private val image: TideGray, private val options: Tide
 
     /** Luma after a [1 2 1]² blur: thresholding sees less noise. */
     private val smooth: IntArray = blur121(image)
-    private val integral: LongArray = LongArray((w + 1) * (h + 1)).also { s ->
+
+    /** Int does: even where a picture's sums go past it, a window's own (the four corners' difference) comes out right. */
+    private val integral: IntArray = IntArray((w + 1) * (h + 1)).also { s ->
+        var at = 0
         for (y in 0 until h) {
-            var row = 0L
+            var row = 0
+            var to = (y + 1) * (w + 1) + 1
             for (x in 0 until w) {
-                row += smooth[y * w + x]
-                s[(y + 1) * (w + 1) + x + 1] = s[y * (w + 1) + x + 1] + row
+                row += smooth[at++]
+                s[to] = s[to - w - 1] + row
+                to++
             }
         }
     }
@@ -1090,9 +1095,20 @@ internal class TideReader(private val image: TideGray, private val options: Tide
         return out
     }
 
+    /** Asked for thousands of times a picture: away from its border, nothing needs holding in. */
     private fun bilinearSmooth(x: Double, y: Double): Double {
-        val fx = (x - 0.5).coerceIn(0.0, (w - 1).toDouble())
-        val fy = (y - 0.5).coerceIn(0.0, (h - 1).toDouble())
+        val u = x - 0.5
+        val v = y - 0.5
+        if (u >= 0 && v >= 0 && u < w - 1 && v < h - 1) {
+            val at = v.toInt() * w + u.toInt()
+            val ax = u - u.toInt()
+            val ay = v - v.toInt()
+            val top = smooth[at] * (1 - ax) + smooth[at + 1] * ax
+            val bottom = smooth[at + w] * (1 - ax) + smooth[at + w + 1] * ax
+            return top * (1 - ay) + bottom * ay
+        }
+        val fx = u.coerceIn(0.0, (w - 1).toDouble())
+        val fy = v.coerceIn(0.0, (h - 1).toDouble())
         val x0 = fx.toInt().coerceAtMost(w - 2).coerceAtLeast(0)
         val y0 = fy.toInt().coerceAtMost(h - 2).coerceAtLeast(0)
         val ax = (fx - x0).coerceIn(0.0, 1.0)
@@ -1263,17 +1279,23 @@ internal class TideReader(private val image: TideGray, private val options: Tide
             val h = img.height
             val tmp = IntArray(w * h)
             for (y in 0 until h) {
-                for (x in 0 until w) {
-                    val l = img.at(max(0, x - 1), y)
-                    val r = img.at(min(w - 1, x + 1), y)
-                    tmp[y * w + x] = l + 2 * img.at(x, y) + r
+                // The pixel and its left neighbour carried along: each is looked up once.
+                var here = img.at(0, y)
+                var left = here
+                val end = y * w + w - 1
+                for (i in y * w until end) {
+                    val right = img.luma[i + 1].toInt() and 0xFF
+                    tmp[i] = left + 2 * here + right
+                    left = here
+                    here = right
                 }
+                tmp[end] = left + 3 * here
             }
             val out = IntArray(w * h)
             for (y in 0 until h) {
-                val up = max(0, y - 1)
-                val dn = min(h - 1, y + 1)
-                for (x in 0 until w) out[y * w + x] = (tmp[up * w + x] + 2 * tmp[y * w + x] + tmp[dn * w + x] + 8) / 16
+                val up = if (y > 0) -w else 0
+                val down = if (y < h - 1) w else 0
+                for (i in y * w until y * w + w) out[i] = (tmp[i + up] + 2 * tmp[i] + tmp[i + down] + 8) shr 4
             }
             return out
         }
