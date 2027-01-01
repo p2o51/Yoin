@@ -67,6 +67,22 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 - **The number:** found about 0.9 s after the sheet opens. With 2 s and 4 s added to every connection the code came after 3.6 s and 5.4 s; with 12 s, or no network, the card stays the one without a code.
 - **Viewfinder:** 1280×960 frames, 0.11 s each, nothing read in 119 frames without a code. A real code in front of the camera is still to be tried.
 
+### The viewfinder reads all it shows (2027-01-02)
+
+- **The frame:** it read the middle half of the viewfinder's height only, and a share card held up whole has its code at its foot. Of three frames the first still reads the middle half, the second all of it, the third looks for v1 codes in the middle half (`TideScanner(reticle = 1.0, middleToo = true)`); two reads still have to agree. All of it on every frame costs more and misses small codes in the middle: a frame's three likeliest marks are then spread over twice the picture.
+- **The same 306 frames as iOS's below**, as 1280×960 camera images through the viewfinder's own reader on a Pixel Tablet (R8 build), six frames each:
+
+  | | Whole card in the middle | Code in the middle, sharp | out of focus |
+  |---|---|---|---|
+  | Before | 29/64 | 96/128 | 88/96 |
+  | All of it, every frame | 53/64 | 93/128 | 83/96 |
+  | **In turns** | **53/64** | **96/128** | **88/96** |
+
+  **No wrong ID**, nothing read off the 18 without a code. Read after (median / p90): a whole card 220 / 714 ms, a code in the middle 156 / 212 ms (before: 186 / 251).
+- **Time a frame**, the barcode's 30 ms included (mean, before → now, the same pictures): 118 → 107 ms; on the two middle cores alone (Cortex-A78, as a mid-range phone's big ones) 121 → 111; on the four small ones 673 → 615. What pays for it: the frame is copied in one go and turned square by square, and the reader (`TideReader`, all platforms) does its blur, sums and sampling with less work and the same results (306 frames in three modes, equal to the corner).
+- **With the real camera** (20 s at a time, three times each): 168 frames read before, 175 now; the window's own frames 3 ms, none late.
+- **Not proven:** a real mid-range phone; a real card in front of the camera.
+
 ### Match test (2026-12-31)
 
 128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
@@ -136,7 +152,7 @@ flutter test test/data/tidecode/tide_real_image_test.dart --dart-define=YOIN_TID
 - **Format separation:** v2 XORs its own mask (`MASK_V2`, picked by `scripts/tidecode/pick_mask_v2.py`): the two masks differ by a word ≥ 6 symbols from every codeword, past either format's budget, so one format's dots never decode as the other's (`TideCodeTest`).
 - **Finder** (`TideReader.markCandidates` → `readMark`): the mark searched on 5 × 4 cell means (integral image, normalised correlation) at every scale (× 1.12 steps) and at −24°, 0°, +24°, refined on a 10 × 8 grid; the best candidates per polarity (STILL 12, FRAME 3) go on. For each: the dots' direction (±48°), a hill climb of the mark's pose (x, y, scale, angle) on the point template (blurred by 0.8 × its step, about a pixel: an image of a thin line drawing is that soft), fits grown from three scales × five turns (0, ±4°, ±8°) about the pose and the three that match the most dots read, v1's grow-and-refit from the mark outwards and the same gates (inside, ≥ 12 dots on slots, gap ink ≤ 40%). Reads clean renders to **±60°** (the bar was ±20°; not upside down: v1 read any rotation).
 - **Acceptance:** v2 accepts **2·errors + erasures ≤ 3** (≤ 1 error, or the 2 least sure symbols erased and no error); v1 now accepts **errors only (≤ 2)**. A random word passes v2 with p ≈ 1.4·10⁻⁸ (errors) / 3·10⁻⁸ (2 erased) per try; v1's dropped 4-erasure try passed one in ~33 000, and no v1 read on the bench ever used an erasure. Trying v2 with budget 4 when the mark matches strongly gained 2 of 90 photo32 reads; not kept.
-- **Scanner** (`TideScanner`): reads the frame's middle band (half its height, the viewfinder's guide), FRAME options (codes ≥ 28 px, coarser search, 3 candidates), every 3rd frame v1 only; a code counts once two of the last 4 frames agree.
+- **Scanner** (`TideScanner`): reads the frame's middle band (half its height, the viewfinder's guide), FRAME options (codes ≥ 28 px, coarser search, 3 candidates), every 3rd frame v1 only (the viewfinders read all they show, Android in turns with the middle); a code counts once two of the last 4 frames agree.
 - **Cards:** every share image draws the line-drawing mark as a path at its final transform (Android `drawYoinShareMark`, desktop `ShareMark`), not through painterResource: that drew it into a bitmap at the 22dp slot's size, which a 1.7× graphicsLayer and then the export (1080 / 1440 px) enlarged, so it came out soft; with a code ID the foot is the v2 code; a story's code and "From Yoin" sit on the backdrop under the card, in the backdrop's on-colour (`YoinShareCards.onBackdrop`, ≥ 3:1 on every tone, theme and palette tested).
 
 ### v2 results

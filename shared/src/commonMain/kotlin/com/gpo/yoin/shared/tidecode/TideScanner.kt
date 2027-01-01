@@ -27,9 +27,12 @@ internal data class TideReadOptions(
  * same ID (a single frame's misread can't get through); every [V1_EVERY]th frame looks for the old v1 codes instead
  * (v1's ring search runs over the whole band, so it gets a frame of its own and never more than the middle
  * [V1_RETICLE]), and two v1 reads still fit the window.
+ *
+ * [middleToo]: of every [V1_EVERY] frames the first reads the middle half, which is quicker and finds smaller codes there
+ * (fewer other marks compete), and only the second all of [reticle]; two of those still fit the window.
  * One scanner per camera session; not thread-safe.
  */
-class TideScanner(private val reticle: Double = 0.5) {
+class TideScanner(private val reticle: Double = 0.5, private val middleToo: Boolean = false) {
     private val recent = ArrayDeque<Long?>()
     private var frames = 0
 
@@ -39,9 +42,10 @@ class TideScanner(private val reticle: Double = 0.5) {
 
     /** The code in [frame] once a second frame agrees; null until then (and for frames without a code). */
     fun offer(frame: TideGray): TideCodeReading? {
-        val v1 = frames++ % V1_EVERY == V1_EVERY - 1
+        val turn = frames++ % V1_EVERY
+        val v1 = turn == V1_EVERY - 1
         val options = if (v1) TideReadOptions.FRAME_V1 else TideReadOptions.FRAME
-        val share = if (v1) minOf(reticle, V1_RETICLE) else reticle
+        val share = if (v1 || (middleToo && turn == 0)) minOf(reticle, V1_RETICLE) else reticle
         val bandHeight = (frame.height * share).toInt().coerceIn(1, frame.height)
         val top = (frame.height - bandHeight) / 2
         val band = if (bandHeight == frame.height) {
