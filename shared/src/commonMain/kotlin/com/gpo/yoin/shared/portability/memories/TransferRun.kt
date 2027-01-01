@@ -333,7 +333,7 @@ class TransferRun(
                 val songs = ask(emptyList()) { catalog.searchTracks(words) }
                 answers += songs
                 // Of equals, the one on the same album: that places the song right too.
-                return TrackMatcher.choose(song, songs.sortedByDescending { sameAlbumName(song.album, it.album) }.map(::candidate))
+                return onlySure(song, TrackMatcher.choose(song, songs.sortedByDescending { sameAlbumName(song.album, it.album) }.map(::candidate)))
             }
             var decision = query?.let { search(it) } ?: MatchDecision.NotFound
             val titleOnly = TrackMatcher.titleQuery(song)
@@ -490,7 +490,7 @@ class TransferRun(
                 .sortedByDescending { it.second }
         }
         val best = scored.firstOrNull()
-        if (best != null && best.second >= TrackMatcher.MATCH_SCORE && TrackMatcher.sameVersion(name, best.first.name)) {
+        if (best != null && best.second >= TrackMatcher.MATCH_SCORE && TrackMatcher.sameVersion(name, best.first.name) && sameTitle(name, best.first.name)) {
             return ref to AlbumFound(
                 MatchStatus.Matched,
                 AlbumTarget(best.first.ref.provider, best.first.ref.id, best.first.name, best.first.artist),
@@ -518,6 +518,23 @@ class TransferRun(
         val leaders = votes.takeWhile { it.songs == votes.first().songs }
         return leaders.singleOrNull()?.takeIf { it.songs >= SURE_VOTES } ?: leaders.firstOrNull { sameAlbumName(name, it.name) }
     }
+
+    /**
+     * A search's match, or an offer when its title isn't quite the song's: nobody looks at a match before it is
+     * copied, and "No. 5" is close to "No. 6". A length that fits settles it, unless the numbers differ.
+     */
+    private fun onlySure(song: MatchTrack, decision: MatchDecision): MatchDecision {
+        val to = (decision as? MatchDecision.Matched)?.track ?: return decision
+        val timed = (song.durationSec ?: 0) > 0 && (to.durationSec ?: 0) > 0
+        val sure = sameTitle(song.title, to.title) || (timed && numbersIn(song.title) == numbersIn(to.title))
+        return if (sure) decision else MatchDecision.Ambiguous(listOf(to))
+    }
+
+    private fun sameTitle(a: String?, b: String?): Boolean =
+        TrackMatcher.normalizeTitle(a.orEmpty()).replace(" ", "") == TrackMatcher.normalizeTitle(b.orEmpty()).replace(" ", "")
+
+    private fun numbersIn(title: String?): List<String> =
+        Regex("\\d+").findAll(TrackMatcher.normalizeTitle(title.orEmpty())).map { it.value }.toList()
 
     private fun sameAlbumName(a: String?, b: String?): Boolean =
         !a.isNullOrBlank() && !b.isNullOrBlank() && TrackMatcher.sameVersion(a, b) &&

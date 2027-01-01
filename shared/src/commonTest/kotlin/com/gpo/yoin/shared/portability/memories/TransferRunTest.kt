@@ -217,6 +217,26 @@ class TransferRunTest {
         assertEquals(TransferTrackRating(9f, 1_000), store.trackRatings[listOf("apple", "applemusic", "a1")])
     }
 
+    /** Nobody looks at a match before it is copied: another number in the title is another song. */
+    @Test
+    fun should_onlyOfferIt_when_theTitleIsClose() = runTest {
+        catalog.tracks += song("a5", "Etude No. 5")
+        catalog.albums += CatalogAlbum(apple("v1"), "Anthology 1", "Artist")
+        val items = MemoryItems(
+            songNotes = listOf(note("n55", "e55", "on the other one", title = "Etude No. 55")),
+            trackRatings = listOf(SourceTrackRating(spot("e56"), 9f, 1_000)),
+            albumReviews = listOf(SourceAlbumReview(spot("v12"), "A review", 1_000, 1_000)),
+            trackFacts = mapOf(spot("e56") to SourceTrackFacts("Etude No. 56", "Artist", null, null, 200)),
+            albumFacts = mapOf(spot("v12") to SourceAlbumFacts("Anthology 12", "Artist")),
+        )
+
+        val end = run(items).run()
+
+        assertEquals(0, end.moved)
+        assertEquals(3, end.left.count { it.status == MatchStatus.Uncertain })
+        assertTrue(store.songNotes.isEmpty() && store.trackRatings.isEmpty() && store.albums.isEmpty())
+    }
+
     // ---------------------------------------------------------------- albums
 
     private fun facts(title: String, album: String, albumId: String) = SourceTrackFacts(title, "Artist", album, albumId, 200)

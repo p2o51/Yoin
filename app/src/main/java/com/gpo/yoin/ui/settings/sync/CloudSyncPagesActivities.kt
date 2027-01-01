@@ -277,12 +277,7 @@ class MemoriesTransferActivity : ComponentActivity() {
                 LaunchedEffect(viewModel) {
                     viewModel.events.collect { event ->
                         when (event) {
-                            is TransferEvent.Finished -> {
-                                event.cardRemoved?.let { name ->
-                                    Toast.makeText(context, resources.getString(R.string.settings_xfer_card_removed, name), Toast.LENGTH_LONG).show()
-                                }
-                                finish()
-                            }
+                            TransferEvent.Finished -> finish()
                             is TransferEvent.Cleaned -> snackbar.showSnackbar(
                                 resources.getString(
                                     if (event.ok) R.string.settings_xfer_cleaned else R.string.settings_sync_remove_failed,
@@ -360,7 +355,6 @@ internal fun transferActions(viewModel: TransferViewModel, onStart: () -> Unit, 
     setChecked = viewModel::setChecked,
     choose = viewModel::choose,
     copyPicked = viewModel::copyPicked,
-    setRemoveCard = viewModel::setRemoveCard,
     clean = viewModel::cleanSource,
     finish = viewModel::finish,
     addAccount = addAccount,

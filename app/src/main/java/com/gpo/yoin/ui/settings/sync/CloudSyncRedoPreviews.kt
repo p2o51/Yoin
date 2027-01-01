@@ -201,7 +201,6 @@ class PreviewMemoriesOps : MemoriesOps {
 
     override fun activeProfileId(): String = "am"
 
-    override suspend fun removeProfile(profileId: String) = Unit
 }
 
 // ── Previews ─────────────────────────────────────────────────────────

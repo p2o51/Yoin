@@ -37,7 +37,6 @@ class FakeMemoriesOps : MemoriesOps {
 
     var sources: List<Pair<MemorySource, TransferAccount>> = TransferSamples.sources
     var activeProfile: String? = "am"
-    val removedProfiles = mutableListOf<String>()
 
     override fun backupFileName(): String = "yoin-backup-2026-11-23.zip"
 
@@ -60,10 +59,6 @@ class FakeMemoriesOps : MemoriesOps {
     override suspend fun transferSources(): List<Pair<MemorySource, TransferAccount>> = sources
 
     override fun activeProfileId(): String? = activeProfile
-
-    override suspend fun removeProfile(profileId: String) {
-        removedProfiles += profileId
-    }
 }
 
 /** [MemoryTransfers] that does nothing but remember what was asked; tests set [state]. */

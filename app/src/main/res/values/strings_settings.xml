@@ -712,8 +712,6 @@
     <string name="settings_xfer_cancel">Cancel</string>
     <string name="settings_xfer_choose_match">Choose a match</string>
     <string name="settings_xfer_done_kept">%1$s keeps all its data.</string>
-    <string name="settings_xfer_remove_card">Remove original account card from this device</string>
-    <string name="settings_xfer_remove_card_summary">Avoids duplicates in All Memories and Search; cloud data stays intact.</string>
     <string name="settings_xfer_clean">Remove original cloud data</string>
     <string name="settings_xfer_clean_summary">Once %1$s looks right, you can delete %2$s\'s copy from the cloud</string>
     <string name="settings_xfer_clean_title">Remove %1$s\'s cloud data?</string>
@@ -721,7 +719,6 @@
     <string name="settings_xfer_clean_later">Not now</string>
     <string name="settings_xfer_clean_now">Remove now</string>
     <string name="settings_xfer_cleaned">Deleted %1$s\'s data from the cloud</string>
-    <string name="settings_xfer_card_removed">Removed %1$s\'s account card. Its cloud data is kept.</string>
     <string name="settings_xfer_close">Close</string>
     <string name="settings_section_memories">Memories</string>
     <plurals name="settings_sync_unit_files">

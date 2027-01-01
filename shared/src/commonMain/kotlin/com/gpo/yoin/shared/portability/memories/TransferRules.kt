@@ -79,6 +79,11 @@ object TransferRules {
 
     internal fun reviewDivider(sourceAccount: String): String = "\n\n— 来自 " + sourceAccount + "\n"
 
+    /** The reviews [joinReviews] put under the target's own in [text]; none in a review that stands alone. */
+    internal fun joinedReviews(text: String): List<String> = text.split(reviewDividers).drop(1).map(String::trim)
+
+    private val reviewDividers = Regex("\\n\\n— 来自 [^\\n]*\\n")
+
     /**
      * Whether [ref]'s id means the same song/album on [target]: same provider, and Spotify, an Apple Music
      * catalog id (library ids "library:…" are per listener), or one Subsonic server.

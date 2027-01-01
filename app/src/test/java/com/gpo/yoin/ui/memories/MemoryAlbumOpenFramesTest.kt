@@ -155,6 +155,7 @@ class MemoryAlbumOpenFramesTest {
         coEvery { repository.getOtherProfileAlbumMemoryCandidates(any(), any(), any(), any()) } answers {
             candidates.filter { it.profileId == firstArg<String>() }
         }
+        coEvery { repository.withoutTransferCopies(any()) } answers { firstArg() }
         coEvery { repository.getAlbum(any()) } answers { album(firstArg()) }
         coEvery { repository.getCachedAlbumFor(any(), any()) } answers { album(secondArg()) }
         coEvery { repository.getRatings(any(), any()) } returns emptyMap()

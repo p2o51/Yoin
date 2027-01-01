@@ -176,27 +176,17 @@ class TransferViewModelTest {
     }
 
     @Test
-    fun should_removeTheCardOnlyWhenAsked_andOnlyWhenNothingStays() = runTest {
-        transfers.state.value = TransferRunState(TransferSamples.done(TransferSamples.missing))
-        val some = viewModel()
-        some.setRemoveCard(true)
-        some.events.test {
-            some.finish()
-            assertEquals(TransferEvent.Finished(null), awaitItem())
-        }
-        assertTrue(ops.removedProfiles.isEmpty())
-
+    fun should_closeOnce_however_often_doneIsPressed() = runTest {
         transfers.state.value = TransferRunState(TransferSamples.done(left = emptyArray()))
-        val all = viewModel()
-        assertTrue(all.state.value.allMoved)
-        all.setRemoveCard(true)
-        all.events.test {
-            all.finish()
-            all.finish()
-            assertEquals(TransferEvent.Finished("Mika"), awaitItem())
+        val vm = viewModel()
+        assertTrue(vm.state.value.allMoved)
+        vm.events.test {
+            vm.finish()
+            vm.finish()
+            assertEquals(TransferEvent.Finished, awaitItem())
             expectNoEvents()
         }
-        assertEquals(listOf("sp"), ops.removedProfiles)
+        assertEquals(1, transfers.calls.count { it == "dismiss" })
     }
 
     @Test

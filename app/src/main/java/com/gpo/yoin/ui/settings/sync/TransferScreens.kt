@@ -29,7 +29,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -88,7 +87,6 @@ data class TransferActions(
     val setChecked: (Int, Boolean) -> Unit = { _, _ -> },
     val choose: (Int, Int) -> Unit = { _, _ -> },
     val copyPicked: () -> Unit = {},
-    val setRemoveCard: (Boolean) -> Unit = {},
     val clean: () -> Unit = {},
     val finish: () -> Unit = {},
     val addAccount: () -> Unit = {},
@@ -183,12 +181,7 @@ private fun footerFor(state: TransferUiState, actions: TransferActions): (@Compo
     TransferStep.Running -> if (state.run?.settling == true) {
         null
     } else {
-        {
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = actions.stop, modifier = Modifier.height(LocalFlowButtonHeight.current).handPointer()) {
-                Text(stringResource(R.string.settings_xfer_stop))
-            }
-        }
+        { FlowButtons(primary = stringResource(R.string.settings_xfer_stop), onPrimary = actions.stop, quiet = true) }
     }
     TransferStep.Stopped -> {
         {
@@ -523,24 +516,10 @@ private fun DoneStep(state: TransferUiState, actions: TransferActions, onClean: 
                 }
             }
         }
-        val local = state.allMoved && record.source.profileId != null
         val cleanable = state.allMoved && state.cloudSyncOn && !state.cleaned && !state.cleaning &&
             BackupFormat.isSyncScope(record.source.scope)
-        SettingsSegments {
-            if (local) {
-                item(key = "card") {
-                    SettingsItem(
-                        icon = YoinSymbols.Person,
-                        title = stringResource(R.string.settings_xfer_remove_card),
-                        summary = stringResource(R.string.settings_xfer_remove_card_summary),
-                        onClick = { actions.setRemoveCard(!state.removeCard) },
-                        trailing = {
-                            Switch(checked = state.removeCard, onCheckedChange = { actions.setRemoveCard(it) }, modifier = Modifier.handPointer())
-                        },
-                    )
-                }
-            }
-            if (cleanable) {
+        if (cleanable) {
+            SettingsSegments {
                 item(key = "clean") {
                     SettingsItem(
                         icon = YoinSymbols.DeleteSweep,

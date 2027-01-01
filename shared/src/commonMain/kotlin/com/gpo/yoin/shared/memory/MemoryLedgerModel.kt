@@ -56,4 +56,6 @@ data class MemoryLedgerEntry(
     val positionMs: Long? = null,
     /** An album's or track's score, 0–10. */
     val score: Float? = null,
+    /** When a note's words were last changed ([at] is when it was written); null for the other kinds. */
+    val editedAt: Long? = null,
 )

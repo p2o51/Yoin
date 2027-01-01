@@ -1,5 +1,9 @@
 package com.gpo.yoin.data.transfer.memories
 
+import com.gpo.yoin.data.memory.LedgerAlbumLookup
+import com.gpo.yoin.data.memory.MemoryLedgerRead
+import com.gpo.yoin.data.memory.MemoryLedgerRows
+import com.gpo.yoin.data.memory.readMemoryLedger
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.notes.BacklinkSource
 import com.gpo.yoin.data.notes.BacklinkTarget
@@ -8,11 +12,13 @@ import com.gpo.yoin.data.notes.MentionAccount
 import com.gpo.yoin.data.notes.MentionResolution
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.notes.RoomMentionNameLookup
+import com.gpo.yoin.data.search.MemorySearchSource
 import com.gpo.yoin.data.sync.ActiveBinding
 import com.gpo.yoin.data.sync.SyncKinds
 import com.gpo.yoin.data.sync.backup.BackupTestDevice
 import com.gpo.yoin.data.sync.engine.SyncEngine
 import com.gpo.yoin.data.sync.engine.toWire
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.notes.MentionAccountRef
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
@@ -460,6 +466,78 @@ class MemoryTransferTest {
         val mention = NoteMarkup.mentions(notes.getValue("1002").content).last()
         assertEquals(MentionResolution.Elsewhere(mention, "spot", MediaId("spotify", "sGone")), resolver.resolve(mention))
         assertEquals("the source is as it was", 2, dao.notesForProfile("spot").count { it.content.contains("spotify") })
+    }
+
+    /** 全部 Memories, search and backlinks after a run, from the synced rows alone: no ledger, as on a second device. */
+    @Test
+    fun should_showEachMemoryOnce_when_bothAccountsAreShownTogether() = runTest {
+        device.addProfile("spot", "spotify", "Spotify")
+        device.addProfile("apple", "applemusic", "Apple Music")
+        fun album(provider: String) = NoteMarkup.serializeMention(NoteMention(MentionKind.Album, provider, if (provider == "spotify") "sX" else "2002", "Other", "Artist"))
+        device.note("spot", "na", "sA", "a note on ${album("spotify")}", at = 2_000, provider = "spotify")
+        device.note("spot", "nb", "sB", "stays behind", at = 2_000, provider = "spotify")
+        device.rate("spot", "sA", 9f, at = 2_100, provider = "spotify")
+        device.rate("spot", "sB", 9f, at = 2_100, provider = "spotify")
+        device.played("spot", "sA", "Title sA", "sAl", "Record", at = 1_500, provider = "spotify")
+        device.played("spot", "sB", "Title sB", "sAl", "Record", at = 1_500, provider = "spotify")
+        val record = TargetRef("applemusic", "2001")
+        val catalog = FakeCatalog().apply {
+            tracks += CatalogTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist", album = "Record", albumId = record.id)
+            albums += CatalogAlbum(record, "Record", "Artist")
+            albums += CatalogAlbum(TargetRef("applemusic", "2002"), "Other", "Artist")
+        }
+        transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
+        val copy = MigrationIds.derive("s-spot", "na", "s-apple")
+        val lookup = LedgerAlbumLookup { profile, provider, id ->
+            MemoryLedgerAlbum(profile, provider, id, "Record", "Artist", null).takeIf { id == "2001" }
+        }
+
+        suspend fun ledger(): MemoryLedgerRead {
+            val ledgerDao = device.db.memoryLedgerDao()
+            val rows = MemoryLedgerRows(
+                songNotes = ledgerDao.songNotes(),
+                trackRatings = ledgerDao.trackRatings(),
+                albumFacts = ledgerDao.albumFacts(),
+            )
+            return readMemoryLedger(rows, setOf("spot", "apple"), lookup = lookup)
+        }
+        fun MemoryLedgerRead.ids() = together.map { it.id }.toSet()
+
+        assertEquals(
+            setOf("song-note:$copy", "song-note:nb", "track-rating:apple|applemusic|1001", "track-rating:spot|spotify|sB"),
+            ledger().ids(),
+        )
+        assertEquals("the source alone is whole", 4, ledger().all.count { it.profileId == "spot" })
+
+        val search = MemorySearchSource(device.db.memoryLedgerDao(), { setOf("spot", "apple") }, lookup)
+        assertEquals(listOf("song-note:$copy"), search.search("a note on", "apple").let { found -> found.memories.mapNotNull { it.entryId } + found.notes.map { it.entryId } }.distinct())
+
+        // The mentioned album's page, in either account: the note once, this account's own.
+        suspend fun backlinks(active: String, id: MediaId) =
+            NoteBacklinkRepository(device.db.noteMentionDao(), MutableStateFlow(active))
+                .observe(BacklinkTarget.Album(id, "Other", "Artist")).first()
+                .map { (it.source as BacklinkSource.SongNote).noteId }
+        assertEquals(listOf(copy), backlinks("apple", MediaId("applemusic", "2002")))
+        assertEquals(listOf("na"), backlinks("spot", MediaId("spotify", "sX")))
+
+        // Edited in the old account since: both say something of their own.
+        dao.writeNote(dao.noteById("na")!!.copy(content = "a note, thought over", updatedAt = 900_000))
+        assertTrue(setOf("song-note:na", "song-note:$copy").all { it in ledger().ids() })
+    }
+
+    @Test
+    fun should_showANoteOnceAmongBacklinks_when_itsCopyStillNamesTheOldAccountsItem() = runTest {
+        device.addProfile("spot", "spotify", "Spotify")
+        device.addProfile("apple", "applemusic", "Apple Music")
+        val gone = NoteMarkup.serializeMention(NoteMention(MentionKind.Album, "spotify", "sGone", "Nowhere else", "Artist"))
+        device.note("spot", "na", "sA", "see $gone", at = 2_000, provider = "spotify")
+        val catalog = FakeCatalog().apply { tracks += CatalogTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist") }
+        transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
+
+        val links = NoteBacklinkRepository(device.db.noteMentionDao(), MutableStateFlow("spot"))
+            .observe(BacklinkTarget.Album(MediaId("spotify", "sGone"), "Nowhere else", "Artist")).first()
+
+        assertEquals(listOf("na"), links.map { (it.source as BacklinkSource.SongNote).noteId })
     }
 
     @Test

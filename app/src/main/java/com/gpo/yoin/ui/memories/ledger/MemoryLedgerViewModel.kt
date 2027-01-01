@@ -11,9 +11,9 @@ import com.gpo.yoin.data.memory.MemoryGrid
 import com.gpo.yoin.data.memory.MemoryLedgerRows
 import com.gpo.yoin.data.memory.MemoryLedgerStats
 import com.gpo.yoin.data.memory.buildMemoryGrid
-import com.gpo.yoin.data.memory.buildMemoryLedger
 import com.gpo.yoin.data.memory.linkedLedgerKeys
 import com.gpo.yoin.data.memory.memoryLedgerStats
+import com.gpo.yoin.data.memory.readMemoryLedger
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
@@ -58,7 +58,7 @@ data class LedgerProfile(
 /** Everything Home's Memories grid and the All Memories page show. */
 @Immutable
 data class MemoryLedgerState(
-    /** Newest first. */
+    /** Every account's, newest first; an original whose copy in another account stands for it isn't in it. */
     val entries: List<MemoryLedgerEntry>,
     val stats: MemoryLedgerStats,
     val grid: MemoryGrid,
@@ -75,6 +75,8 @@ data class MemoryLedgerState(
      */
     val albumTracks: Map<String, List<String>> = emptyMap(),
     val yoinTitles: Map<String, String> = emptyMap(),
+    /** All of the account in use's own, copied ones too: for what shows that account alone. */
+    val ownEntries: List<MemoryLedgerEntry> = entries.filter { it.profileId == activeProfileId },
 ) {
     val isEmpty: Boolean get() = entries.isEmpty()
 
@@ -143,7 +145,7 @@ class MemoryLedgerViewModel internal constructor(
             return cached[key]
         }
         // Only accounts that still exist: a removed account's rows aren't anyone's memories now.
-        val entries = buildMemoryLedger(
+        val read = readMemoryLedger(
             rows = rows,
             profileIds = cards.mapTo(HashSet()) { it.id },
             trackTitle = { album, songId ->
@@ -166,6 +168,9 @@ class MemoryLedgerViewModel internal constructor(
             },
             knownTrack = tracks::known,
         )
+        val entries = read.together
+        val activeId = cards.firstOrNull { it.isActive }?.id
+        val ownEntries = read.all.filter { it.profileId == activeId }
         val withMemories = entries.mapTo(HashSet()) { it.profileId }
         val ledgerProfiles = cards
             .filter { it.id in withMemories }
@@ -174,7 +179,6 @@ class MemoryLedgerViewModel internal constructor(
         val zone = zone()
         val today = today()
         val albums = entries.mapNotNull { it.album }.distinctBy { it.key }
-        val activeId = cards.firstOrNull { it.isActive }?.id
         val titled = entries.filter { it.kind == MemoryLedgerKind.Title }.mapNotNullTo(HashSet()) { it.album?.key }
         return MemoryLedgerState(
             entries = entries,
@@ -187,7 +191,7 @@ class MemoryLedgerViewModel internal constructor(
                 zone = zone,
                 firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek,
             ),
-            coverUrls = coverUrls(entries, cards),
+            coverUrls = coverUrls(entries + ownEntries, cards),
             profiles = ledgerProfiles,
             activeProfileId = activeId,
             today = today,
@@ -207,6 +211,7 @@ class MemoryLedgerViewModel internal constructor(
                     .mapNotNull { album -> titleOf(album)?.let { album.key to it } }
                     .toMap()
             }.orEmpty(),
+            ownEntries = ownEntries,
         )
     }
 

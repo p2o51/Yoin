@@ -142,7 +142,7 @@ class CloudSyncScreenshotActivity : ComponentActivity() {
                             TransferViewModel(PreviewMemoriesOps(), controller, DemoMemoryTransfers.runner(this), xferArgs)
                         }
                         val xfer by vm.state.collectAsState()
-                        LaunchedEffect(vm) { vm.events.collect { if (it is TransferEvent.Finished) home() } }
+                        LaunchedEffect(vm) { vm.events.collect { if (it == TransferEvent.Finished) home() } }
                         BackHandler { if (!vm.back()) home() }
                         TransferFlow(
                             state = xfer,

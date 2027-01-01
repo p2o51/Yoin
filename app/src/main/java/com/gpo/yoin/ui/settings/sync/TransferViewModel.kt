@@ -22,7 +22,6 @@ import com.gpo.yoin.shared.portability.BackupFormat
 import com.gpo.yoin.shared.portability.memories.TransferAccount
 import com.gpo.yoin.util.runSuspendCatching
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +30,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Where a transfer starts: any of these may be preset by the entry (account card, account page, re-sign-in). */
 data class TransferArgs(
@@ -70,11 +68,10 @@ data class TransferUiState(
     val run: TransferRunState? = null,
     /** What stays behind, as rows (position = index into the record's list): the unsure ones first. */
     val rows: List<ReviewRow> = emptyList(),
-    val removeCard: Boolean = false,
     val cleaned: Boolean = false,
     /** Removing the source's cloud data right now. */
     val cleaning: Boolean = false,
-    /** Done was confirmed: the card removal (if any) is running, the flow closes after it. */
+    /** Done was pressed: the flow closes. */
     val finishing: Boolean = false,
     /** Cloud sync is on here: the done page offers removing the source's cloud data. */
     val cloudSyncOn: Boolean = false,
@@ -128,8 +125,8 @@ private fun ChoiceRecord.toTrack() = Track(
 )
 
 sealed interface TransferEvent {
-    /** The flow is over: close, after [cardRemoved] (the account's name) is said. */
-    data class Finished(val cardRemoved: String?) : TransferEvent
+    /** The flow is over: close. */
+    data object Finished : TransferEvent
 
     data class Cleaned(val sourceName: String, val ok: Boolean) : TransferEvent
 }
@@ -346,10 +343,6 @@ class TransferViewModel(
         return false
     }
 
-    fun setRemoveCard(remove: Boolean) {
-        _state.update { if (it.record?.source?.profileId != null) it.copy(removeCard = remove) else it }
-    }
-
     /** The done page's "remove the original's cloud data", after its confirmation. */
     fun cleanSource() {
         val state = _state.value
@@ -365,19 +358,13 @@ class TransferViewModel(
         }
     }
 
-    /** Done: remove the source's card if asked, then close. Runs once, however often it is pressed. */
+    /** Done: close. Runs once, however often it is pressed. */
     fun finish() {
         val state = _state.value
         if (state.finishing) return
         _state.value = state.copy(finishing = true)
-        val source = state.record?.source
-        viewModelScope.launch {
-            val profileId = source?.profileId?.takeIf { state.removeCard && state.allMoved }
-            val removed = profileId != null &&
-                withContext(NonCancellable) { runSuspendCatching { ops.removeProfile(profileId) }.isSuccess }
-            _events.trySend(TransferEvent.Finished(source?.name.takeIf { removed }))
-            transfers.dismiss()
-        }
+        _events.trySend(TransferEvent.Finished)
+        transfers.dismiss()
     }
 
     companion object {

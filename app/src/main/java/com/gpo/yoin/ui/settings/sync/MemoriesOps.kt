@@ -7,7 +7,6 @@ import com.gpo.yoin.shared.portability.ImportPlan
 import com.gpo.yoin.shared.portability.ImportResult
 import com.gpo.yoin.shared.portability.ImportTarget
 import com.gpo.yoin.shared.portability.memories.TransferAccount
-import com.gpo.yoin.ui.settings.removeProfileCard
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -29,9 +28,6 @@ interface MemoriesOps {
 
     /** The account in use on this device. */
     fun activeProfileId(): String?
-
-    /** Removes a profile's card from this device, the same way Settings › account › Remove does. */
-    suspend fun removeProfile(profileId: String)
 }
 
 /** [MemoriesOps] over the app's container. */
@@ -50,6 +46,4 @@ class AppMemoriesOps(private val container: AppContainer) : MemoriesOps {
     override suspend fun transferSources(): List<Pair<MemorySource, TransferAccount>> = portability.transferSources()
 
     override fun activeProfileId(): String? = container.profileManager.activeProfileId.value
-
-    override suspend fun removeProfile(profileId: String) = removeProfileCard(container, profileId)
 }
