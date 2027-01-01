@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import Yoin
 
@@ -155,5 +156,98 @@ final class SubsonicSingTests: XCTestCase {
         engine.resume()
         await wait("sound") { self.engine.progress.positionSec > 8.3 }
         assertAt(8.3, "on from there")
+    }
+
+    // MARK: The button, when the same song is loaded again
+
+    /// Sing as the app has it: told of the engine's song at every change (`PlaybackSystem.refreshNowPlaying`).
+    private func session(_ separator: ReadyQuad) -> SingSessionController {
+        let sing = SingSessionController(localSeparator: separator)
+        sing.avOutputProvider = { [unowned self] in output }
+        engine.onStateChange = { [unowned self] in sing.onTrackChanged(engine.currentTrack) }
+        return sing
+    }
+
+    /// The button's word and the sound agree, and Sing comes back by itself.
+    private func assertComesBack(_ sing: SingSessionController, file: StaticString = #filePath, line: UInt = #line) async {
+        XCTAssertTrue(sing.isEnabled, file: file, line: line)
+        XCTAssertEqual(sing.phase, .preparing, "the song's own stream plays", file: file, line: line)
+        await wait("Sing again", 20, { sing.isActive }, file: file, line: line)
+        XCTAssertFalse(output.lacksSing, file: file, line: line)
+        XCTAssertEqual(sing.failureTick, 0, file: file, line: line)
+        XCTAssertNil(engine.failure, file: file, line: line)
+    }
+
+    func test_should_singAgain_when_theSameSongIsPickedAnew() async throws {
+        let separator = ReadyQuad(source: try await quad())
+        let sing = session(separator)
+        await play(from: 1)
+        sing.enter(track: song)
+        await wait("Sing") { sing.isActive }
+
+        engine.play(queue: [song], startSec: 3)
+        await assertComesBack(sing)
+        XCTAssertEqual(separator.asked, 2)
+        assertAt(3, within: 4, "where it was asked to begin")
+
+        // Off is off: the next load brings nothing back.
+        sing.exit()
+        engine.play(queue: [song])
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(sing.phase, .off)
+        XCTAssertTrue(output.lacksSing)
+        XCTAssertEqual(separator.asked, 2)
+    }
+
+    func test_should_singAgain_when_theSongRepeats() async throws {
+        let sing = session(ReadyQuad(source: try await quad()))
+        engine.setRepeat(.one)
+        await play(from: 6)
+        sing.enter(track: song)
+        await wait("Sing") { sing.isActive }
+        await wait("the song's beginning") { self.engine.progress.positionSec < 4 }
+        await assertComesBack(sing)
+        XCTAssertLessThan(engine.progress.positionSec, 6)
+    }
+
+    func test_should_singAfterAll_when_theSongIsLoadedAgainOnTheWay() async throws {
+        let sing = session(ReadyQuad(source: try await quad()))
+        await play(from: 1)
+        sing.enter(track: song)
+        await wait("the handover's beginning") { !self.output.lacksSing }
+        XCTAssertEqual(sing.phase, .preparing)
+        engine.play(queue: [song], startSec: 2)
+        await assertComesBack(sing)
+    }
+
+    func test_should_stayAtTheEnd_when_theQueueEndsWhileSinging() async throws {
+        let separator = ReadyQuad(source: try await quad())
+        let sing = session(separator)
+        await play(from: 7)
+        sing.enter(track: song)
+        await wait("Sing") { sing.isActive }
+        await wait("the end") { !self.engine.isPlaying }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(separator.asked, 1, "nothing plays that Sing could go into")
+        XCTAssertFalse(engine.isPlaying)
+        engine.resume()
+        await assertComesBack(sing)
+    }
+}
+
+/// Has the four channels ready.
+private final class ReadyQuad: SingStreamProvider, @unchecked Sendable {
+    let source: SingQuadSource
+    private let count = OSAllocatedUnfairLock(initialState: 0)
+    var asked: Int { count.withLock { $0 } }
+
+    init(source: SingQuadSource) { self.source = source }
+
+    func prepare(songId: String, localAudioURL: URL?, tier: String?) -> AsyncStream<SingState> {
+        count.withLock { $0 += 1 }
+        return AsyncStream { c in
+            c.yield(.ready(source: source))
+            c.finish()
+        }
     }
 }

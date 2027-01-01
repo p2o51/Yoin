@@ -224,7 +224,10 @@ final class AVAudioOutput: AudioOutput {
 
     // MARK: - Sing 4-channel quad playback
 
-    /// Another song, or none, plays from here on.
+    /// A song is loaded, and Sing's stream neither plays in its place nor is about to: a load dropped it.
+    var lacksSing: Bool { current != nil && !singActive && singPrebufferTask == nil }
+
+    /// Another song, or none, plays from here on; or the same one from its own stream again.
     private func leaveSing(for url: URL?) {
         cancelSingTransitions()
         singActive = false
@@ -307,13 +310,13 @@ final class AVAudioOutput: AudioOutput {
                 self.singStandbyPlayer = nil
             }
 
-            guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
-                  let track = tracks.first else {
+            let tracks = try? await asset.loadTracks(withMediaType: .audio)
+            guard !Task.isCancelled else { return }
+            guard let track = tracks?.first else {
                 PlayTrace.log("AV Sing track load failed")
                 onFailure?()
                 return
             }
-            guard !Task.isCancelled else { return }
 
             // Lock mixer at unity (1.0 = exact original stereo mix) BEFORE creating the tap/item so cut-in is inaudible.
             self.singMixer.setVocalGain(1.0, rampSeconds: 0)
