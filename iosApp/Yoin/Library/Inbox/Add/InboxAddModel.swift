@@ -291,6 +291,12 @@ final class InboxAddModel {
         landing = doors.flies ? InboxLanding(entryId: entryId, hit: hit) : nil
     }
 
+    /// [entryId] turned out to be [other], kept before in another way: what is on its way goes to that one's place.
+    private func joined(_ entryId: String, _ other: String) {
+        guard other != entryId, landing?.entryId == entryId, landing?.landed == false else { return }
+        landing?.entryId = other
+    }
+
     /// What was to fly in doesn't after all: its piece is simply there.
     private func letLand() { landed(met: false) }
 
@@ -780,7 +786,12 @@ final class InboxAddModel {
         case .found(_, let hit):
             guard let link = hit.link else { return leave(with: doors.add(hit.draft), hit) }
             // As pasting it does: kept first, its title filled in by the share's own read.
-            if case .saved(let id, _) = doors.keep(link).outcome { leave(with: id, hit) } else { paste(link) }
+            let kept = doors.keep(link)
+            guard case .saved(let id, _) = kept.outcome else { return paste(link) }
+            leave(with: id, hit)
+            if let reading = kept.reading {
+                Task { [weak self] in if let read = await reading.value { self?.joined(id, read) } }
+            }
         default: break
         }
     }

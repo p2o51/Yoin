@@ -419,6 +419,51 @@ final class InboxAddTests: XCTestCase {
         XCTAssertTrue(model.awaits("e1"), "it flies to its place")
     }
 
+    /// The song is in the Inbox already, kept another way: the link joins that entry while its cover is in the air, which
+    /// goes to that one's place; it must not be left over the wall with nowhere to go.
+    func test_should_flyToThePieceKeptBefore_whenTheCodesSongTurnsOutToBeIt() async {
+        let model = make(Kept())
+        let glass = glass
+        let read = AsyncStream<String?>.makeStream()
+        model.doors.keep = { text in
+            .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text),
+                  reading: Task { for await id in read.stream { return id }; return nil })
+        }
+        model.doors.tideItem = { _ in glass }
+        model.open(.image)
+        model.onSight(.tide(4242))
+        await settle()
+        model.takeSight()
+        XCTAssertTrue(model.awaits("e1"))
+        read.continuation.yield("before")
+        await settle()
+        XCTAssertFalse(model.awaits("e1"))
+        XCTAssertTrue(model.awaits("before"), "its place is kept free until the cover is there")
+        model.landed(met: true)
+        XCTAssertFalse(model.awaits("before"))
+    }
+
+    /// Joined only once the cover had landed: nothing flies a second time.
+    func test_should_stayLanded_whenTheLinkIsReadAfterTheFlight() async {
+        let model = make(Kept())
+        let glass = glass
+        let read = AsyncStream<String?>.makeStream()
+        model.doors.keep = { text in
+            .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text),
+                  reading: Task { for await id in read.stream { return id }; return nil })
+        }
+        model.doors.tideItem = { _ in glass }
+        model.open(.image)
+        model.onSight(.tide(4242))
+        await settle()
+        model.takeSight()
+        model.landed(met: true)
+        read.continuation.yield("before")
+        await settle()
+        XCTAssertEqual(model.landing?.entryId, "e1")
+        XCTAssertFalse(model.awaits("before"))
+    }
+
     func test_should_tryATideCodeAgain_onAPress_whenItWasntLookedUp() async {
         let model = make(Kept())
         let glass = glass
