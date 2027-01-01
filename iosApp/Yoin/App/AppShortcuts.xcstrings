@@ -1,0 +1,79 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Play or pause in ${applicationName}": {
+      "comment": "Said to Siri (YoinShortcuts.swift). Every phrase needs ${applicationName}; the first one is shown.",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Play or pause in ${applicationName}",
+              "Toggle playback in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 播放或暂停",
+              "${applicationName} 播放或暂停"
+            ]
+          }
+        }
+      }
+    },
+    "Next song in ${applicationName}": {
+      "comment": "Said to Siri (YoinShortcuts.swift). Every phrase needs ${applicationName}; the first one is shown.",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Next song in ${applicationName}",
+              "Skip track in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} 下一首",
+              "${applicationName} 切歌",
+              "用 ${applicationName} 播放下一首"
+            ]
+          }
+        }
+      }
+    },
+    "Previous song in ${applicationName}": {
+      "comment": "Said to Siri (YoinShortcuts.swift). Every phrase needs ${applicationName}; the first one is shown.",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Previous song in ${applicationName}",
+              "Go back in ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} 上一首",
+              "用 ${applicationName} 播放上一首"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

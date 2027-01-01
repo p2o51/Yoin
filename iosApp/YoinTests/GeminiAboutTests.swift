@@ -141,13 +141,13 @@ final class GeminiClientTests: XCTestCase {
         let body = Data(#"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}"#.utf8)
         XCTAssertThrowsError(try GeminiClient.parseAbout(status: 400, body: body)) { error in
             XCTAssertEqual((error as? GeminiClient.Failure)?.message,
-                           "Gemini API error (400): API key not valid. Please pass a valid API key.")
+                           String(format: loc("%@ error (%@): %@"), "Gemini API", "400", "API key not valid. Please pass a valid API key."))
         }
     }
 
     func test_should_reportNoContent_when_noCandidates() {
         XCTAssertThrowsError(try GeminiClient.parseAbout(status: 200, body: Data(#"{"candidates":[]}"#.utf8))) { error in
-            XCTAssertEqual((error as? GeminiClient.Failure)?.message, "No content in Gemini response")
+            XCTAssertEqual((error as? GeminiClient.Failure)?.message, AiProviderName.failed("Gemini"))
         }
     }
 }
@@ -283,7 +283,7 @@ final class SongAboutTests: XCTestCase {
         let l = loader(store: SongAboutStore(fileURL: dir.appendingPathComponent("a.json")), key: "k")
         await l.ensure(title: "Starlight", artist: "Muse", album: "BH&R")
         XCTAssertEqual(l.phase(SongAboutStore.key(title: "Starlight", artist: "Muse", album: "BH&R")),
-                       .failed("Gemini API error (403): Permission denied"))
+                       .failed(String(format: loc("%@ error (%@): %@"), "Gemini API", "403", "Permission denied")))
     }
 
     func test_should_notAsk_when_artistBlank() async {

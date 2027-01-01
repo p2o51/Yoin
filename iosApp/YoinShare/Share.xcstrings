@@ -34,6 +34,28 @@
         }
       }
     },
+    "QQ": {
+      "comment": "Share extension: the link's service (Android open_in_service_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ 音乐"
+          }
+        }
+      }
+    },
+    "NetEase": {
+      "comment": "Share extension: the link's service (Android open_in_service_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网易云音乐"
+          }
+        }
+      }
+    },
     "No music link found": {
       "comment": "Share extension: nothing Yoin can keep (Android share_inbox_no_link).",
       "localizations": {

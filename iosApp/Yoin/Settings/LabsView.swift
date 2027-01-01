@@ -73,9 +73,16 @@ final class SingModelLabsController {
             } catch is CancellationError {
                 self.refresh()
             } catch {
-                self.status = .failed(error.localizedDescription)
+                self.status = .failed(Self.said(error))
             }
         }
+    }
+
+    /// Why the model isn't here: the system's own words for the network and storage, a plain sentence for ours.
+    nonisolated static func said(_ error: Error) -> String {
+        if case SingModelODRProvider.ODRError.timedOut = error { return String(localized: "the download timed out") }
+        let domain = (error as NSError).domain
+        return domain.hasPrefix("Sing") || domain.hasPrefix("Yoin.") ? String(localized: "the model file can't be used") : error.localizedDescription
     }
 
     func removeModel() {

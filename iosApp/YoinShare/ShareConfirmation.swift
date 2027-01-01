@@ -59,12 +59,12 @@ struct ShareConfirmation: View {
                             // The kind and the service, two words told apart by a gap, not a glyph.
                             HStack(spacing: 6) {
                                 Text(Self.kindKey(kind), tableName: "Share").fontWeight(.medium)
-                                Text(verbatim: glance.service)
+                                Text(LocalizedStringKey(glance.service), tableName: "Share")
                             }
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         } else {
-                            Text(verbatim: glance.service).font(.subheadline).foregroundStyle(.secondary)
+                            Text(LocalizedStringKey(glance.service), tableName: "Share").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Text("Find it in Library › Inbox", tableName: "Share",
                              comment: "Share extension: where the shared link is (Android share_inbox_where).")
