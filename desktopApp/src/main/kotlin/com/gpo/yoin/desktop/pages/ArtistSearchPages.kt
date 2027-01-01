@@ -480,7 +480,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
     val inboxHits = remember(trimmed, store.inbox) { inboxSearchHits(store.inbox, trimmed) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Column(Modifier.fillMaxSize()) {
-        if (m.search == ShellLayout.Search.ICON) {
+        if (m.search == ShellLayout.Search.OVAL) {
             var focused by remember { mutableStateOf(false) }
             com.gpo.yoin.desktop.shell.ReleaseSearchField(app) { focused }
             Row(

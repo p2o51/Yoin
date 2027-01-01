@@ -253,11 +253,17 @@ class MemoriesState(private val app: YoinApp, private val random: Random = Rando
     }
 
     /** A card's cover: the account in use's library builds it; another account's only when its reference is already a URL. */
-    fun coverUrl(memory: MacMemory, sizePx: Int = 600): String? {
-        val ref = memory.coverRef ?: return null
+    fun coverUrl(memory: MacMemory, sizePx: Int = 600): String? = coverUrl(memory.coverRef, memory.ref, memory.otherAccount == null, sizePx)
+
+    /** The same for a candidate of the pool, not resolved. */
+    fun coverUrl(candidate: MemoryCandidate, sizePx: Int): String? =
+        coverUrl(candidate.coverRef, candidate.ref, candidate.ref.accountId == app.store.data.value.activeAccount?.id, sizePx)
+
+    private fun coverUrl(coverRef: String?, album: MemoryAlbumRef, own: Boolean, sizePx: Int): String? {
+        val ref = coverRef ?: return null
         val lib = app.library.value
         return when {
-            memory.otherAccount == null && lib?.source == memory.ref.source -> lib.coverUrl(ref, sizePx)
+            own && lib?.source == album.source -> lib.coverUrl(ref, sizePx)
             else -> com.gpo.yoin.desktop.image.ArtworkUrls.asUrl(ref, sizePx)
         }
     }

@@ -308,7 +308,7 @@ class LyricToolsUiTest {
             val app = app()
             val mode = if (dark) "dark" else "light"
             run(app, dark, padded = false, content = { FocusMode(app, ShellLayout.compute(W.toFloat(), false, false)) }) { test ->
-                test.until("the pill in Focus") { test.exists(LyricsToolTags.PILL) && test.exists(LyricsTags.line(4)) }
+                test.until("the lines in Focus") { test.exists(LyricsTags.line(4)) }
                 app.lyricTools.enterSelect(3)
                 app.lyricTools.toggle(4)
                 test.frames(1_200)

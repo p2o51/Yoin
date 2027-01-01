@@ -5,16 +5,7 @@
  */
 package com.gpo.yoin.desktop.ported.theme
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.Alignment
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import com.gpo.yoin.desktop.theme.ReduceMotion
@@ -119,24 +110,4 @@ object YoinMotion {
 
     /** Ambient motion that follows the music, not a click (the lyrics' auto-scroll and line emphasis): a calm glide. */
     fun <T> ambientSpring(): FiniteAnimationSpec<T> = if (desktop) still(DESKTOP_AMBIENT) else spatialSpring()
-
-    // Android Motion.translationEnter / translationExit: a lyric's translation unrolls downward from its line
-    // (expand from the top + a half-height slide on damping 0.92 / stiffness 170, a fade on stiffness 120) and folds
-    // back into it. Reduce motion: the size still changes (rows below must move) on the critically damped spring,
-    // without the slide. Desktop: the size change and a short fade, no slide.
-    private fun <T> unroll(): FiniteAnimationSpec<T> = when {
-        desktop -> still(DESKTOP_SPATIAL)
-        reduced -> s(YoinTokens.Motion.expressiveDefaultEffects)
-        else -> spring(0.92f, 170f)
-    }
-
-    fun translationEnter(): EnterTransition =
-        expandVertically(unroll(), expandFrom = Alignment.Top) +
-            slideInVertically(unroll()) { if (still) 0 else -it / 2 } +
-            fadeIn(if (desktop) defaultEffectsSpec() else spring(stiffness = 120f))
-
-    fun translationExit(): ExitTransition =
-        shrinkVertically(unroll(), shrinkTowards = Alignment.Top) +
-            slideOutVertically(unroll()) { if (still) 0 else -it / 2 } +
-            fadeOut(unroll())
 }

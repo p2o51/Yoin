@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,12 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -90,9 +86,7 @@ import com.gpo.yoin.desktop.res.album_review
 import com.gpo.yoin.desktop.res.album_review_count
 import com.gpo.yoin.desktop.res.album_review_hint
 import com.gpo.yoin.desktop.res.album_short_comment
-import com.gpo.yoin.desktop.res.album_write_comment
 import com.gpo.yoin.desktop.res.done
-import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -124,7 +118,6 @@ object AlbumRateTags {
     const val DONE = "album.rate.done"
     const val REVIEW_LINE = "album.review.line"
     const val SCRAP_REVIEW = "album.scrap.review"
-    const val SCRAP_WRITE = "album.scrap.write"
 }
 
 /** The album's score as its page shows it (Android `albumScore()`), from your row and its songs' scores. */
@@ -197,7 +190,7 @@ private fun rememberBloom(score: AlbumScore): () -> Float {
 
 /** Your review under the header's facts (Android `AlbumHeroComment`, one line here): a click edits it. */
 @Composable
-fun AlbumReviewLine(app: YoinApp, review: AlbumRatingRecord, onEdit: () -> Unit) {
+fun AlbumReviewLine(app: YoinApp, review: AlbumRatingRecord, onCut: (Boolean) -> Unit = {}, onEdit: () -> Unit) {
     val words = review.words ?: return
     val ink = NoteInk(MaterialTheme.colorScheme.primary)
     val edit = stringResource(Res.string.album_edit_comment)
@@ -205,7 +198,7 @@ fun AlbumReviewLine(app: YoinApp, review: AlbumRatingRecord, onEdit: () -> Unit)
         NoteMarkupText(
             words.replace('\n', ' '),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, mentionColor = ink.mark,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, interactive = false,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, interactive = false, onCut = onCut,
             modifier = Modifier.padding(top = 4.dp).testTag(AlbumRateTags.REVIEW_LINE)
                 .popAnchor(app, Anchors.ALBUM_REVIEW)
                 .pointerHoverIcon(PointerIcon.Hand)
@@ -215,49 +208,27 @@ fun AlbumReviewLine(app: YoinApp, review: AlbumRatingRecord, onEdit: () -> Unit)
 }
 
 /**
- * The scrapbook's review (Android `ReviewClipping` / `BlankReview`): your words as a clipping in the listener's colour
- * (the primary container), the day they were written at its foot; or a pen in a dashed circle to write them.
+ * The scrapbook's review (Android `ReviewClipping`): your words as a clipping in the listener's colour (the primary
+ * container), the day they were written at its foot.
  */
 @Composable
-fun ScrapReview(app: YoinApp, review: AlbumRatingRecord?, tilt: Float, colors: ScrapbookColors, onEdit: () -> Unit) {
-    val words = review?.words
-    if (words != null) {
-        val edit = stringResource(Res.string.album_edit_comment)
-        Column(
-            Modifier.widthIn(max = 420.dp).scrapTilt(tilt).popAnchor(app, Anchors.ALBUM_SCRAP_REVIEW).testTag(AlbumRateTags.SCRAP_REVIEW)
-                .clip(RoundedCornerShape(16.dp)).background(colors.sticky)
-                .pointerHoverIcon(PointerIcon.Hand).clickable(role = Role.Button, onClickLabel = edit, onClick = onEdit)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            NoteMarkupText(
-                words,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 1.55.em, letterSpacing = 0.sp),
-                color = colors.onSticky, mentionColor = colors.onSticky,
-            )
-            val at = review.reviewUpdatedAt?.let { timeAgo(it) }
-            if (at != null) Text(at, style = MaterialTheme.typography.labelMedium, color = colors.onSticky.copy(alpha = 0.6f))
-        }
-    } else {
-        val write = stringResource(Res.string.album_write_comment)
-        Tip(write) {
-            Box(
-                Modifier.scrapTilt(tilt).size(48.dp).popAnchor(app, Anchors.ALBUM_SCRAP_REVIEW).testTag(AlbumRateTags.SCRAP_WRITE)
-                    .clip(CircleShape)
-                    .drawBehind {
-                        drawCircle(
-                            colors.outline, radius = size.minDimension / 2 - 1.dp.toPx(),
-                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
-                        )
-                    }
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(role = Role.Button, onClickLabel = write, onClick = onEdit)
-                    .semantics { contentDescription = write },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(YoinSymbols.Edit, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
-            }
-        }
+fun ScrapReview(app: YoinApp, review: AlbumRatingRecord, tilt: Float, colors: ScrapbookColors, onEdit: () -> Unit) {
+    val words = review.words ?: return
+    val edit = stringResource(Res.string.album_edit_comment)
+    Column(
+        Modifier.widthIn(max = 420.dp).scrapTilt(tilt).popAnchor(app, Anchors.ALBUM_SCRAP_REVIEW).testTag(AlbumRateTags.SCRAP_REVIEW)
+            .clip(RoundedCornerShape(16.dp)).background(colors.sticky)
+            .pointerHoverIcon(PointerIcon.Hand).clickable(role = Role.Button, onClickLabel = edit, onClick = onEdit)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        NoteMarkupText(
+            words,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 1.55.em, letterSpacing = 0.sp),
+            color = colors.onSticky, mentionColor = colors.onSticky,
+        )
+        val at = review.reviewUpdatedAt?.let { timeAgo(it) }
+        if (at != null) Text(at, style = MaterialTheme.typography.labelMedium, color = colors.onSticky.copy(alpha = 0.6f))
     }
 }
 

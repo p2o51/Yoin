@@ -1,9 +1,7 @@
 package com.gpo.yoin.desktop.shell
 
 import androidx.compose.runtime.LaunchedEffect
-
 import androidx.compose.ui.graphics.luminance
-
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -48,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,7 +80,7 @@ import com.gpo.yoin.desktop.app.latencyTarget
 
 /**
  * The one integrated top row (owner 2026-12-03, Spotify-for-Mac-like): traffic lights + back / forward
- * at the start, Home + search centred on the window, a small greeting + shortcuts + settings + avatar
+ * at the start, Home + search centred on the window, Memories + shortcuts + settings + avatar
  * at the end, all on the traffic lights' centre axis. Empty parts of the row are window chrome.
  */
 @Composable
@@ -113,6 +113,7 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            MemoriesKey(app)
             RoundKey(YoinSymbols.Keyboard, stringResource(Res.string.shortcuts), { app.overlay = Overlay.Shortcuts }, keys = "?")
             RoundKey(YoinSymbols.Settings, stringResource(Res.string.settings), { app.nav.go(Route.Settings) }, keys = "$CMD ,", selected = app.nav.current == Route.Settings, fire = ClickFire.Press)
             AccountAvatar(app)
@@ -123,6 +124,8 @@ fun TitleRow(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier
 /** Test tags of the top row. */
 object TitleTags {
     const val HOME = "title.home"
+    const val SEARCH_OVAL = "title.search.oval"
+    const val MEMORIES = "title.memories"
 }
 
 @Composable
@@ -138,11 +141,23 @@ private fun HomeKey(selected: Boolean, onClick: () -> Unit) {
 private fun SearchBox(app: YoinApp, m: ShellLayout.Metrics) {
     val width by animateDpAsState(m.searchWidth.dp, YoinMotion.spatialSpring())
     val onSearch = app.nav.current is Route.Search
-    if (m.search == ShellLayout.Search.ICON) {
-        RoundKey(
-            YoinSymbols.Search, stringResource(Res.string.search_title), { app.startSearch() },
-            keys = "$CMD F", selected = onSearch, size = 44.dp,
-        )
+    if (m.search == ShellLayout.Search.OVAL) {
+        val label = stringResource(Res.string.search_title)
+        Tip(label, "$CMD F") {
+            Box(
+                Modifier.width(width).height(44.dp).clip(YoinShapeTokens.Full)
+                    .background(if (onSearch) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .desktopClickable(focusShape = YoinShapeTokens.Full) { app.startSearch() }
+                    .semantics { if (onSearch) selected = true }
+                    .testTag(TitleTags.SEARCH_OVAL),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    YoinSymbols.Search, label, Modifier.size(20.dp),
+                    tint = if (onSearch) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         return
     }
     var focused by remember { mutableStateOf(false) }

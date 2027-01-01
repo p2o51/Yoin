@@ -5,11 +5,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,29 +20,47 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.areAnyPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,25 +74,16 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
-import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.focus_leave
-import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.stringResource
-
-/** Focus's controls fade after this long without the pointer moving (SPEC item 6). */
-const val FocusIdleMs = 4_000L
-
-/** The artist and title under Focus's cover (20 dp gap + two lines + 8 dp), for levelling the lyrics with the cover. */
-private const val FocusMetaHeight = 92f
+import kotlinx.coroutines.launch
 
 /**
  * Whole-window Focus (⌘L, prototype dkFocus V1): the aurora and dot matrix in the cover's colours, the
- * cover with artist and title on the left, the lyrics large on the right; the bottom bar and the leave
- * key fade out after [FocusIdleMs] at ease and come back when the pointer moves. [endInset] is the room Windows'
+ * cover with artist and title on the left, the lyrics large on the right. It opens with no keys on it; the bar (with the
+ * key that leaves; Esc leaves too) comes at the bottom edge and the lyric tools at the top one, and both go again by
+ * [FocusEdges]. What is hidden isn't there: nothing to click, to Tab to or to read out. [endInset] is the room Windows'
  * caption buttons take at the top right.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitleBar.current?.rightInset ?: 0f) {
     // Counted always (an atomic increment): the latency probe and the tests read how often this recomposes.
@@ -82,27 +94,43 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
         .collectAsState(app.playback.value.current to app.playback.value.isPlaying)
     val item = remember(playingPair.first) { playingPair.first?.let(app::itemFor) }
     val isPlaying = playingPair.second
-    // YOI-61 phase 3: the pointer moving only nudges a channel (no state write), so moving the mouse over Focus
-    // recomposes nothing; `idle` changes only when the controls actually fade out or come back.
-    val activity = remember { Channel<Unit>(Channel.CONFLATED) }
-    var idle by remember { androidx.compose.runtime.mutableStateOf(false) }
-    LaunchedEffect(activity) {
-        activity.trySend(Unit)
-        activity.receiveAsFlow().collectLatest {
-            idle = false
-            delay(FocusIdleMs)
-            idle = true
-        }
+    // YOI-61 phase 3: the pointer moving over Focus recomposes nothing; only reaching or leaving an edge writes state.
+    val bar = rememberEdgeKeys(
+        wanted = app.popover?.anchor in BarAnchors,
+        busy = app.popover != null || app.menu != null || app.lyricTools.previewMs != null,
+    )
+    val tools = rememberEdgeKeys(
+        wanted = app.lyricTools.selecting || app.popover?.anchor == Anchors.LYRICS_TOOLS_FOCUS,
+        busy = app.popover != null || app.menu != null,
+    )
+    val root = remember { FocusRequester() }
+    val barFocus = remember { FocusRequester() }
+    // Focus takes the keyboard from whatever was under it (a search field kept typing there).
+    LaunchedEffect(Unit) { root.requestFocus() }
+    val settled = remember { booleanArrayOf(false) }
+    LaunchedEffect(Unit) {
+        delay(FocusEdges.ENTRY_MS)
+        settled[0] = true
     }
-    // Read only in layers (draw) and through `barShown`: the fade itself recomposes nothing either.
-    val chrome = animateFloatAsState(if (idle) 0f else 1f, YoinMotion.slowEffectsSpec())
-    val barShown by remember { derivedStateOf { chrome.value > 0.01f } }
+    val tabbing = rememberCoroutineScope()
     val ly by app.lyrics.collectAsState()
     val pos = rememberPositionState(app.playback)
     BoxWithConstraints(
         Modifier.fillMaxSize()
-            .onPointerEvent(PointerEventType.Move) { activity.trySend(Unit) }
-            .onPointerEvent(PointerEventType.Press) { activity.trySend(Unit) },
+            .focusRequester(root)
+            // Tab brings the keys and goes to the first of them; once they are there it walks on as anywhere.
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown || e.key != Key.Tab || bar.shown || tools.shown) return@onKeyEvent false
+                bar.call()
+                tabbing.launch {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    barFocus.requestFocus(FocusDirection.Enter)
+                }
+                true
+            }
+            .focusable()
+            .pointerInput(Unit) { watchEdges(bar, tools) { settled[0] } },
     ) {
         FocusBackdrop(isPlaying)
         val w = maxWidth.value
@@ -115,15 +143,17 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
         val columns = if (mine == null) lastColumns[0] else lyrics != null
         androidx.compose.runtime.SideEffect { lastColumns[0] = columns }
         val margin = (0.06f * w).coerceIn(24f, 56f)
+        val meta = item?.let { FocusTitle(it.track.title, it.track.artist) }
         if (item != null) {
             if (columns) {
                 val leftW = (0.42f * w).coerceIn(260f, 640f)
                 val cover = minOf(leftW - margin - 8f, h * 0.52f)
+                val oneLine = meta!!.fits(cover)
                 val rw = w - leftW - 2 * margin
                 val fs = (0.052f * rw).coerceIn(22f, 46f)
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.width(leftW.dp).fillMaxHeight().padding(start = margin.dp), contentAlignment = Alignment.CenterStart) {
-                        CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, cover)
+                        CoverMeta(item.track.coverUrl, meta, cover, oneLine)
                     }
                     if (lyrics == null) return@Row
                     // The 5 Hz position reaches the lyrics only when it changes the line.
@@ -142,12 +172,12 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
                         // The current line level with the cover's middle (the cover block, title under it, is
                         // centred in the window), as Android / iPad Focus (YOI-43: it sat near the bottom).
                         modifier = Modifier.weight(1f).fillMaxHeight().padding(end = margin.dp),
-                        anchor = ((h / 2f - FocusMetaHeight / 2f) / h).coerceIn(0.4f, 0.5f),
+                        anchor = ((h / 2f - FocusTitleRule.height(oneLine) / 2f) / h).coerceIn(0.4f, 0.5f),
                         linePadding = 10.dp,
                         fadeTop = (h * 0.16f).dp,
                         fadeBottom = (h * 0.2f).dp,
                         horizontalPadding = margin.dp,
-                        translations = mine?.translations.orEmpty(),
+                        translations = mine.translations,
                         showTranslation = app.showTranslation,
                         following = app.lyricTools.following,
                         recenterTick = app.lyricTools.recenterTick,
@@ -157,43 +187,111 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics, endInset: Float = LocalTitle
                 }
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, minOf(h * 0.5f, 520f), centred = true)
+                    val cover = minOf(h * 0.5f, 520f)
+                    CoverMeta(item.track.coverUrl, meta!!, cover, meta.fits(cover), centred = true)
                 }
             }
         }
-        // The leave key, top right, with the lyric tools before it; they fade with the bar (not while lines are picked).
-        // Clear of Windows' caption buttons, and keeping their own presses (YOI-167: the system's close button lay
-        // over the leave key, so leaving Focus quit Yoin).
-        androidx.compose.foundation.layout.Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp + endInset.dp)
-                .titleKeys(LocalTitleBar.current)
-                .graphicsLayer { alpha = if (app.lyricTools.selecting) 1f else chrome.value },
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // The lyric tools, top right, clear of Windows' caption buttons and keeping their own presses (YOI-167).
+        EdgeKeysBox(tools, Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp + endInset.dp).titleKeys(LocalTitleBar.current)) {
             if (item != null) {
                 LyricsToolPill(
                     app, item, Anchors.LYRICS_TOOLS_FOCUS, hasLines = lyrics != null, synced = lyrics?.synced == true,
                     container = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f), keySize = 40.dp, iconSize = 20.dp, tipAbove = false,
                 )
             }
-            Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))) {
-                RoundKey(YoinSymbols.CloseFullscreen, stringResource(Res.string.focus_leave), { app.focusMode = false }, keys = "Esc", size = 44.dp, iconSize = 20.dp)
-            }
         }
-        // V1 keeps its own bar in Focus (translucent over the aurora), fading at ease.
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .graphicsLayer { alpha = chrome.value; translationY = (1f - chrome.value) * YoinMotion.offsetFrom(24.dp.toPx()) },
-        ) {
-            if (barShown) BottomBar(app, m, translucent = true)
+        // V1 keeps its own bar in Focus (translucent over the aurora).
+        EdgeKeysBox(bar, Modifier.align(Alignment.BottomCenter).fillMaxWidth().focusRequester(barFocus)) { BottomBar(app, m, inFocus = true) }
+    }
+}
+
+/** What the bar's keys open: a popover hanging there keeps, or brings, the bar. */
+private val BarAnchors = setOf(Anchors.HEART, Anchors.QUEUE, Anchors.DEVICES)
+
+/** One edge's keys: shown while [pointer] is at the edge, the keyboard is in them or something [wanted] them, and [FocusEdges.STAY_MS] after. */
+private class EdgeKeys {
+    var pointer by mutableStateOf(false)
+    var keyboard by mutableStateOf(false)
+    var shown by mutableStateOf(false)
+    private var calls by mutableIntStateOf(0)
+    val called: Int get() = calls
+
+    /** Shows them as if the pointer had just been there. */
+    fun call() {
+        shown = true
+        calls++
+    }
+}
+
+/** [busy]: something opened from them is up, so they stay; it doesn't bring them. */
+@Composable
+private fun rememberEdgeKeys(wanted: Boolean, busy: Boolean): EdgeKeys {
+    val keys = remember { EdgeKeys() }
+    val used = keys.pointer || keys.keyboard || wanted
+    LaunchedEffect(used, busy, keys.called) {
+        if (used) {
+            keys.shown = true
+        } else if (!busy) {
+            delay(FocusEdges.STAY_MS)
+            keys.shown = false
+        }
+    }
+    return keys
+}
+
+@Composable
+private fun EdgeKeysBox(keys: EdgeKeys, modifier: Modifier, content: @Composable () -> Unit) {
+    // Read only in the layer (draw) and through `there`: the fade itself recomposes nothing.
+    val fade = animateFloatAsState(if (keys.shown) 1f else 0f, YoinMotion.slowEffectsSpec())
+    val there by remember { derivedStateOf { fade.value > 0.01f } }
+    if (!keys.shown && !there) return
+    DisposableEffect(keys) { onDispose { keys.keyboard = false } }
+    Box(modifier.onFocusChanged { keys.keyboard = it.hasFocus }.focusGroup().graphicsLayer { alpha = fade.value }) { content() }
+}
+
+/**
+ * Which edge the pointer is at ([FocusEdges]); every event ends here, so none goes through to the window underneath
+ * (a click beside the lyrics opened an album on the hidden Home). A drag keeps the edge it began at.
+ */
+private suspend fun PointerInputScope.watchEdges(bar: EdgeKeys, tools: EdgeKeys, settled: () -> Boolean) {
+    var last: Offset? = null
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val at = e.changes.first().position
+            val moved = last != null && last != at
+            last = at
+            val edge = if (e.type == PointerEventType.Exit) null else FocusEdges.at(at.y.toDp().value, size.height.toDp().value)
+            val dragging = e.type == PointerEventType.Move && e.buttons.areAnyPressed
+            if (!dragging && (edge == null || settled() && (moved || e.type == PointerEventType.Press))) {
+                bar.pointer = edge == FocusEdges.Edge.BOTTOM
+                tools.pointer = edge == FocusEdges.Edge.TOP
+            }
         }
     }
 }
 
+/** The playing song's title and artist in Focus, measured: whether they share a line under a cover. */
+private class FocusTitleText(val title: String, val artist: String, val titleStyle: TextStyle, val artistStyle: TextStyle, private val titleWidth: Float, private val artistWidth: Float) {
+    fun fits(room: Float) = FocusTitleRule.oneLine(titleWidth, artistWidth, room)
+}
+
 @Composable
-private fun CoverMeta(url: String?, artist: String, title: String, size: Float, centred: Boolean = false) {
-    val rounded = GoogleSansFlexRounded
+private fun FocusTitle(title: String, artist: String): FocusTitleText {
+    val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold)
+    // A size up from the small line over a title: beside one it has to hold its own.
+    val artistStyle = MaterialTheme.typography.titleMedium
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(title, artist, titleStyle, artistStyle, measurer, density) {
+        fun width(text: String, style: TextStyle) = with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp().value }
+        FocusTitleText(title, artist, titleStyle, artistStyle, width(title, titleStyle), width(artist, artistStyle))
+    }
+}
+
+@Composable
+private fun CoverMeta(url: String?, meta: FocusTitleText, size: Float, oneLine: Boolean, centred: Boolean = false) {
     Column(horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start) {
         AnimatedContent(url, transitionSpec = { fadeIn(YoinMotion.slowEffectsSpec()) togetherWith fadeOut(YoinMotion.defaultEffectsSpec()) }) { u ->
             CoverImage(
@@ -201,17 +299,32 @@ private fun CoverMeta(url: String?, artist: String, title: String, size: Float, 
                 YoinArtworkShapes.NowPlayingCover, requestSize = (size * 1.2f).dp,
             )
         }
-        Text(
-            artist, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 20.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            // Centred under a centred cover with its artist (no lyrics), else it sat flush left under a centred artist.
-            textAlign = if (centred) androidx.compose.ui.text.style.TextAlign.Center else null,
-            modifier = Modifier.width(size.dp),
-        )
-        androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+        val artist = MaterialTheme.colorScheme.onSurfaceVariant
+        val title = MaterialTheme.colorScheme.onSurface
+        if (oneLine) {
+            // The title from the cover's left edge, the artist to its right one, on one baseline.
+            Row(Modifier.padding(top = 20.dp).width(size.dp).testTag(FocusTags.ONE_LINE), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(meta.title, style = meta.titleStyle, color = title, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+                Text(meta.artist, style = meta.artistStyle, color = title.copy(alpha = 0.8f), maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+            }
+        } else {
+            Text(
+                meta.artist, style = MaterialTheme.typography.titleSmall, color = artist,
+                modifier = Modifier.padding(top = 20.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                meta.title, style = meta.titleStyle, color = title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                // Centred under a centred cover with its artist (no lyrics), else it sat flush left under a centred artist.
+                textAlign = if (centred) TextAlign.Center else null,
+                modifier = Modifier.width(size.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
     }
+}
+
+/** Test tags of Focus. */
+object FocusTags {
+    const val ONE_LINE = "focus.title.oneLine"
+    const val LEAVE = "focus.leave"
 }

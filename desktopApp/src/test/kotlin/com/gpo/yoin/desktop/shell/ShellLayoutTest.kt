@@ -83,11 +83,11 @@ class ShellLayoutTest {
     }
 
     @Test
-    fun searchShrinksToARoundIconWhenNarrow() {
+    fun searchShrinksToAnOvalWhenNarrow() {
         assertEquals(ShellLayout.Search.FIELD, ShellLayout.compute(1400f, false, false).search)
         assertEquals(ShellLayout.Search.COMPACT, ShellLayout.compute(1100f, false, false).search)
-        assertEquals(ShellLayout.Search.ICON, ShellLayout.compute(1000f, false, false).search)
-        assertEquals(44f, ShellLayout.compute(1000f, false, false).searchWidth)
+        assertEquals(ShellLayout.Search.OVAL, ShellLayout.compute(1000f, false, false).search)
+        assertEquals(72f, ShellLayout.compute(1000f, false, false).searchWidth)
     }
 
     @Test
@@ -133,7 +133,7 @@ class ShellLayoutTest {
             val half = when (m.search) {
                 ShellLayout.Search.FIELD -> (44f + 8f + 420f) / 2
                 ShellLayout.Search.COMPACT -> (44f + 8f + 240f) / 2
-                ShellLayout.Search.ICON -> (44f + 8f + 44f) / 2
+                ShellLayout.Search.OVAL -> (44f + 8f + ShellLayout.SEARCH_OVAL) / 2
             }
             val end = ShellLayout.TITLE_END_KEYS + caption
             assertTrue(w / 2 - half >= end, "end group fits beside the search at $w (${m.search})")

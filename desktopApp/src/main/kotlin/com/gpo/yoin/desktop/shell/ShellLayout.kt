@@ -11,7 +11,7 @@ package com.gpo.yoin.desktop.shell
  *    (below [snapToRail] it snaps back to the rail); the main page takes the rest;
  *  - the main page keeps at least [MIN_MAIN]: as the window narrows the open Library narrows, then collapses to the
  *    rail, then the panel narrows, then it closes (the owner's choices are kept; they come back when there's room);
- *  - the search field shrinks with the window, down to a round icon;
+ *  - the search field shrinks with the window, down to an oval with the magnifier (51, YOI-250);
  *  - the window never gets smaller than [MIN_WINDOW_W] × [MIN_WINDOW_H].
  */
 object ShellLayout {
@@ -62,7 +62,7 @@ object ShellLayout {
      */
     const val SEARCH_SIDE_BY_SIDE = 720f
 
-    enum class Search { FIELD, COMPACT, ICON }
+    enum class Search { FIELD, COMPACT, OVAL }
 
     data class Metrics(
         val windowWidth: Float,
@@ -86,8 +86,11 @@ object ShellLayout {
         val barTitleWidth: Float,
     )
 
-    /** The top row's end group: shortcuts, settings, avatar, their gaps and the end margin. */
-    const val TITLE_END_KEYS = 150f
+    /** Memories in the top row (YOI-250): a small fan of covers and the down arrow. */
+    const val MEMORIES_KEY = 72f
+
+    /** The top row's end group: Memories, shortcuts, settings, avatar, their gaps and the end margin. */
+    const val TITLE_END_KEYS = MEMORIES_KEY + 4f + 150f
 
     /**
      * [titleEndInset]: what the system's caption buttons take at the top row's end (Windows' minimise / maximise /
@@ -119,7 +122,7 @@ object ShellLayout {
         val search = when {
             w >= 1180f && endRoom(FIELD_HALF) >= TITLE_END_KEYS -> Search.FIELD
             w >= 1040f && endRoom(COMPACT_HALF) >= TITLE_END_KEYS -> Search.COMPACT
-            else -> Search.ICON
+            else -> Search.OVAL
         }
         val wave = (w * 0.2f).coerceIn(200f, 340f)
         val titleRoom = { slider: Boolean -> w - 2 * BAR_FRAME - barFixedWidth(wave, slider, tools = 4) - 12f }
@@ -136,7 +139,7 @@ object ShellLayout {
             searchWidth = when (search) {
                 Search.FIELD -> 420f
                 Search.COMPACT -> 240f
-                Search.ICON -> 44f
+                Search.OVAL -> SEARCH_OVAL
             },
             waveWidth = wave,
             barVolumeSlider = volumeSlider,
@@ -153,6 +156,9 @@ object ShellLayout {
 
     /** Dragged narrower than this, the Library snaps to its rail (half way between the rail and its least open width). */
     val snapToRail: Float get() = (RAIL_COLLAPSED + LIBRARY_MIN_OPEN) / 2
+
+    /** The search field at its least: an oval, still wider than a round key. */
+    const val SEARCH_OVAL = 72f
 
     // Home (44) + 8 + the search field, halved.
     private const val FIELD_HALF = (44f + 8f + 420f) / 2
