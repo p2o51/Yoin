@@ -185,6 +185,8 @@ struct TrackMenuRecordBar: View {
     @State private var stepTicks = 0
     @State private var commits = 0
 
+    /// The bar keeps its height at every text size, so its words stop growing where they fill it.
+    static let textLimit: CGFloat = 1.4
     /// The start words' room from the leading edge, and where they stop short of the number (Android
     /// ColumnBarLabelLayer `atStart`: 16 in, 64 reserved at the end).
     static let startPadding: CGFloat = 16
@@ -265,7 +267,7 @@ struct TrackMenuRecordBar: View {
         ZStack {
             if let startLabel {
                 Text(startLabel)
-                    .yoinRole(Tokens.type.labelLarge)
+                    .yoinRole(Tokens.type.labelLarge, limit: Self.textLimit)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.leading, Self.startPadding)
@@ -273,7 +275,7 @@ struct TrackMenuRecordBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(number)
-                .yoinRole(Tokens.type.titleMedium)
+                .yoinRole(Tokens.type.titleMedium, limit: Self.textLimit)
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()

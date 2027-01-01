@@ -26,7 +26,7 @@ struct SearchFieldPill<Overlay: View>: View {
             YoinIcon("search", size: 24).foregroundStyle(Yoin.inkVariant)
             ZStack(alignment: .leading) {
                 TextField(placeholder, text: $text)
-                    .font(.gsf(16))
+                    .font(.gsf(YoinFont.rowSize(16, limit: 1.8)))
                     .focused(focus)
                     .submitLabel(.search)
                     .opacity(textHidden ? 0 : 1)

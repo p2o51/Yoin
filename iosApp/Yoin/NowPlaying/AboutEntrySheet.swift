@@ -112,6 +112,8 @@ struct AboutEntrySheet: View {
         .padding(.horizontal, 16)
         .padding(.top, 24)
         .padding(.bottom, 16)
+        // Every word at its own height: the first, estimated sheet cut the rows and was measured with the cut.
+        .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
             if abs(new - (height ?? estimatedHeight)) > 0.5 { height = new }
         }

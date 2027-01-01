@@ -420,8 +420,8 @@ extension MarqueeText {
     /// [card] in a type role, for a line that was `Text(…).yoinRole(role).lineLimit(1)` (yoinRole's font,
     /// tracking and line box): where a name used to end in "…" (YOI-71).
     static func card(_ text: String, role: YoinTokens.TypographyStyle, weight: Font.Weight? = nil, color: Color,
-                     paused: Bool = false) -> some View {
-        card(text, font: .gsf(role.size.cg, weight ?? Font.Weight(gsf: role.weight), display: YoinFont.isDisplayRole(role)),
+                     paused: Bool = false, limit: CGFloat? = nil) -> some View {
+        card(text, font: .gsf(YoinFont.roleSize(role, limit: limit), weight ?? Font.Weight(gsf: role.weight), display: YoinFont.isDisplayRole(role)),
              color: color, paused: paused)
             .tracking(role.letterSpacing.cg)
             .frame(minHeight: role.lineHeight.cg)

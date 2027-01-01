@@ -278,6 +278,7 @@ struct ShareSheetView: View {
                     .pointerHighlight()
                 Text(verbatim: ShareStrings.layout(l))
                     .font(.gsf(Tokens.type.labelMedium.size.cg, on ? .bold : .medium))
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(on ? scheme.primary : scheme.onSurfaceVariant)
                     .lineLimit(1)
             }

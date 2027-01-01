@@ -331,6 +331,7 @@ final class CloudSync {
     /// CloudSyncManager.startFreshAccount) and the account's row says what it waits for.
     func startFresh(_ profileId: String) async {
         guard let kit else { return }
+        message = nil
         working = true
         defer { working = false }
         do {
@@ -454,6 +455,7 @@ final class CloudSync {
 
     private func run(_ body: (CloudSyncCore) async throws -> Void) async {
         guard let kit else { return }
+        message = nil
         working = true
         defer { working = false }
         do { try await body(kit.core) } catch { message = error.localizedDescription }

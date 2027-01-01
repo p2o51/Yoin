@@ -128,6 +128,7 @@ struct ShellBar: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { model.failureBannerHeight = $0 }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -356,7 +357,7 @@ struct ShellBar: View {
             Button { playDetail(shuffle: false) } label: {
                 HStack(spacing: 8) {
                     YoinIcon("play_filled", size: 20)
-                    Text("Play").font(.gsf(16, .medium))
+                    Text("Play").font(.gsf(YoinFont.rowSize(16, limit: 1.25), .medium)).lineLimit(1)
                 }
                 .foregroundStyle(s.onPrimary)
                 .padding(.horizontal, 16)
@@ -576,6 +577,8 @@ struct PillContent: View {
     /// The tip page's demo phone: its made-up song in the engine's place (its playhead rides the environment).
     var demo: NowPlayingDemo? = nil
     private let height: CGFloat = 60
+    /// Two lines in 60: larger ones ran over the pill's edges.
+    static let textLimit: CGFloat = 1.4
     private var lab: GlassLab { GlassLab.shared }
 
     /// What the pill shows (Android NowPlayingPill `shown`): held through a
@@ -624,7 +627,7 @@ struct PillContent: View {
                 ExplicitTitle(text: s.title, explicit: s.explicit, fontSize: 15,
                               color: GlassLab.solidSurfaces ? scheme.onPrimaryContainer.opacity(0.78) : Yoin.inkVariant) {
                     // Android NowPlayingPill: the title waits 1.5 s, the artist 2.5 s.
-                    MarqueeText(text: s.title, font: .gsf(15, .semibold),
+                    MarqueeText(text: s.title, font: .gsf(YoinFont.rowSize(15, limit: Self.textLimit), .semibold),
                                 color: GlassLab.solidSurfaces ? scheme.onPrimaryContainer : Yoin.ink,
                                 initialDelay: 1.5, paused: marqueePaused)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { r in
@@ -632,7 +635,7 @@ struct PillContent: View {
                         }
                 }
                     .opacity(showTitle ? 1 : 0)
-                MarqueeText(text: s.artist, font: .gsf(13),
+                MarqueeText(text: s.artist, font: .gsf(YoinFont.rowSize(13, limit: Self.textLimit)),
                             color: GlassLab.solidSurfaces ? scheme.onPrimaryContainer.opacity(0.78) : Yoin.inkVariant,
                             paused: marqueePaused)
             }
@@ -794,8 +797,10 @@ struct PlaybackFailureBanner: View {
     var openSpotify: () -> Void = {}
     var retry: () -> Void
 
-    /// What a toast rises by to sit 12 above the phone's banner (a two-line message, 66 high).
-    static let toastLift: CGFloat = 52
+    /// What a toast rises by to sit 12 above the phone's banner, [height] high.
+    static func toastLift(_ height: CGFloat) -> CGFloat { max(0, height - 14) }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -811,7 +816,10 @@ struct PlaybackFailureBanner: View {
                     }
                 }
             } else {
-                HStack(spacing: 12) {
+                // The largest sizes leave no room for words beside the button.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 4))
+                                                          : AnyLayout(HStackLayout(spacing: 12))
+                layout {
                     message
                     if failure.action != .none { filled(actionLabel, retry) }
                 }
@@ -834,7 +842,6 @@ struct PlaybackFailureBanner: View {
                 .yoinRole(Tokens.type.titleSmall)
             Text(failure.message)
                 .yoinRole(Tokens.type.bodySmall)
-                .lineLimit(2)
         }
         .foregroundStyle(scheme.onErrorContainer)
         .frame(maxWidth: .infinity, alignment: .leading)

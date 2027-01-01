@@ -1690,6 +1690,9 @@ struct NowPlayingView: View, Equatable {
     /// end (option B by height, Android `nowPlayingTabsInTopBar`) while the page is expanded: they ride in and
     /// out with the docked cover (owner 2026-11-30: at rest, up in the corner, they read odd; the 2026-11-27
     /// rest-state tabs are gone).
+    /// Two lines beside the 48 key: larger ones ran into each other and the cover.
+    private static let fromTextLimit: CGFloat = 1.4
+
     private func topBar(_ p: PlaybackSnapshot, docked: Bool, tabs: Bool = false) -> some View {
         HStack(spacing: 4) {
             // A glass circle (the transport's secondary glass), so it reads
@@ -1723,11 +1726,11 @@ struct NowPlayingView: View, Equatable {
                     // the name alone (String(localized: "NOW PLAYING"), no link).
                     if let kind = from.kind {
                         Text(kind)
-                            .yoinRole(Tokens.type.labelSmall)
+                            .yoinRole(Tokens.type.labelSmall, limit: Self.fromTextLimit)
                             .foregroundStyle(scheme.onSurfaceVariant.opacity(0.55))
                     }
                     // The album / playlist / artist scrolls rather than ending in "…" (YOI-71).
-                    MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface)
+                    MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface, limit: Self.fromTextLimit)
                 }
             }
             .lineLimit(1)
@@ -1773,7 +1776,7 @@ struct NowPlayingView: View, Equatable {
                     settlePager(on: i)
                 } label: {
                     Text(page.title)
-                        .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil)
+                        .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil, limit: 1.3)
                         .foregroundStyle(scheme.onSurfaceVariant.opacity(0.5 + 0.5 * sel))
                         .scaleEffect(x: 1 + (Tokens.np.TAB_SELECTED_STRETCH.cg - 1) * sel, y: 1, anchor: .leading)
                         .fixedSize()
@@ -2210,7 +2213,7 @@ struct NowPlayingView: View, Equatable {
                 Button { settlePager(on: i) } label: {
                     // CompactTextTabs: labelLarge (Bold on the page the pager is heading for).
                     Text(page.title)
-                        .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil)
+                        .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil, limit: 1.3)
                         .foregroundStyle(scheme.onSurfaceVariant.opacity(0.5 + 0.5 * sel))
                         .scaleEffect(x: 1 + (Tokens.np.TAB_SELECTED_STRETCH.cg - 1) * sel, y: 1, anchor: .leading)
                 }
@@ -2247,7 +2250,7 @@ struct NowPlayingView: View, Equatable {
                     let restStrength = GlassLab.solidSurfaces ? 1 : 0.6
                     Button { settlePager(on: page.rawValue) } label: {
                         Text(page.title)
-                            .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : .medium)
+                            .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : .medium, limit: 2)
                             // The ink turns with the bold, half way (a mid-swipe mix of the two
                             // inks sank into the mid-swipe tint).
                             .foregroundStyle(on ? selectedInk : restInk)
@@ -3817,7 +3820,8 @@ struct NowPlayingView: View, Equatable {
                 // with none. Laid out at its own width (it never sizes the
                 // pill); the stretch grows from its leading edge.
                 Text(playing ? String(localized: "PAUSE") : String(localized: "PLAY"))
-                    .font(.gsf(19.8, playing ? .bold : .medium))
+                    // Its box is measured at this size, whatever the text size.
+                    .font(.gsf(YoinFont.rowSize(19.8, limit: 1), playing ? .bold : .medium))
                     .tracking(playing ? 0.5 : 0)
                     // The word swaps outright (Android Text): no cross-fade
                     // of PLAY over PAUSE while the pill reshapes.
@@ -3895,7 +3899,7 @@ struct NowPlayingView: View, Equatable {
                 .opacity(badge == "off" ? 0.45 : 1)
                 .overlay(alignment: .bottomTrailing) {
                     if badge == "1" {
-                        Text("1").font(.gsf(10, .bold)).foregroundStyle(tinted ? ink : inkScheme.onSurface)
+                        Text("1").font(.gsf(YoinFont.rowSize(10, limit: 1.2), .bold)).foregroundStyle(tinted ? ink : inkScheme.onSurface)
                             .offset(x: 4, y: 2)
                     }
                 }
@@ -4250,7 +4254,8 @@ struct NowPlayingView: View, Equatable {
         Button(action: action) {
             HStack(spacing: 4) {
                 YoinIcon(icon, size: 15.8)
-                Text(title).font(.gsf(12, .medium)).tracking(0.1).lineLimit(1)
+                Text(title).font(.gsf(YoinFont.rowSize(12, limit: 1.4), .medium)).tracking(0.1).lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             // The primary glass reads mid-tone in both modes: onPrimary in
             // light; white in dark, where dark onPrimary (and, on glass,
@@ -4582,8 +4587,10 @@ struct RatingBar: View {
     /// The number as the bar draws it.
     private func ratingLabel(_ label: String) -> some View {
         Text(label)
-            .yoinRole(Tokens.type.titleLarge)
+            // The bar keeps its width: "8.4" broke into "8" and "…" at the larger text sizes.
+            .yoinRole(Tokens.type.titleLarge, limit: 1.3)
             .monospacedDigit()
+            .lineLimit(1)
             .frame(minWidth: 36)
     }
 
@@ -5123,7 +5130,7 @@ struct PlayModeButton: View {
         YoinIcon(icon, size: 28)
             .overlay(alignment: .bottomTrailing) {
                 if one {
-                    Text("1").font(.gsf(10, .bold)).offset(x: 4, y: 2)
+                    Text("1").font(.gsf(YoinFont.rowSize(10, limit: 1.2), .bold)).offset(x: 4, y: 2)
                 }
             }
             .repeatOffSlash(off, side: 28)
@@ -5504,12 +5511,12 @@ extension NowPlayingView {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let kind = from.kind {
                             Text(kind)
-                                .yoinRole(Tokens.type.labelSmall)
+                                .yoinRole(Tokens.type.labelSmall, limit: Self.fromTextLimit)
                                 .foregroundStyle(scheme.onSurfaceVariant.opacity(0.55))
                                 .fixedSize()
                         }
                         // The album / playlist / artist scrolls rather than ending in "…" (YOI-71).
-                        MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface)
+                        MarqueeText.card(from.name, role: Tokens.type.labelMedium, color: scheme.onSurface, limit: Self.fromTextLimit)
                     }
                     .lineLimit(1)
                     .padding(.vertical, 2)
@@ -5518,7 +5525,7 @@ extension NowPlayingView {
                 }
                 if titleInBar {
                     MarqueeText.card("\(p.track.title) - \(p.album.artist)", role: Tokens.type.labelMedium,
-                                     color: scheme.onSurface)
+                                     color: scheme.onSurface, limit: Self.fromTextLimit)
                         .padding(.leading, 4)
                 }
             }

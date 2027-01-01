@@ -103,6 +103,7 @@ struct OpenInCard: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     struct InboxAction {
         /// "title · artist" once kept: the card reads 已在收件箱 with an Undo.
@@ -217,7 +218,9 @@ struct OpenInCard: View {
                             .contentTransition(.opacity)
                     }
                     // Option A dedicated bottom row: full-width Split Button + explicit tonal "加入收件箱".
-                    HStack(spacing: 8) {
+                    let keys = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                            : AnyLayout(HStackLayout(spacing: 8))
+                    keys {
                         splitAcceptButton
                             .frame(maxWidth: .infinity)
                         if let inbox {
@@ -231,7 +234,7 @@ struct OpenInCard: View {
                                 }
                                 .foregroundStyle(app.onSurface)
                                 .padding(.horizontal, 12)
-                                .frame(height: 40)
+                                .frame(minHeight: 40)
                                 .background(app.surfaceContainerHighest, in: .capsule)
                                 .contentShape(.capsule)
                             }
@@ -301,7 +304,7 @@ struct OpenInCard: View {
                 Text(fallback)
                     .yoinRole(Tokens.type.titleMedium)
                     .foregroundStyle(app.onSurface)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
         }
     }
@@ -382,7 +385,7 @@ struct OpenInCard: View {
                 }
                 .foregroundStyle(app.onPrimary)
                 .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 40)
                 .background(app.primary, in: primaryShape)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
@@ -396,7 +399,8 @@ struct OpenInCard: View {
                     YoinIcon("chevron_down", size: 18)
                         .rotationEffect(.degrees(menuOpen ? 180 : 0))
                         .foregroundStyle(app.onPrimary)
-                        .frame(width: 34, height: 40)
+                        .frame(width: 34)
+                        .frame(minHeight: 40, maxHeight: .infinity)
                         .background(app.primary, in: trailingShape)
                         .frame(minWidth: 38, minHeight: 44)
                         .contentShape(.rect)
@@ -410,6 +414,7 @@ struct OpenInCard: View {
                 .transition(.opacity)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .animation(Yoin.effects, value: menuOpen)
     }
 

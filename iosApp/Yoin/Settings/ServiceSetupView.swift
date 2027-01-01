@@ -19,6 +19,7 @@ struct ServiceSetupRequest: Hashable, Identifiable {
 /// labels, rows as surfaceBright segments (20 outer / 4 inner corners).
 struct ServiceSetupView: View {
     var request: ServiceSetupRequest
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
@@ -179,7 +180,7 @@ struct ServiceSetupView: View {
             plexSignIn?.cancel()
             service = s
         } label: {
-            HStack(spacing: 16) {
+            HStack(spacing: typeSize.isAccessibilitySize ? 8 : 16) {
                 YoinIcon(s.glyph, size: 22)
                     .foregroundStyle(tone.onAccent)
                     .frame(width: 40, height: 40)
@@ -188,11 +189,12 @@ struct ServiceSetupView: View {
                     Text(s.name)
                         .yoinRole(Tokens.type.titleMedium)
                         .foregroundStyle(app.onSurface)
+                        .lineLimit(1).minimumScaleFactor(0.6)
                     Text(summary(s))
                         .yoinRole(Tokens.type.bodyMedium)
                         .foregroundStyle(app.onSurfaceVariant)
                 }
-                Spacer(minLength: 16)
+                Spacer(minLength: typeSize.isAccessibilitySize ? 0 : 16)
                 ZStack {
                     Circle().strokeBorder(selected ? app.primary : app.onSurfaceVariant, lineWidth: 2)
                     Circle().fill(app.primary).padding(5).scaleEffect(selected ? 1 : 0.01).opacity(selected ? 1 : 0)
