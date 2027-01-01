@@ -4,7 +4,14 @@ import com.gpo.yoin.data.local.MentionAlbumNoteRow
 import com.gpo.yoin.data.local.MentionSongNoteRow
 import com.gpo.yoin.data.local.MentionReviewRow
 import com.gpo.yoin.data.local.NoteMentionDao
+import com.gpo.yoin.data.memory.albumNoteEntryId
+import com.gpo.yoin.data.memory.reviewEntryId
+import com.gpo.yoin.data.memory.songNoteEntryId
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.memory.MemoryCopies
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.memory.MemoryLedgerEntry
+import com.gpo.yoin.shared.memory.MemoryLedgerKind
 import com.gpo.yoin.shared.notes.MentionAccountRef
 import com.gpo.yoin.shared.notes.MentionAccounts
 import com.gpo.yoin.shared.notes.MentionKind
@@ -96,8 +103,11 @@ sealed interface BacklinkSource {
     ) : BacklinkSource
 }
 
-/** One writing as the backlink query reads it. */
-data class BacklinkWriting(val source: BacklinkSource, val text: String, val at: Long)
+/**
+ * One writing as the backlink query reads it. [editedAt]: when a note's words were last changed ([at] is when it
+ * was written).
+ */
+data class BacklinkWriting(val source: BacklinkSource, val text: String, val at: Long, val editedAt: Long? = null)
 
 /**
  * One 被提及 clipping: the writing, a one-line [snippet] (plain words, " · " between lines) and when it was
@@ -117,9 +127,62 @@ data class NoteBacklink(
  * The writings among [writings] that mention [target], newest first. Pure. [accountKey]: the key of the account
  * the target belongs to (YOI-94), so a mention of another server's song of the same id isn't one. A writing from
  * another account ([BacklinkSource.profileId] set, YOI-100) counts only for a mention that names this item on this
- * account ([countsAcrossAccounts]); one on the target's own page is left out only when it is this account's.
+ * account ([countsAcrossAccounts]); one on the target's own page is left out only when it is this account's. A
+ * writing and its copy in another account (a transfer) that both mention it are one: this account's side stays,
+ * else the copy ([MemoryCopies.leftOut]).
  */
-fun findBacklinks(writings: List<BacklinkWriting>, target: BacklinkTarget, accountKey: String? = null): List<NoteBacklink> =
+fun findBacklinks(writings: List<BacklinkWriting>, target: BacklinkTarget, accountKey: String? = null): List<NoteBacklink> {
+    val links = mentioning(writings, target, accountKey)
+    if (links.none { it.source.profileId != null }) return links
+    val memories = writings.map(BacklinkWriting::toMemory)
+    val leftOut = MemoryCopies.leftOut(
+        shown = links.mapTo(HashSet()) { it.source.memoryId },
+        pairs = MemoryCopies.pairs(memories),
+        inUse = memories.filter { it.profileId == HERE }.mapTo(HashSet()) { it.id }::contains,
+    )
+    return links.filterNot { it.source.memoryId in leftOut }
+}
+
+/** Stands for the account in use, whose writings name none ([BacklinkSource.profileId]). */
+private const val HERE = ""
+
+private val BacklinkSource.memoryId: String
+    get() = when (this) {
+        is BacklinkSource.SongNote -> songNoteEntryId(noteId)
+        is BacklinkSource.AlbumNote -> albumNoteEntryId(noteId)
+        is BacklinkSource.Review -> reviewEntryId(profileId ?: HERE, albumId.provider, albumId.rawId)
+    }
+
+/** The writing as the ledger has it, for telling copies ([MemoryCopies]). */
+private fun BacklinkWriting.toMemory(): MemoryLedgerEntry {
+    val profileId = source.profileId ?: HERE
+    fun album(id: MediaId, name: String?, artist: String?) =
+        MemoryLedgerAlbum(profileId, id.provider, id.rawId, name.orEmpty(), artist.orEmpty(), coverKey = null)
+    return when (val from = source) {
+        // Its album doesn't matter here: the clipping shows either way.
+        is BacklinkSource.SongNote ->
+            MemoryLedgerEntry(from.memoryId, MemoryLedgerKind.SongNote, at, profileId, null, text = text, editedAt = editedAt)
+        is BacklinkSource.AlbumNote -> MemoryLedgerEntry(
+            from.memoryId,
+            MemoryLedgerKind.AlbumNote,
+            at,
+            profileId,
+            album(from.albumId, from.albumName, from.albumArtist),
+            text = text,
+            editedAt = editedAt,
+        )
+        is BacklinkSource.Review -> MemoryLedgerEntry(
+            from.memoryId,
+            MemoryLedgerKind.Review,
+            at,
+            profileId,
+            album(from.albumId, from.albumName, from.albumArtist),
+            text = text,
+        )
+    }
+}
+
+private fun mentioning(writings: List<BacklinkWriting>, target: BacklinkTarget, accountKey: String?): List<NoteBacklink> =
     writings.asSequence()
         .filterNot { it.source.profileId == null && target.owns(it.source) }
         .mapNotNull { writing ->
@@ -261,6 +324,7 @@ fun backlinkWritings(
                 ),
                 text = note.content,
                 at = note.createdAt,
+                editedAt = note.updatedAt,
             ),
         )
     }
@@ -280,6 +344,7 @@ fun backlinkWritings(
                 ),
                 text = note.content,
                 at = note.createdAt,
+                editedAt = note.updatedAt,
             ),
         )
     }

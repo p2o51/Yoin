@@ -78,7 +78,7 @@ class SyncDomainTransferStore(
     private val links: YoinTrackAlbumLinkStore,
 ) : MemoryTransferStore {
     override suspend fun songNote(id: String): TransferNoteState? =
-        domain.note(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt) }
+        domain.note(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt, it.content) }
 
     override suspend fun putSongNote(note: TransferSongNote) {
         domain.putNote(
@@ -86,13 +86,23 @@ class SyncDomainTransferStore(
         ).orFailWrite("a note")
     }
 
+    override suspend fun rewriteSongNote(id: String, content: String, updatedAt: Long) {
+        val note = domain.note(id) ?: return
+        domain.putNote(note.copy(content = content, updatedAt = updatedAt)).orFailWrite("a note")
+    }
+
     override suspend fun albumNote(id: String): TransferNoteState? =
-        domain.albumNote(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt) }
+        domain.albumNote(id)?.let { TransferNoteState(it.profileId, it.createdAt, it.updatedAt, it.content) }
 
     override suspend fun putAlbumNote(note: TransferAlbumNote) {
         domain.putAlbumNote(
             AlbumNoteRow(note.id, note.profileId, note.albumId, note.provider, note.content, note.createdAt, note.updatedAt, note.albumName, note.artist),
         ).orFailWrite("an album note")
+    }
+
+    override suspend fun rewriteAlbumNote(id: String, content: String, updatedAt: Long) {
+        val note = domain.albumNote(id) ?: return
+        domain.putAlbumNote(note.copy(content = content, updatedAt = updatedAt)).orFailWrite("an album note")
     }
 
     override suspend fun trackRating(profileId: String, provider: String, songId: String): TransferTrackRating? =

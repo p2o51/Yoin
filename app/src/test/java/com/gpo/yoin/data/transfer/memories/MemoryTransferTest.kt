@@ -1,24 +1,46 @@
 package com.gpo.yoin.data.transfer.memories
 
-import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.memory.LedgerAlbumLookup
+import com.gpo.yoin.data.memory.MemoryLedgerRead
+import com.gpo.yoin.data.memory.MemoryLedgerRows
+import com.gpo.yoin.data.memory.readMemoryLedger
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.notes.BacklinkSource
+import com.gpo.yoin.data.notes.BacklinkTarget
+import com.gpo.yoin.data.notes.LocalMentionResolver
+import com.gpo.yoin.data.notes.MentionAccount
+import com.gpo.yoin.data.notes.MentionResolution
+import com.gpo.yoin.data.notes.NoteBacklinkRepository
+import com.gpo.yoin.data.notes.RoomMentionNameLookup
+import com.gpo.yoin.data.search.MemorySearchSource
 import com.gpo.yoin.data.sync.ActiveBinding
 import com.gpo.yoin.data.sync.SyncKinds
 import com.gpo.yoin.data.sync.backup.BackupTestDevice
 import com.gpo.yoin.data.sync.engine.SyncEngine
 import com.gpo.yoin.data.sync.engine.toWire
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.notes.MentionAccountRef
 import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.notes.NoteMention
-import com.gpo.yoin.shared.portability.memories.AlbumMatchMethod
+import com.gpo.yoin.shared.portability.memories.FoundAlbum
+import com.gpo.yoin.shared.portability.memories.FoundTrack
 import com.gpo.yoin.shared.portability.memories.InMemoryTransferLedger
+import com.gpo.yoin.shared.portability.memories.LeftChoice
+import com.gpo.yoin.shared.portability.memories.LeftItem
 import com.gpo.yoin.shared.portability.memories.MatchStatus
 import com.gpo.yoin.shared.portability.memories.MemoryItems
 import com.gpo.yoin.shared.portability.memories.MigrationIds
 import com.gpo.yoin.shared.portability.memories.SourceRef
+import com.gpo.yoin.shared.portability.memories.TargetRef
 import com.gpo.yoin.shared.portability.memories.TransferAccount
+import com.gpo.yoin.shared.portability.memories.TransferCatalog
 import com.gpo.yoin.shared.portability.memories.TransferLedger
+import com.gpo.yoin.shared.portability.memories.TransferProgress
+import com.gpo.yoin.shared.portability.memories.TransferRules
+import com.gpo.yoin.shared.portability.memories.TransferRun
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,7 +56,6 @@ import org.robolectric.RobolectricTestRunner
 class MemoryTransferTest {
     private val device = BackupTestDevice()
     private val ledger = InMemoryTransferLedger()
-    private val transfer get() = MemoryTransfer(device.db, ledger, clock = { 99_000 })
     private val dao get() = device.db.syncDomainDao()
 
     @After
@@ -42,6 +63,27 @@ class MemoryTransferTest {
 
     private fun account(profile: String?, scope: String, provider: String, server: String? = null, name: String = scope) =
         TransferAccount(scope, provider, name, server, profile)
+
+    /** One run from [src]'s Memories into [dst], with what earlier runs left in the ledger. */
+    private suspend fun transfer(
+        src: TransferAccount,
+        dst: TransferAccount,
+        catalog: TransferCatalog = FakeCatalog(),
+        items: MemoryItems? = null,
+        settle: Map<LeftItem, LeftChoice>? = null,
+    ): TransferProgress {
+        val run = TransferRun(
+            source = src,
+            target = dst,
+            items = items ?: MemoryItems.fromProfile(device.db, src.localProfileId!!),
+            sourceKey = null,
+            ledger = ledger.read(src.scope, dst.localProfileId!!),
+            catalog = catalog,
+            sink = RoomTransferSink(device.db, src, dst, locked = { write -> write(ledger) }, clock = { 99_000 }),
+            clock = { 99_000 },
+        )
+        return if (settle == null) run.run() else run.settle(settle)
+    }
 
     private suspend fun seedSubsonic(profile: String) {
         device.note(profile, "n1", "t1", "first listen", at = 2_000)
@@ -64,12 +106,11 @@ class MemoryTransferTest {
         val src = account("old", "s-old", "subsonic", "music.example.com", "Old account")
         val dst = account("new", "s-new", "subsonic", "music.example.com")
 
-        val plan = transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, catalog = null)
-        assertTrue("nothing to match", plan.tracks.isEmpty() && plan.albums.isEmpty())
-        assertEquals(10, plan.toCopy.total)
-        val result = transfer.execute(plan)
+        val catalog = FakeCatalog()
+        val end = transfer(src, dst, catalog)
 
-        assertEquals(10, result.copied.total)
+        assertEquals("nothing to match", 0, catalog.searches)
+        assertEquals(0, end.stays)
         val note = dao.notesForProfile("new").single()
         assertEquals(MigrationIds.derive("s-old", "n1", "s-new"), note.id)
         assertTrue(note.id.startsWith("mig-") && note.id.length == 20)
@@ -97,17 +138,15 @@ class MemoryTransferTest {
         seedSubsonic("old")
         val src = account("old", "s-old", "subsonic", "music.example.com")
         val dst = account("new", "s-new", "subsonic", "music.example.com")
-        transfer.execute(transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, null))
+        transfer(src, dst)
+        // Changed there since: a second run leaves it alone.
+        device.rate("new", "t2", 1f, at = 99_500)
         device.note("old", "n2", "t3", "written later", at = 5_000)
 
-        val plan = transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, null)
-        assertEquals(10, plan.previouslyCopied)
-        val again = transfer.execute(plan)
+        transfer(src, dst)
 
-        assertEquals(10, again.skippedPreviously)
-        assertEquals(1, again.copied.songNotes)
-        assertEquals(1, again.copied.total)
-        assertEquals(2, dao.notesForProfile("new").size)
+        assertEquals(listOf("first listen", "written later"), dao.notesForProfile("new").map { it.content }.sorted())
+        assertEquals(1f, dao.trackRating("new", "t2", "subsonic")?.rating)
     }
 
     @Test
@@ -122,7 +161,7 @@ class MemoryTransferTest {
         val src = account("old", "s-old", "subsonic", "music.example.com", "Old account")
         val dst = account("new", "s-new", "subsonic", "music.example.com")
 
-        val result = transfer.execute(transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, null))
+        transfer(src, dst)
 
         assertEquals("notes are all kept", 2, dao.notesForProfile("new").size)
         assertEquals(4f, dao.trackRating("new", "t1", "subsonic")?.rating)
@@ -130,7 +169,6 @@ class MemoryTransferTest {
         val album = dao.albumRating("new", "al1", "subsonic")!!
         assertEquals(8f, album.rating)
         assertEquals("Target review.\n\n— 来自 Old account\nSource review.", album.review)
-        assertEquals(1, result.reviewsJoined)
         assertFalse(album.ratingNeedsSync || album.reviewNeedsSync)
     }
 
@@ -139,45 +177,28 @@ class MemoryTransferTest {
     private val target = "spotify"
 
     private fun track(id: String, title: String, artist: String, album: String?, albumName: String? = null, isrc: String? = null, duration: Int? = 200) =
-        Track(
-            id = MediaId(target, id),
-            title = title,
-            artist = artist,
-            artistId = null,
-            album = albumName,
-            albumId = album?.let { MediaId(target, it) },
-            coverArt = null,
-            durationSec = duration,
-            trackNumber = null,
-            year = null,
-            genre = null,
-            userRating = null,
-            extras = isrc?.let { mapOf(Track.EXTRA_ISRC to it) } ?: emptyMap(),
-        )
+        FoundTrack(TargetRef(target, id), title, artist, null, albumName, album, duration, isrc)
 
-    private fun spotifyAlbum(id: String, name: String, artist: String) =
-        Album(MediaId(target, id), name, artist, null, null, null, null, null, null)
-
-    private inner class FakeCatalog : MemoryCatalog {
-        val tracks = mutableListOf<Track>()
-        val albums = mutableListOf<Album>()
-        val described = HashMap<String, Track>()
+    private class FakeCatalog : TransferCatalog {
+        val tracks = mutableListOf<FoundTrack>()
+        val albums = mutableListOf<FoundAlbum>()
+        val described = HashMap<String, FoundTrack>()
         var searches = 0
 
-        override suspend fun describeSourceTrack(provider: String, trackId: String): Track? = described[trackId]
+        override suspend fun describeTrack(ref: SourceRef): FoundTrack? = described[ref.id]
 
-        override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<Track>> =
-            isrcs.associateWith { isrc -> tracks.filter { it.extras[Track.EXTRA_ISRC] == isrc } }
+        override suspend fun tracksByIsrc(isrcs: List<String>): Map<String, List<FoundTrack>> =
+            isrcs.associateWith { isrc -> tracks.filter { it.isrc == isrc } }
 
         // A loose search: anything sharing a title word with the query (the matcher has to pick).
         private fun words(text: String) = text.lowercase().split(Regex("\\W+")).filter { it.length > 1 && it != "artist" }.toSet()
 
-        override suspend fun searchTracks(query: String): List<Track> {
+        override suspend fun searchTracks(query: String): List<FoundTrack> {
             searches++
             return tracks.filter { words(it.title!!).intersect(words(query)).isNotEmpty() }
         }
 
-        override suspend fun searchAlbums(query: String): List<Album> {
+        override suspend fun searchAlbums(query: String): List<FoundAlbum> {
             searches++
             return albums.filter { words(it.name).intersect(words(query)).isNotEmpty() }
         }
@@ -206,41 +227,28 @@ class MemoryTransferTest {
             tracks += track("sp2", "Sun Song", "Artist", "spA", "Rain Album")
             tracks += track("sp3a", "Wind Song (Live)", "Artist", "spW1")
             tracks += track("sp5", "Totally Different Name", "Artist", "spX", isrc = "ISRC5")
-            described["t5"] = track("t5", "Fifth", "Artist", null, isrc = "ISRC5").copy(id = MediaId("subsonic", "t5"))
-            albums += spotifyAlbum("spAl4", "Album al4", "Artist")
+            described["t5"] = track("t5", "Fifth", "Artist", null, isrc = "ISRC5")
+            albums += FoundAlbum(TargetRef(target, "spAl4"), "Album al4", "Artist")
         }
         val src = account(p, "s-old", "subsonic", "music.example.com", "Navidrome")
         val dst = account("spot", "s-spot", "spotify")
 
-        val plan = transfer.plan(src, MemoryItems.fromProfile(device.db, p), dst, catalog)
+        val end = transfer(src, dst, catalog)
 
-        fun status(id: String) = plan.tracks.single { it.source.id == id }.status
-        assertEquals(MatchStatus.Matched, status("t1"))
-        assertEquals(MatchStatus.Matched, status("t2"))
-        assertEquals("a live take is only offered", MatchStatus.Uncertain, status("t3"))
-        assertEquals(MatchStatus.Unmatched, status("t4"))
-        assertEquals("ISRC first", MediaId(target, "sp5"), plan.tracks.single { it.source.id == "t5" }.chosen?.id)
-        val al1 = plan.albums.single { it.source.id == "al1" }
-        assertEquals(MatchStatus.Matched, al1.status)
-        assertEquals(AlbumMatchMethod.Tracks, al1.method)
-        assertEquals(MediaId(target, "spA"), al1.chosen?.id)
-        val al4 = plan.albums.single { it.source.id == "al4" }
-        assertEquals(AlbumMatchMethod.Search, al4.method)
-        assertEquals(MediaId(target, "spAl4"), al4.chosen?.id)
-        assertEquals(MatchStatus.Unmatched, plan.albums.single { it.source.id == "al5" }.status)
-
-        val result = transfer.execute(plan)
-
+        fun left(id: String) = end.left.single { it.ref.id == id }
+        assertTrue("a live take is only offered", "sp3a" in left("t3").choices.map { it.ref.id })
+        assertEquals(MatchStatus.Unmatched, left("t4").status)
+        assertEquals(MatchStatus.Unmatched, left("al5").status)
+        assertEquals(setOf("t3", "t4", "al5"), end.left.map { it.ref.id }.toSet())
+        assertEquals(3, end.stays)
         assertEquals(9f, dao.trackRating("spot", "sp1", target)?.rating)
         assertEquals(8f, dao.trackRating("spot", "sp2", target)?.rating)
         assertNull("uncertain isn't copied unasked", dao.trackRating("spot", "sp3a", target))
-        assertEquals(2, result.unmatched.trackRatings)
         assertEquals("sp5", dao.notesForProfile("spot").single().trackId)
-        assertEquals("Totally Different Name", dao.notesForProfile("spot").single().title)
+        assertEquals("by its ISRC", "Totally Different Name", dao.notesForProfile("spot").single().title)
         assertEquals(9f, dao.albumRating("spot", "spA", target)?.rating)
         assertEquals(6f, dao.albumRating("spot", "spAl4", target)?.rating)
         assertEquals("spAl4", dao.albumNotesForProfile("spot").single().albumId)
-        assertEquals(1, result.unmatched.albumRatings)
         assertEquals("matching teaches the album", "spA", dao.trackAlbumLink("spot", target, "sp1")?.albumId)
     }
 
@@ -266,7 +274,7 @@ class MemoryTransferTest {
         val src = account(p, "s-old", "subsonic", "music.example.com", "Navidrome")
         val dst = account("spot", "s-spot", "spotify")
 
-        val result = transfer.execute(transfer.plan(src, MemoryItems.fromProfile(device.db, p), dst, catalog))
+        transfer(src, dst, catalog)
 
         val sp2 = NoteMarkup.serializeMention(NoteMention(MentionKind.Track, target, "sp2", "Sun Song", "Artist"))
         val spA = NoteMarkup.serializeMention(NoteMention(MentionKind.Album, target, "spA", "Rain Album", "Artist"))
@@ -274,7 +282,6 @@ class MemoryTransferTest {
         assertEquals("like $sp2 on $spA, not $unknown, by $artist", dao.notesForProfile("spot").single().content)
         assertEquals("**see** $sp2", dao.albumNotesForProfile("spot").single().content)
         assertEquals("the $sp2 moment", dao.albumRating("spot", "spA", target)?.review)
-        assertEquals(1, result.copied.albumNotes)
     }
 
     @Test
@@ -286,29 +293,13 @@ class MemoryTransferTest {
         val src = account("old", "s-old", "subsonic", "music.example.com")
         val dst = account("new", "s-new", "subsonic", "music.example.com")
 
-        val first = transfer.execute(transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, null))
-        val again = transfer.execute(transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, null))
+        transfer(src, dst)
+        transfer(src, dst)
 
-        assertEquals(2, first.copied.albumNotes)
-        assertEquals(0, again.copied.albumNotes)
-        assertEquals(2, again.skippedPreviously)
         assertEquals(
             setOf(MigrationIds.derive("s-old", "an1", "s-new"), MigrationIds.derive("s-old", "an2", "s-new")),
             dao.albumNotesForProfile("new").map { it.id }.toSet(),
         )
-    }
-
-    @Test
-    fun should_remapOnlyMappedMentions_inPlace() {
-        val text = "a [@X](yoin:track/subsonic:t1) b [@Y](yoin:album/subsonic:al1) c"
-        val out = MemoryTransfer.remapMentionsIn(
-            text,
-            trackTarget = { if (it.id == "t1") MediaId("spotify", "s1") else null },
-            albumTarget = { null },
-        )
-        assertEquals("a [@X](yoin:track/spotify:s1) b [@Y](yoin:album/subsonic:al1) c", out)
-        // same ids: nothing rewritten, not even re-encoded
-        assertEquals(text, MemoryTransfer.remapMentionsIn(text, { MediaId(it.provider, it.id) }, { MediaId(it.provider, it.id) }))
     }
 
     @Test
@@ -322,21 +313,15 @@ class MemoryTransferTest {
         val catalog = FakeCatalog().apply { tracks += track("sp3a", "Wind Song (Live)", "Artist", "spW1") }
         val src = account("old", "s-old", "subsonic", "music.example.com")
         val dst = account("spot", "s-spot", "spotify")
-        val first = transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, catalog)
-        val picked = first.pickTrack(SourceRef("subsonic", "t3"), first.uncertain.single().candidates.first())
-        transfer.execute(picked)
+        val first = transfer(src, dst, catalog)
+        val unsure = first.left.single { it.status == MatchStatus.Uncertain }
+        transfer(src, dst, settle = mapOf(unsure to unsure.choices.first()))
         assertEquals(7f, dao.trackRating("spot", "sp3a", target)?.rating)
 
         catalog.tracks += track("sp4", "Obscure", "Artist", "spO")
-        val searchesBefore = catalog.searches
-        val second = transfer.plan(src, MemoryItems.fromProfile(device.db, "old"), dst, catalog)
+        val again = transfer(src, dst, catalog)
 
-        assertEquals("t3's score and its album link were copied: skipped", 2, second.previouslyCopied)
-        assertEquals(listOf("t4"), second.tracks.map { it.source.id })
-        assertEquals(MatchStatus.Matched, second.tracks.single().status)
-        assertTrue(catalog.searches > searchesBefore)
-        val result = transfer.execute(second)
-        assertEquals(2, result.skippedPreviously)
+        assertEquals(0, again.stays)
         assertEquals(5f, dao.trackRating("spot", "sp4", target)?.rating)
         assertEquals(TransferLedger.CHOSEN + "spotify:sp3a", ledger.read("s-old", "spot")["track:subsonic:t3"])
     }
@@ -352,13 +337,13 @@ class MemoryTransferTest {
         val records = device.syncDb.syncDao().recordsInScope("s-cloud").map { it.toWire() }
         val items = MemoryItems.fromRecords(records, "s-cloud")
 
-        val result = transfer.execute(
-            transfer.plan(account(null, "s-cloud", "subsonic", "music.example.com", "Alice"), items, account("new", "s-new", "subsonic", "music.example.com"), null),
+        transfer(
+            account(null, "s-cloud", "subsonic", "music.example.com", "Alice"),
+            account("new", "s-new", "subsonic", "music.example.com"),
+            items = items,
         )
 
         // Track→album links aren't synced; album notes are (a sync kind since the notes revamp), once each.
-        assertEquals(9, result.copied.total)
-        assertEquals(1, result.copied.albumNotes)
         assertEquals(MigrationIds.derive("s-cloud", "an1", "s-new"), dao.albumNotesForProfile("new").single().id)
         assertEquals("first listen", dao.notesForProfile("new").single().content)
         assertEquals(8f, dao.albumRating("new", "al1", "subsonic")?.rating)
@@ -370,14 +355,7 @@ class MemoryTransferTest {
         device.addSubsonic("old", "https://music.example.com", "alice")
         device.addSubsonic("new", "https://music.example.com", "alice2")
         seedSubsonic("old")
-        transfer.execute(
-            transfer.plan(
-                account("old", "s-old", "subsonic", "music.example.com"),
-                MemoryItems.fromProfile(device.db, "old"),
-                account("new", "s-new", "subsonic", "music.example.com"),
-                null,
-            ),
-        )
+        transfer(account("old", "s-old", "subsonic", "music.example.com"), account("new", "s-new", "subsonic", "music.example.com"))
         val engine = SyncEngine(device.syncDb, device.adapters, "dev-a", { "Pixel 9" }, { 50_000 })
 
         val capture = engine.capture(listOf(ActiveBinding("new", "s-new", "subsonic")))
@@ -402,14 +380,14 @@ class MemoryTransferTest {
         val spotify1 = account("s1", "s-s1", "spotify")
         val spotify2 = account("s2", "s-s2", "spotify")
 
-        assertTrue(MemoryTransfer.compatible(sub, sameServer, SourceRef("subsonic", "1")))
-        assertFalse(MemoryTransfer.compatible(sub, otherServer, SourceRef("subsonic", "1")))
-        assertTrue("catalog ids", MemoryTransfer.compatible(apple1, apple2, SourceRef("applemusic", "1440857781")))
-        assertFalse("library ids are per listener", MemoryTransfer.compatible(apple1, apple2, SourceRef("applemusic", "library:i.abc")))
-        assertFalse(MemoryTransfer.compatible(apple1, apple2, SourceRef("applemusic", "i.abc")))
-        assertFalse(MemoryTransfer.compatible(apple1, apple2, SourceRef("applemusic", "l.abc")))
-        assertTrue(MemoryTransfer.compatible(spotify1, spotify2, SourceRef("spotify", "4uLU6hMCjMI75M1A2tKUQC")))
-        assertFalse(MemoryTransfer.compatible(sub, spotify1, SourceRef("subsonic", "1")))
+        assertTrue(TransferRules.compatible(sub, sameServer, SourceRef("subsonic", "1")))
+        assertFalse(TransferRules.compatible(sub, otherServer, SourceRef("subsonic", "1")))
+        assertTrue("catalog ids", TransferRules.compatible(apple1, apple2, SourceRef("applemusic", "1440857781")))
+        assertFalse("library ids are per listener", TransferRules.compatible(apple1, apple2, SourceRef("applemusic", "library:i.abc")))
+        assertFalse(TransferRules.compatible(apple1, apple2, SourceRef("applemusic", "i.abc")))
+        assertFalse(TransferRules.compatible(apple1, apple2, SourceRef("applemusic", "l.abc")))
+        assertTrue(TransferRules.compatible(spotify1, spotify2, SourceRef("spotify", "4uLU6hMCjMI75M1A2tKUQC")))
+        assertFalse(TransferRules.compatible(sub, spotify1, SourceRef("subsonic", "1")))
         assertNotEquals(MigrationIds.derive("s-a", "n1", "s-b"), MigrationIds.derive("s-a", "n1", "s-c"))
         assertEquals(MigrationIds.derive("s-a", "n1", "s-b"), MigrationIds.derive("s-a", "n1", "s-b"))
     }
@@ -422,18 +400,10 @@ class MemoryTransferTest {
         device.played("old", "t2", "Second Song", "al1", "Rain Album", at = 1_500)
         device.played("old", "t9", "Never Rated", "al9", "Other Album", at = 1_500)
 
-        val result = transfer.execute(
-            transfer.plan(
-                account("old", "s-old", "subsonic", "music.example.com"),
-                MemoryItems.fromProfile(device.db, "old"),
-                account("new", "s-new", "subsonic", "music.example.com"),
-                null,
-            ),
-        )
+        transfer(account("old", "s-old", "subsonic", "music.example.com"), account("new", "s-new", "subsonic", "music.example.com"))
 
         assertEquals("al1", dao.trackAlbumLink("new", "subsonic", "t2")?.albumId)
         assertNull("only songs with Memories get a link", dao.trackAlbumLink("new", "subsonic", "t9"))
-        assertEquals(1, result.copied.trackAlbumLinks)
     }
 
     @Test
@@ -445,37 +415,129 @@ class MemoryTransferTest {
         device.link("apple1", "1440857782", "1440857700", at = 2_000, provider = "applemusic")
         device.rate("apple1", "1440857782", 7f, at = 2_000, provider = "applemusic")
 
-        val result = transfer.execute(
-            transfer.plan(
-                account("apple1", "a-1", "applemusic"),
-                MemoryItems.fromProfile(device.db, "apple1"),
-                account("apple2", "a-2", "applemusic"),
-                null,
-            ),
-        )
+        transfer(account("apple1", "a-1", "applemusic"), account("apple2", "a-2", "applemusic"))
 
         assertEquals("catalog song copied as is", 8f, dao.trackRating("apple2", "1440857781", "applemusic")?.rating)
         assertNull("a library album id isn't another listener's", dao.trackAlbumLink("apple2", "applemusic", "1440857781"))
         assertEquals("1440857700", dao.trackAlbumLink("apple2", "applemusic", "1440857782")?.albumId)
-        assertEquals(1, result.unmatched.trackAlbumLinks)
+    }
+
+    /** Notes of two songs that mention each other, an album and something the target doesn't have. */
+    @Test
+    fun should_keepLinksAndBacklinksRight_when_spotifyNotesGoToAppleMusic() = runTest {
+        device.addProfile("spot", "spotify", "Spotify")
+        device.addProfile("apple", "applemusic", "Apple Music")
+        fun link(kind: MentionKind, provider: String, id: String, title: String) =
+            NoteMarkup.serializeMention(NoteMention(kind, provider, id, title, "Artist"))
+        device.note("spot", "na", "sA", "after ${link(MentionKind.Track, "spotify", "sB", "Title sB")}", at = 2_000, provider = "spotify")
+        val gone = link(MentionKind.Track, "spotify", "sGone", "Nowhere else")
+        val record = link(MentionKind.Album, "spotify", "sAl", "Only Mentioned")
+        device.note("spot", "nb", "sB", "before ${link(MentionKind.Track, "spotify", "sA", "Title sA")}, $record, $gone", at = 2_000, provider = "spotify")
+        fun apple(id: String, title: String) = FoundTrack(TargetRef("applemusic", id), title, "Artist")
+        val catalog = FakeCatalog().apply {
+            tracks += apple("1001", "Title sA")
+            tracks += apple("1002", "Title sB")
+            albums += FoundAlbum(TargetRef("applemusic", "2001"), "Only Mentioned", "Artist")
+        }
+
+        transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
+
+        val notes = dao.notesForProfile("apple").associateBy { it.trackId }
+        assertEquals("after ${link(MentionKind.Track, "applemusic", "1002", "Title sB")}", notes.getValue("1001").content)
+        assertEquals(
+            "before ${link(MentionKind.Track, "applemusic", "1001", "Title sA")}, ${link(MentionKind.Album, "applemusic", "2001", "Only Mentioned")}, $gone",
+            notes.getValue("1002").content,
+        )
+        // Both directions, read as the app reads them with the Apple Music account in use.
+        suspend fun backlinks(target: BacklinkTarget) =
+            NoteBacklinkRepository(device.db.noteMentionDao(), MutableStateFlow("apple")).observe(target).first()
+                .map { it.source as BacklinkSource.SongNote }
+                .filter { it.profileId == null }
+                .map { it.noteId }
+        val (copyA, copyB) = listOf("na", "nb").map { MigrationIds.derive("s-spot", it, "s-apple") }
+        assertEquals(listOf(copyB), backlinks(BacklinkTarget.Track(MediaId("applemusic", "1001"), "Title sA", "Artist")))
+        assertEquals(listOf(copyA), backlinks(BacklinkTarget.Track(MediaId("applemusic", "1002"), "Title sB", "Artist")))
+        // What isn't on Apple Music opens in the old account.
+        val resolver = LocalMentionResolver(
+            account = { MentionAccount("apple", "applemusic") },
+            names = RoomMentionNameLookup(device.db.noteMentionDao()),
+            accounts = { listOf(MentionAccountRef("apple", "applemusic", null), MentionAccountRef("spot", "spotify", null)) },
+        )
+        val mention = NoteMarkup.mentions(notes.getValue("1002").content).last()
+        assertEquals(MentionResolution.Elsewhere(mention, "spot", MediaId("spotify", "sGone")), resolver.resolve(mention))
+        assertEquals("the source is as it was", 2, dao.notesForProfile("spot").count { it.content.contains("spotify") })
+    }
+
+    /** 全部 Memories, search and backlinks after a run, from the synced rows alone: no ledger, as on a second device. */
+    @Test
+    fun should_showEachMemoryOnce_when_bothAccountsAreShownTogether() = runTest {
+        device.addProfile("spot", "spotify", "Spotify")
+        device.addProfile("apple", "applemusic", "Apple Music")
+        fun album(provider: String) = NoteMarkup.serializeMention(NoteMention(MentionKind.Album, provider, if (provider == "spotify") "sX" else "2002", "Other", "Artist"))
+        device.note("spot", "na", "sA", "a note on ${album("spotify")}", at = 2_000, provider = "spotify")
+        device.note("spot", "nb", "sB", "stays behind", at = 2_000, provider = "spotify")
+        device.rate("spot", "sA", 9f, at = 2_100, provider = "spotify")
+        device.rate("spot", "sB", 9f, at = 2_100, provider = "spotify")
+        device.played("spot", "sA", "Title sA", "sAl", "Record", at = 1_500, provider = "spotify")
+        device.played("spot", "sB", "Title sB", "sAl", "Record", at = 1_500, provider = "spotify")
+        val record = TargetRef("applemusic", "2001")
+        val catalog = FakeCatalog().apply {
+            tracks += FoundTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist", album = "Record", albumId = record.id)
+            albums += FoundAlbum(record, "Record", "Artist")
+            albums += FoundAlbum(TargetRef("applemusic", "2002"), "Other", "Artist")
+        }
+        transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
+        val copy = MigrationIds.derive("s-spot", "na", "s-apple")
+        val lookup = LedgerAlbumLookup { profile, provider, id ->
+            MemoryLedgerAlbum(profile, provider, id, "Record", "Artist", null).takeIf { id == "2001" }
+        }
+
+        suspend fun ledger(): MemoryLedgerRead {
+            val ledgerDao = device.db.memoryLedgerDao()
+            val rows = MemoryLedgerRows(
+                songNotes = ledgerDao.songNotes(),
+                trackRatings = ledgerDao.trackRatings(),
+                albumFacts = ledgerDao.albumFacts(),
+            )
+            return readMemoryLedger(rows, setOf("spot", "apple"), lookup = lookup)
+        }
+        fun MemoryLedgerRead.ids() = together.map { it.id }.toSet()
+
+        assertEquals(
+            setOf("song-note:$copy", "song-note:nb", "track-rating:apple|applemusic|1001", "track-rating:spot|spotify|sB"),
+            ledger().ids(),
+        )
+        assertEquals("the source alone is whole", 4, ledger().all.count { it.profileId == "spot" })
+
+        val search = MemorySearchSource(device.db.memoryLedgerDao(), { setOf("spot", "apple") }, lookup)
+        assertEquals(listOf("song-note:$copy"), search.search("a note on", "apple").let { found -> found.memories.mapNotNull { it.entryId } + found.notes.map { it.entryId } }.distinct())
+
+        // The mentioned album's page, in either account: the note once, this account's own.
+        suspend fun backlinks(active: String, id: MediaId) =
+            NoteBacklinkRepository(device.db.noteMentionDao(), MutableStateFlow(active))
+                .observe(BacklinkTarget.Album(id, "Other", "Artist")).first()
+                .map { (it.source as BacklinkSource.SongNote).noteId }
+        assertEquals(listOf(copy), backlinks("apple", MediaId("applemusic", "2002")))
+        assertEquals(listOf("na"), backlinks("spot", MediaId("spotify", "sX")))
+
+        // Edited in the old account since: both say something of their own.
+        dao.writeNote(dao.noteById("na")!!.copy(content = "a note, thought over", updatedAt = 900_000))
+        assertTrue(setOf("song-note:na", "song-note:$copy").all { it in ledger().ids() })
     }
 
     @Test
-    fun should_useTheGivenLedgerEntries_when_planning() = runTest {
-        device.addSubsonic("old", "https://music.example.com", "alice")
-        device.addSubsonic("new", "https://music.example.com", "alice2")
-        seedSubsonic("old")
+    fun should_showANoteOnceAmongBacklinks_when_itsCopyStillNamesTheOldAccountsItem() = runTest {
+        device.addProfile("spot", "spotify", "Spotify")
+        device.addProfile("apple", "applemusic", "Apple Music")
+        val gone = NoteMarkup.serializeMention(NoteMention(MentionKind.Album, "spotify", "sGone", "Nowhere else", "Artist"))
+        device.note("spot", "na", "sA", "see $gone", at = 2_000, provider = "spotify")
+        val catalog = FakeCatalog().apply { tracks += FoundTrack(TargetRef("applemusic", "1001"), "Title sA", "Artist") }
+        transfer(account("spot", "s-spot", "spotify"), account("apple", "s-apple", "applemusic"), catalog)
 
-        val plan = transfer.plan(
-            account("old", "s-old", "subsonic", "music.example.com"),
-            MemoryItems.fromProfile(device.db, "old"),
-            account("new", "s-new", "subsonic", "music.example.com"),
-            null,
-            previous = mapOf("note:n1" to TransferLedger.COPIED + "mig-x"),
-        )
+        val links = NoteBacklinkRepository(device.db.noteMentionDao(), MutableStateFlow("spot"))
+            .observe(BacklinkTarget.Album(MediaId("spotify", "sGone"), "Nowhere else", "Artist")).first()
 
-        assertEquals(1, plan.previouslyCopied)
-        assertEquals(0, plan.toCopy.songNotes)
+        assertEquals(listOf("na"), links.map { (it.source as BacklinkSource.SongNote).noteId })
     }
 
     @Test

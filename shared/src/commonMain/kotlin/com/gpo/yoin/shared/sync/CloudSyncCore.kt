@@ -179,25 +179,32 @@ class CloudSyncCore(
      * Takes the sync lock for a backup export / import or a Memories transfer the platform runs over this
      * store (iOS `YoinBackup`; Android holds the same lock through CloudSyncManager.withReplica): no cycle
      * starts and every other operation waits until [endExclusive]. Returns this device's sync id (a backup's
-     * deviceId), made now if the device never had one.
+     * deviceId), made now if the device never had one. A second one (a page while a transfer runs on) waits for the first.
      */
     @Throws(Throwable::class)
     suspend fun beginExclusive(): String = withContext(context) {
-        mutex.lock(exclusiveOwner)
+        exclusive.lock()
         try {
+            mutex.lock(exclusiveOwner)
             deviceId()
         } catch (e: Throwable) {
-            mutex.unlock(exclusiveOwner)
+            if (mutex.holdsLock(exclusiveOwner)) mutex.unlock(exclusiveOwner)
+            exclusive.unlock()
             throw e
         }
     }
 
     /** Ends [beginExclusive] (a no-op without one) and writes the store if it changed. */
     fun endExclusive() {
-        if (mutex.holdsLock(exclusiveOwner)) mutex.unlock(exclusiveOwner)
+        if (mutex.holdsLock(exclusiveOwner)) {
+            mutex.unlock(exclusiveOwner)
+            exclusive.unlock()
+        }
         safePersist()
     }
 
+    /** One [beginExclusive] at a time: [mutex] refuses the same owner twice instead of queueing it. */
+    private val exclusive = Mutex()
     private val exclusiveOwner = Any()
 
     /** The Google account this device syncs with (or last synced with), for re-authorizing it silently. */

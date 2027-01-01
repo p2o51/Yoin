@@ -13,6 +13,7 @@ import com.gpo.yoin.shared.portability.memories.TargetRef
 import com.gpo.yoin.shared.portability.memories.TrackPick
 import com.gpo.yoin.shared.portability.memories.TrackTarget
 import com.gpo.yoin.shared.portability.memories.TransferAccount
+import com.gpo.yoin.shared.portability.memories.TransferAccounts
 import com.gpo.yoin.shared.portability.memories.TransferCounts
 import com.gpo.yoin.shared.portability.memories.TransferLedger
 import com.gpo.yoin.shared.portability.memories.TransferResult
@@ -312,12 +313,12 @@ class YoinBackup(
     suspend fun transferSources(): List<YoinTransferSource> {
         val backupReplica = replica?.let { StoreBackupReplica(it, null) }
         val local = domain.profiles().sortedWith(compareBy(SyncProfile::createdAt, SyncProfile::id))
-            .map { YoinTransferSource(YoinTransferSourceKind.LOCAL_PROFILE, accountOf(it, backupReplica)) }
+            .map { YoinTransferSource(YoinTransferSourceKind.LOCAL_PROFILE, TransferAccounts.of(it, backupReplica)) }
         val localScopes = local.map { it.account.scope }.toSet()
         val cloud = backupReplica?.recordsOfKind(SyncKinds.ACCOUNT).orEmpty()
             .filter { !it.deleted && it.scope == SyncFormat.GLOBAL_SCOPE && it.key !in localScopes && it.payload != null }
             .mapNotNull { CloudAccountDescriptor.fromPayload(it.key, it.payload!!) }
-            .map { YoinTransferSource(YoinTransferSourceKind.CLOUD_ACCOUNT, accountOf(it)) }
+            .map { YoinTransferSource(YoinTransferSourceKind.CLOUD_ACCOUNT, TransferAccounts.of(it)) }
         return local + cloud
     }
 
@@ -333,7 +334,7 @@ class YoinBackup(
     @Throws(Throwable::class)
     suspend fun transferAccountOf(profileId: String): TransferAccount {
         val profile = requireNotNull(domain.profiles().firstOrNull { it.id == profileId }) { "No such profile" }
-        return accountOf(profile, replica?.let { StoreBackupReplica(it, null) })
+        return TransferAccounts.of(profile, replica?.let { StoreBackupReplica(it, null) })
     }
 
     /** What [source] holds: a local profile's stores, the replica (cloud-only), or a backup's snapshot. */
@@ -404,22 +405,6 @@ class YoinBackup(
     private val scratchLedger = InMemoryTransferLedger()
 
     private fun ledger(): TransferLedger = replica?.let(::SyncStoreTransferLedger) ?: scratchLedger
-
-    private suspend fun accountOf(profile: SyncProfile, replica: BackupReplica?) = TransferAccount(
-        scope = BackupScopes.of(profile, replica),
-        provider = profile.provider,
-        displayName = profile.displayName,
-        serverKey = BackupScopes.serverKeyOf(BackupScopes.subsonicHint(profile)),
-        localProfileId = profile.id,
-    )
-
-    private fun accountOf(descriptor: CloudAccountDescriptor) = TransferAccount(
-        scope = descriptor.syncProfileId,
-        provider = descriptor.provider,
-        displayName = descriptor.displayName.ifBlank { descriptor.syncProfileId },
-        serverKey = BackupScopes.serverKeyOf(descriptor.hint),
-        localProfileId = null,
-    )
 
     /** A song / album match an earlier run stored in the ledger (`matched|` or `chosen|`), else null. */
     private fun reused(earlier: String?): Pair<MatchStatus, TargetRef>? {

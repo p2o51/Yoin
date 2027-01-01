@@ -72,6 +72,7 @@ import com.gpo.yoin.player.blend.BlendPlaybackCoordinator
 import com.gpo.yoin.player.continueon.ContinueOn
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.player.scrobble.ScrobbleReporter
+import com.gpo.yoin.shared.portability.memories.MemoryTransfers
 import com.gpo.yoin.ui.common.AppNotices
 import com.gpo.yoin.ui.component.PlaybackProgressSmoother
 import com.gpo.yoin.ui.experience.ExperienceSessionStore
@@ -285,6 +286,7 @@ class AppContainer(private val context: Context) {
         com.gpo.yoin.ui.blend.BlendQuickAddHost()
     }
     val memoriesPortability: MemoriesPortability get() = featureGraph.memoriesPortability
+    val memoryTransfers: MemoryTransfers get() = featureGraph.memoryTransfers
     val lyricHighlightProcessor: LyricHighlightProcessor get() = featureGraph.lyricHighlightProcessor
     val aboutFollowUpGenerator: AboutFollowUpGenerator get() = featureGraph.aboutFollowUpGenerator
     val neoDbSyncService: NeoDBSyncService get() = featureGraph.neoDbSyncService

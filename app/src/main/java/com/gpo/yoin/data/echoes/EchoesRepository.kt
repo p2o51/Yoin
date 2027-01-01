@@ -6,6 +6,7 @@ import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.memory.LedgerAlbumLookup
 import com.gpo.yoin.data.memory.MemoryLedgerRows
 import com.gpo.yoin.data.memory.buildMemoryLedger
+import com.gpo.yoin.data.memory.memoryCopyDirections
 import com.gpo.yoin.shared.echoes.EchoDate
 import com.gpo.yoin.shared.echoes.EchoListen
 import com.gpo.yoin.shared.echoes.EchoRelease
@@ -70,16 +71,19 @@ class EchoesRepository(
     private suspend fun writings(today: EchoDate, counted: Set<String>, zone: ZoneId) =
         database.memoryLedgerDao().let { dao ->
             fun on(at: Long) = YoinEchoes.onThisDay(at.toEchoDate(zone), today)
+            val albumNotes = dao.albumNotes()
+            val songNotes = dao.songNotes()
             val rows = MemoryLedgerRows(
-                albumNotes = dao.albumNotes().filter { on(it.createdAt) },
-                songNotes = dao.songNotes().filter { on(it.note.createdAt) },
+                albumNotes = albumNotes.filter { on(it.createdAt) },
+                songNotes = songNotes.filter { on(it.note.createdAt) },
                 albumRatings = dao.albumRatings().filter { rating ->
                     on(rating.updatedAt) || rating.reviewUpdatedAt?.let(::on) == true
                 },
                 trackRatings = dao.trackRatings().filter { on(it.updatedAt) },
                 albumFacts = dao.albumFacts(),
             )
-            buildMemoryLedger(rows, counted, lookup = lookup).mapNotNull { it.toEchoWriting(zone) }
+            val copied = memoryCopyDirections(albumNotes, songNotes, counted)
+            buildMemoryLedger(rows, counted, lookup = lookup, copied = copied).mapNotNull { it.toEchoWriting(zone) }
         }
 
     private suspend fun releases(days: List<EchoDate>, accounts: List<String>, counted: Set<String>): List<EchoRelease> {
