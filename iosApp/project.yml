@@ -158,6 +158,9 @@ targets:
         # Native playback keeps playing with the screen off / app in the background.
         UIBackgroundModes:
           - audio
+        # 转移 Memories going on with Yoin left: one continued-processing task per run (MemoryTransferTask).
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.gpo.yoin.transfer.*
         NSAppTransportSecurity:
           # Self-hosted Subsonic / Navidrome servers are often plain http on a
           # LAN or a home IP, entered by the user at runtime, so ATS can't list

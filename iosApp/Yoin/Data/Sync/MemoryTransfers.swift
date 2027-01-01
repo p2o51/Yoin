@@ -1,18 +1,92 @@
 import Foundation
 import MusicKit
+import Observation
+import UIKit
 import YoinShared
 
 extension SourceTrackFacts: @retroactive @unchecked Sendable {}
 extension YoinTransferAnswer: @retroactive @unchecked Sendable {}
+extension TransferRunState: @retroactive @unchecked Sendable {}
 
-/// 转移 Memories on :shared's runner (`YoinMemoryTransfer`, YOI-248): what it asks of this app. No page uses it yet;
-/// `TransferFlowView` moves over to it.
+/// 转移 Memories (YOI-248): :shared's one runner (`YoinMemoryTransfer`) for as long as the app lives, its page open
+/// or not, and the run's place outside the app (`MemoryTransferTask`).
 @MainActor
-enum MemoryTransfers {
-    /// The one runner for as long as the app lives; nil before Cloud sync's stores are up.
-    static func make(sync: CloudSync = .shared, onRunning: @escaping @MainActor () -> Void) -> YoinMemoryTransfer? {
-        sync.memoryTransfer(app: MemoryTransferApp(onRunning: onRunning))
+@Observable
+final class MemoryTransfers {
+    static let shared = MemoryTransfers()
+
+    /// The run, or what came of the last one until its page was closed; nil: nothing to show.
+    private(set) var state: TransferRunState?
+
+    @ObservationIgnored private var runner: YoinMemoryTransfer?
+    @ObservationIgnored private let task = MemoryTransferTask()
+    /// What starts now is what a tap asked for, not a run found cut off.
+    @ObservationIgnored private var asked = false
+
+    var isRunning: Bool { state.map { $0.running || $0.settling } ?? false }
+
+    /// Once the accounts and Cloud sync's stores are up, with Yoin in front: shows the last transfer again and goes
+    /// on with one that was cut off.
+    func restore() { connected()?.restore() }
+
+    /// [restore] now, or as soon as Yoin is in front (it may have been started in the background).
+    func restoreInFront() {
+        guard UIApplication.shared.applicationState == .background else { return restore() }
+        Task {
+            for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) { break }
+            restore()
+        }
     }
+
+    func start(source: TransferAccount, target: TransferAccount) { ask { $0.start(source: source, target: target) } }
+
+    /// From an account of the backup file [data]: a copy of it stays on this device until the transfer is closed.
+    /// False: the copy couldn't be written.
+    func start(backup data: Data, source: TransferAccount, target: TransferAccount) -> Bool {
+        guard !isRunning, MemoryTransferApp.keepBackup(data) else { return false }
+        ask { $0.startFromBackup(source: source, target: target) }
+        return true
+    }
+
+    /// Goes on where it stopped; after a finished run, looks again for what stayed.
+    func resume() { ask { $0.resume() } }
+
+    func stop() { runner?.stop() }
+
+    /// Copies what was picked among the unsure ones, by `LeftRecord.key`.
+    func settle(_ picks: [String: ChoiceRecord]) { runner?.settle(picks: picks) }
+
+    /// The result was seen: nothing left to show.
+    func dismiss() { runner?.dismiss() }
+
+    private func ask(_ body: (YoinMemoryTransfer) -> Void) {
+        guard let runner = connected() else { return }
+        asked = true
+        body(runner)
+        asked = false
+    }
+
+    private func connected() -> YoinMemoryTransfer? {
+        if let runner { return runner }
+        let app = MemoryTransferApp { [weak self] in
+            guard let self, let state = self.runner?.state else { return }
+            self.task.begin(state, asked: self.asked)
+        }
+        guard let made = CloudSync.shared.memoryTransfer(app: app) else { return nil }
+        runner = made
+        made.onStateChange = { [weak self] new in
+            MainActor.assumeIsolated {
+                self?.state = new
+                self?.task.follow(new)
+            }
+        }
+        return made
+    }
+
+    #if DEBUG
+    /// Screenshots: a run set by hand; nothing is read or copied.
+    func show(_ demo: TransferRunState?) { state = demo }
+    #endif
 
     /// What this device's plays know about [profile]'s songs, as Android's play facts: the matcher's input.
     static func trackFacts(of profile: Profile, history: HistoryStore = .shared) -> [SourceRef: SourceTrackFacts] {
@@ -47,10 +121,29 @@ final class MemoryTransferApp: NSObject, YoinTransferApp, @unchecked Sendable {
     func writeRecord(json: String?) {
         guard let json else {
             try? FileManager.default.removeItem(at: file)
+            try? FileManager.default.removeItem(at: Self.backupFile)
             return
         }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? json.write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    /// The file a run from a backup reads, each time it goes on.
+    private static let backupFile = URL.applicationSupportDirectory.appending(path: "Yoin/sync/transfer-backup.zip")
+
+    static func keepBackup(_ data: Data) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: backupFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: backupFile, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func backup() async -> ParsedBackup? {
+        guard let data = try? Data(contentsOf: Self.backupFile) else { return nil }
+        return try? await CloudSync.shared.withBackup { try? Portability.read(data, with: $0).get() }
     }
 
     func accountKey(profileId: String) -> String? {

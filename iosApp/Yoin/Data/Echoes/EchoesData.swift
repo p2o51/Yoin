@@ -280,7 +280,7 @@ final class EchoesSource {
             if dates.accounts[activeId]?.rows != rows { dates.record(profileId: activeId, albums: model.store.albums, now: now) }
         }
         let ledger = MemorySearchLedger.current(model: model).snapshot
-        let writings = EchoesInputs.writings(ledger.entries, today: today, calendar: calendar)
+        let writings = EchoesInputs.writings(ledger.together, today: today, calendar: calendar)
         let monthDays = EchoesInputs.monthDays(today)
         let releases = dates.releases(profileOrder: order, provider: { providers[$0] }, monthDays: monthDays)
         let listens = EchoesInputs.listens(HistoryStore.shared.plays, today: today, profileIds: historyIds, calendar: calendar)

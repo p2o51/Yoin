@@ -13,9 +13,14 @@ import YoinShared
 /// What search reads of the ledger for one query: the facade's entries and AI titles, and each ledger album's
 /// cover (by the facade's album key, `profileId|provider|albumId`).
 struct SearchLedgerSnapshot {
+    /// Every account's own.
     var entries: [YoinLedgerEntry] = []
+    /// Of those, a transfer's originals: their copy stands for them where the accounts are shown together.
+    var originals: Set<String> = []
     var aiTitles: [YoinAiTitle] = []
     var covers: [String: CoverPalette] = [:]
+
+    var together: [YoinLedgerEntry] { originals.isEmpty ? entries : entries.filter { !originals.contains($0.id) } }
 
     static var empty: SearchLedgerSnapshot { SearchLedgerSnapshot() }
 }
@@ -77,9 +82,9 @@ enum SearchLedgerMapping {
     /// titles, and the covers ([covers] by `LedgerAlbum.key`, re-keyed by the facade's album key). An album note's
     /// album is the ledger's, else [album] (what plays and visits know of it), else the note's own names.
     static func snapshot(entries: [LedgerEntry], albumNotes: [AlbumNote], memories: [AlbumMemoryStore.MemoryCopy],
-                         profileIds: [LedgerAccount: String], covers: [String: CoverPalette],
+                         profileIds: [LedgerAccount: String], covers: [String: CoverPalette], originals: Set<String> = [],
                          album lookup: ((LedgerAccount, String) -> LedgerAlbum?)? = nil) -> SearchLedgerSnapshot {
-        var out = SearchLedgerSnapshot()
+        var out = SearchLedgerSnapshot(originals: originals)
         var albums: [String: LedgerAlbum] = [:]
         for e in entries {
             guard let profileId = profileIds[e.account] else { continue }
@@ -113,7 +118,7 @@ final class MemorySearchLedger: NSObject, YoinMemorySearchLedger, @unchecked Sen
         self.snapshot = snapshot
     }
 
-    func entries() throws -> [YoinLedgerEntry] { snapshot.entries }
+    func entries() throws -> [YoinLedgerEntry] { snapshot.together }
 
     func aiTitles() throws -> [YoinAiTitle] { snapshot.aiTitles }
 
@@ -131,7 +136,7 @@ final class MemorySearchLedger: NSObject, YoinMemorySearchLedger, @unchecked Sen
         guard let state = source.state, !profileIds.isEmpty else { return MemorySearchLedger(snapshot: .empty) }
         let notes = AlbumNotesStore.shared.everyAccount
         // What plays and visits know of an album only a note names (its cover key): read when there is one.
-        let named = Set(state.entries.compactMap { $0.album?.key })
+        let named = Set(state.all.compactMap { $0.album?.key })
         var lookup: ((LedgerAccount, String) -> LedgerAlbum?)?
         let unnamed = notes.contains { n in
             !named.contains(LedgerAccount(provider: n.provider, scope: n.scope).key + "|" + n.albumId)
@@ -142,8 +147,8 @@ final class MemorySearchLedger: NSObject, YoinMemorySearchLedger, @unchecked Sen
             lookup = { account, id in found.album(account, id) }
         }
         return MemorySearchLedger(snapshot: SearchLedgerMapping.snapshot(
-            entries: state.entries, albumNotes: notes, memories: AlbumMemoryStore.shared.everyMemory,
-            profileIds: profileIds, covers: state.covers, album: lookup))
+            entries: state.all, albumNotes: notes, memories: AlbumMemoryStore.shared.everyMemory,
+            profileIds: profileIds, covers: state.covers, originals: state.originals, album: lookup))
     }
 }
 
@@ -172,7 +177,7 @@ final class SearchMemories {
         guard !q.isEmpty else { return clear() }
         let entries = (try? ledger.entries()) ?? []
         let titles = (try? ledger.aiTitles()) ?? []
-        snapshot = SearchLedgerSnapshot(entries: entries, aiTitles: titles, covers: ledger.snapshot.covers)
+        snapshot = ledger.snapshot
         self.activeProfileId = activeProfileId
         result = YoinMemorySearch.companion.searchEntries(entries: entries, aiTitles: titles, query: q,
                                                           activeProfileId: activeProfileId)

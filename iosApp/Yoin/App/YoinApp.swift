@@ -101,6 +101,8 @@ struct RootView: View {
         .task {
             let profiles = model.profiles
             CloudSync.shared.start { profiles.syncAccounts }
+            // 转移 Memories: one that was cut off goes on; only with Yoin in front, as it asks the services.
+            MemoryTransfers.shared.restoreInFront()
             // Playlist cloud backups follow their playlists on each return to the app (Data/Backup).
             PlaylistBackups.shared.start(library: model.store)
             // Home screen widgets: a new snapshot whenever what they show changes.

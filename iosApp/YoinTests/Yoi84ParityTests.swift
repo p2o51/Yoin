@@ -233,7 +233,6 @@ final class Yoi84ParityTests: XCTestCase {
         let exported = try await Portability.export()
         await model.loadBackupData(exported.zip, fileName: exported.fileName)
         XCTAssertNil(model.backupError)
-        XCTAssertNotNil(model.parsedBackup)
         XCTAssertEqual(model.backupFileName, exported.fileName)
         for account in model.backupAccounts {
             XCTAssertTrue(account.isBackup)

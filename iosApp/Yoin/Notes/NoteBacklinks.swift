@@ -79,6 +79,8 @@ struct BacklinkWriting: Equatable {
     /// Epoch ms.
     var at: Int64
     var elsewhere: BacklinkElsewhere? = nil
+    /// When a note's words were last changed ([at] is when it was written).
+    var editedAt: Int64? = nil
 }
 
 /// One Mentioned in clipping: the writing, a one-line [snippet] and where the names pointing here sit in it
@@ -124,7 +126,7 @@ enum NoteBacklinks {
     private static func find(_ writings: [BacklinkWriting], owns: (BacklinkSource) -> Bool,
                              points: (BacklinkWriting, YoinNoteMention) -> Bool) -> [NoteBacklink] {
         let reader = YoinNoteReader.shared
-        return writings
+        let links = writings
             .filter { ($0.elsewhere != nil || !owns($0.source)) && reader.hasMentions(text: $0.text) }
             .compactMap { writing -> NoteBacklink? in
                 guard reader.mentions(text: writing.text).contains(where: { points(writing, $0) }) else { return nil }
@@ -135,6 +137,7 @@ enum NoteBacklinks {
                                     marks: marks, elsewhere: writing.elsewhere)
             }
             .sorted { $0.at != $1.at ? $0.at > $1.at : $0.id < $1.id }
+        return withoutCopies(links, among: writings)
     }
 
     /// Whether [mention] points at [album] or one of its songs (Android BacklinkTarget.isMentionedBy).
@@ -214,13 +217,13 @@ enum NoteBacklinks {
             let albumId = play?.albumId.flatMap { $0.isEmpty || $0.hasPrefix("song:") ? nil : $0 }
             out.append(BacklinkWriting(source: .songNote(noteId: n.id, trackId: n.trackId, title: n.title, artist: n.artist,
                                                          positionMs: n.positionMs, albumId: albumId, coverKey: play?.coverKey),
-                                       text: n.content, at: n.createdAt))
+                                       text: n.content, at: n.createdAt, editedAt: n.updatedAt))
         }
         let albumNotes = AlbumNotesStore.shared.notes(provider: provider)
         for n in albumNotes where YoinNoteReader.shared.hasMentions(text: n.content) {
             out.append(BacklinkWriting(source: .albumNote(noteId: n.id, albumId: n.albumId, albumName: n.albumName,
                                                           artist: n.artist),
-                                       text: n.content, at: n.createdAt))
+                                       text: n.content, at: n.createdAt, editedAt: n.updatedAt))
         }
         for r in AlbumMemoryStore.shared.albums.values where r.provider == provider {
             guard let review = r.review, YoinNoteReader.shared.hasMentions(text: review) else { continue }
@@ -289,14 +292,15 @@ enum NoteBacklinks {
                                                          positionMs: n.positionMs, albumId: album(play?.albumId),
                                                          coverKey: play?.coverKey),
                                        text: n.content, at: n.createdAt,
-                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: play?.coverKey)))
+                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: play?.coverKey), editedAt: n.updatedAt))
         }
         let ownNotes = albumNotes.filter { mine($0.provider, $0.scope) }
         for n in ownNotes where reader.hasMentions(text: n.content) {
             out.append(BacklinkWriting(source: .albumNote(noteId: n.id, albumId: n.albumId, albumName: n.albumName,
                                                           artist: n.artist),
                                        text: n.content, at: n.createdAt,
-                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: lastAlbumPlay[n.albumId]?.coverKey)))
+                                       elsewhere: BacklinkElsewhere(owner: owner, coverKey: lastAlbumPlay[n.albumId]?.coverKey),
+                                       editedAt: n.updatedAt))
         }
         for r in reviews where mine(r.provider, r.scope) {
             guard let review = r.review, reader.hasMentions(text: review) else { continue }

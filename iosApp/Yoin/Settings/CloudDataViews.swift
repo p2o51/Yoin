@@ -372,9 +372,7 @@ struct CloudAccountDataView: View {
         .task {
             content = await sync.cloudAccountContent(scope: account.syncProfileId, localProfileId: account.localProfileId)
         }
-        .navigationDestination(item: $transfer) { route in
-            TransferFlowView(model: route.model) { line in onNotice(line) }
-        }
+        .navigationDestination(item: $transfer) { TransferFlowView(model: $0.model) }
         .alert("Remove \(account.displayName) from cloud?", isPresented: $confirmRemove) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) {

@@ -14,8 +14,11 @@ struct LedgerProfile: Hashable, Sendable, Identifiable {
 
 /// Everything Home's Memories grid and the All Memories page show (Android MemoryLedgerState).
 struct LedgerState: Sendable {
-    /// Newest first.
+    /// Newest first, as the accounts read together: a transfer's original is left out, its copy stands for both.
     var entries: [LedgerEntry]
+    /// Every account's own, the originals ([originals]) too: what an account looked at alone has.
+    var all: [LedgerEntry]
+    var originals: Set<String>
     var stats: LedgerStats
     var grid: MemoryGrid
     /// Album key → its cover (palette and server image).
@@ -26,6 +29,19 @@ struct LedgerState: Sendable {
     var today: Date
 
     var isEmpty: Bool { entries.isEmpty }
+
+    init(entries: [LedgerEntry], all: [LedgerEntry]? = nil, originals: Set<String> = [], stats: LedgerStats, grid: MemoryGrid,
+         covers: [String: CoverPalette], profiles: [LedgerProfile], activeAccount: LedgerAccount?, today: Date) {
+        self.entries = entries
+        self.all = all ?? entries
+        self.originals = originals
+        self.stats = stats
+        self.grid = grid
+        self.covers = covers
+        self.profiles = profiles
+        self.activeAccount = activeAccount
+        self.today = today
+    }
 
     func profile(_ account: LedgerAccount) -> LedgerProfile? { profiles.first { $0.account == account } }
     /// A mark from an account other than the one in use (shown "From …"; its album opens after a switch).
@@ -68,13 +84,15 @@ final class MemoryLedgerSource {
         let known = LedgerTrackResolver.shared.known
         lookup.track = { account, id in known[LedgerTrackResolver.Wanted.key(account, id)] }
         // Signed out entirely: nothing counts (a removed account's rows aren't anyone's memories now).
-        let entries = MemoryLedger.build(rows, accounts: Set(accounts.keys), lookup: lookup)
+        let all = MemoryLedger.build(rows, accounts: Set(accounts.keys), lookup: lookup)
+        let originals = self.originals(all, albumNotes: AlbumNotesStore.shared.everyAccount, album: lookup.album)
+        let entries = originals.isEmpty ? all : all.filter { !originals.contains($0.id) }
         var covers: [String: CoverPalette] = [:]
         var mappings: [String: SubsonicMapping] = [:]
-        for album in Set(entries.compactMap(\.album)) {
+        for album in Set(all.compactMap(\.album)) {
             covers[album.key] = cover(album, profile: accounts[album.account], mappings: &mappings, model: model)
         }
-        let withMemories = Set(entries.map(\.account))
+        let withMemories = Set(all.map(\.account))
         let activeAccount = active.flatMap(Self.account(of:))
         let ledgerProfiles = accounts.compactMap { a, p -> LedgerProfile? in
             guard withMemories.contains(a) else { return nil }
@@ -82,10 +100,25 @@ final class MemoryLedgerSource {
         }.sorted { $0.isActive != $1.isActive ? $0.isActive : $0.name < $1.name }
         // Album links: a linked group counts as one album in the stats (every account's links).
         let linked = MemoryLedger.linkedKeys(AlbumLinkStore.shared.everyAccount)
-        state = LedgerState(entries: entries, stats: MemoryLedger.stats(entries) { linked[$0.key] ?? $0.key },
+        state = LedgerState(entries: entries, all: all, originals: originals, stats: MemoryLedger.stats(entries) { linked[$0.key] ?? $0.key },
                             grid: MemoryGrid.build(entries, today: now, calendar: calendar),
                             covers: covers, profiles: ledgerProfiles, activeAccount: activeAccount, today: now)
         revision &+= 1
+    }
+
+    /// What a transfer made among them (`TransferCopies`), worked out again only when they changed.
+    @ObservationIgnored private var copies: (key: Int, originals: Set<String>)?
+
+    private func originals(_ entries: [LedgerEntry], albumNotes: [AlbumNote],
+                           album: (LedgerAccount, String) -> LedgerAlbum?) -> Set<String> {
+        var hasher = Hasher()
+        hasher.combine(entries)
+        hasher.combine(albumNotes)
+        let key = hasher.finalize()
+        if let copies, copies.key == key { return copies.originals }
+        let found = TransferCopies(entries: entries, albumNotes: albumNotes, album: album).originals
+        copies = (key, found)
+        return found
     }
 
     /// Songs nothing on the device names the album of, asked of their own server (Subsonic, Plex) or, for the
@@ -95,7 +128,7 @@ final class MemoryLedgerSource {
     func resolveSongs(model: AppModel = .shared) async {
         let resolver = LedgerTrackResolver.shared
         while let state, !Task.isCancelled {
-            let wanted = LedgerTrackResolver.pending(state.entries, asked: resolver.asked, service: Self.serviceAccount(model))
+            let wanted = LedgerTrackResolver.pending(state.all, asked: resolver.asked, service: Self.serviceAccount(model))
             guard !wanted.isEmpty else { return }
             let pass = await resolver.resolve(wanted) { [weak self] want in
                 if want.account.provider == AccountScope.subsonicProvider {
@@ -177,7 +210,8 @@ final class MemoryLedgerSource {
                                  albums: [AlbumMemoryStore.AlbumRecord], titles: [AlbumMemoryStore.TitleRecord]) -> LedgerRows {
         LedgerRows(
             notes: notes.map { .init(id: $0.id, account: .init(provider: $0.provider, scope: $0.scope), trackId: $0.trackId,
-                                     content: $0.content, createdAt: $0.createdAt, title: $0.title, positionMs: $0.positionMs) },
+                                     content: $0.content, createdAt: $0.createdAt, title: $0.title, positionMs: $0.positionMs,
+                                     updatedAt: $0.updatedAt) },
             trackRatings: ratings.map { .init(account: .init(provider: $0.provider, scope: $0.scope), songId: $0.songId,
                                               rating: $0.rating, updatedAt: $0.updatedAt ?? 0) },
             albums: albums.map { .init(account: .init(provider: $0.provider, scope: $0.scope), albumId: $0.albumId,

@@ -6,7 +6,8 @@ import XCTest
 final class StringCatalogFormatTests: XCTestCase {
     private struct Catalog: Decodable {
         struct Unit: Decodable { var value: String }
-        struct Loc: Decodable { var stringUnit: Unit? }
+        struct Substitution: Decodable { var argNum: Int; var formatSpecifier: String }
+        struct Loc: Decodable { var stringUnit: Unit?; var substitutions: [String: Substitution]? }
         struct Entry: Decodable { var localizations: [String: Loc]? }
         var strings: [String: Entry]
     }
@@ -36,15 +37,28 @@ final class StringCatalogFormatTests: XCTestCase {
         return out
     }
 
+    /// A format with its plural substitutions as the arguments they take: "%#@items@ in %2$@" → "%1$lld in %2$@".
+    private static func expanded(_ format: String, _ substitutions: [String: Catalog.Substitution]?) -> String {
+        (substitutions ?? [:]).reduce(format) { text, s in
+            text.replacingOccurrences(of: "%#@\(s.key)@", with: "%\(s.value.argNum)$\(s.value.formatSpecifier)")
+        }
+    }
+
     func test_should_take_the_keys_arguments_when_translated() throws {
         var bad: [String] = []
         for (key, entry) in try catalog().strings {
             for (language, loc) in entry.localizations ?? [:] {
-                guard let value = loc.stringUnit?.value else { continue }
+                guard let value = loc.stringUnit.map({ Self.expanded($0.value, loc.substitutions) }) else { continue }
                 if Self.arguments(value) != Self.arguments(key) { bad.append("\(language): \(key) → \(value)") }
             }
         }
         XCTAssertEqual(bad, [], "translations whose format arguments differ from their key")
+    }
+
+    func test_should_read_a_plurals_argument_when_a_format_has_a_substitution() {
+        let items = ["items": Catalog.Substitution(argNum: 1, formatSpecifier: "lld")]
+        XCTAssertEqual(Self.arguments(Self.expanded("%#@items@ in %2$@", items)), [1: "lld", 2: "@"])
+        XCTAssertNotEqual(Self.arguments(Self.expanded("%#@items@ in %2$@", nil)), [1: "lld", 2: "@"])
     }
 
     func test_should_read_positions_and_types_when_parsing_a_format() {

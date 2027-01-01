@@ -157,7 +157,7 @@ final class OtherAccountMemories {
         let shapes = profiles.avatarShapes
         let history = HistoryStore.shared, memoryStore = AlbumMemoryStore.shared
         let disk = model.store.disk
-        var built: [MemoryDeck.Inputs] = []
+        var built: [(account: LedgerAccount, inputs: MemoryDeck.Inputs)] = []
         var hasher = Hasher()
         for p in Self.usable(profiles) {
             guard let ledger = MemoryLedgerSource.account(of: p) else { continue }
@@ -185,10 +185,42 @@ final class OtherAccountMemories {
             guard !x.memories.isEmpty else { continue }
             hasher.combine(account)
             hasher.combine(rows)
-            hasher.combine(x.memories)
-            built.append(x)
+            built.append((ledger, x))
         }
-        land(built, hash: hasher.finalize(), for: active.id)
+        let others = await withoutCopies(built, active: MemoryLedgerSource.account(of: active), model: model)
+        guard gen == generation else { return }
+        for x in others { hasher.combine(x.memories) }
+        land(others, hash: hasher.finalize(), for: active.id)
+    }
+
+    /// The deck is one pool: an album whose every memory is on another account's card too, as a transfer's original or
+    /// copy, is left out (the account in use's stays).
+    private func withoutCopies(_ built: [(account: LedgerAccount, inputs: MemoryDeck.Inputs)], active: LedgerAccount?,
+                               model: AppModel) async -> [MemoryDeck.Inputs] {
+        func albums(_ account: LedgerAccount, _ memories: [AlbumMemory]) -> [LedgerAlbum] {
+            memories.map { LedgerAlbum(account: account, albumId: $0.album.id.rawId, name: $0.album.title, artist: $0.album.artist, coverKey: nil) }
+        }
+        let shown = built.flatMap { albums($0.account, $0.inputs.memories) } + (active.map { albums($0, model.store.memoryDeckInputs().memories) } ?? [])
+        let accounts = Set(built.map(\.account)).union(active.map { [$0] } ?? [])
+        guard accounts.count > 1, !shown.isEmpty else { return built.map(\.inputs) }
+        let rows = MemoryLedgerSource.rows(notes: NotesStore.shared, ratings: LocalRatings.shared, albums: AlbumMemoryStore.shared)
+        let albumNotes = AlbumNotesStore.shared.everyAccount
+        let plays = HistoryStore.shared.plays, activities = HistoryStore.shared.activities
+        let details = model.store.albumDetails
+        let out = await Task.detached(priority: .userInitiated) { () -> Set<String> in
+            let names = Dictionary(shown.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+            var lookup = MemoryLedgerSource.lookup(plays: plays, activities: activities, active: active, details: details)
+            let known = lookup.album
+            lookup.album = { account, id in names["\(account.key)|\(id)"] ?? known(account, id) }
+            let entries = MemoryLedger.build(rows, accounts: accounts, lookup: lookup)
+            return TransferCopies(entries: entries, albumNotes: albumNotes, album: lookup.album).albumsLeftOut(shown: shown, active: active)
+        }.value
+        return built.compactMap { account, inputs in
+            guard !out.isEmpty else { return inputs }
+            var x = inputs
+            x.memories.removeAll { out.contains("\(account.key)|\($0.album.id.rawId)") }
+            return x.memories.isEmpty ? nil : x
+        }
     }
 
     private func land(_ built: [MemoryDeck.Inputs], hash: Int, for activeId: String?) {

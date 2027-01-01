@@ -108,92 +108,73 @@ enum PortabilityDemo {
 
     // MARK: Transfer
 
-    static func transfer(_ name: String) async -> TransferFlowModel? {
+    /// "xfer-pair", "xfer-lists", "xfer-running", "xfer-waiting", "xfer-stopped", "xfer-done", "xfer-all-done", "xfer-review".
+    static func transfer(_ name: String) -> TransferFlowModel? {
         guard name.hasPrefix("xfer-") else { return nil }
-        let from = TransferAccount(scope: "s-kiri", provider: "subsonic", displayName: "kiri", serverKey: "music.example.com",
-                                   localProfileId: "demo-home")
-        let to = TransferAccount(scope: "s-chen", provider: "spotify", displayName: "Chen", serverKey: nil, localProfileId: "demo-spotify")
-        let cloud = TransferAccount(scope: "s-old", provider: "subsonic", displayName: "Old server", serverKey: "old.example.com",
-                                    localProfileId: nil)
-        let rows = [
-            TransferFlowModel.Account(id: "local:demo-home", source: YoinTransferSource(kind: .localProfile, account: from), account: from,
-                                      cloudOnly: false, fromDevice: nil, hint: nil),
-            TransferFlowModel.Account(id: "local:demo-spotify", source: YoinTransferSource(kind: .localProfile, account: to), account: to,
-                                      cloudOnly: false, fromDevice: nil, hint: nil),
-            TransferFlowModel.Account(id: "cloud:s-old", source: YoinTransferSource(kind: .cloudAccount, account: cloud), account: cloud,
-                                      cloudOnly: true, fromDevice: "Pixel 9", hint: "kiri @ old.example.com"),
+        func counts(_ notes: Int, _ ratings: Int, _ albums: Int) -> CloudScopeCounts {
+            CloudScopeCounts(notes: notes, albums: albums, songRatings: ratings, songsWithData: notes + ratings)
+        }
+        func local(_ id: String, _ provider: String, _ name: String, _ counts: CloudScopeCounts) -> TransferFlowModel.Account {
+            let account = TransferAccount(scope: "s-\(id)", provider: provider, displayName: name, serverKey: nil, localProfileId: id)
+            return .init(id: "local:\(id)", source: YoinTransferSource(kind: .localProfile, account: account), account: account,
+                         counts: counts, cloudOnly: false)
+        }
+        let old = TransferAccount(scope: "s-old", provider: "subsonic", displayName: "Old server", serverKey: "old.example.com", localProfileId: nil)
+        let accounts = [
+            local("demo-spotify", "spotify", "Chen", counts(212, 846, 97)),
+            local("demo-apple", AppleMusicMapping.provider, "Apple Music", counts(3, 12, 0)),
+            .init(id: "cloud:s-old", source: YoinTransferSource(kind: .cloudAccount, account: old), account: old,
+                  counts: counts(18, 40, 6), cloudOnly: true, fromDevice: "Pixel 9", hint: "kiri @ old.example.com"),
         ]
         let model = TransferFlowModel()
-        let plan = try? await facade().planTransfer(source: from, items: items(), target: to)
+        func show(_ run: TransferRunState? = nil, paired: Bool = true, review: Bool = false, sync: Bool = false) {
+            model.show(accounts: accounts, source: "local:demo-spotify", target: "local:demo-apple", paired: paired, run: run,
+                       review: review, cloudSyncOn: sync)
+        }
         switch name {
-        case "xfer-source": model.show(step: .source, accounts: rows, source: "local:demo-home", target: nil)
-        case "xfer-target": model.show(step: .target, accounts: rows, source: "local:demo-home", target: "local:demo-spotify")
-        case "xfer-summary": model.show(step: .summary, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan)
-        case "xfer-matching":
-            model.show(step: .matching, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan, progress: (3, 7))
-        case "xfer-review":
-            guard let plan else { return nil }
-            model.show(step: .review, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan,
-                       tracks: matches(plan), albums: [])
-        case "xfer-copying": model.show(step: .copying, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan)
-        case "xfer-done", "xfer-done-downloads":
-            model.demoDownloads = name == "xfer-done-downloads"
-            model.show(step: .done, accounts: rows, source: "local:demo-home", target: "local:demo-spotify", draft: plan, result: result())
-        case "xfer-failed": model.show(step: .failed, accounts: rows, source: "local:demo-home", target: "local:demo-spotify")
+        case "xfer-pair": show()
+        case "xfer-lists": show(paired: false)
+        case "xfer-running": show(run(.running, moved: 412, left: Array(left.prefix(2))))
+        case "xfer-waiting": show(run(.running, moved: 412, left: Array(left.prefix(2)), waiting: .limited))
+        case "xfer-stopped": show(run(.stopped, moved: 412, left: Array(left.prefix(2)), stoppedBy: .limited))
+        case "xfer-done": show(run(.done, moved: 1150, left: left))
+        case "xfer-all-done": show(run(.done, moved: 1155, left: []), sync: true)
+        case "xfer-review": show(run(.done, moved: 1150, left: left), review: true)
         default: return nil
         }
         return model
     }
 
-    private static func items() -> MemoryItems {
-        let songs: [(String, String, String, Int32)] = [
-            ("t1", "Paper Lanterns", "Kiri Ono", 214), ("t2", "Harbor Lights", "Kiri Ono", 251), ("t3", "Undertow (Live)", "Kiri Ono", 302),
-            ("t4", "Low Tide Static", "The Meridians", 188), ("t5", "Glass Orchard", "The Meridians", 240),
+    static func run(_ phase: TransferPhase, moved: Int32, left: [LeftRecord], total: Int32 = 1155, waiting: PauseReason? = nil,
+                    stoppedBy: PauseReason? = nil) -> TransferRunState {
+        let unsure = Int32(left.count { !$0.choices.isEmpty })
+        return TransferRunState(
+            record: TransferRecord(source: TransferParty(scope: "s-demo-spotify", provider: "spotify", name: "Chen", profileId: "demo-spotify",
+                                                         backup: false),
+                                   target: TransferParty(scope: "s-demo-apple", provider: AppleMusicMapping.provider, name: "Apple Music",
+                                                         profileId: "demo-apple", backup: false),
+                                   phase: phase, stoppedBy: stoppedBy, total: total, moved: moved, unsure: unsure,
+                                   notFound: Int32(left.count) - unsure, left: left),
+            waiting: waiting, settling: false)
+    }
+
+    private static var left: [LeftRecord] {
+        func choice(_ id: String, _ title: String, _ artist: String, _ album: String, _ seconds: Int32) -> ChoiceRecord {
+            ChoiceRecord(provider: AppleMusicMapping.provider, id: id, title: title, artist: artist, album: album, albumId: "a-\(id)",
+                         durationSec: KotlinInt(int: seconds))
+        }
+        func item(_ id: String, _ title: String, _ artist: String, _ seconds: Int32, album: Bool = false, _ choices: [ChoiceRecord] = []) -> LeftRecord {
+            LeftRecord(album: album, provider: "spotify", id: id, title: title, artist: artist, durationSec: album ? nil : KotlinInt(int: seconds),
+                       choices: choices)
+        }
+        return [
+            item("t1", "Undertow", "Kiri Ono", 301, [choice("1", "Undertow (Live)", "Kiri Ono", "Harbor Lights Live", 342),
+                                                     choice("2", "Undertow (Acoustic)", "Kiri Ono", "Paper Lanterns", 288)]),
+            item("t2", "Glass Orchard", "The Meridians", 240, [choice("3", "Glass Orchard (Remix)", "The Meridians", "Low Tide Static", 251)]),
+            item("al1", "Winter Rooms", "Aoi Mori", 0, album: true, [choice("4", "Winter Rooms (Deluxe)", "Aoi Mori", "", 0)]),
+            item("t3", "Station Nine", "Aoi Mori", 198),
+            item("t4", "Slow Ferry", "The Meridians", 222),
         ]
-        func ref(_ id: String) -> SourceRef { SourceRef(provider: "subsonic", id: id) }
-        let notes = songs.map { SourceNote(id: "n-\($0.0)", track: ref($0.0), content: "rain outside", createdAt: now, updatedAt: now,
-                                           title: $0.1, artist: $0.2, positionMs: nil) }
-        let ratings = songs.prefix(3).map { SourceTrackRating(track: ref($0.0), rating: 8, updatedAt: now) }
-        var facts: [SourceRef: SourceTrackFacts] = [:]
-        for s in songs {
-            facts[ref(s.0)] = SourceTrackFacts(title: s.1, artist: s.2, album: "Harbor Lights", albumId: "al1",
-                                               durationSec: KotlinInt(int: s.3))
-        }
-        return MemoryItems(songNotes: notes, trackRatings: Array(ratings),
-                           albumRatings: [SourceAlbumRating(album: ref("al1"), rating: 9, updatedAt: now)],
-                           albumReviews: [SourceAlbumReview(album: ref("al1"), review: "The best one.", updatedAt: now, reviewUpdatedAt: nil)],
-                           albumNotes: [], albumTitles: [SourceAlbumTitle(album: ref("al1"), title: "Winter, 2024", updatedAt: now)],
-                           memoryTitles: [], memoryCopies: [], trackAlbumLinks: [], trackFacts: facts,
-                           albumFacts: [ref("al1"): SourceAlbumFacts(name: "Harbor Lights", artist: "Kiri Ono")])
-    }
-
-    private static func matches(_ plan: YoinTransferPlan) -> [TransferTrackMatch] {
-        plan.tracksToMatch.enumerated().map { i, t in
-            let source = MatchTrack(id: "subsonic:\(t.source.id)", title: t.title, artist: t.artist, album: t.album,
-                                    durationSec: t.durationSec, isrc: nil)
-            func candidate(_ title: String?, _ suffix: String) -> CatalogTrack {
-                CatalogTrack(track: MatchTrack(id: "spotify:\(t.source.id)\(suffix)", title: title, artist: t.artist, album: "Harbor Lights",
-                                               durationSec: t.durationSec, isrc: nil), albumProvider: "spotify", albumId: "sp-al1")
-            }
-            switch i {
-            case 2:
-                let live = candidate(t.title, "a"), studio = candidate("Undertow", "b")
-                return TransferTrackMatch(source: t.source, sourceTrack: source, status: .uncertain, candidates: [live, studio], chosen: nil)
-            case 4:
-                return TransferTrackMatch(source: t.source, sourceTrack: source, status: .unmatched, candidates: [], chosen: nil)
-            default:
-                let hit = candidate(t.title, "")
-                return TransferTrackMatch(source: t.source, sourceTrack: source, status: .matched, candidates: [hit], chosen: hit)
-            }
-        }
-    }
-
-    private static func result() -> TransferResult {
-        func c(_ notes: Int32, _ ratings: Int32) -> TransferCounts {
-            TransferCounts(songNotes: notes, trackRatings: ratings, albumRatings: 0, albumReviews: 0, albumNotes: 0, albumTitles: 0,
-                           memoryTitles: 0, memoryCopies: 0, trackAlbumLinks: 0)
-        }
-        return TransferResult(copied: c(4, 2), updated: c(0, 1), kept: c(0, 0), reviewsJoined: 0, unmatched: c(1, 0), skippedPreviously: 0)
     }
 }
 #endif

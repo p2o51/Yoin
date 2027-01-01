@@ -257,9 +257,7 @@ struct CloudSyncView: View {
         .navigationDestination(item: $setup) { ServiceSetupView(request: $0) }
         .navigationDestination(isPresented: $openLocation) { SyncLocationView() }
         .navigationDestination(item: $backupFlow) { BackupFlowView(mode: $0) }
-        .navigationDestination(item: $transfer) { route in
-            TransferFlowView(model: route.model) { line in show(line) }
-        }
+        .navigationDestination(item: $transfer) { TransferFlowView(model: $0.model) }
         .navigationDestination(item: $cloudDataRoute) { route in
             CloudDataDestinationView(route: route) { line in show(line) }
         }
@@ -343,7 +341,7 @@ struct CloudSyncView: View {
             if let model = await PortabilityDemo.backup(demo) {
                 PortabilityDemo.pendingBackup = model
                 backupFlow = .export
-            } else if let model = await PortabilityDemo.transfer(demo) {
+            } else if let model = PortabilityDemo.transfer(demo) {
                 transfer = TransferRoute(model: model)
             }
         }
