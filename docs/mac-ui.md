@@ -5,11 +5,12 @@ V1 "Tinted rooms" plus the owner's changes): one integrated top row, the library
 the optional Lyrics / About / Note panel, the bottom bar, and whole-window Focus. Playback is the
 Swift player (`docs/mac-player.md`); this page is the UI and its data.
 
-## First run (the zipped Yoin.app)
+## First run
 
-1. Unzip and move `Yoin.app` to Applications (or run it from anywhere).
-2. It is signed with the Developer ID (`com.gpo.yoin.mac`, team M75T74PTC4) but **not notarized**: the
-   first time, right-click (or Control-click) `Yoin.app` → **Open** → **Open**. After that it opens normally.
+1. Open the DMG and drag `Yoin.app` to Applications. Apple silicon, macOS 14 or later.
+2. The DMG from `scripts/mac/release-dmg.sh` is notarized and opens normally. A locally signed build
+   (`com.gpo.yoin.mac`, team M75T74PTC4) is **not notarized**: the first time, right-click (or Control-click)
+   `Yoin.app` → **Open** → **Open**.
 3. Apple Music: Settings → **Add Apple Music**. macOS may ask once for access to Apple Music / media;
    allow it. The library, recently played and catalog search then load over the Apple Music API with
    MusicKit's tokens, and songs play through MusicKit (volume = the system volume).
