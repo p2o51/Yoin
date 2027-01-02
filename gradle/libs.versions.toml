@@ -85,7 +85,7 @@ work = "2.12.0"
 # Testing
 junit = "4.13.2"
 turbine = "1.2.1"
-mockk = "1.14.11"
+mockk = "1.14.13"
 # The Byte Buddy agent MockK 1.14.11 brings: loaded with -javaagent by app/build.gradle.kts (keep in step).
 byteBuddy = "1.18.2"
 coroutinesTest = "1.11.0"
@@ -93,7 +93,7 @@ androidxTestCore = "1.7.0"
 # Instrumented tests on API 37 need these (older ones call the removed InputManager.getInstance)
 androidxTestRunner = "1.7.0"
 espresso = "3.7.0"
-robolectric = "4.17"
+robolectric = "4.18.1"
 # Android render goldens (K0): Robolectric captures compared against PNGs in app/src/test/goldens.
 roborazzi = "1.81.0"
 
