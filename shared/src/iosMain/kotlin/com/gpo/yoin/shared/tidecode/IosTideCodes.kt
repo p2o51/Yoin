@@ -17,6 +17,12 @@ import platform.posix.memcpy
 class TideCatalogReply(val status: Int, val body: String? = null)
 
 /**
+ * What a read code's look-up came to: the item's Apple Music link and Apple's own [resource] of it, as JSON; neither when
+ * no store has it. [unreached]: it couldn't be looked up, which says nothing about the code.
+ */
+class TideCodeAnswer(val link: String? = null, val resource: String? = null, val unreached: Boolean = false)
+
+/**
  * Tide codes for Swift (YOI-246): [SongTideCodes] and [TideCodePages] over the app's own HTTP and accounts, which answer
  * by a callback, from any thread and once. Nothing here throws but a cancellation: a Kotlin exception that Swift doesn't
  * expect ends the app.
@@ -57,8 +63,20 @@ class IosTideCodes(
 
     override suspend fun codeFor(song: ShareSong): Long? = orNull { songs.codeFor(song) }
 
-    /** The Apple Music link of the song or album the code [id] names; null for no code Yoin knows, none found, or offline. */
-    suspend fun link(id: Long): String? = orNull { TideCodeContent.read(id)?.let { pages.find(it) }?.link?.canonicalUrl }
+    /** The song or album the code [id] names; nothing for no code Yoin knows, or with Apple Music's links off. */
+    suspend fun find(id: Long): TideCodeAnswer {
+        val content = TideCodeContent.read(id) ?: return TideCodeAnswer()
+        return try {
+            pages.find(content)?.let { TideCodeAnswer(it.link.canonicalUrl, it.resource.toString()) } ?: TideCodeAnswer()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            TideCodeAnswer(unreached = true)
+        }
+    }
+
+    /** [find]'s link alone: null for none, whatever the reason. */
+    suspend fun link(id: Long): String? = find(id).link
 
     private suspend fun <T> orNull(read: suspend () -> T?): T? = try {
         read()

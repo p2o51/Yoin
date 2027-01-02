@@ -239,8 +239,12 @@ private fun ImageProxy.brightness(): Int {
 }
 
 /** Reads frames, one at a time on its own thread. */
-private class SightReader(private val scanner: BarcodeScanner) {
-    private val tide = TideScanner()
+internal class SightReader(
+    private val scanner: BarcodeScanner,
+    /** All of what the viewfinder shows: a share card held up whole has its code down by the edge. */
+    private val tide: TideScanner = TideScanner(reticle = 1.0, middleToo = true),
+) {
+    private var plane = ByteArray(0)
 
     fun close() = scanner.close()
 
@@ -257,12 +261,21 @@ private class SightReader(private val scanner: BarcodeScanner) {
                 val known = InboxPictureCode.of(listOf(value to (code.format == Barcode.FORMAT_QR_CODE))) ?: continue
                 return InboxSighting(known, code.cornerPoints.orEmpty().map { view.at(it.x.toFloat(), it.y.toFloat()) })
             }
-            val gray = frame.gray(view, turned)
+            val gray = gray(frame, view, turned)
             val reading = tide.offer(gray) ?: return null
             val code = InboxPictureCode.tide(reading.id) ?: return null
             val corners = reading.corners.chunked(2).map { (x, y) -> Offset((x / gray.width).toFloat(), (y / gray.height).toFloat()) }
             InboxSighting(code, corners)
         }.getOrNull()
+    }
+
+    /** The part of [frame] in [view] (upright), its brightness alone. */
+    private fun gray(frame: ImageProxy, view: Rect, degrees: Int): TideGray {
+        val luma = frame.planes[0]
+        val bytes = luma.buffer.duplicate().apply { rewind() }
+        if (plane.size < bytes.remaining()) plane = ByteArray(bytes.remaining())
+        bytes.get(plane, 0, bytes.remaining())
+        return TideGray(view.width(), view.height(), upright(plane, luma.rowStride, luma.pixelStride, frame.width, frame.height, view, degrees))
     }
 
     private fun Rect.at(x: Float, y: Float) = Offset((x - left) / width(), (y - top) / height())
@@ -276,27 +289,38 @@ internal fun turned(crop: Rect, width: Int, height: Int, degrees: Int): Rect = w
     else -> Rect(crop)
 }
 
-/** The part of the frame in [view] (upright), its brightness alone. */
-private fun ImageProxy.gray(view: Rect, degrees: Int): TideGray {
-    val plane = planes[0]
-    val buffer = plane.buffer
-    val row = plane.rowStride
-    val pixel = plane.pixelStride
-    val out = ByteArray(view.width() * view.height())
-    var i = 0
-    for (y in view.top until view.bottom) {
-        for (x in view.left until view.right) {
-            val at = when (degrees) {
-                90 -> (height - 1 - x) * row + y * pixel
-                180 -> (height - 1 - y) * row + (width - 1 - x) * pixel
-                270 -> x * row + (width - 1 - y) * pixel
-                else -> y * row + x * pixel
+/**
+ * [view] (upright) of a [width] × [height] frame's [plane], [row] bytes a line and [pixel] bytes a pixel, turned by
+ * [degrees]. Square by square: a turned line runs across the plane's, and going down whole columns misses the cache.
+ */
+internal fun upright(plane: ByteArray, row: Int, pixel: Int, width: Int, height: Int, view: Rect, degrees: Int): ByteArray {
+    val lastRow = (height - 1) * row
+    val lastPixel = (width - 1) * pixel
+    val (first, right, down) = when (degrees) {
+        90 -> Triple(lastRow, -row, pixel)
+        180 -> Triple(lastRow + lastPixel, -pixel, -row)
+        270 -> Triple(lastPixel, row, -pixel)
+        else -> Triple(0, pixel, row)
+    }
+    val w = view.width()
+    val h = view.height()
+    val start = first + view.top * down + view.left * right
+    val out = ByteArray(w * h)
+    for (top in 0 until h step SQUARE) {
+        for (left in 0 until w step SQUARE) {
+            for (y in top until minOf(top + SQUARE, h)) {
+                var at = start + y * down + left * right
+                for (i in y * w + left until y * w + minOf(left + SQUARE, w)) {
+                    out[i] = plane[at]
+                    at += right
+                }
             }
-            out[i++] = buffer.get(at)
         }
     }
-    return TideGray(view.width(), view.height(), out)
+    return out
 }
+
+private const val SQUARE = 32
 
 /** The frame as the viewfinder shows it. */
 private fun ImageProxy.upright(): Bitmap {

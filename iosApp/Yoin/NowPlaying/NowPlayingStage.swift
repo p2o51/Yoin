@@ -351,7 +351,8 @@ struct OneLineLyricLine: View, Equatable {
         let resolvedScript = script == .appDefault ? YoinCJKScript.detect(for: text) : script
         ZStack(alignment: .leading) {
             Text(text)
-                .font(YoinFont.rounded(16, semibold: true, script: resolvedScript))
+                // Its row is 32 high, the keys right under it.
+                .font(YoinFont.rounded(YoinFont.rowSize(16, limit: 1.25), semibold: true, script: resolvedScript))
                 .tracking(0)
                 .contentTransition(.identity)
                 .foregroundStyle(primary)

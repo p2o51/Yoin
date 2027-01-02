@@ -8,6 +8,9 @@ import com.gpo.yoin.shared.data.plex.PlexErrorKind
 import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.ui.common.UiText
 import java.io.IOException
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLHandshakeException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -62,5 +65,14 @@ class UserMessageTest {
             UiText.Res(R.string.cmp_error_unreachable_connect),
             PlexException(PlexErrorKind.UNREACHABLE, "away").toUserMessageText(),
         )
+    }
+
+    @Test fun should_askForTheRoot_when_theServersRootIsNotTrusted() {
+        val path = CertPathValidatorException("Trust anchor for certification path not found.")
+        assertEquals(
+            UiText.Res(R.string.cmp_error_untrusted_root),
+            SSLHandshakeException(path.toString()).apply { initCause(CertificateException(path)) }.toUserMessageText(),
+        )
+        assertEquals(UiText.Res(R.string.cmp_error_ssl), SSLHandshakeException("Connection reset").toUserMessageText())
     }
 }

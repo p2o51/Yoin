@@ -159,6 +159,7 @@ struct NowPlayingAboutView: View {
     var linkedSong: AboutSong? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The long-pressed row whose sheet is up.
     @State private var menuFor: AboutEntrySheet.Target?
     @State private var pressed = 0
@@ -639,27 +640,31 @@ struct NowPlayingAboutView: View {
 
     /// Android `ReceiptLine`: the label (labelMedium, onSurfaceVariant) in a 96 pt column on the left, the value
     /// (bodyMedium, onSurface) against the end edge. A row the AI writes again shimmers in place.
+    /// At the accessibility sizes the value stands under its label, which the column broke inside a word.
     private func receiptLine(_ item: Item) -> some View {
         let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
-        return HStack(alignment: .top, spacing: 0) {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        return layout {
             Text(item.label)
                 .yoinRole(Tokens.type.labelMedium)
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
                 .padding(.trailing, 12)
-                .frame(width: Self.receiptLabelWidth, alignment: .topLeading)
+                .frame(width: stacked ? nil : Self.receiptLabelWidth, alignment: .topLeading)
             AboutReveal(generating: thinking) {
-                AboutPlaceholderLines(lines: 1, color: scheme.tertiary, lengths: [0.55], alignEnd: true) {
+                AboutPlaceholderLines(lines: 1, color: scheme.tertiary, lengths: [0.55], alignEnd: !stacked) {
                     $0.yoinRole(Tokens.type.bodyMedium)
                 }
             } content: {
                 Text(Self.markdown(item.value))
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurface)
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -877,7 +882,7 @@ struct AskGeminiBar: View {
 
     private func label(_ text: String, color: Color) -> some View {
         Text(text)
-            .yoinRole(Tokens.type.titleMedium)
+            .yoinRole(Tokens.type.titleMedium, limit: 1.5)
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.tail)

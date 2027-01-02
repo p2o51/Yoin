@@ -102,6 +102,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.material3.Icon
+import com.gpo.yoin.ui.component.edgeFade
 
 /** The rail's shelf: what was played lately first, then the playlists, then a few artists (loaded in parallel). */
 suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
@@ -125,10 +126,13 @@ suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
 fun LibraryRail(app: YoinApp, shelf: List<LibraryItem>, modifier: Modifier = Modifier) {
     androidx.compose.runtime.SideEffect { com.gpo.yoin.desktop.app.LatencyProbe.count("rail") }
     val items = shownShelf(app, shelf)
-    Box(modifier.fillMaxSize().testTag(RailTags.RAIL)) {
-        LibraryList(app, items, expanded = false, contentPadding = PaddingValues(top = 10.dp, bottom = 52.dp))
-        // The pull handle on the edge (prototype .rl-h): the panel opens.
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
+    Column(modifier.fillMaxSize().testTag(RailTags.RAIL), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The covers end above the handle and dissolve there: it never lies on one (51, YOI-250).
+        Box(Modifier.weight(1f).testTag(RailTags.LIST).edgeFade(bottom = 20.dp)) {
+            LibraryList(app, items, expanded = false, contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp))
+        }
+        // The pull handle (prototype .rl-h): the panel opens.
+        Box(Modifier.testTag(RailTags.HANDLE).padding(top = 4.dp, bottom = 8.dp)) {
             RoundKey(YoinSymbols.ChevronRight, stringResource(Res.string.rail_expand), app::toggleLibrary, keys = "$CMD B", size = 32.dp, iconSize = 18.dp)
         }
     }
@@ -470,6 +474,8 @@ private fun RailItem(
 /** Test tags for the rail. */
 object RailTags {
     const val RAIL = "rail"
+    const val LIST = "rail.list"
+    const val HANDLE = "rail.handle"
     fun mark(key: String) = "rail.mark.$key"
     fun art(key: String) = "rail.art.$key"
 }

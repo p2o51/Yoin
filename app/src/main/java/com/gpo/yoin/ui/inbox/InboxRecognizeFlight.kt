@@ -123,7 +123,8 @@ internal fun BoxScope.InboxAddFlight(flight: InboxPanelFlight, target: InboxLand
             val dt = ((now - last) / 1e9f).coerceIn(0f, .05f)
             last = now
             val square = targetNow?.bounds
-            val to = square?.inside(flight, rtl) ?: hover(flight, root) ?: rect
+            // Its piece joining one kept before is off the wall for a moment: the flight holds its course.
+            val to = square?.inside(flight, rtl) ?: settled ?: hover(flight, root) ?: rect
             x.step(to.center.x, dt)
             y.step(to.center.y, dt)
             w.step(to.width, dt)

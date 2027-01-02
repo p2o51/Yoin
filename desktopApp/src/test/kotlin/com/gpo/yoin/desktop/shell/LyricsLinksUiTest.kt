@@ -162,7 +162,7 @@ class LyricsLinksUiTest {
             run(app, dark, padded = false, content = {
                 FocusMode(app, ShellLayout.compute(W.toFloat(), false, false))
             }) { test ->
-                test.until("the Translate key in Focus") { test.exists(LyricsKeyTags.TRANSLATE) }
+                test.until("the lines in Focus") { test.exists(LyricsTags.line(0)) && app.canTranslate }
                 app.translateLyrics()
                 test.until("the translations") { test.exists(LyricsTags.TRANSLATION) }
                 test.frames(1_800)

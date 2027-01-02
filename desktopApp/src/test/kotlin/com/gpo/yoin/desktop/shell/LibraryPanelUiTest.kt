@@ -245,7 +245,7 @@ class LibraryPanelUiTest {
             assertTrue(mid > ShellLayout.RAIL_COLLAPSED + 10 && mid < 410f, "it glides (at $mid)")
             until("open again") { abs(widthOf(ShellTags.LIBRARY) - 420f) < 1f && exists(LibraryPanelTags.PANEL) }
             assertTrue(app.store.data.value.settings.railExpanded)
-            assertFalse(app.homeTwoColumns)
+            until("Home in one column again") { !app.homeTwoColumns }
 
             // The panel's Collapse key folds it.
             click(LibraryPanelTags.COLLAPSE)

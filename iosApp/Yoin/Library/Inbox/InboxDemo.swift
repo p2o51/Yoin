@@ -8,7 +8,9 @@ import YoinShared
 /// receipt; `pastefield`: an empty clipboard, the field; `pastebad`: text with no link in the field), `-inboxExpand YES`
 /// opens the first row's account lines, `-inboxCapacityDemo YES` the capacity page; `-inboxSheetDemo pastelist` pastes a
 /// song list (the text list's confirm page), `-inboxSeedTextList YES` keeps one in the device's Inbox (once), matched in
-/// the real accounts, `-inboxSongsPageDemo YES` opens the first kept playlist's songs page. Release builds never read them.
+/// the real accounts, `-inboxSongsPageDemo YES` opens the first kept playlist's songs page. `-inboxDemoHears demo-0` has that
+/// entry's song playing (`demo-tide`: the one the demo's tide code names; any other word: some other song), paused with
+/// `-inboxDemoPause YES`. Release builds never read them.
 @MainActor
 enum InboxDemo {
     static var mode: String? {
@@ -75,6 +77,16 @@ enum InboxDemo {
         #endif
     }
 
+    /// The song the demo's tide code names; with `-inboxDemoTideKept YES` one that is on the wall already (`demo-0`).
+    static var tide: (title: String, artist: String) {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "inboxDemoTideKept"), let kept = InboxStore.shared.entry("demo-0") {
+            return (kept.title, kept.artist)
+        }
+        #endif
+        return ("Low Tide Static", "Kiri Ono")
+    }
+
     static let accounts = [
         InboxAccount(id: "demo-navidrome", provider: MediaRef.companion.PROVIDER_SUBSONIC, name: "Navidrome"),
         InboxAccount(id: "demo-spotify", provider: SpotifyMapping.provider, name: "Spotify"),
@@ -101,13 +113,36 @@ enum InboxDemo {
             try? await Task.sleep(for: .milliseconds(900))
             let found = account.provider == MediaRef.companion.PROVIDER_SUBSONIC || entry.title.count % 2 == 0
             return InboxFound(match: InboxMatch(provider: account.provider, state: found
-                ? .found(mediaId: "demo-\(entry.id)", title: entry.title, detail: entry.album ?? entry.artist,
+                ? .found(mediaId: entry.title == "Low Tide Static" ? "demo-tide" : "demo-\(entry.id)", title: entry.title, detail: entry.album ?? entry.artist,
                          year: entry.kind == .album ? 2024 : nil, trackCount: entry.kind == .album ? 9 : nil)
                 : .notFound))
         }
         installPlaylist(InboxPlaylistMatcher.shared)
         c.write = { _, _, _, _ in try? await Task.sleep(for: .milliseconds(400)) }
     }
+
+    #if DEBUG
+    /// The demo's links are read after a moment, all to the song its tide code names, without the network.
+    private final class LinkLookup: MusicLinkLookup {
+        func resolve(_ link: OpenInLink) async -> OpenInLink? { link }
+        func metadata(_ link: OpenInLink) async -> MusicLinkMetadata? {
+            try? await Task.sleep(for: .milliseconds(500))
+            return MusicLinkMetadata(kind: .track, title: tide.title, artist: tide.artist)
+        }
+    }
+
+    /// `-inboxDemoHears`: a demo song plays, in silence.
+    static func hear(_ model: AppModel) {
+        guard mode != nil else { return }
+        ShareToInbox.shared.lookup = LinkLookup()
+        guard let id = UserDefaults.standard.string(forKey: "inboxDemoHears") else { return }
+        let entry = InboxStore.shared.entry(id)
+        model.player.play(queue: [PlayableTrack(
+            id: id, provider: accounts[0].provider, title: entry?.title ?? "Low Tide Static", artist: entry?.artist ?? "Kiri Ono",
+            album: entry?.album ?? "", albumId: nil, durationSec: 60, streamURL: AppModel.demoSilence(), coverURL: nil)],
+            paused: UserDefaults.standard.bool(forKey: "inboxDemoPause"))
+    }
+    #endif
 
     static func book(_ mode: String) -> InboxBook {
         guard mode != "empty" else { return InboxBook() }

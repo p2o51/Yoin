@@ -705,7 +705,7 @@ private struct PadDetailPlay: View {
                     Button { model.play(loading: { await entries() }) } label: {
                         HStack(spacing: 8) {
                             YoinIcon("play_filled", size: 20)
-                            Text("Play").font(.gsf(16, .medium))
+                            Text("Play").font(.gsf(YoinFont.rowSize(16, limit: 1.25), .medium)).lineLimit(1)
                         }
                         .foregroundStyle(s.onPrimary)
                         .padding(.horizontal, 16)

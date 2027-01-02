@@ -53,6 +53,9 @@ import com.gpo.yoin.desktop.pages.SettingsPage
 import com.gpo.yoin.desktop.pages.SignInPage
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinShapeTokens
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 /** The main page's width, for pages that lay out by it. */
 val LocalMainWidth = compositionLocalOf { 800f }
@@ -84,7 +87,7 @@ fun YoinShell(app: YoinApp) {
             app.nav.onForget = { pages.removeState(it) }
             onDispose { app.nav.onForget = {} }
         }
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().outOfReach(app.focusMode)) {
             TitleRow(app, m)
             Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ShellLayout.GAP.dp)) {
                 LibraryAndPage(app, m, pages, Modifier.weight(1f).fillMaxHeight()) {
@@ -134,7 +137,8 @@ fun YoinShell(app: YoinApp) {
                 ) {
                     Row {
                         Spacer(Modifier.width(ShellLayout.GAP.dp))
-                        RightPanel(app, m.panelWidth)
+                        // Kept as the pages are: a window too narrow for the panel gives it back where it was.
+                        pages.SaveableStateProvider("panel") { RightPanel(app, m.panelWidth) }
                     }
                 }
             }
@@ -151,6 +155,15 @@ fun YoinShell(app: YoinApp) {
     }
     }
 }
+
+/**
+ * What lies under Focus stays as it is, out of reach: Tab doesn't walk into it and VoiceOver doesn't read it (its clicks
+ * end at Focus). Nothing hidden may be hit.
+ */
+private fun Modifier.outOfReach(covered: Boolean): Modifier = this
+    .focusProperties { onEnter = { if (covered) cancelFocusChange() } }
+    .focusGroup()
+    .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
 
 /** One page per route; Search is one page whatever the query. */
 private fun pageKey(r: Route): Any = if (r is Route.Search) "search" else r
@@ -219,19 +232,21 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     val shift = e.isShiftDown
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
+    // A page lies under Focus: going to one leaves it.
+    fun page(block: () -> Unit) = done { app.focusMode = false; block() }
     keyPressOf(e)?.let { k -> app.keyLayers.lastOrNull()?.let { layer -> if (layer.onKey(k)) return true } }
     if (cmd) {
         return when (e.keyCode) {
-            VK.VK_F -> done { app.startSearch() }
+            VK.VK_F -> page { app.startSearch() }
             VK.VK_B -> done { app.toggleLibrary() }
             VK.VK_P -> if (shift) done { app.togglePanel() } else false
             VK.VK_L -> done { app.focusMode = !app.focusMode }
-            VK.VK_1 -> done { app.showHome() }
-            VK.VK_2 -> done { app.showLibrary() }
-            VK.VK_3 -> done { app.nav.go(Route.Memories()) }
-            VK.VK_4 -> done { app.nav.go(Route.MemoryLedger) }
-            VK.VK_OPEN_BRACKET -> done { app.nav.back() }
-            VK.VK_CLOSE_BRACKET -> done { app.nav.forward() }
+            VK.VK_1 -> page { app.showHome() }
+            VK.VK_2 -> page { app.showLibrary() }
+            VK.VK_3 -> page { app.nav.go(Route.Memories()) }
+            VK.VK_4 -> page { app.nav.go(Route.MemoryLedger) }
+            VK.VK_OPEN_BRACKET -> page { app.nav.back() }
+            VK.VK_CLOSE_BRACKET -> page { app.nav.forward() }
             VK.VK_LEFT -> if (app.typing) false else done { app.player.previous() }
             VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
@@ -245,7 +260,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
                 shift -> done { app.requestAddToPlaylist(app.itemFor(current), Anchors.HEART) }
                 else -> done { app.toggleLike(app.itemFor(current)) }
             }
-            VK.VK_COMMA -> done { app.nav.go(Route.Settings) }
+            VK.VK_COMMA -> page { app.nav.go(Route.Settings) }
             // The menu bar's window and volume chords (MacMenus): Close Window, Minimize, the main window, Volume Up / Down.
             VK.VK_W -> done { app.windows.closeKeyWindow() }
             VK.VK_M -> done { app.windows.minimizeKeyWindow() }

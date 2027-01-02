@@ -29,6 +29,7 @@ struct SyncLocationView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -49,18 +50,16 @@ struct SyncLocationView: View {
                     servicePickerGroup
                     stepsGroup
                     footerNote
-                    primaryActionButton
-                }
-
-                if let notice {
-                    Text(notice)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.error)
-                        .padding(.horizontal, 8)
+                    VStack(alignment: .leading, spacing: 8) {
+                        primaryActionButton
+                        said
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 40 + ShellBarMetrics.clearance)
+        }
+        .onChange(of: notice) { _, said in if said != nil { ActionMessage.reveal(proxy) } }
         }
         .pageTopBar(app.surfaceContainer) { topBar }
         .background(app.surfaceContainer.ignoresSafeArea())
@@ -85,6 +84,10 @@ struct SyncLocationView: View {
                 : String(localized: "Google Drive")
             Text(String(localized: "Yoin will back up \(oldName) on this device first, then delete the old synced files there. Other devices that still use \(oldName) will stop seeing updates from this device."))
         }
+    }
+
+    @ViewBuilder private var said: some View {
+        if let notice { ActionMessage(text: notice, ink: app.error) }
     }
 
     // MARK: - Service picker
@@ -274,6 +277,7 @@ struct SyncLocationView: View {
             }
             return rows
         }
+        said
 
         Button { dismiss() } label: {
             Text(String(localized: "Done"))
@@ -299,6 +303,9 @@ struct SyncLocationView: View {
             } else {
                 notice = result.error.map { CloudSyncTexts.said($0) } ?? String(localized: "Couldn't switch sync location.")
             }
+        } else {
+            // Nothing was begun: Google's sign-in failed, or iCloud can't be reached (none when the sign-in was closed).
+            notice = sync.message.map { CloudSyncTexts.said($0) }
         }
     }
 

@@ -279,6 +279,8 @@ class DlnaDesktopPlayer(
 
     override fun move(from: Int, to: Int) = edit { q -> if (q.canMove(from, to)) q.move(from, to) else q }
 
+    override fun fill(known: Map<String, DesktopTrack>) = edit { q -> q.fill(known) }
+
     override fun clearQueued() = edit { q -> q.queuedAfterCurrent().fold(q) { acc, i -> acc.removeAt(i) } }
 
     /** One queue change, whole, then the state. */

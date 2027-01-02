@@ -132,14 +132,14 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 | Piece | File | Notes |
 |---|---|---|
-| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; the Library panel is the rail (76) or open 264 … 45 % of the window; as the window narrows the open Library narrows, then folds to the rail, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
-| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred (one Home key; the Library is the panel, YOI-93), greeting + shortcuts + settings + avatar (account menu with Edit Home) |
-| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp on the rail, 48 dp in the open panel's rows; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `:ui:components` `PressShapeMorph.kt` with `hoverMorphs`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail or the panel (the rail's tooltip has it); the handle at its foot (or ⌘B) opens the panel: "Library panel" below |
+| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; the Library panel is the rail (76) or open 264 … 45 % of the window; as the window narrows the open Library narrows, then folds to the rail, then the panel narrows (360 → 312), then closes; search field → compact → an oval with the magnifier (72 × 44); greeting hides < 1120 |
+| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred (one Home key; the Library is the panel, YOI-93), Memories (`shell/MemoriesKey.kt`, YOI-250: a fan of up to three covers and the down arrow, no word; up and back on Memories; absent while there are none) + shortcuts + settings + avatar (account menu with Edit Home) |
+| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp on the rail, 48 dp in the open panel's rows; artists a clean circle); hover (or a press) morphs the shape into the Triangle token and back on exit (critically damped, ≈ 110 ms, no bounce: YOI-61) (Android's press morph, `:ui:components` `PressShapeMorph.kt` with `hoverMorphs`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail or the panel (the rail's tooltip has it); a click on the gap beside it, the handle under the covers (never on one) or ⌘B opens the panel: "Library panel" below |
 | Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, then the shuffle key and the repeat key at the row's end (YOI-153, as the owner's YOI-18 sketch and the prototype draw them: two bare 32 dp glyphs, `onSurfaceVariant` when off, primary with a dot under the glyph when on; shuffle toggles, repeat steps off → all → one → off, the glyph turning to repeat one's, and struck through while off by the phone's line (`repeatOffSlash`: 1.5 on the 24 artboard, the glyph's own line weight, with a gap cut in the glyph; it draws in and out on the default effects spring; numbers in `:shared` `YoinTokens.RepeatOffSlash`); shuffle always loops, so while shuffled repeat steps all ↔ one, as the menu's Repeat › Off is greyed; the tooltip and VoiceOver name are Shuffle and the repeat state), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like, on the press (YOI-61); **Add to playlist** is its right-click menu (Add to playlist ›, the picker cascading as in the track menus; it was a 0.45 s hold, Android's `onLongClick`, owner 2026-12-07) and ⇧⌘D; where the account can't add to playlists (Apple Music's library key, as Android) there's no menu. Mode and volume persist in settings |
 | Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`:ui:components` `edgeFade`) |
 | Add to playlist | `shell/PlaylistPopover.kt` | a popover ("Popup system" below) from ⇧⌘D and the menus' Add to playlist › submenu (the heart's right-click menu too): search, New playlist (inline, or `New playlist "query"`), Saved in (Liked Songs) / Recently updated, multi-toggle, Cancel / Done, Undo toast. Playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time, most recently changed first |
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
-| Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
+| Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; title and artist under the cover share a line when both fit whole (`FocusTitleRule`), else artist over title; opens bare: the bar (its Focus key leaves, Esc too) belongs to the bottom edge, the lyric tools to the top one (`FocusEdges`), each comes with the pointer there (the bar with Tab too) and goes 3 s after it was last used; hidden keys aren't composed, and the window under Focus takes no click, Tab or VoiceOver; going to a page (⌘F, ⌘1…) leaves Focus |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). On the right (D8, owner 2026-12-16: the bar was crammed): the score, Play, Shuffle and ⋯ only — ⋯ opens with Open / Close scrapbook, then the album's menu without Play / Shuffle / Open (Download is there); the download key shows beside Play only once a download has a state (its ring, the tick, Retry). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, secondary click (Windows: right-click) = menu) is a one-time tip on the first album opened and in the ? sheet |
 | Library panel | `shell/LibraryShell.kt`, `shell/LibraryRail.kt` | YOI-93, below |
 | Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"; the Library panel's full screen, not a page of its own), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
@@ -681,7 +681,7 @@ longer rows (`AppleMusicMapper.song`).
 - **The phone's album About on the scrapbook**, read only (no AI on the Mac): cloud sync now keeps `album_about`
   (`MacAlbumAboutSyncAdapter`: :shared's `AlbumAboutSyncAdapter` per language over the store's `albumAbouts`; every
   language kept, never rewritten — the Mac relays the phone's versions as they are; the language shown is the one
-  the phone wrote last). Under the scrapbook title: "Released <date>" and Android's credits line (the service's label
+  the phone wrote last). At the scrapbook's head: "Released <date>" (not beside the list, which ends with it) and Android's credits line (the service's label
   first, then producer · mastering · recorded … from the phone, :shared `YoinAlbumAbout`); after the stickies, in
   Android's place and forms: the tertiary About card (✦ About, four lines, Read all — opening it in place shows the
   whole paragraph, the questions asked on the phone and where it came from), the newest question as the card when
@@ -873,7 +873,7 @@ Android's Translate (`NowPlayingLyricsController.translateLyrics` + `LyricsRepos
 without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
 
 - **Key**: 文A (Yoin Symbols' animated translate painter, turning while it fetches, lit while shown) in the right
-  panel's header on the Lyrics tab and next to Focus's leave key; ⌘T; View › Translate Lyrics (checked while shown);
+  panel's header on the Lyrics tab and among Focus's lyric tools; one state for both; ⌘T; View › Translate Lyrics (checked while shown);
   ? sheet. Enabled once there are lyrics.
 - **Flow** (Android's): a translation already in → show / hide. Else, with a Chinese translation language: Chinese
   lyrics already → "Lyrics already appear to be …"; the current provider (QQ / NetEase / Huawei) asked for its own
@@ -886,9 +886,13 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   too); a translation stays with the song for the session (Android also caches it in Room — the Mac doesn't persist it).
 - **Display** (Android `LyricsFullscreenPane.LyricRow`): a second line under each translated line, 0.68 of its size
   (bodyLarge under headlineSmall), Medium on the current line / Normal elsewhere, the line's colour at 82 % / 70 %,
-  4 dp above; lines without one show none. It unrolls (expand from the top + half-height slide, damping 0.92 /
-  stiffness 170, fade 120; Reduce motion: no slide) in a wave from the current line (32 ms a row, ≤ 18 rows) while the
-  current line is kept seated every frame until the rows settle. Panel and Focus.
+  4 dp above; lines without one show none. Opening and closing is one movement (YOI-250, `shell/LyricsSeat.kt`): one
+  value, 0 … 1 on `swapSpec` (≈ 300 ms, critically damped), opens the room under every line at once; the words fade in
+  from 35 % of it, in their place. The sung line's own words keep their middle on the seat in the same frame, so the rows
+  above it move up and those below down; the song moving on adds its glide to it; words that come late open the same way;
+  turned round halfway it goes back from where it is. Scrolled by hand, the line at the seat is the one held. Lines break
+  as their widest cut (the sung one's) from the start. Reduce motion: the room is there at once and the words fade.
+  `LyricsTranslationMotionUiTest` reads it frame by frame.
 - **Settings › Lyrics › Translate lyrics into**: Android's eight languages (`GeminiConfig.SUPPORTED_TARGET_LANGUAGES`).
   Default: the app language's (zh → Simplified / Traditional Chinese, else English). **Deviation**: Android defaults to
   English for everyone and sends non-Chinese targets to AI; the Mac has no AI, so for zh the default is the language it
@@ -1104,9 +1108,10 @@ Your own score and comment for an album, Android's album rating UX (`AlbumDetail
   the review is trimmed, blank = none, `reviewUpdatedAt` = now for new words, kept for the same words, null once
   cleared. Ids as Android keys them (Apple Music library albums `library:<id>`). Scores stay local (no server takes an
   album score; Android pushes them only to NeoDB).
-- **Where it shows**: your review as one line under the header's facts (a click edits it); on the scrapbook beside the
-  cover a clipping in the primary container with the day it was written ("Just now", "2 days ago"…), or a pen in a
-  dashed circle ("Write a comment") — both, and the cover's score, open Rate and comment there; Home's Jump Back In marks
+- **Where it shows**: your review as one line under the header's facts (a click edits it); on the scrapbook,
+  only when that line is cut, a clipping in the primary container with the day it was written ("Just now", "2 days
+  ago"…), which opens Rate and comment too. The board leaves out what the page shows (`BoardRule`, YOI-250): no title, score
+  or pen; the cover only while the header has none (page < 720 dp); Home's Jump Back In marks
   and the rail's tooltip show your score over the songs' average (`StoreData.shownAlbumScore`).
 - **回响 / Echoes and Rediscover**: as Android's ledger (`buildMemoryLedger`): a score echoes on the day it was given
   ("Rated · 9.2"), a review on the day it was written (a "Review" card with the words); an album nothing names (not in a
@@ -1125,7 +1130,7 @@ Your own score and comment for an album, Android's album rating UX (`AlbumDetail
   `MacCloudSyncTest.should_syncAlbumScoresAndReviewsWithThePhone_inAndroidsFormat` (the golden Android records land on
   the Mac; the Mac's score / review published as Android writes them, Android's own versions relayed; a second device
   takes them; clears as values), `AlbumRatingUiTest` (the average, Rate and comment, the bar's release, the count,
-  Done, the header, clearing; the scrapbook's pen and clipping; PNGs light / dark), `HomeEchoesUiTest` (Edit Home drag).
+  Done, the header, clearing; the scrapbook's clipping; PNGs light / dark), `HomeEchoesUiTest` (Edit Home drag).
 
 ## Volume leveling (Mac 0.8 WP15, 2026-12-06)
 
@@ -1374,9 +1379,10 @@ phone's Home, never a list; the Library's head has **Full screen**, **Collapse**
   the whole library as rows (cover on its shape, title, artist or kind; from 400 dp the kind at the row's end), what
   was played lately first (the rail's shelf), then playlists, albums, artists from the Library cache. Click opens,
   double-click plays, right-click has the item menu, the open / playing record is marked on the edge.
-- **The gap** (8 dp): the resize cursor; a hairline while hovered (outline) or dragged (primary). Dragging follows the
+- **The gap** (8 dp, hit 6 dp into the page too): a **click** folds / unfolds (YOI-250; a press right after it, a
+  double-click's second, is dropped: a row would have come under the pointer). The hand, the resize cursor while dragged; a hairline while hovered (outline) or dragged (primary). Dragging follows the
   pointer live (the page lays out as it goes); narrower than half way between the rail and 264 it snaps to the rail;
-  the most is 45 % of the window or what leaves the page 560. A **double-click** folds / unfolds. The open width and
+  the most is 45 % of the window or what leaves the page 560. The open width and
   the open / rail state are kept (settings `libraryWidth`, `railExpanded`); folding keeps the width for next time.
 - **The page** takes the rest. Home picks two columns at ≥ 1064 dp of page (`ShellLayout.homeTwoColumns`) — beside
   the rail on a 1280 window — and one column beside an open Library: the phone's Home composition (Activities' bento,

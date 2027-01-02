@@ -94,9 +94,9 @@ enum InboxSight: Equatable {
     case none
     /// A code read, what it names being looked up.
     case looking(InboxPictureCode)
-    /// The album or the link's song: the shutter adds it.
+    /// The album, or the link's or tide code's song: the shutter adds it.
     case found(InboxPictureCode, InboxHit)
-    /// Read, with nothing to do about it (an album nobody knows, a tide code): the shutter stays a shutter.
+    /// Read, with nothing to do about it (an album nobody knows, a number no store has): the shutter stays a shutter.
     case seen(InboxPictureCode)
     /// The look-up didn't go through: the shutter tries again.
     case failed(InboxPictureCode)
@@ -187,8 +187,8 @@ final class InboxAddModel {
         /// What a link names; nil when its page can't be read.
         var readLink: @MainActor (String) async -> MusicLinkMetadata? = { await InboxAddModel.appReadLink($0) }
         var codeIn: @Sendable (Data) async -> InboxPictureCode? = { await InboxPictureReader.code(in: $0) }
-        /// The Apple Music link of what a tide code names; nil: none, or it couldn't be looked up.
-        var tideLink: @MainActor (Int64) async -> String? = { await TideCodes.shared.link($0) }
+        /// What a tide code names; nil for nothing. Throws when it couldn't be looked up.
+        var tideItem: @MainActor (Int64) async throws -> TideCodes.Item? = { try await TideCodes.shared.find($0) }
         var lookAtWords: @MainActor (String) async -> InboxLook = { await InboxLooker.app.words($0) }
         var lookAtPicture: @MainActor (InboxShotPicture) async -> InboxLook = { await InboxLooker.app.picture($0) }
         /// Keeps a picture, with what was read off it so far; its entry's id.
@@ -289,6 +289,12 @@ final class InboxAddModel {
 
     private func land(_ entryId: String, _ hit: InboxHit) {
         landing = doors.flies ? InboxLanding(entryId: entryId, hit: hit) : nil
+    }
+
+    /// [entryId] turned out to be [other], kept before in another way: what is on its way goes to that one's place.
+    private func joined(_ entryId: String, _ other: String) {
+        guard other != entryId, landing?.entryId == entryId, landing?.landed == false else { return }
+        landing?.entryId = other
     }
 
     /// What was to fly in doesn't after all: its piece is simply there.
@@ -628,7 +634,7 @@ final class InboxAddModel {
         guard !Task.isCancelled else { return }
         switch code {
         case .tide(let id):
-            let link = await doors.tideLink(id)
+            let link = try? await doors.tideItem(id)?.url
             guard !Task.isCancelled else { return }
             if let link { return paste(link) }
         case .barcode(let digits) where origin != .pasted: return onBarcode(digits)
@@ -729,7 +735,6 @@ final class InboxAddModel {
         sightTask?.cancel()
         guard let code else { return sight = .none }
         if let before = known[code] { return sight = before }
-        if case .tide = code { return sight = .seen(code) }
         sight = .looking(code)
         sightTask = Task { [weak self] in
             guard let self else { return }
@@ -751,11 +756,11 @@ final class InboxAddModel {
         switch code {
         case .barcode(let digits): try await doors.barcode(digits).map { Self.barcodeHit(digits, $0) }
         case .link(let text): codeHit(text, await doors.readLink(text))
-        case .tide: nil
+        case .tide(let id): try await doors.tideItem(id).map { codeHit($0.url, $0.metadata) }
         }
     }
 
-    /// A link in a QR code: what it names, or (its page not read) the link itself, which is read again once kept.
+    /// A link in a QR code or behind a tide code: what it names, or (its page not read) the link itself, which is read again once kept.
     private func codeHit(_ text: String, _ read: MusicLinkMetadata?) -> InboxHit {
         let link = OpenInLink.findFirst(text)
         let kind = (read?.kind ?? link?.kind).flatMap(ShareToInbox.kind) ?? .song
@@ -781,7 +786,12 @@ final class InboxAddModel {
         case .found(_, let hit):
             guard let link = hit.link else { return leave(with: doors.add(hit.draft), hit) }
             // As pasting it does: kept first, its title filled in by the share's own read.
-            if case .saved(let id, _) = doors.keep(link).outcome { leave(with: id, hit) } else { paste(link) }
+            let kept = doors.keep(link)
+            guard case .saved(let id, _) = kept.outcome else { return paste(link) }
+            leave(with: id, hit)
+            if let reading = kept.reading {
+                Task { [weak self] in if let read = await reading.value { self?.joined(id, read) } }
+            }
         default: break
         }
     }
@@ -814,7 +824,16 @@ final class InboxAddModel {
                 shot = now
             }
             var coded: InboxHit?
-            if let code = await doors.codeIn(picture.data) { coded = try? await hit(for: code) }
+            if let code = await doors.codeIn(picture.data) {
+                coded = try? await hit(for: code)
+                if let coded, case .tide = code {
+                    // A share card: the code names its song, and the words beside it are its lyrics or notes.
+                    return show {
+                        $0.hits = [coded]
+                        $0.looking = false
+                    }
+                }
+            }
             if let coded { show { $0.hits = [coded] } }
             let look = await doors.lookAtPicture(picture)
             let hits = Self.once([coded].compactMap { $0 } + look.toShow.map { self.songHit($0, origin: .camera) })

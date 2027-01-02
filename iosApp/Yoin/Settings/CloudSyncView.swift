@@ -2,51 +2,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import YoinShared
 
-/// Settings › Storage › Cloud sync, the entry row (Android `CloudSyncEntry`):
-/// the title and the one-line state; opens the page.
-struct CloudSyncEntryRow: View {
-    var app: CoverScheme
-    var row: Color
-    var shape: UnevenRoundedRectangle
-    @State private var sync = CloudSync.shared
-    /// DEBUG `-syncOpenPage YES` (with `-serverRoute settings`): opens the page at launch for screenshots.
-    @State private var open = {
-        #if DEBUG
-        UserDefaults.standard.bool(forKey: "syncOpenPage")
-        #else
-        false
-        #endif
-    }()
-
-    /// The two-pane Settings' list: the row picks Cloud sync beside it.
-    @Environment(\.settingsList) private var list
-
-    var body: some View {
-        Button { if let list { list.pick(.cloudSync) } else { open = true } } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Cloud sync")
-                        .yoinRole(Tokens.type.bodyLarge)
-                        .foregroundStyle(app.onSurface)
-                    Text(CloudSyncTexts.summary(sync))
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.onSurfaceVariant)
-                        .contentTransition(.opacity)
-                }
-                Spacer(minLength: 16)
-                YoinIcon("chevron_right", size: 20).foregroundStyle(app.onSurfaceVariant)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .settingsSegment(shape, row: row, app: app, picked: list?.picked == .cloudSync)
-            .contentShape(shape)
-        }
-        .buttonStyle(PressScale())
-        .animation(Yoin.effects, value: CloudSyncTexts.summary(sync))
-        .navigationDestination(isPresented: $open) { CloudSyncView() }
-    }
-}
-
 /// Which Devices rows offer removing their Drive copy.
 enum CloudSyncDevices {
     /// Another device only; this one's copy is turned off or deleted from "This device".
@@ -175,6 +130,8 @@ struct CloudSyncView: View {
     @State private var deviceFileCount: Int?
     /// A passing line after a flow closed (Android's snackbar): "Copy complete…".
     @State private var notice: String?
+    /// The group last touched: what comes of it is said right under it.
+    @State private var touched = Spot.location
     /// The service setup an Add on a cloud-only account opened.
     @State private var setup: ServiceSetupRequest?
 
@@ -185,6 +142,22 @@ struct CloudSyncView: View {
     private var row: Color { app.surfaceBright }
     private var state: CloudSyncState { sync.state }
     private var enabled: Bool { state.phase.enabled }
+
+    private enum Spot { case location, accounts, cloudOnly, cloudData, devices, backup, thisDevice }
+
+    /// Runs [work] for a control in [spot].
+    private func run(_ spot: Spot, _ work: @escaping () async -> Void) {
+        touched = spot
+        Task { await work() }
+    }
+
+    /// What the last action came to, under the group it was asked in.
+    @ViewBuilder private func outcome(_ spot: Spot) -> some View {
+        if touched == spot {
+            if let notice { ActionMessage(text: notice, ink: app.onSurfaceVariant) }
+            if let message = sync.message { ActionMessage(text: CloudSyncTexts.said(message), ink: app.error) }
+        }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -212,20 +185,6 @@ struct CloudSyncView: View {
                 } else {
                     offGroups
                 }
-                if let notice {
-                    Text(notice)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.onSurfaceVariant)
-                        .padding(.horizontal, 8)
-                        .transition(.opacity)
-                }
-                if let message = sync.message {
-                    Text(CloudSyncTexts.said(message))
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.error)
-                        .padding(.horizontal, 8)
-                        .transition(.opacity)
-                }
                 // Android keeps this in Settings › Storage after Cloud sync; here until the Settings rework lands.
                 group(String(localized: "Playlist cloud backup")) {
                     [AnyView(PlaylistBackupsEntryRow(app: app, row: row, shape: Self.segment(0, 1)))]
@@ -242,6 +201,8 @@ struct CloudSyncView: View {
             .animation(Yoin.effects, value: notice)
             .animation(Yoin.spatial, value: sync.freshHeld)
         }
+        .onChange(of: sync.message) { _, said in if said != nil { ActionMessage.reveal(proxy) } }
+        .onChange(of: notice) { _, said in if said != nil { ActionMessage.reveal(proxy) } }
         #if DEBUG
         .task {
             // `-portabilityDemo page`: the page scrolled to the backup group.
@@ -284,7 +245,7 @@ struct CloudSyncView: View {
         }
         .alert("Delete cloud data?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
-            Button("Delete", role: .destructive) { Task { await sync.deleteCloudData() } }
+            Button("Delete", role: .destructive) { run(.thisDevice) { await sync.deleteCloudData() } }
         } message: {
             Text(sync.isICloud
                  ? String(localized: "Deletes Yoin's data from your iCloud for all devices, and turns sync off on them. Data on this device stays.")
@@ -295,7 +256,8 @@ struct CloudSyncView: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) {
                 if let target = confirmRemoveAccount {
-                    Task { await sync.removeAccountFromCloud(target.scope) }
+                    let shown = state.accounts.contains { $0.syncProfileId == target.scope }
+                    run(shown ? .accounts : .cloudOnly) { await sync.removeAccountFromCloud(target.scope) }
                 }
             }
         } message: {
@@ -305,7 +267,7 @@ struct CloudSyncView: View {
                                                                      set: { if !$0 { confirmFresh = nil } })) {
             Button("Cancel", role: .cancel) {}
             Button("Start fresh", role: .destructive) {
-                if let r = confirmFresh { Task { await sync.startFresh(r.localProfileId) } }
+                if let r = confirmFresh { run(.accounts) { await sync.startFresh(r.localProfileId) } }
             }
         } message: {
             Text("“\(confirmFresh?.displayName ?? "")” is now signed in as a different account. Notes and ratings it synced before are removed from this device, and it syncs as the new account from now on. Your cloud copy and your other devices keep the old ones.")
@@ -314,7 +276,7 @@ struct CloudSyncView: View {
                isPresented: Binding(get: { confirmRemoveDevice != nil }, set: { if !$0 { confirmRemoveDevice = nil } })) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) {
-                if let d = confirmRemoveDevice, CloudSyncDevices.canRemove(d) { Task { await sync.removeDevice(d.deviceId) } }
+                if let d = confirmRemoveDevice, CloudSyncDevices.canRemove(d) { run(.devices) { await sync.removeDevice(d.deviceId) } }
             }
         } message: {
             Text(sync.isICloud
@@ -358,10 +320,11 @@ struct CloudSyncView: View {
                 pickBackupFile = true
             }),
             AnyView(entryRow("forward", SyncCopy.s("settings_xfer_title"), SyncCopy.s("settings_xfer_summary")) {
+                touched = .backup
                 transfer = TransferRoute(model: TransferFlowModel())
             }),
         ]
-        return group(SyncCopy.s(on ? "settings_sync_section_backup" : "settings_sync_section_backup_file")) { rows }
+        return group(SyncCopy.s(on ? "settings_sync_section_backup" : "settings_sync_section_backup_file")) { rows } below: { outcome(.backup) }
             .id("backupGroup")
     }
 
@@ -401,14 +364,14 @@ struct CloudSyncView: View {
         group(String(localized: "Sync location")) {
             var rows: [AnyView] = [
                 AnyView(action(sync.working ? String(localized: "Connecting to iCloud…") : String(localized: "Turn on with iCloud"),
-                               ink: app.primary, disabled: sync.working) { Task { await sync.turnOnWithICloud() } }),
+                               ink: app.primary, disabled: sync.working) { run(.location) { await sync.turnOnWithICloud() } }),
             ]
             if sync.isGoogleConfigured {
                 rows.append(AnyView(action(sync.working ? String(localized: "Waiting for Google…") : String(localized: "Turn on with Google"),
-                                           ink: app.primary, disabled: sync.working) { Task { await sync.turnOn() } }))
+                                           ink: app.primary, disabled: sync.working) { run(.location) { await sync.turnOn() } }))
             }
             return rows
-        }
+        } below: { outcome(.location) }
         // A backup imports without Cloud sync too (moving from another service, or no Google services).
         backupGroup(on: false)
     }
@@ -463,21 +426,21 @@ struct CloudSyncView: View {
                     openLocation = true
                 }))
                 rows.append(AnyView(action(String(localized: "Keep using \(sync.activeLocationName)"), ink: app.onSurfaceVariant, disabled: sync.working) {
-                    Task { await sync.dismissMigrationNotice() }
+                    run(.location) { await sync.dismissMigrationNotice() }
                 }))
             }
             if let review = state.phase as? CloudSyncPhaseNeedsReview {
                 rows.append(AnyView(info(CloudSyncTexts.notesRemoved(Int(review.count)), review.accountName)))
-                rows.append(AnyView(action(String(localized: "Restore here"), ink: app.primary) { Task { await sync.resolveReview(restore: true) } }))
-                rows.append(AnyView(action(String(localized: "Delete on all devices"), ink: app.error) { Task { await sync.resolveReview(restore: false) } }))
+                rows.append(AnyView(action(String(localized: "Restore here"), ink: app.primary) { run(.location) { await sync.resolveReview(restore: true) } }))
+                rows.append(AnyView(action(String(localized: "Delete on all devices"), ink: app.error) { run(.location) { await sync.resolveReview(restore: false) } }))
             }
             if state.phase is CloudSyncPhaseNeedsReauth {
                 rows.append(AnyView(action(sync.isICloud ? String(localized: "Retry iCloud") : String(localized: "Sign in"), ink: app.primary) {
-                    Task { if sync.isICloud { await sync.turnOnWithICloud() } else { await sync.turnOn() } }
+                    run(.location) { if sync.isICloud { await sync.turnOnWithICloud() } else { await sync.turnOn() } }
                 }))
             }
             if state.phase is CloudSyncPhaseCloudCopyRemoved {
-                rows.append(AnyView(action(String(localized: "Upload again"), ink: app.primary) { Task { await sync.uploadAgain() } }))
+                rows.append(AnyView(action(String(localized: "Upload again"), ink: app.primary) { run(.location) { await sync.uploadAgain() } }))
             }
             if state.pendingMigrationNotice {
                 rows.append(AnyView(info(
@@ -485,34 +448,34 @@ struct CloudSyncView: View {
                     String(localized: "Other devices on your previous sync location haven't been notified yet. Yoin will retry automatically.")
                 )))
                 rows.append(AnyView(action(String(localized: "Dismiss"), ink: app.onSurfaceVariant, disabled: sync.working) {
-                    Task { await sync.dismissPendingMigrationNotice() }
+                    run(.location) { await sync.dismissPendingMigrationNotice() }
                 }))
             }
             rows.append(AnyView(action(state.phase is CloudSyncPhaseSyncing ? String(localized: "Syncing…") : String(localized: "Sync now"), ink: app.primary,
-                                       disabled: state.phase is CloudSyncPhaseSyncing) { Task { await sync.syncNow() } }))
+                                       disabled: state.phase is CloudSyncPhaseSyncing) { run(.location) { await sync.syncNow() } }))
             return rows
-        }
+        } below: { outcome(.location) }
         if !state.accounts.isEmpty {
-            group(String(localized: "Accounts")) { state.accounts.map { AnyView(accountRow($0)) } }
+            group(String(localized: "Accounts")) { state.accounts.map { AnyView(accountRow($0)) } } below: { outcome(.accounts) }
         }
         if !state.cloudOnlyAccounts.isEmpty {
             group(sync.isICloud ? String(localized: "In your iCloud, not on this device") : String(localized: "In your Drive, not on this device")) {
                 state.cloudOnlyAccounts.map { a in AnyView(cloudOnlyRow(a)) }
-            }
+            } below: { outcome(.cloudOnly) }
         }
         cloudDataGroup
         if !state.devices.isEmpty {
             group(String(localized: "Devices")) {
                 state.devices.map { d in AnyView(deviceRow(d)) }
-            }
+            } below: { outcome(.devices) }
         }
         backupGroup(on: true)
         group(String(localized: "This device")) {
-            [AnyView(action(String(localized: "Turn off on this device"), ink: app.primary) { Task { await sync.turnOff() } }),
+            [AnyView(action(String(localized: "Turn off on this device"), ink: app.primary) { run(.thisDevice) { await sync.turnOff() } }),
              AnyView(action(sync.working ? String(localized: "Deleting…") : String(localized: "Delete cloud data…"), ink: app.error, disabled: sync.working) {
                  confirmDelete = true
              })]
-        }
+        } below: { outcome(.thisDevice) }
     }
 
     private var locationHeroRow: some View {
@@ -603,13 +566,15 @@ struct CloudSyncView: View {
         return group(SyncCopy.s("settings_sync_section_cloud_data")) {
             [
                 AnyView(entryRow("storage", SyncCopy.s("settings_sync_all_files"), filesSummary) {
+                    touched = .cloudData
                     cloudDataRoute = .files
                 }),
                 AnyView(entryRow("library", SyncCopy.s("settings_sync_global_data"), globalSummary) {
+                    touched = .cloudData
                     cloudDataRoute = .global
                 }),
             ]
-        }
+        } below: { outcome(.cloudData) }
     }
 
     private func cloudOnlyRow(_ a: CloudAccountRow) -> some View {
@@ -626,7 +591,7 @@ struct CloudSyncView: View {
         let countsLine = formattedCountsLine(for: a.syncProfileId)
         let subtitle = [a.hint, a.fromDeviceName.map { SyncCopy.s("settings_sync_from_device", $0) }, countsLine].compactMap { $0 }.joined(separator: "\n")
         return HStack(spacing: 8) {
-            Button { cloudDataRoute = .account(ref) } label: {
+            Button { touched = .cloudOnly; cloudDataRoute = .account(ref) } label: {
                 info(name, subtitle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
@@ -640,10 +605,11 @@ struct CloudSyncView: View {
                 .buttonStyle(PressScale())
             }
             Menu {
-                Button { cloudDataRoute = .account(ref) } label: {
+                Button { touched = .cloudOnly; cloudDataRoute = .account(ref) } label: {
                     Label { Text(SyncCopy.s("settings_sync_view_cloud_data")) } icon: { YoinIcon("library", size: 18) }
                 }
                 Button {
+                    touched = .cloudOnly
                     transfer = TransferRoute(model: TransferFlowModel(args: .init(sourceCloudScope: a.syncProfileId)))
                 } label: {
                     Label { Text(SyncCopy.s("settings_xfer_title")) } icon: { YoinIcon("forward", size: 18) }
@@ -675,18 +641,18 @@ struct CloudSyncView: View {
         case let d as SyncAccountStatusDuplicateOf: label = String(localized: "Same as \(d.otherDisplayName)")
         case let n as SyncAccountStatusNotSynced:
             label = String(localized: "Not synced")
-            buttons.append((String(localized: "Start syncing"), { Task { await sync.startSyncing(a.localProfileId) } }))
+            buttons.append((String(localized: "Start syncing"), { run(.accounts) { await sync.startSyncing(a.localProfileId) } }))
             for c in n.linkCandidates {
-                buttons.append((String(localized: "Link to \(c.displayName)"), { Task { await sync.link(a.localProfileId, to: c.syncProfileId) } }))
+                buttons.append((String(localized: "Link to \(c.displayName)"), { run(.accounts) { await sync.link(a.localProfileId, to: c.syncProfileId) } }))
             }
         case is SyncAccountStatusAccountChanged:
             label = String(localized: "Paused")
             if sync.freshHeld.contains(a.localProfileId) { waiting = String(localized: "Changes waiting to upload") }
-            buttons.append((String(localized: "Keep syncing as before"), { Task { await sync.keepAsBefore(a.localProfileId) } }))
+            buttons.append((String(localized: "Keep syncing as before"), { run(.accounts) { await sync.keepAsBefore(a.localProfileId) } }))
             buttons.append((String(localized: "Start fresh"), { confirmFresh = a }))
         case is SyncAccountStatusRemovedFromCloud:
             label = String(localized: "Removed from cloud")
-            buttons.append((String(localized: "Resume syncing"), { Task { await sync.resumeAccountSync(a.localProfileId) } }))
+            buttons.append((String(localized: "Resume syncing"), { run(.accounts) { await sync.resumeAccountSync(a.localProfileId) } }))
         default: label = ""
         }
         let accountRef: CloudAccountRef? = a.syncProfileId.map { scope in
@@ -705,7 +671,7 @@ struct CloudSyncView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if let accountRef {
-                    Button { cloudDataRoute = .account(accountRef) } label: {
+                    Button { touched = .accounts; cloudDataRoute = .account(accountRef) } label: {
                         info(a.displayName, label, note: noteLine.isEmpty ? nil : noteLine)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(.rect)
@@ -717,11 +683,12 @@ struct CloudSyncView: View {
                 }
                 Menu {
                     if let accountRef {
-                        Button { cloudDataRoute = .account(accountRef) } label: {
+                        Button { touched = .accounts; cloudDataRoute = .account(accountRef) } label: {
                             Label { Text(SyncCopy.s("settings_sync_view_cloud_data")) } icon: { YoinIcon("library", size: 18) }
                         }
                     }
                     Button {
+                        touched = .accounts
                         transfer = TransferRoute(model: TransferFlowModel(args: .init(sourceProfileId: a.localProfileId)))
                     } label: {
                         Label { Text(SyncCopy.s("settings_xfer_title")) } icon: { YoinIcon("forward", size: 18) }
@@ -833,7 +800,8 @@ struct CloudSyncView: View {
         .padding(.vertical, 4)
     }
 
-    private func group(_ title: String, rows: () -> [AnyView]) -> some View {
+    private func group(_ title: String, rows: () -> [AnyView],
+                       @ViewBuilder below: () -> some View = { EmptyView() }) -> some View {
         let items = rows()
         return VStack(alignment: .leading, spacing: 8) {
             Text(title)
@@ -848,6 +816,7 @@ struct CloudSyncView: View {
                         .background(row, in: Self.segment(i, items.count))
                 }
             }
+            below()
         }
     }
 
@@ -886,6 +855,39 @@ struct CloudSyncView: View {
         .buttonStyle(PressScale())
         .disabled(disabled)
         .opacity(disabled ? 0.38 : 1)
+    }
+}
+
+/// What an action came to, said right under the control that asked for it. The page scrolls just as far as the whole
+/// line needs to stand clear of the shell's bar.
+struct ActionMessage: View {
+    var text: String
+    var ink: Color
+
+    private static let id = "actionMessage"
+    private static let clear = ShellBarMetrics.clearance + 12
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(text)
+                .yoinRole(Tokens.type.bodyMedium)
+                .foregroundStyle(ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
+            // What the bar covers, under the line: this is what has to come into view.
+            Color.clear.frame(height: Self.clear).id(Self.id)
+        }
+        .padding(.bottom, -Self.clear)
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+
+    @MainActor static func reveal(_ proxy: ScrollViewProxy) {
+        Task {
+            // Once it has its place in the page.
+            try? await Task.sleep(for: .milliseconds(50))
+            withAnimation(Yoin.spatial) { proxy.scrollTo(id) }
+        }
     }
 }
 

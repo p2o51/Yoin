@@ -21,6 +21,7 @@ struct FlowingTrackTitles: View {
     /// Nil while the titles are only a picture (Android: `interactive` false).
     var onPick: ((Int) -> Void)?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var hits = TitleHits()
     @State private var pressed: Int?
 
@@ -43,9 +44,10 @@ struct FlowingTrackTitles: View {
     private var text: Text {
         let pieces = titles.enumerated().map { i, t in
             let units = t.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E80 ? 2 : 1) }
-            let title = units <= 16 ? t.replacingOccurrences(of: " ", with: "\u{00A0}") : t
+            // At the accessibility sizes a glued title is wider than the screen, and was cut.
+            let title = units <= 16 && !typeSize.isAccessibilitySize ? t.replacingOccurrences(of: " ", with: "\u{00A0}") : t
             return Text(verbatim: title)
-                .font(.gsf(28, display: true))
+                .font(.gsf(YoinFont.roleSize(Tokens.type.headlineMedium), display: true))
                 .foregroundStyle(i.isMultiple(of: 2) ? primary : variant)
                 .customAttribute(TrackTitleIndex(index: i))
         }
@@ -62,7 +64,7 @@ struct FlowingTrackTitles: View {
         case 1: return pieces[pieces.startIndex]
         default:
             let mid = pieces.startIndex + pieces.count / 2
-            return Text("\(joined(pieces[..<mid]))\(Text(verbatim: " ").font(.gsf(28, display: true)))\(joined(pieces[mid...]))")
+            return Text("\(joined(pieces[..<mid]))\(Text(verbatim: " ").font(.gsf(YoinFont.roleSize(Tokens.type.headlineMedium), display: true)))\(joined(pieces[mid...]))")
         }
     }
 

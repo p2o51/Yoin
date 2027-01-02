@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.player
 
+import com.gpo.yoin.desktop.data.trackKey
 import kotlin.random.Random
 
 /**
@@ -75,6 +76,13 @@ data class PlayQueue(
         val e = entries.toMutableList()
         e.add(to, e.removeAt(from))
         return copy(entries = e)
+    }
+
+    /** The queued songs with what they lack from [known], by [trackKey]; this very queue when they lack none of it. */
+    fun fill(known: Map<String, DesktopTrack>): PlayQueue {
+        fun full(e: QueueEntry) = known[trackKey(e.track)]?.let { e.copy(track = e.track.filled(it)) } ?: e
+        val filled = entries.map(::full)
+        return if (filled == entries) this else copy(entries = filled, original = original?.map(::full))
     }
 
     /** Indices of the user-added entries still to play, highest first (so removing them in turn keeps the rest). */

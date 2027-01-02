@@ -14,6 +14,7 @@ import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.cert.CertPathValidatorException
 import javax.net.ssl.SSLException
 
 /**
@@ -55,6 +56,12 @@ fun Throwable.toUserMessageText(): UiText? {
 /** One of the app's own lines, and the English said when no Resources were passed. */
 private class AppLine(@StringRes val id: Int, val english: String)
 
+/** The server's certificate comes from a root this device does not know, as with a home server's own root. */
+private fun Throwable.isUnknownRoot(): Boolean = generateSequence(this) { it.cause }.take(CAUSES)
+    .any { it is CertPathValidatorException && it.message.orEmpty().startsWith("Trust anchor") }
+
+private const val CAUSES = 8
+
 private fun Throwable.appLine(): AppLine? = when (this) {
     // Connectivity — specific subtypes first, generic IOException as the net.
     is UnknownHostException,
@@ -67,10 +74,17 @@ private fun Throwable.appLine(): AppLine? = when (this) {
         R.string.cmp_error_timeout,
         "The server is taking too long. Try again.", // i18n-allow: callers omit Resources
     )
-    is SSLException -> AppLine(
-        R.string.cmp_error_ssl,
-        "Secure connection failed. Check the server address.", // i18n-allow: callers omit Resources
-    )
+    is SSLException -> if (isUnknownRoot()) {
+        AppLine(
+            R.string.cmp_error_untrusted_root,
+            "This server's certificate isn't trusted. Install its root certificate in system settings.", // i18n-allow: callers omit Resources
+        )
+    } else {
+        AppLine(
+            R.string.cmp_error_ssl,
+            "Secure connection failed. Check the server address.", // i18n-allow: callers omit Resources
+        )
+    }
     is SubsonicException -> null
     is PlexException -> when (kind) {
         PlexErrorKind.UNAUTHORIZED -> AppLine(

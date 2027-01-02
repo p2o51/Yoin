@@ -4,10 +4,10 @@ import SwiftUI
 import UIKit
 import YoinShared
 
-/// Debug: the add panel without a camera, a service or a song playing. `-inboxCameraDemo page|album|link|tide|failed|denied|
-/// unavailable` draws what the viewfinder shows and what it comes to rest on (`page`: a gig poster, nothing to take hold
-/// of; `interrupted`: something else has it for a while); `-inboxSongsDemo found|none|failed|sent` is what the words on it,
-/// or typed ones, name. Release builds have none of it.
+/// Debug: the add panel without a camera, a service or a song playing. `-inboxCameraDemo page|album|link|tide|tidenone|
+/// tidefailed|failed|denied|unavailable` draws what the viewfinder shows and what it comes to rest on (`page`: a gig poster, nothing to take hold
+/// of; `tide`: a share card on a phone; `interrupted`: something else has it for a while); `-inboxSongsDemo found|none|failed|sent` is what the words on it,
+/// or typed ones, name; `-inboxSheetDemo shot` has taken the photo already. Release builds have none of it.
 @MainActor
 enum InboxAddDemo {
     static var cameraMode: String? { UserDefaults.standard.string(forKey: "inboxCameraDemo") }
@@ -21,7 +21,7 @@ enum InboxAddDemo {
 
     /// `-inboxSheetDemo`'s ways in, in the panel.
     static func open(_ demo: String, _ model: InboxAddModel) {
-        model.open(demo == "identify" ? .identify : demo == "camera" ? .image : demo == "field" ? .text : .add)
+        model.open(demo == "identify" ? .identify : demo == "camera" || demo == "shot" ? .image : demo == "field" ? .text : .add)
         switch demo {
         case "barcode", "barcodefailed": model.onBarcode(barcode)
         case "paste", "pastefield", "pastebad", "pastelist": model.pasteIn(InboxDemo.paste?.text)
@@ -31,12 +31,30 @@ enum InboxAddDemo {
         case "photo":
             guard let data = scene("page", size: CGSize(width: 1500, height: 1500)).jpegData(compressionQuality: 0.9) else { return }
             model.takePictures([data])
+        case "shot": Task { if let shot = await InboxStillCamera(cameraMode ?? "page").take() { model.onPhoto(shot) } }
         default: break
         }
     }
 
     static let barcode = "0724385522925"
     static let link = "https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa"
+    /// A song's tide code, and where the still camera's card has it (0…1 across the picture).
+    static let tide = TideCodeContent(kind: .song, number: 4242).id
+    private static let tideAt = CGRect(x: 0.27, y: 0.55, width: 0.34, height: 0.34 * 44 / 211.7)
+    private static func isTide(_ mode: String) -> Bool { mode.hasPrefix("tide") }
+
+    /// What the still camera comes to rest on.
+    static func sighting(_ mode: String) -> InboxSighting? {
+        let code: InboxPictureCode, at: CGRect
+        switch mode {
+        case "album", "failed": (code, at) = (.barcode(barcode), CGRect(x: 0.28, y: 0.38, width: 0.44, height: 0.24))
+        case "link": (code, at) = (.link(link), CGRect(x: 0.28, y: 0.38, width: 0.44, height: 0.24))
+        case _ where isTide(mode): (code, at) = (.tide(tide), tideAt)
+        default: return nil
+        }
+        return InboxSighting(code: code, corners: [CGPoint(x: at.minX, y: at.minY), CGPoint(x: at.maxX, y: at.minY),
+                                                   CGPoint(x: at.maxX, y: at.maxY), CGPoint(x: at.minX, y: at.maxY)])
+    }
 
     /// The panel's doors with the demo's answers behind them, whatever the network is.
     static func doors() -> InboxAddModel.Doors {
@@ -51,6 +69,13 @@ enum InboxAddDemo {
         doors.readLink = { _ in
             try? await Task.sleep(for: .milliseconds(700))
             return MusicLinkMetadata(kind: .album, title: "Low Tide Static", artist: "Kiri Ono")
+        }
+        doors.tideItem = { _ in
+            try await Task.sleep(for: .milliseconds(700))
+            if cameraMode == "tidefailed" { throw TideCodes.Unreached() }
+            return cameraMode == "tidenone" ? nil
+                : TideCodes.Item(url: "https://music.apple.com/jp/song/4242",
+                                 metadata: MusicLinkMetadata(kind: .track, title: InboxDemo.tide.title, artist: InboxDemo.tide.artist))
         }
         return doors
     }
@@ -83,6 +108,7 @@ enum InboxAddDemo {
             let w = size.width, h = size.height
             UIColor(red: 0.52, green: 0.45, blue: 0.40, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
+            if isTide(mode) { return card(size) }
             let paper = CGRect(x: w * 0.13, y: h * 0.09, width: w * 0.74, height: h * 0.82)
             UIColor(red: 0.95, green: 0.92, blue: 0.85, alpha: 1).setFill()
             UIBezierPath(roundedRect: paper, cornerRadius: w * 0.012).fill()
@@ -111,6 +137,27 @@ enum InboxAddDemo {
                 say("LIVE IN TOKYO", 0.12, h * 0.04, .bold)
             }
         }
+    }
+}
+
+extension InboxAddDemo {
+    /// A phone with a share card on it.
+    private static func card(_ size: CGSize) {
+        let w = size.width, h = size.height
+        UIColor(white: 0.07, alpha: 1).setFill()
+        UIBezierPath(roundedRect: CGRect(x: w * 0.17, y: h * 0.06, width: w * 0.66, height: h * 1.1), cornerRadius: w * 0.07).fill()
+        UIColor(red: 0.87, green: 0.91, blue: 1, alpha: 1).setFill()
+        UIRectFill(CGRect(x: w * 0.19, y: h * 0.2, width: w * 0.62, height: h * 0.47))
+        let ink = UIColor(red: 0.15, green: 0.19, blue: 0.4, alpha: 1)
+        for (i, line) in ["The tide goes out", "and leaves the", "radio on"].enumerated() {
+            (line as NSString).draw(at: CGPoint(x: w * 0.27, y: h * (0.25 + 0.075 * CGFloat(i))),
+                                    withAttributes: [.font: UIFont.systemFont(ofSize: w * 0.055, weight: .semibold), .foregroundColor: ink])
+        }
+        let at = CGRect(x: tideAt.minX * w, y: tideAt.minY * h, width: tideAt.width * w, height: tideAt.height * h)
+        let code = UIBezierPath(cgPath: TideCodeShape(id: tide).path(in: at).cgPath)
+        code.usesEvenOddFillRule = true
+        ink.setFill()
+        code.fill()
     }
 }
 
@@ -170,17 +217,10 @@ final class InboxStillCamera: InboxCameraSource {
                 try? await Task.sleep(for: .milliseconds(180))
                 if !Task.isCancelled { onLit() }
             }
-            let code: InboxPictureCode? = switch self.mode {
-            case "album", "failed": .barcode(InboxAddDemo.barcode)
-            case "link": .link(InboxAddDemo.link)
-            case "tide": .tide(4242)
-            default: nil
-            }
-            guard let code else { return }
+            guard let seen = InboxAddDemo.sighting(self.mode) else { return }
             try? await Task.sleep(for: .milliseconds(1100))
             guard !Task.isCancelled else { return }
-            onSighting(InboxSighting(code: code, corners: [CGPoint(x: 0.28, y: 0.38), CGPoint(x: 0.72, y: 0.38),
-                                                           CGPoint(x: 0.72, y: 0.62), CGPoint(x: 0.28, y: 0.62)]))
+            onSighting(seen)
         }
     }
 

@@ -21,10 +21,12 @@ import com.gpo.yoin.data.source.subsonic.SubsonicMusicSource
 import com.gpo.yoin.shared.data.plex.PlexException
 import com.gpo.yoin.shared.data.plex.PlexUser
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.component.toUserMessageText
 import com.gpo.yoin.ui.settings.assignAvatarShapes
 import com.gpo.yoin.util.runSuspendCatching
 import java.net.URI
 import java.net.UnknownServiceException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -440,6 +442,8 @@ class ServiceSetupViewModel(
         is SubsonicException -> message?.let(UiText::Raw) ?: UiText.Res(R.string.settings_setup_server_error)
         is UnknownServiceException -> UiText.Res(R.string.settings_setup_http_blocked)
         is IllegalArgumentException -> UiText.Res(R.string.settings_setup_check_address)
+        // (its own message is a Java class name: a root the device does not know, YOI-251)
+        is SSLException -> toUserMessageText() ?: UiText.Res(R.string.settings_setup_unreachable)
         else -> message?.let(UiText::Raw) ?: UiText.Res(R.string.settings_setup_unreachable)
     }
 

@@ -67,6 +67,22 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 - **The number:** found about 0.9 s after the sheet opens. With 2 s and 4 s added to every connection the code came after 3.6 s and 5.4 s; with 12 s, or no network, the card stays the one without a code.
 - **Viewfinder:** 1280×960 frames, 0.11 s each, nothing read in 119 frames without a code. A real code in front of the camera is still to be tried.
 
+### The viewfinder reads all it shows (2027-01-02)
+
+- **The frame:** it read the middle half of the viewfinder's height only, and a share card held up whole has its code at its foot. Of three frames the first still reads the middle half, the second all of it, the third looks for v1 codes in the middle half (`TideScanner(reticle = 1.0, middleToo = true)`); two reads still have to agree. All of it on every frame costs more and misses small codes in the middle: a frame's three likeliest marks are then spread over twice the picture.
+- **The same 306 frames as iOS's below**, as 1280×960 camera images through the viewfinder's own reader on a Pixel Tablet (R8 build), six frames each:
+
+  | | Whole card in the middle | Code in the middle, sharp | out of focus |
+  |---|---|---|---|
+  | Before | 29/64 | 96/128 | 88/96 |
+  | All of it, every frame | 53/64 | 93/128 | 83/96 |
+  | **In turns** | **53/64** | **96/128** | **88/96** |
+
+  **No wrong ID**, nothing read off the 18 without a code. Read after (median / p90): a whole card 220 / 714 ms, a code in the middle 156 / 212 ms (before: 186 / 251).
+- **Time a frame**, the barcode's 30 ms included (mean, before → now, the same pictures): 118 → 107 ms; on the two middle cores alone (Cortex-A78, as a mid-range phone's big ones) 121 → 111; on the four small ones 673 → 615. What pays for it: the frame is copied in one go and turned square by square, and the reader (`TideReader`, all platforms) does its blur, sums and sampling with less work and the same results (306 frames in three modes, equal to the corner).
+- **With the real camera** (20 s at a time, three times each): 168 frames read before, 175 now; the window's own frames 3 ms, none late.
+- **Not proven:** a real mid-range phone; a real card in front of the camera.
+
 ### Match test (2026-12-31)
 
 128 public songs with the metadata Deezer and NetEase give them (Western, Chinese, Japanese and Korean; live, remix, sped-up, cover and karaoke traps), against the live catalogue from the jp, us and cn stores: **with the ISRC 76 of 76** found (the songs that have one); **by title and artist alone 109 of 128 (85%)**; **no wrong song**. Most of the 19 misses are covers and karaoke uploads that should be refused; the real ones are classical titles, "Live" against "Live Acoustic", and artists known by two unrelated names. A different edition of the same song can come up (the album mix for a single mix). Half the look-ups took under 0.3 s, 90% under 0.7 s.
@@ -83,10 +99,27 @@ Also read: WeChat, then Telegram, then LINE; only the lower half of the card, or
 
 - **Shared, not ported:** `SongTideCodes`, `TideCodePages` and the reader are `:shared`'s own (the look-ups moved from `jvmCommonMain` to `commonMain`), through `IosTideCodes`, which turns every failure into "no code": a Kotlin exception Swift doesn't expect ends the app. `Data/TideCodes.swift` gives them the public catalogue (MusicKit's developer token), the region, the Magic links switch, and the ISRC Apple Music and Spotify know. Kotlin calls those closures from any thread, so they are `@Sendable`; one that belonged to the main actor would trap.
 - **Images:** all ten layouts, Card and Story, with Android's feet (`Share/ShareBrand.swift`): the brand row on a story's backdrop, the posters' foot, the clipping's paper blank around the code. There are no album images on iOS yet, so no album's code is printed.
-- **Inbox:** one picture picked, pasted or shared alone is read at most 1600 px on its long side and goes in as the link its code names; else it is the picture it was. A shared one is noted while it is read, so Yoin being closed over it loses nothing (the next start keeps it as it is, unread). The camera recognises a code but does nothing with it yet.
+- **Inbox:** one picture picked, pasted or shared alone is read at most 1600 px on its long side and goes in as the link its code names; else it is the picture it was. A shared one is noted while it is read, so Yoin being closed over it loses nothing (the next start keeps it as it is, unread).
 - **Read back:** 368 exports (ten layouts, Card and Story, light and dark, every tone): 184 of 184 codes, nothing off the 184 without one. Of those, 40 with and 40 without through the 50 app, chat, crop and screenshot pipelines (4,000 images): 1,990 of 2,000, **no wrong ID**, nothing read off the 2,000 without. The ten misses are the 360 px chat bubble sent on, the code about 12 px tall. The unit test reads a smaller set each run (`TideCodeTests`; `TIDE_CARDS_DIR` writes them all).
 - **Speed** (Release, one thread's CPU time, iOS simulator on the Mac while it was busy): 274 ms median / 417 p90 with a code, 556 / 687 without. A Debug build takes seconds.
 - **Not proven:** a real iPhone or iPad (its speed too), real chat apps, the live catalogue from iOS.
+
+### The viewfinder (2027-01-02)
+
+- **What it does:** as on Android, and as an album's barcode: a code is looked up and its song or album named on the shutter, which adds it; offline it is 重试; a number no store has changes nothing. A photo taken of a share card shows that song alone, its words are not read.
+- **The frame:** up to then every n-th pixel of the whole camera frame was read (1440 px across became 720, 1260 stayed; which of them an iPhone gives isn't known yet, and 1260 read as well as now), and only its middle half. Now `InboxFrame` takes the part the viewfinder shows, all of its height, scaled down with every pixel counted to 1200 px across. The old v1 codes are looked for in the middle half alone (`TideScanner.V1_RETICLE`).
+- **Near things:** the zoom starts where a phone fills 60% of the viewfinder from the nearest distance the camera can focus (Apple's AVCamBarcode does so for small codes): 1.35× for 15 cm, 1.8× for 20 cm. A phone with an ultra wide lens that focuses gets the camera that goes over to it by itself, unzoomed.
+- **Simulated frames** (16 Android cards on a phone's screen, seen at an angle with moiré, blur and noise; 128 sharp, 96 a little out of focus; codes read, by how much of the viewfinder's width the phone fills):
+
+  | Sharp | 90–62% | 52% | 44% | 37% | 31% | 26% | all | out of focus |
+  |---|---|---|---|---|---|---|---|---|
+  | iOS before, 1440 px frames | 48/48 | 14 | 6 | 2 | 0 | 0 | 70/128 | 73/96 |
+  | Android (960 px, middle half) | 48/48 | 16 | 16 | 11 | 5 | 0 | 96/128 | 88/96 |
+  | iOS now | 48/48 | 15 | 16 | 16 | 10 | 5 | 110/128 | 92/96 |
+
+  **No wrong ID**, nothing read off the 18 without a code. With the whole card in the middle of the viewfinder, not its code (64 frames): before 18, Android 28, now 57, as the middle half often misses the code at a card's foot.
+- **Speed** (Release, one thread's CPU time, iOS simulator on the Mac): 51 ms a frame with a code (p90 109), 94 without (p90 112), every third frame, which looks for v1, 83 (p90 132). A frame is read every 0.12 s at most, late ones are dropped. Android's size takes 33 and 56 ms there.
+- **Not proven:** a real iPhone: the size of the frames it gives, focus, the change of lenses. The camera, its frame, nearest focus and zoom are logged (`inbox.camera`).
 
 ## On HarmonyOS (2027-01-01)
 
@@ -119,7 +152,7 @@ flutter test test/data/tidecode/tide_real_image_test.dart --dart-define=YOIN_TID
 - **Format separation:** v2 XORs its own mask (`MASK_V2`, picked by `scripts/tidecode/pick_mask_v2.py`): the two masks differ by a word ≥ 6 symbols from every codeword, past either format's budget, so one format's dots never decode as the other's (`TideCodeTest`).
 - **Finder** (`TideReader.markCandidates` → `readMark`): the mark searched on 5 × 4 cell means (integral image, normalised correlation) at every scale (× 1.12 steps) and at −24°, 0°, +24°, refined on a 10 × 8 grid; the best candidates per polarity (STILL 12, FRAME 3) go on. For each: the dots' direction (±48°), a hill climb of the mark's pose (x, y, scale, angle) on the point template (blurred by 0.8 × its step, about a pixel: an image of a thin line drawing is that soft), fits grown from three scales × five turns (0, ±4°, ±8°) about the pose and the three that match the most dots read, v1's grow-and-refit from the mark outwards and the same gates (inside, ≥ 12 dots on slots, gap ink ≤ 40%). Reads clean renders to **±60°** (the bar was ±20°; not upside down: v1 read any rotation).
 - **Acceptance:** v2 accepts **2·errors + erasures ≤ 3** (≤ 1 error, or the 2 least sure symbols erased and no error); v1 now accepts **errors only (≤ 2)**. A random word passes v2 with p ≈ 1.4·10⁻⁸ (errors) / 3·10⁻⁸ (2 erased) per try; v1's dropped 4-erasure try passed one in ~33 000, and no v1 read on the bench ever used an erasure. Trying v2 with budget 4 when the mark matches strongly gained 2 of 90 photo32 reads; not kept.
-- **Scanner** (`TideScanner`): reads the frame's middle band (half its height, the viewfinder's guide), FRAME options (codes ≥ 28 px, coarser search, 3 candidates), every 3rd frame v1 only; a code counts once two of the last 4 frames agree.
+- **Scanner** (`TideScanner`): reads the frame's middle band (half its height, the viewfinder's guide), FRAME options (codes ≥ 28 px, coarser search, 3 candidates), every 3rd frame v1 only (the viewfinders read all they show, Android in turns with the middle); a code counts once two of the last 4 frames agree.
 - **Cards:** every share image draws the line-drawing mark as a path at its final transform (Android `drawYoinShareMark`, desktop `ShareMark`), not through painterResource: that drew it into a bitmap at the 22dp slot's size, which a 1.7× graphicsLayer and then the export (1080 / 1440 px) enlarged, so it came out soft; with a code ID the foot is the v2 code; a story's code and "From Yoin" sit on the backdrop under the card, in the backdrop's on-colour (`YoinShareCards.onBackdrop`, ≥ 3:1 on every tone, theme and palette tested).
 
 ### v2 results

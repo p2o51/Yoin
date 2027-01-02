@@ -275,9 +275,11 @@ private fun CollectionPage(
     val mainW = LocalMainWidth.current
     val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
     val labels = menuLabels()
+    // Your review's one line in the header was cut: then the board has the whole of it.
+    var reviewCut by remember(head.key) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            Header(app, c, score, own, ratedCount, average, lastPlay, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, pending = pending)
+            Header(app, c, score, own, ratedCount, average, lastPlay, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate, onReviewCut = { reviewCut = it }, pending = pending)
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 val listVisible = !(scrapOpen && !side)
                 if (waiting != null) {
@@ -301,7 +303,7 @@ private fun CollectionPage(
                     enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
                     exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
                 ) {
-                    Scrapbook(app, c, store, playingId, selected, score, own, onRate = rate) { scrapOpen = false }
+                    Scrapbook(app, c, store, playingId, selected, own, BoardRule.of(mainW, beside = side, own?.words != null, reviewCut), onRate = rate) { scrapOpen = false }
                 }
             }
         }
@@ -363,6 +365,7 @@ private fun Header(
     scrapOpen: Boolean,
     onToggleScrap: () -> Unit,
     onRate: (String) -> Unit,
+    onReviewCut: (Boolean) -> Unit = {},
     pending: Boolean = false,
 ) {
     val head = c.head
@@ -376,7 +379,7 @@ private fun Header(
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
-        val roomy = LocalMainWidth.current >= 720f
+        val roomy = BoardRule.headerCover(LocalMainWidth.current)
         if (roomy) {
             val labels = menuLabels()
             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -441,7 +444,7 @@ private fun Header(
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
             )
             // Your review, one line (Android's page-1 comment); a click edits it in Rate and comment.
-            if (own?.words != null) AlbumReviewLine(app, own) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_REVIEW) }
+            if (own?.words != null) AlbumReviewLine(app, own, onReviewCut) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_REVIEW) }
         }
         // D8 (owner 2026-12-16: the bar was crammed with keys): the score, then only Play and Shuffle, then ⋯. The
         // scrapbook toggle and Download live in ⋯ (a song's click opens the scrapbook too, and it has its own ✕); the
@@ -624,7 +627,28 @@ private fun TrackList(
 }
 
 /**
- * The album's scrapbook (Android AlbumScrapbookPage, cut down): dot paper; the cover with the album score;
+ * What the scrapbook's head shows beside the page (51, YOI-250: the board leaves out what the page already shows). The
+ * page's header always has the title, the score (a click rates and comments); so the board has none of them, nor the pen.
+ */
+data class BoardRule(
+    /** The cover: only while the header is too narrow for its own. */
+    val cover: Boolean,
+    /** Your review as a clipping: only when the header's one line can't show it whole. */
+    val review: Boolean,
+    /** The release date: beside the list it stands at the list's foot already. */
+    val released: Boolean,
+) {
+    companion object {
+        /** The header has its cover from this page width. */
+        fun headerCover(mainWidth: Float) = mainWidth >= 720f
+
+        fun of(mainWidth: Float, beside: Boolean, reviewed: Boolean, reviewCut: Boolean) =
+            BoardRule(cover = !headerCover(mainWidth), review = reviewed && reviewCut, released = !beside)
+    }
+}
+
+/**
+ * The album's scrapbook (Android AlbumScrapbookPage, cut down): dot paper; what the page's header lacks ([BoardRule]);
  * the album notes as stickies with a dashed one to add; then a cluster per song that has something on it
  * (score, heart, notes) or is selected: its ticket and its notes. It scrolls on its own and follows the
  * selected song.
@@ -636,8 +660,8 @@ private fun Scrapbook(
     store: StoreData,
     playingId: String?,
     selected: String?,
-    albumScore: AlbumScore,
     own: AlbumRatingRecord?,
+    rule: BoardRule,
     onRate: (String) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -656,7 +680,9 @@ private fun Scrapbook(
         com.gpo.yoin.desktop.data.AlbumAboutView.of(store.albumAbouts, albumKey, c.labels, c.releaseDate, c.editorialNotes)
     }
     val hasAbout = about.form != com.gpo.yoin.desktop.data.AlbumAboutView.Form.NONE
-    val leading = if (hasAbout) 3 else 2 // the head, the stickies, the About
+    val released = c.releaseDate.takeIf { rule.released }
+    val hasHead = rule.cover || rule.review || released != null || about.credits.any { it.date == null }
+    val leading = 1 + (if (hasHead) 1 else 0) + (if (hasAbout) 1 else 0) // the head, the stickies, the About
     LaunchedEffect(selected, clusters.size) {
         val i = clusters.indexOfFirst { it.key == selected }
         if (i >= 0) list.animateScrollToItem(leading + i)
@@ -668,28 +694,19 @@ private fun Scrapbook(
     val focus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().padding(end = 12.dp, bottom = 12.dp, top = 8.dp).clip(RoundedCornerShape(24.dp)).background(colors.paper).dotPaper(colors.dots)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            item(key = "head") {
-                Row(verticalAlignment = Alignment.Top) {
-                    Box {
-                        CoverImage(c.head.coverUrl, Modifier.size(150.dp).scrapTilt(ScrapbookTilt.tilt(seed, "cover", ScrapbookTilt.COVER)), YoinArtworkShapes.Hero, requestSize = 300.dp)
-                        // The score hangs off the cover's corner (Android's emblem there opens the rate sheet too).
-                        if (albumScore.shown != null) {
-                            ScoreCookie(
-                                albumScore.shown, Modifier.align(Alignment.BottomEnd).offset(16.dp, 12.dp)
-                                    .pointerHoverIcon(PointerIcon.Hand).clickable { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_SCRAP_REVIEW) },
-                                size = 56.dp, average = albumScore.kind == AlbumScoreKind.AVERAGE,
-                            )
+            if (hasHead) {
+                item(key = "head") {
+                    // The ✕ keeps its corner free.
+                    Row(Modifier.padding(end = 36.dp), verticalAlignment = Alignment.Top) {
+                        if (rule.cover) {
+                            CoverImage(c.head.coverUrl, Modifier.padding(end = 28.dp).size(150.dp).scrapTilt(ScrapbookTilt.tilt(seed, "cover", ScrapbookTilt.COVER)), YoinArtworkShapes.Hero, requestSize = 300.dp)
                         }
-                    }
-                    Column(Modifier.padding(start = 28.dp).weight(1f)) {
-                        Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = GoogleSansFlexRounded, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        // Android's credits line under the title (label · producer · mastering · recorded …), the date first.
-                        com.gpo.yoin.desktop.ported.component.AlbumCreditsBlock(about.credits, c.releaseDate, colors, Modifier.padding(top = 6.dp))
-                        // Your review beside the cover, or a pen to write it (Android's opening: cover + review).
-                        Box(Modifier.padding(top = 14.dp)) {
-                            ScrapReview(
-                                app, own, ScrapbookTilt.tilt(seed, if (own?.words != null) "review" else "ghost", ScrapbookTilt.CARD), colors,
-                            ) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_SCRAP_REVIEW) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            // Android's credits line (label · producer · mastering · recorded …), the date first.
+                            com.gpo.yoin.desktop.ported.component.AlbumCreditsBlock(about.credits, released, colors)
+                            if (rule.review && own != null) {
+                                ScrapReview(app, own, ScrapbookTilt.tilt(seed, "review", ScrapbookTilt.CARD), colors) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_SCRAP_REVIEW) }
+                            }
                         }
                     }
                 }

@@ -33,6 +33,7 @@ struct AlbumDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var routeAlbum: Album
     var padColumn = false
     /// Playlist mode (Android PlaylistDetailScreen): same hero / pull-up /
@@ -679,6 +680,9 @@ struct AlbumDetailView: View {
         PageEdgeColor(top: topTint, below: app.background, reach: height / 2)
     }
 
+    /// Two lines in the header's 52: larger ones ran into each other and under the status bar.
+    static let headerTextLimit: CGFloat = 1.1
+
     private func header(album: Album, playlist: PlaylistInfo?, white: Bool, w: CGFloat, stripBar: Bool, dark: Bool) -> some View {
         return VStack(spacing: 0) {
             HStack(spacing: Tokens.detail.HEADER_TITLE_GAP.cg) {
@@ -709,9 +713,9 @@ struct AlbumDetailView: View {
                     HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
                         if let playlist {
                             if !playlist.owner.isEmpty {
-                                Text(playlist.owner).yoinRole(Tokens.type.bodyMedium).foregroundStyle(plain)
+                                Text(playlist.owner).yoinRole(Tokens.type.bodyMedium, limit: Self.headerTextLimit).foregroundStyle(plain)
                             }
-                            Text("Playlist").yoinRole(Tokens.type.bodyMedium, weight: .medium).foregroundStyle(kind)
+                            Text("Playlist").yoinRole(Tokens.type.bodyMedium, weight: .medium, limit: Self.headerTextLimit).foregroundStyle(kind)
                         } else {
                             // The artist name is a link (Android #380): straight to the page for one artist, a
                             // chooser for several ("JAY-Z & Kanye West"), the songs' agreed artist when the album
@@ -721,10 +725,11 @@ struct AlbumDetailView: View {
                             // The real kind (EP / Single / Compilation; Album when the service doesn't say),
                             // Android PR #343.
                             Text(ReleaseMarks.headerKind(album.releaseType).label)
-                                .yoinRole(Tokens.type.bodyMedium, weight: .medium).foregroundStyle(kind)
+                                .yoinRole(Tokens.type.bodyMedium, weight: .medium, limit: Self.headerTextLimit)
+                                .foregroundStyle(kind)
                             // The release date as precisely as the service dates it: "22.6.12" / "22.6" / "2022".
                             if let date = AlbumReleaseDateText.header(album.releaseDate, year: album.year) {
-                                Text(verbatim: date).yoinRole(Tokens.type.bodyMedium).foregroundStyle(plain)
+                                Text(verbatim: date).yoinRole(Tokens.type.bodyMedium, limit: Self.headerTextLimit).foregroundStyle(plain)
                             }
                         }
                     }
@@ -764,7 +769,8 @@ struct AlbumDetailView: View {
                 pendingBody(side: side)
                     .transition(.opacity)
             } else if let playlist {
-                playlistMeta(playlist).frame(width: side).frame(maxWidth: .infinity)
+                playlistMeta(playlist).frame(width: typeSize.isAccessibilitySize ? nil : side).frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer().frame(height: 28)
                 flowingTitles(album: album, playlist: playlist)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -784,11 +790,14 @@ struct AlbumDetailView: View {
                 }
                 comment(review)
             }
-            .frame(width: side)
+            .frame(width: typeSize.isAccessibilitySize ? nil : side)
             .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
             Spacer().frame(height: 28)
-            HStack(spacing: 12) {
-                countLabel(album: album, playlist: playlist)
+            let counts = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                      : AnyLayout(HStackLayout(spacing: 12))
+            counts {
+                countLabel(album: album, playlist: playlist).fixedSize()
                 // AlbumHeroLastPlay: labelMedium Medium tabular, onSurface;
                 // only once the album has played here.
                 if let lastPlay {
@@ -942,6 +951,7 @@ struct AlbumDetailView: View {
                     .frame(width: 160)
                 emptyPlaylistLine
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
         } else {
@@ -1368,7 +1378,9 @@ struct AlbumDetailView: View {
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(app.onSurfaceVariant)
             }
-            HStack(alignment: .top) {
+            let columns = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                                                       : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+            columns {
                 VStack(alignment: .leading, spacing: 4) {
                     sectionLabel(String(localized: "Length"))
                     // The service's count when the songs weren't handed over (Android songCount), and
@@ -1378,7 +1390,7 @@ struct AlbumDetailView: View {
                     Text(pl.entries.isEmpty ? "—" : mins >= 60 ? String(localized: "\(mins / 60) h \(mins % 60) min") : String(localized: "\(mins) min")).monospacedDigit()
                         .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
                 }
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 // Plex says nothing of who made a playlist.
                 if !pl.owner.isEmpty || pl.isPublic != nil {
                     VStack(alignment: .leading, spacing: 4) {
@@ -1775,7 +1787,7 @@ private struct AlbumStripTitle: View {
         let ink = enabled
             ? primary.mix(with: onSurface, by: AlbumDetailView.smooth(motion.p, 0.4, 0.8), in: .perceptual)
             : primary
-        MarqueeText.card(name, role: Tokens.type.headlineSmall, color: ink)
+        MarqueeText.card(name, role: Tokens.type.headlineSmall, color: ink, limit: AlbumDetailView.headerTextLimit)
     }
 }
 

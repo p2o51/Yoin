@@ -324,7 +324,8 @@ enum InboxMatcher {
         guard let hit else { return InboxFound(match: InboxMatch(provider: provider, state: .notFound)) }
         return InboxFound(match: InboxMatch(provider: hit.provider.isEmpty ? provider : hit.provider,
                                             state: .found(mediaId: hit.rawId, title: hit.track.title ?? entry.title,
-                                                          detail: hit.track.album)))
+                                                          detail: hit.track.album)),
+                          artworkUrl: hit.artwork)
     }
 
     private static func findAlbum(_ entry: InboxEntry, provider: String, catalog: MemoryCatalog) async -> InboxFound {

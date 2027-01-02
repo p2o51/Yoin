@@ -16,6 +16,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import java.security.cert.CertPathValidatorException
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -220,5 +223,18 @@ class ServiceSetupViewModelTest {
             answer.completeExceptionally(SubsonicException(code = 40, message = "Wrong username or password"))
             assertEquals(SubsonicStatus.Failed(UiText.Raw("Wrong username or password")), awaitItem())
         }
+    }
+
+    @Test
+    fun should_askForTheRoot_when_theServersRootIsNotTrusted() = runTest {
+        val viewModel = viewModel(ServiceSetupRequest(SetupService.Subsonic)) {
+            val path = CertPathValidatorException("Trust anchor for certification path not found.")
+            throw SSLHandshakeException(path.toString()).apply { initCause(CertificateException(path)) }
+        }
+
+        viewModel.testSubsonicConnection("https://music.home:4533", "qa", "pw")
+
+        val failed = viewModel.uiState.first { it.subsonic.status is SubsonicStatus.Failed }.subsonic.status
+        assertEquals(SubsonicStatus.Failed(UiText.Res(R.string.cmp_error_untrusted_root)), failed)
     }
 }

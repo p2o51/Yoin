@@ -57,6 +57,14 @@ class SpotifyLibraryTest {
     }
 
     @Test
+    fun should_tellASongsDetails_byItsUri() = runBlocking {
+        val answer = lib.songDetails(listOf("spotify:track:t12", "spotify:track:gone"))
+        assertEquals(setOf("spotify:track:t12", "spotify:track:gone"), answer.keys)
+        assertEquals("spotify:track:t12", answer["spotify:track:t12"]?.track?.id)
+        assertEquals(null, answer["spotify:track:gone"])
+    }
+
+    @Test
     fun should_saveToLikedSongsAtOnce_when_theHeartIsClicked() = runBlocking {
         val item = lib.album("alb1").tracks[0]
         assertEquals(Heart.Favorite(false), marks.heartOf(item))

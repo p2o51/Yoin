@@ -127,7 +127,6 @@
     <string name="library_collapse">Collapse Library</string>
     <string name="library_full_screen">Full screen</string>
     <string name="library_exit_full_screen">Exit full screen</string>
-    <string name="library_resize">Resize the library</string>
     <string name="rail_expand">Expand Library</string>
     <string name="retry">Try again</string>
     <string name="sc_esc">Go back or close</string>
@@ -663,7 +662,6 @@
     <string name="album_review">Review</string>
     <string name="album_review_count">%1$d / %2$d</string>
     <string name="album_edit_comment">Edit comment</string>
-    <string name="album_write_comment">Write a comment</string>
     <string name="album_rated">%1$d/%2$d rated</string>
     <string name="edit_home_drag">Drag to reorder</string>
     <string name="edit_home_beside_previous">Place beside previous</string>

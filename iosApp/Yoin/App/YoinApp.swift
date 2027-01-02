@@ -222,6 +222,8 @@ private struct LyricsPrefetchHost: View {
 
     private struct CurrentKey: Equatable {
         var trackKey: String?
+        /// Lyrics are looked up by title and artist: again when the artist is known (`SongDetailsFill`).
+        var hasArtist: Bool
         var hasApple: Bool
         var hasSpotify: Bool
         var hasServer: Bool
@@ -230,6 +232,7 @@ private struct LyricsPrefetchHost: View {
     private var currentKey: CurrentKey {
         CurrentKey(
             trackKey: model.player.currentTrack.map(NowPlayingData.key),
+            hasArtist: model.player.currentTrack.map { !$0.artist.isUnsaid } ?? false,
             hasApple: model.store.apple != nil,
             hasSpotify: model.store.spotify != nil,
             hasServer: model.session.client != nil || model.store.plex != nil

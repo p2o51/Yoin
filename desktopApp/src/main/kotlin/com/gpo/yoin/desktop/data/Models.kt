@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.desktop.player.filled
 import com.gpo.yoin.shared.data.model.Lyrics
 import kotlinx.serialization.Serializable
 
@@ -105,6 +106,24 @@ data class TrackItem(
 ) {
     val key: String get() = trackKey(track)
 }
+
+/**
+ * Whether the song lacks something its rows and the player show: whoever queued it (an Inbox entry, a song list) knew only
+ * part of it. An Inbox entry's own audio is what its file says; no service knows more of it.
+ */
+val TrackItem.lacksDetails: Boolean
+    get() = !InboxAudio.isInbox(track.id) && (
+        track.title.isBlank() || track.artist.isBlank() || track.album.isNullOrBlank() || track.coverUrl == null || coverRef == null ||
+            (track.durationMs ?: 0) <= 0
+        )
+
+/** This row with what it lacks from [known], the same song as its service tells it; what is there stays ([DesktopTrack.filled]). */
+fun TrackItem.filled(known: TrackItem): TrackItem = known.copy(
+    track = track.filled(known.track),
+    albumId = albumId ?: known.albumId,
+    artistId = artistId ?: known.artistId,
+    coverRef = coverRef ?: known.coverRef,
+)
 
 fun trackKey(t: DesktopTrack) = trackKeyOf(t.source, t.id)
 
