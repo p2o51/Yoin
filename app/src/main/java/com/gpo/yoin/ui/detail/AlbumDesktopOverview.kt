@@ -98,6 +98,7 @@ internal fun AlbumDesktopOverview(
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
     scrapbookOpen: Boolean,
     onScrapbookOpenChange: (Boolean) -> Unit,
     selectedSongId: String?,
@@ -128,7 +129,7 @@ internal fun AlbumDesktopOverview(
                     .fillMaxHeight()
                     .padding(start = 24.dp, end = 16.dp),
                 header = {
-                    AlbumDesktopHero(content = content, onEditComment = onEditComment)
+                    AlbumDesktopHero(content = content, onEditComment = onEditComment, onToggleKept = onToggleKept)
                 },
                 footer = { Spacer(Modifier.height(16.dp)) },
             )
@@ -234,7 +235,11 @@ internal object DesktopAlbumHintStore {
  * and the scrapbook both open).
  */
 @Composable
-private fun AlbumDesktopHero(content: AlbumDetailUiState.Content, onEditComment: () -> Unit) {
+private fun AlbumDesktopHero(
+    content: AlbumDetailUiState.Content,
+    onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
+) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp)) {
         val stacked = maxWidth < AlbumDesktopHeroRowMinWidth
         val cover: @Composable () -> Unit = {
@@ -254,6 +259,7 @@ private fun AlbumDesktopHero(content: AlbumDetailUiState.Content, onEditComment:
                 interactive = true,
                 onEditComment = onEditComment,
                 onTapBun = onEditComment,
+                onToggleKept = onToggleKept,
                 modifier = blocksModifier,
             )
         }

@@ -28,6 +28,7 @@
     <string name="detail_album_neodb_failed">无法同步到 NeoDB</string>
     <string name="detail_album_save_failed">无法保存到资料库</string>
     <string name="detail_album_remove_failed">无法从资料库移除</string>
+    <string name="detail_album_favorite_failed">无法更改收藏</string>
     <string name="detail_artist_error_not_found">未找到艺术家</string>
     <string name="detail_artist_error_load">无法加载此艺术家。</string>
     <string name="detail_playlist_error_not_found">未找到播放列表</string>
@@ -49,7 +50,6 @@
         <item quantity="other">%1$d 天前</item>
     </plurals>
     <string name="detail_album_cd_edit_comment">编辑评论</string>
-    <string name="detail_album_cd_write_comment">写评论</string>
     <string name="detail_album_rate">评分</string>
     <string name="detail_album_review_hint">评论</string>
     <string name="detail_album_short_comment">短评</string>

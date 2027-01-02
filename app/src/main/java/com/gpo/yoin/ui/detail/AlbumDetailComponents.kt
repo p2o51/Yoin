@@ -226,7 +226,7 @@ internal fun AlbumPageDots(
     }
 }
 
-/** Page 1's Memories groove emblem: drawn natively at this size (6 rings; >= 64 shows the unrated word). */
+/** Page 1's Memories groove emblem: drawn natively at this size (6 rings). */
 internal val AlbumPageEmblemSize = 64.dp
 
 /**
@@ -243,12 +243,10 @@ internal fun AlbumScoreEmblem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    // A narrow column: "2/4 rated" goes under the emblem, where it isn't cut and leaves the key its room.
+    coverageBelow: Boolean = false,
 ) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val mark: @Composable () -> Unit = {
         AlbumScoreMark(
             spec = spec,
             coverArtUrl = coverArtUrl,
@@ -267,10 +265,28 @@ internal fun AlbumScoreEmblem(
                     onClick = onClick,
                 ),
         )
-        // Rule: only the computed-average / not-rated states show "Based on X/N";
-        // a manual album rating stands alone.
-        if (spec.score.kind == AlbumScoreKind.Average) {
-            AlbumRatedCoverage(ratedCount = ratedCount, total = total)
+    }
+    // Rule: only the computed average says what it's based on; a manual album rating stands alone.
+    val coverage: @Composable () -> Unit = {
+        if (spec.score.kind == AlbumScoreKind.Average) AlbumRatedCoverage(ratedCount = ratedCount, total = total)
+    }
+    if (coverageBelow) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            mark()
+            coverage()
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            mark()
+            coverage()
         }
     }
 }

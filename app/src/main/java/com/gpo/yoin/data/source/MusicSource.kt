@@ -104,6 +104,12 @@ enum class Capability {
      * only adds, so an album there shows that it is in the library and the way out is Apple Music's own app.
      */
     ALBUM_REMOVE,
+
+    /**
+     * An album itself can be a favorite ([MusicWriteActions.setAlbumFavorite]), on a service whose albums are all in
+     * the library already, so that there is nothing to save: a Subsonic server's stars.
+     */
+    ALBUM_FAVORITE,
     LIBRARY_SONGS,
     RANDOM_SONGS,
     PLAYLISTS_READ,
@@ -390,6 +396,10 @@ interface MusicWriteActions {
     /** Takes [album] out of the user's library. Gated by [Capability.ALBUM_REMOVE]. */
     suspend fun removeAlbum(album: Album): Result<Unit> =
         Result.failure(UnsupportedOperationException("Removing albums is unavailable"))
+
+    /** Makes the album [id] a favorite, or no longer one. Gated by [Capability.ALBUM_FAVORITE]. */
+    suspend fun setAlbumFavorite(id: MediaId, favorite: Boolean): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Favorite albums are unavailable"))
 
     /** Favourite / like / star — semantics vary, but the UI concept is boolean. */
     suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit>

@@ -68,6 +68,8 @@ sealed interface AlbumDetailUiState {
          * whether this one is saved.
          */
         val libraryRow: AlbumLibraryRow? = null,
+        /** Whether the album is a favorite; null where albums can't be one (Capability.ALBUM_FAVORITE). */
+        val albumFavorite: Boolean? = null,
         /**
          * The release date as precisely as the service gives it: the header's
          * "22.6.12" in place of [year], the date under the last track, and the

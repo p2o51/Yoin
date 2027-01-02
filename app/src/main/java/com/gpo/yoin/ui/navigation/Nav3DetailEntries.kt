@@ -242,6 +242,7 @@ internal fun Nav3AlbumDetailEntry(
                         if (!inPlace) playSong(songId)
                     },
                     onToggleStar = viewModel::toggleStar,
+                    onToggleKept = viewModel::toggleAlbumKept,
                     onRetry = viewModel::retry,
                     onResumed = viewModel::onResumed,
                     onRenameMemoryTitle = viewModel::renameMemoryTitle,

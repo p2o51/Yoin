@@ -98,6 +98,7 @@ object ServiceFeatureCatalog {
         integrated = true,
         capabilities = setOf(
             Capability.FAVORITES,
+            Capability.ALBUM_FAVORITE,
             Capability.SEARCH,
             Capability.RANDOM_SONGS,
             Capability.PLAYLISTS_READ,

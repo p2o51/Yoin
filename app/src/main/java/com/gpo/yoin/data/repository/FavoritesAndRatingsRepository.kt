@@ -218,6 +218,15 @@ internal class FavoritesAndRatingsRepository(
         return result.onSuccess { track.albumId?.let(onInvalidateAlbumDetail) }
     }
 
+    /** Stars [album] or takes its star off ([Capability.ALBUM_FAVORITE]); its page is read anew the next time. */
+    suspend fun setAlbumFavorite(album: Album, favorite: Boolean): Result<Unit> {
+        val source = requireSource()
+        if (Capability.ALBUM_FAVORITE !in source.capabilities || album.id.provider != source.id) {
+            return Result.failure(UnsupportedOperationException("Favorite albums are unavailable"))
+        }
+        return source.writeActions().setAlbumFavorite(album.id, favorite).onSuccess { onInvalidateAlbumDetail(album.id) }
+    }
+
     suspend fun setArtistFollowed(id: MediaId, followed: Boolean, artist: ArtistDetail? = null): Result<Unit> {
         if (id.provider == MediaId.PROVIDER_SPOTIFY && isSpotifyActive()) {
             return setSpotifyArtistFollowed(id, followed, artist)

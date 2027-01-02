@@ -289,6 +289,12 @@ class AlbumDetailViewModel(
     /** The library row's tap: saves or removes the current album, where the row offers that. */
     fun toggleLibrarySaved() = favoritesCoordinator.toggleLibrarySaved(loadedAlbum)
 
+    /** The key beside the score ([AlbumKeep]): the library row's own tap, or the album's heart where there is no row. */
+    fun toggleAlbumKept() {
+        val content = _uiState.value as? AlbumDetailUiState.Content ?: return
+        if (content.libraryRow != null) toggleLibrarySaved() else favoritesCoordinator.toggleAlbumFavorite(loadedAlbum)
+    }
+
     /** Projects page-1 track rating summary and last-play timestamp from live scrapbook data. */
     private fun mergeRatingSummary(data: AlbumScrapbookData) {
         val current = _uiState.value as? AlbumDetailUiState.Content ?: return

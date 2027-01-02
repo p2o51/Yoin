@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -162,6 +161,8 @@ fun AlbumDetailScreen(
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     onRetry: () -> Unit,
+    // The key beside the score: the album into the library (or out of it), or its heart.
+    onToggleKept: () -> Unit = {},
     // The page is on screen again (its window resumed): the host re-asks for the rows' hearts.
     onResumed: () -> Unit = {},
     notedSongIds: Set<String> = emptySet(),
@@ -307,6 +308,7 @@ fun AlbumDetailScreen(
                                     onBackClick = onBackClick,
                                     onSongClick = onSongClick,
                                     onToggleStar = onToggleStar,
+                                    onToggleKept = onToggleKept,
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
@@ -400,6 +402,7 @@ private fun AlbumDetailContent(
     onBackClick: () -> Unit,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
+    onToggleKept: () -> Unit,
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
@@ -902,6 +905,7 @@ private fun AlbumDetailContent(
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
+                                    onToggleKept = onToggleKept,
                                     scrapbookOpen = desktopScrapbookOpen && hasScrapbook,
                                     onScrapbookOpenChange = { desktopScrapbookOpen = it },
                                     selectedSongId = scrapbookSelectedSongId,
@@ -950,6 +954,7 @@ private fun AlbumDetailContent(
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
+                                    onToggleKept = onToggleKept,
                                 )
                             } else if (reveal == null) {
                                 AlbumMediumOverview(
@@ -964,6 +969,7 @@ private fun AlbumDetailContent(
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
+                                    onToggleKept = onToggleKept,
                                 )
                             } else if (landscape) {
                                 AlbumLandscapeOverview(
@@ -980,6 +986,7 @@ private fun AlbumDetailContent(
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
+                                    onToggleKept = onToggleKept,
                                 )
                             } else if (shortPortrait) {
                                 AlbumShortOverview(
@@ -997,6 +1004,7 @@ private fun AlbumDetailContent(
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
+                                    onToggleKept = onToggleKept,
                                 )
                             } else {
                                 AlbumOverviewPage(
@@ -1014,6 +1022,7 @@ private fun AlbumDetailContent(
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
+                                    onToggleKept = onToggleKept,
                                 )
                             }
                         }
@@ -1344,6 +1353,7 @@ private fun AlbumOverviewPage(
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -1425,6 +1435,7 @@ private fun AlbumOverviewPage(
                                     interactive = expand >= 0.5f,
                                     onEditComment = onEditComment,
                                     onTapBun = onEditComment,
+                                    onToggleKept = onToggleKept,
                                     modifier = Modifier
                                         .padding(start = 8.dp, end = 8.dp, top = 28.dp)
                                         // Late fade-in (last 40% of the reshape):
@@ -1449,6 +1460,7 @@ private fun AlbumOverviewPage(
                             interactive = expand < 0.5f,
                             onEditComment = onEditComment,
                             onTapBun = onEditComment,
+                            onToggleKept = onToggleKept,
                             onSongClick = onSongClick,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1472,6 +1484,7 @@ private fun AlbumHeroDetails(
     interactive: Boolean,
     onEditComment: () -> Unit,
     onTapBun: () -> Unit,
+    onToggleKept: () -> Unit,
     onSongClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1485,6 +1498,7 @@ private fun AlbumHeroDetails(
             interactive = interactive,
             onEditComment = onEditComment,
             onTapBun = onTapBun,
+            onToggleKept = onToggleKept,
             showLastPlay = false,
             scoreBesideComment = true,
             modifier = Modifier.width(contentWidth),
@@ -1544,13 +1558,14 @@ internal fun AlbumHeroMetaBlocks(
     interactive: Boolean,
     onEditComment: () -> Unit,
     onTapBun: () -> Unit,
+    onToggleKept: () -> Unit,
     modifier: Modifier = Modifier,
     // Short portrait: one block per line (Last Play, then the score, then the
     // comment) in the narrow column beside the cover, instead of Last Play | score.
     stacked: Boolean = false,
     // Compact portrait omits the Last Play block because the hero carries it on the track-count line.
     showLastPlay: Boolean = true,
-    // Compact portrait: the score emblem and the comment share one row.
+    // Compact portrait: the score emblem, the key and the comment share one row (AlbumScoreRow).
     scoreBesideComment: Boolean = false,
 ) {
     Column(
@@ -1607,7 +1622,8 @@ internal fun AlbumHeroMetaBlocks(
                 }
             }
         }
-        // No "Rating"/"Avg." caption: the emblem is self-explanatory.
+        // No "Rating"/"Avg." caption: the emblem is self-explanatory. Its tap writes the comment too, so there is
+        // no pen: beside it is the album's key (YOI-253).
         val emblem: @Composable () -> Unit = {
             AlbumScoreEmblem(
                 spec = content.emblemSpec(),
@@ -1615,32 +1631,35 @@ internal fun AlbumHeroMetaBlocks(
                 ratedCount = content.ratedTrackCount,
                 total = content.trackTotal,
                 enabled = interactive,
+                coverageBelow = stacked,
                 onClick = onTapBun,
             )
         }
-        // The comment is the user's own words, so no "Comment" caption: written,
-        // it shows as text (tap to edit); not written yet, only a pen.
-        val comment: @Composable (Modifier) -> Unit = { commentModifier ->
-            AlbumHeroComment(
-                content = content,
-                interactive = interactive,
-                onEditComment = onEditComment,
-                modifier = commentModifier,
-            )
+        val key: @Composable () -> Unit = {
+            AlbumKeepKey(keep = content.keep(), onClick = onToggleKept, enabled = interactive)
+        }
+        // The comment is the user's own words, so no "Comment" caption; nothing until it is written.
+        val comment: (@Composable () -> Unit)? = if (content.userReview.isBlank()) {
+            null
+        } else {
+            { AlbumHeroComment(content = content, interactive = interactive, onEditComment = onEditComment) }
         }
         when {
-            scoreBesideComment -> Row(
+            scoreBesideComment -> AlbumScoreRow(
+                emblem = emblem,
+                key = key,
+                comment = comment,
+                keyExpected = content.hasKeep(),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                emblem()
-                comment(Modifier.weight(1f))
-            }
+            )
             stacked -> {
                 if (showLastPlay) lastPlay()
-                emblem()
-                comment(Modifier)
+                // 64 + 8 + 40: the narrowest column (AlbumShortMetaMinWidth) holds just these two.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    emblem()
+                    Box(Modifier.height(AlbumPageEmblemSize), contentAlignment = Alignment.Center) { key() }
+                }
+                comment?.invoke()
             }
             else -> {
                 Row(
@@ -1649,14 +1668,22 @@ internal fun AlbumHeroMetaBlocks(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (showLastPlay) lastPlay()
-                    emblem()
+                    // Before the emblem, which stays at the row's end whether there is a key or not.
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        key()
+                        emblem()
+                    }
                 }
-                comment(Modifier)
+                comment?.invoke()
             }
         }
     }
 }
 
+/** The written comment: three lines at most and the day it was written; a tap edits it. */
 @Composable
 private fun AlbumHeroComment(
     content: AlbumDetailUiState.Content,
@@ -1664,54 +1691,38 @@ private fun AlbumHeroComment(
     onEditComment: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier) {
-        if (content.userReview.isNotBlank()) {
-            val writtenAt = content.userReviewAt?.let { at ->
-                albumLastPlayLabels(at, LocalContext.current.resources).first
-            }
-            val interaction = remember { MutableInteractionSource() }
-            Column(
-                // Text, not a tile: no square ripple behind the paragraph (a pointer's wash keeps the row's corners).
-                modifier = Modifier
-                    .pointerPressPreview(interaction, shape = YoinContainerShapes.ListRow, enabled = interactive)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        enabled = interactive,
-                        role = Role.Button,
-                        onClickLabel = stringResource(R.string.detail_album_cd_edit_comment),
-                        onClick = onEditComment,
-                    ),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                NoteMarkupText(
-                    text = content.userReview,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // Timestamp when the review was written.
-                if (writtenAt != null) {
-                    Text(
-                        text = writtenAt,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        } else {
-            FilledTonalIconButton(
-                onClick = onEditComment,
+    val writtenAt = content.userReviewAt?.let { at ->
+        albumLastPlayLabels(at, LocalContext.current.resources).first
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        // Text, not a tile: no square ripple behind the paragraph (a pointer's wash keeps the row's corners).
+        modifier = modifier
+            .pointerPressPreview(interaction, shape = YoinContainerShapes.ListRow, enabled = interactive)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
                 enabled = interactive,
-                modifier = Modifier.size(40.dp).handPointer(enabled = interactive),
-            ) {
-                Icon(
-                    imageVector = YoinSymbols.Edit,
-                    contentDescription = stringResource(R.string.detail_album_cd_write_comment),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+                role = Role.Button,
+                onClickLabel = stringResource(R.string.detail_album_cd_edit_comment),
+                onClick = onEditComment,
+            ),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        NoteMarkupText(
+            text = content.userReview,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // Timestamp when the review was written.
+        if (writtenAt != null) {
+            Text(
+                text = writtenAt,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1884,6 +1895,7 @@ private fun AlbumMediumOverview(
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     AlbumTrackList(
@@ -1907,6 +1919,7 @@ private fun AlbumMediumOverview(
             AlbumMediumHeroRow(
                 content = content,
                 onEditComment = onEditComment,
+                onToggleKept = onToggleKept,
             )
         },
     )
@@ -1916,6 +1929,7 @@ private fun AlbumMediumOverview(
 private fun AlbumMediumHeroRow(
     content: AlbumDetailUiState.Content,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -1935,6 +1949,7 @@ private fun AlbumMediumHeroRow(
                 interactive = true,
                 onEditComment = onEditComment,
                 onTapBun = onEditComment,
+                onToggleKept = onToggleKept,
             )
         }
     }
@@ -1959,6 +1974,7 @@ private fun AlbumWideOverview(
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -1999,6 +2015,7 @@ private fun AlbumWideOverview(
                 interactive = true,
                 onEditComment = onEditComment,
                 onTapBun = onEditComment,
+                onToggleKept = onToggleKept,
                 modifier = Modifier.width(AlbumWideCoverSide),
             )
         }
@@ -2047,6 +2064,7 @@ private fun AlbumLandscapeOverview(
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -2085,6 +2103,7 @@ private fun AlbumLandscapeOverview(
                         interactive = expand >= 0.5f,
                         onEditComment = onEditComment,
                         onTapBun = onEditComment,
+                        onToggleKept = onToggleKept,
                         modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 28.dp),
                     )
                 },
@@ -2108,6 +2127,7 @@ private fun AlbumLandscapeOverview(
                         interactive = expand < 0.5f,
                         onEditComment = onEditComment,
                         onTapBun = onEditComment,
+                        onToggleKept = onToggleKept,
                         modifier = Modifier.widthIn(max = 300.dp),
                     )
                     Spacer(modifier = Modifier.height(16.dp))
@@ -2167,6 +2187,7 @@ private fun AlbumShortOverview(
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
     onEditComment: () -> Unit,
+    onToggleKept: () -> Unit,
 ) {
     val density = LocalDensity.current
     val listState = rememberLazyListState()
@@ -2207,6 +2228,7 @@ private fun AlbumShortOverview(
                         interactive = expand >= 0.5f,
                         onEditComment = onEditComment,
                         onTapBun = onEditComment,
+                        onToggleKept = onToggleKept,
                         modifier = Modifier
                             .padding(start = 8.dp, end = 8.dp, top = 28.dp)
                             .graphicsLayer {
@@ -2235,6 +2257,7 @@ private fun AlbumShortOverview(
                         interactive = expand < 0.5f,
                         onEditComment = onEditComment,
                         onTapBun = onEditComment,
+                        onToggleKept = onToggleKept,
                         stacked = true,
                         modifier = Modifier.weight(1f),
                     )

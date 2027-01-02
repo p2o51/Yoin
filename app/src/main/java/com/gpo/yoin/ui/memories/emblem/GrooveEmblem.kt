@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -29,7 +30,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -78,12 +83,17 @@ private const val RimTintWeight = 1f
 private const val HairlineTintWeight = 0.6f
 private val RingTintWeights = floatArrayOf(0.85f, 0.55f)
 
+/** The unrated icon's box against the mould's radius: 22dp in the 64dp emblem. */
+private const val UnratedIconPerLabelRadius = 1.06f
+
 /**
  * The groove emblem of one memory, drawn natively at [size].
  *
  * @param tilt the device tilt in −1…1 screen axes (see [rememberGrooveTilt]); read only in draw.
  * @param award a running award's channels (see [rememberGrooveAwardState]); null draws the resting emblem.
  *   The unrated mould is static: its 4.8 s ripple loop is gone (owner, 2026-10-05).
+ * @param unratedIcon drawn in the unrated mould, at any size, in place of its word or spindle hole (the album page);
+ *   null keeps those.
  * @param captionAlpha the caption's own alpha (the card ⇄ diary morph fades it first, so it never shrinks
  *   into noise); read only in draw.
  */
@@ -95,6 +105,7 @@ fun GrooveEmblem(
     modifier: Modifier = Modifier,
     tilt: () -> Offset = { Offset.Zero },
     award: GrooveAwardChannels? = null,
+    unratedIcon: ImageVector? = null,
     captionAlpha: () -> Float = { 1f },
 ) {
     val neutrals = GrooveNeutrals.current
@@ -107,6 +118,7 @@ fun GrooveEmblem(
     val unratedWord = stringResource(R.string.mem_emblem_unrated)
     val description = grooveContentDescription(model)
     val textMeasurer = rememberTextMeasurer(cacheSize = 4)
+    val unratedPainter = unratedIcon?.let { rememberVectorPainter(it) }
     val layer = if (award != null) {
         Modifier.graphicsLayer {
             val s = award.emblemScale
@@ -126,7 +138,7 @@ fun GrooveEmblem(
             }
             .then(layer)
             .drawWithCache {
-                val art = GrooveArt(this.size, density, geometry, colors, model, textMeasurer, unratedWord)
+                val art = GrooveArt(this.size, density, geometry, colors, model, textMeasurer, unratedWord, unratedPainter)
                 onDrawBehind { art.draw(this, tilt(), award, captionAlpha()) }
             },
     )
@@ -168,6 +180,7 @@ private class GrooveArt(
     model: GrooveModel,
     textMeasurer: TextMeasurer,
     unratedWord: String,
+    private val unratedIcon: Painter? = null,
 ) {
     /** px per dp, from the actual drawing size (so it matches layout exactly). */
     private val k: Float
@@ -242,7 +255,7 @@ private class GrooveArt(
         } else {
             scoreText = null
             captionText = null
-            unratedText = if (g.showsUnratedWord) {
+            unratedText = if (g.showsUnratedWord && unratedIcon == null) {
                 measure(unratedWord, GrooveType.unratedWord(g.unratedWidthAxis, g.unratedFontSize), g.unratedFontSize)
             } else {
                 null
@@ -479,7 +492,7 @@ private class GrooveArt(
                     )
                 }
                 // spindle hole: an empty pressing
-                if (g.showsSpindle) drawCircle(c.slot, g.spindleRadius.toFloat() * k, center, alpha = 0.85f * alpha)
+                if (g.showsSpindle && unratedIcon == null) drawCircle(c.slot, g.spindleRadius.toFloat() * k, center, alpha = 0.85f * alpha)
             }
         }
         drawType(alpha)
@@ -512,6 +525,12 @@ private class GrooveArt(
                     topLeft = Offset(center.x - cap.size.width / 2f, lineBox(cap, capTop, capF)),
                     alpha = alpha * captionAlpha,
                 )
+            }
+        }
+        if (kind == GrooveKind.Unrated && unratedIcon != null) {
+            val side = l * UnratedIconPerLabelRadius * k
+            translate(center.x - side / 2f, center.y - side / 2f) {
+                with(unratedIcon) { draw(Size(side, side), alpha = alpha, colorFilter = ColorFilter.tint(c.ink)) }
             }
         }
         val word = unratedText

@@ -185,6 +185,22 @@ class SubsonicMusicSource(
                 }
             }
 
+        // By albumId, as the spec has it for an ID3 album: `id` is for songs and folders.
+        override suspend fun setAlbumFavorite(id: MediaId, favorite: Boolean): Result<Unit> =
+            runCatching {
+                val rawId = id.requireSubsonic()
+                try {
+                    if (favorite) {
+                        unwrap(api.star(albumId = rawId))
+                    } else {
+                        unwrap(api.unstar(albumId = rawId))
+                    }
+                } finally {
+                    readCache.invalidate(KEY_STARRED)
+                    readCache.invalidatePrefix("${KEY_ALBUM_LIST}starred:")
+                }
+            }
+
         // Subsonic has no "follow" — starring an artist is its equivalent, but it
         // MUST go through the artistId param (not the song-oriented id param) or
         // spec-strict servers won't star the artist.
