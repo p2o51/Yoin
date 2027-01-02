@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Coordinates per-track favorite heart states (quiet catch-up vs. animated user toggles and
@@ -74,7 +76,15 @@ internal class AlbumTrackFavoritesCoordinator(
 
     private var albumSavedJob: Job? = null
 
-    /** The account the album was opened in: its library row stands for no other. */
+    /** The album's own heart in [albumOwner]; null where albums have none. */
+    private val albumFavorite = MutableStateFlow<Boolean?>(null)
+    private val albumFavoriteWrites = Mutex()
+
+    /** The heart as the server has it, and the newest tap: a write that fails only turns the heart back for that one. */
+    private var albumFavoriteStored = false
+    private var albumFavoriteTap = 0
+
+    /** The account the album was opened in: its library row and its heart stand for no other. */
     private var albumOwner: String? = null
 
     /** Starts observing repository favorite states and track library membership. */
@@ -111,6 +121,9 @@ internal class AlbumTrackFavoritesCoordinator(
     fun onAlbumPublished(album: Album, openingCheck: Any) {
         favoriteBase.value = album.tracks
         albumOwner = repository.currentProfileId()
+        val hasHeart = Capability.ALBUM_FAVORITE in ServiceFeatureCatalog.forProvider(album.id.provider).capabilities
+        albumFavorite.value = album.isStarred.takeIf { hasHeart }
+        albumFavoriteStored = album.isStarred
         observeAlbumSaved(album.id)
         scope.launch { repository.refreshAlbumInLibrary(album) }
         scope.launch {
@@ -180,6 +193,28 @@ internal class AlbumTrackFavoritesCoordinator(
         }
     }
 
+    /**
+     * Turns the album's heart at once and writes it. Taps are written in their order; only the newest one's failure is
+     * said and turns the heart back, to what the server has.
+     */
+    fun toggleAlbumFavorite(album: Album?) {
+        val currentAlbum = album ?: return
+        val target = !(albumFavorite.value ?: return)
+        if (repository.currentProfileId() != albumOwner) return
+        albumFavorite.value = target
+        val tap = ++albumFavoriteTap
+        scope.launch {
+            albumFavoriteWrites.withLock {
+                repository.setAlbumFavorite(currentAlbum, target).onSuccess { albumFavoriteStored = target }
+            }.onFailure { error ->
+                Log.w(TAG, "Album favorite failed for ${currentAlbum.id}", error)
+                if (tap != albumFavoriteTap) return@onFailure
+                albumFavorite.value = albumFavoriteStored
+                onMessage(error.toDetailMessage(R.string.detail_album_favorite_failed))
+            }
+        }
+    }
+
     /** The page's songs an added album brings along: neither there yet nor being added on their own. */
     private fun songsToGoIn(): Set<String> = (uiState.value as? AlbumDetailUiState.Content)?.songs.orEmpty()
         .filter { it.libraryMembership != LibraryMembership.Added && !it.isUnavailable }
@@ -190,11 +225,15 @@ internal class AlbumTrackFavoritesCoordinator(
         val removable = Capability.ALBUM_REMOVE in ServiceFeatureCatalog.forProvider(albumId.provider).capabilities
         albumSavedJob = scope.launch {
             // With the account: two accounts that both lack the album are one and the same state.
-            combine(repository.observeAlbumSaved(albumId), repository.currentProfileIdFlow) { state, profileId ->
-                albumLibraryRow(state, removable).takeIf { profileId == albumOwner }
-            }.collect { row ->
+            combine(
+                repository.observeAlbumSaved(albumId),
+                repository.currentProfileIdFlow,
+                albumFavorite,
+            ) { state, profileId, favorite ->
+                if (profileId == albumOwner) albumLibraryRow(state, removable) to favorite else null to null
+            }.collect { (row, favorite) ->
                 val current = uiState.value as? AlbumDetailUiState.Content ?: return@collect
-                if (current.libraryRow != row) uiState.value = current.copy(libraryRow = row)
+                uiState.value = current.copy(libraryRow = row, albumFavorite = favorite)
             }
         }
     }

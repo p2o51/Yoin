@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ScoreEmblem
 import com.gpo.yoin.ui.component.ScoreEmblemAwardState
 import com.gpo.yoin.ui.component.ScoreEmblemColors
@@ -48,6 +49,8 @@ internal fun AlbumScoreMark(
         modifier = modifier,
         surface = if (onCover) ScoreEmblemSurface.Artwork else ScoreEmblemSurface.Page,
         award = award,
+        // No word on the album page (YOI-253): the star alone; the emblem still reports itself as "Not rated".
+        unratedIcon = YoinSymbols.Star,
     )
 }
 

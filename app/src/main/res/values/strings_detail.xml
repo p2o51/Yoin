@@ -34,6 +34,7 @@
     <string name="detail_album_neodb_failed">Couldn\'t sync to NeoDB</string>
     <string name="detail_album_save_failed">Couldn\'t save to library</string>
     <string name="detail_album_remove_failed">Couldn\'t remove from library</string>
+    <string name="detail_album_favorite_failed">Couldn\'t change favorites</string>
     <string name="detail_artist_error_not_found">Artist not found</string>
     <string name="detail_artist_error_load">Couldn\'t load this artist.</string>
     <string name="detail_playlist_error_not_found">Playlist not found</string>
@@ -57,7 +58,6 @@
         <item quantity="other">%1$d days ago</item>
     </plurals>
     <string name="detail_album_cd_edit_comment">Edit comment</string>
-    <string name="detail_album_cd_write_comment">Write a comment</string>
     <string name="detail_album_rate">Rate</string>
     <string name="detail_album_review_hint">Review</string>
     <string name="detail_album_short_comment">Short comment</string>

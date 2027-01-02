@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -120,6 +121,7 @@ typealias ScoreEmblemAwardMode = GrooveAwardMode
  * @param award a controller from [rememberScoreEmblemAwardState] built from the SAME score, kind, trackRated,
  *   size and surface; null draws the finished, resting emblem. A controller built from other inputs is ignored
  *   (the emblem then draws at rest) rather than cutting the wrong rings.
+ * @param unratedIcon stands in the unrated mould, at any size, in place of its word; null keeps the word.
  */
 @Composable
 fun ScoreEmblem(
@@ -132,6 +134,7 @@ fun ScoreEmblem(
     surface: ScoreEmblemSurface = ScoreEmblemSurface.Artwork,
     tiltEnabled: Boolean = false,
     award: ScoreEmblemAwardState? = null,
+    unratedIcon: ImageVector? = null,
 ) {
     val palette = remember(colors) { colors.toMemoryPalette() }
     val model = remember(score, kind, trackRated, palette) { scoreEmblemModel(score, kind, trackRated, palette) }
@@ -144,6 +147,7 @@ fun ScoreEmblem(
         modifier = modifier,
         tilt = { tilt?.offset ?: Offset.Zero },
         award = award?.takeIf { it.drives(model, size, grooveSurface) },
+        unratedIcon = unratedIcon,
     )
 }
 

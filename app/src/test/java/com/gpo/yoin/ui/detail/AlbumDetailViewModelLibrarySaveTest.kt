@@ -205,6 +205,18 @@ class AlbumDetailViewModelLibrarySaveTest {
         assertEquals(true, librarySaved(viewModel))
     }
 
+    @Test
+    fun should_doWhatTheRowDoes_when_theKeyBesideTheScoreIsTapped() = runTest {
+        val viewModel = viewModel()
+        runCurrent()
+
+        viewModel.toggleAlbumKept()
+        runCurrent()
+
+        coVerify(exactly = 1) { repository.setAlbumSaved(album, true) }
+        assertNull("Spotify albums are saved, not favorited", content(viewModel).albumFavorite)
+    }
+
     private fun viewModel() = AlbumDetailViewModel(
         albumId = album.id.toString(),
         repository = repository,
@@ -214,9 +226,11 @@ class AlbumDetailViewModelLibrarySaveTest {
     )
 
     private fun librarySaved(viewModel: AlbumDetailViewModel): Boolean? =
-        when ((viewModel.uiState.value as AlbumDetailUiState.Content).libraryRow) {
+        when (content(viewModel).libraryRow) {
             AlbumLibraryRow.Remove -> true
             AlbumLibraryRow.Save -> false
             else -> null
         }
+
+    private fun content(viewModel: AlbumDetailViewModel) = viewModel.uiState.value as AlbumDetailUiState.Content
 }
