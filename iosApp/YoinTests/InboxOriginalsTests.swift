@@ -311,7 +311,7 @@ final class InboxOriginalsTests: XCTestCase {
         playback.playTemporary = { tracks, _ in played = tracks }
         playback.notify = { notices.append(($0, $1)) }
         playback.accountName = { _ in "Server" }
-        playback.playMatch = { profileId, _, _, _, _ in matched.append(profileId); return true }
+        playback.playMatch = { profileId, _, _ in matched.append(profileId); return true }
 
         // Fresh tokens at play.
         pages.byId["Song1234"] = (200, Self.page("Song1234", tracks: [("tok-fresh", "夜航星", "不才", "夜航星")]))

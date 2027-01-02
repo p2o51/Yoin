@@ -74,7 +74,8 @@ final class InboxFlightPath {
     @ObservationIgnored private let whole = AddValue(1)
     @ObservationIgnored private let start: CGRect
     @ObservationIgnored private let print: Bool
-    @ObservationIgnored private var settled: CGRect?
+    /// Its place when it last had one.
+    @ObservationIgnored private var settled: InboxLandings.Place?
     @ObservationIgnored private var stillFor = 0.0
     @ObservationIgnored private var waited = 0.0
     @ObservationIgnored private var over = false
@@ -129,8 +130,10 @@ final class InboxFlightPath {
 
     func advance(_ dt: Double) {
         let place = target()
-        let to = place?.rect ?? hover
-        for (v, t) in [(x, to.midX), (y, to.midY), (w, to.width), (h, to.height), (lean, CGFloat(place?.lean ?? 0))] {
+        // Its piece joining one kept before can be off the wall for a moment: it holds its course.
+        let course = place ?? settled
+        let to = course?.rect ?? hover
+        for (v, t) in [(x, to.midX), (y, to.midY), (w, to.width), (h, to.height), (lean, CGFloat(course?.lean ?? 0))] {
             v.animate(to: t, Self.spring)
             v.step(dt)
         }
@@ -143,10 +146,10 @@ final class InboxFlightPath {
             if whole.value < 0.01 { land() }
             return
         }
-        if place != nil {
+        if let place {
             // The place can still change after it first appears: the flight follows, and lands once it has held still.
-            stillFor = settled.map { abs($0.minX - to.minX) < 1 && abs($0.minY - to.minY) < 1 } == true ? stillFor + dt : 0
-            settled = to
+            stillFor = settled.map { abs($0.rect.minX - to.minX) < 1 && abs($0.rect.minY - to.minY) < 1 } == true ? stillFor + dt : 0
+            settled = place
             waited = 0
             let there = [(x, to.midX), (y, to.midY), (w, to.width), (h, to.height)].allSatisfy {
                 abs($0.value - $1) < 1.5 && abs($0.velocity) < 18
@@ -191,7 +194,8 @@ private final class InboxFlightTicker: NSObject {
 }
 
 /// [flight] drawn over everything, in the window's own coordinates. On its way it becomes what the wall has in that place:
-/// a print, or a cover with its colour's shape grown out from behind it, so nothing changes as the wall takes over.
+/// a print, or a cover with its colour's shape grown out from behind it, so nothing changes as the wall takes over. What
+/// the wall hears meanwhile (the link read, its song the one that plays) turns here as it does there (`InboxCoverOnShape`).
 struct InboxAddFlight: View {
     var flight: InboxPanelFlight
     var path: InboxFlightPath
@@ -201,6 +205,16 @@ struct InboxAddFlight: View {
     @Environment(\.addColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var direction
+    /// Its cover was on its way when its place was there: the turning shape stood in for it.
+    @State private var sought = false
+    /// The cover grown out of that shape again.
+    @State private var found = Glide(1)
+
+    /// The link is still being read, or what it named has no cover to show yet.
+    private var seeking: Bool {
+        guard let piece else { return false }
+        return piece.seeking || (sought && !(piece.palette.cover.map { CoverArtwork.shared.image($0) != nil || CoverArtwork.shared.failed($0) } ?? true))
+    }
 
     var body: some View {
         let now = path.now
@@ -223,28 +237,35 @@ struct InboxAddFlight: View {
         .environment(\.layoutDirection, .leftToRight)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onChange(of: seeking, initial: true) { _, seeks in
+            let springs = InboxSprings.now
+            if seeks { sought = true }
+            if sought { found.go(seeks ? 0 : 1, seeks ? springs.close : springs.quick) }
+        }
         .onAppear { path.run() }
         .onDisappear { path.stop() }
     }
 
     private func cover(_ now: InboxFlightPath.Now) -> some View {
-        let seeking = piece?.seeking == true
         let kind = piece?.kind ?? flight.kind, palette = piece?.palette ?? flight.palette
+        let plays = piece?.row.playState ?? .idle
         let corner = addMix(flight.corner, InboxPictureSpot.coverCorner, now.formed)
         let shape: AnyShape = kind == .artist ? AnyShape(Circle()) : AnyShape(.rect(cornerRadius: corner, style: .continuous))
         let side = now.rect.width / InboxPictureSpot.coverShare
+        let there = sought ? found.value : 1
         return ZStack {
-            if kind != .artist, !seeking {
+            if kind != .artist {
                 // The cover sits in the far lower corner of its square, wherever that is; its shape grows out from it.
                 let off = (side - now.rect.width) / 2
-                MaterialOutlineShape(outline: InboxOutline.of(kind, playing: piece?.row.playState != .idle && piece != nil))
+                MaterialOutlineShape(outline: InboxOutline.of(kind, playing: plays != .idle))
                     .fill(InboxGround(palette, kind: kind, scheme: colors.scheme, dark: colorScheme == .dark).color)
+                    .animation(Yoin.spatial, value: plays != .idle)
                     .frame(width: side, height: side)
                     .offset(x: direction == .rightToLeft ? off : -off, y: -off)
-                    .scaleEffect(now.formed)
+                    .scaleEffect(seeking && !sought ? 0 : max(0, now.formed * there))
             }
-            if seeking {
-                InboxSeekingShape(shown: true, color: colors.scheme.primary).frame(width: now.rect.width, height: now.rect.height)
+            if seeking || sought {
+                InboxSeekingShape(shown: seeking, color: colors.scheme.primary).frame(width: now.rect.width, height: now.rect.height)
             }
             Group {
                 if let cover = flight.cover {
@@ -259,7 +280,10 @@ struct InboxAddFlight: View {
             // Its own size: a stack gives everything in it the room its largest part takes.
             .frame(width: now.rect.width, height: now.rect.height)
             .clipShape(shape)
-            .opacity(seeking ? 1 - now.formed : 1)
+            .opacity(sought ? max(1 - now.formed, addUnit(there)) : 1)
+            ZStack { InboxCoverPlayMark(state: plays, scheme: colors.scheme) }
+                .animation(Yoin.effects, value: plays)
+                .scaleEffect(max(0, now.formed * there))
         }
         .frame(width: now.rect.width, height: now.rect.height)
     }

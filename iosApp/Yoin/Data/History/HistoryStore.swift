@@ -537,6 +537,63 @@ final class HistoryStore {
         persist()
     }
 
+    /// Returns once the kept rows are read (a big file is read after the launch).
+    func loaded() async {
+        guard startupLoadPending else { return }
+        await withCheckedContinuation { c in startupLoadGroup.notify(queue: .main) { c.resume() } }
+        finishStartupLoadIfNeeded()
+    }
+
+    /// The songs whose plays were kept without an artist, latest first.
+    func namelessSongs(scope: String, provider: String) -> [String] {
+        var seen = Set<String>()
+        return plays.reversed().compactMap { p in
+            p.scope == scope && p.provider == provider && p.artist.isUnsaid && seen.insert(p.songId).inserted ? p.songId : nil
+        }
+    }
+
+    /// The plays and song activities of [known]'s songs get the fields they lack; a field that is there stays as it is.
+    func fill(scope: String, provider: String, with known: [String: PlayableTrack]) {
+        func blank(_ s: String?) -> Bool { s?.isUnsaid ?? true }
+        func full(_ p: PlayEvent) -> PlayEvent {
+            guard p.scope == scope, p.provider == provider, let song = known[p.songId] else { return p }
+            var p = p
+            if blank(p.title) { p.title = song.title }
+            if blank(p.artist) { p.artist = song.artist }
+            if blank(p.album) { p.album = song.album.trimmingCharacters(in: .whitespaces) }
+            if blank(p.albumId), !blank(song.albumId) { p.albumId = song.albumId }
+            if blank(p.coverKey) { p.coverKey = LibraryStore.coverKey(song.coverURL, provider: provider) ?? p.coverKey }
+            if p.durationSec <= 0 { p.durationSec = max(0, song.durationSec) }
+            return p
+        }
+        func full(_ a: ActivityRecord) -> ActivityRecord {
+            guard a.entity == .song, a.scope == scope, a.provider == provider, let song = known[a.entityId] else { return a }
+            var a = a
+            if blank(a.title) { a.title = song.title }
+            if blank(a.subtitle) { a.subtitle = song.artist }
+            if blank(a.albumId), !blank(song.albumId) { a.albumId = song.albumId }
+            if blank(a.coverKey) { a.coverKey = LibraryStore.coverKey(song.coverURL, provider: provider) ?? a.coverKey }
+            return a
+        }
+        let nextPlays = plays.map(full), nextActivities = activities.map(full)
+        let playsChanged = nextPlays != plays, activitiesChanged = nextActivities != activities
+        guard playsChanged || activitiesChanged else { return }
+        let key = AccountKey(scope: scope, provider: provider)
+        let idx = ensureAccountIndex(scope: scope, provider: provider)
+        if playsChanged {
+            plays = nextPlays
+            idx.plays = idx.plays.map(full)
+            rebuildPlayAggregates(for: key, idx: idx)
+        }
+        if activitiesChanged {
+            activities = nextActivities
+            idx.activities = idx.activities.map(full)
+            idx.collapsedRecentActivitiesCache = nil
+            idx.activitiesRevision &+= 1
+        }
+        persist()
+    }
+
     /// An album page opened (Android `recordAlbumVisit`).
     func recordAlbumVisit(scope: String, provider: String, albumId: String, title: String, artist: String,
                           artistId: String?, coverKey: String?, at ms: Int64? = nil) {

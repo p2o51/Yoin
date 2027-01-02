@@ -15,11 +15,9 @@ final class InboxPlayback {
     var playTemporary: @MainActor ([PlayableTrack], Int) -> Void = { tracks, start in
         AppModel.shared.playTemporary(tracks, startAt: start)
     }
-    /// Plays [mediaId] ([kind]) from [profileId], switching to that account first.
-    var playMatch: @MainActor (_ profileId: String, _ kind: InboxKind, _ provider: String, _ mediaId: String,
-                               _ title: String) async -> Bool = { profileId, kind, provider, mediaId, title in
-        await InboxPlayback.appPlayMatch(profileId: profileId, kind: kind, provider: provider, mediaId: mediaId,
-                                         title: title)
+    /// Plays what [profileId] found of an entry, switching to that account first.
+    var playMatch: @MainActor (_ profileId: String, _ entry: InboxEntry, _ match: InboxMatch) async -> Bool = {
+        await InboxPlayback.appPlayMatch(profileId: $0, entry: $1, match: $2)
     }
     var notify: @MainActor (String, PlaylistActions.ToastAction?) -> Void = { text, action in
         PlaylistActions.shared.show(text, action: action)
@@ -81,8 +79,8 @@ final class InboxPlayback {
     @discardableResult
     func playOn(_ entryId: String, profileId: String) async -> Bool {
         guard let entry = store.entry(entryId), let match = store.matches(entryId)[profileId],
-              let found = match.found else { return false }
-        let played = await playMatch(profileId, entry.kind, match.provider, found.mediaId, found.title)
+              match.found != nil else { return false }
+        let played = await playMatch(profileId, entry, match)
         if !played { notify(InboxOriginalCopy.playFailed, nil) }
         return played
     }
@@ -136,27 +134,46 @@ final class InboxPlayback {
         return model.profiles.activeId == profileId
     }
 
-    static func appPlayMatch(profileId: String, kind: InboxKind, provider: String, mediaId: String, title: String,
-                             model: AppModel = .shared) async -> Bool {
-        guard await use(profileId, model: model) else { return false }
-        switch kind {
+    static func appPlayMatch(profileId: String, entry: InboxEntry, match: InboxMatch, model: AppModel = .shared) async -> Bool {
+        guard let found = match.found, await use(profileId, model: model) else { return false }
+        switch entry.kind {
         case .album:
-            let stub = Album(id: MediaId(provider: provider, rawId: mediaId), title: title, artist: "", year: 0,
-                             palette: AppleMusicMapping.palette(nil, key: mediaId), tracks: [])
+            let stub = Album(id: MediaId(provider: match.provider, rawId: found.mediaId), title: found.title, artist: "", year: 0,
+                             palette: AppleMusicMapping.palette(nil, key: found.mediaId), tracks: [])
             let album = await model.store.fullAlbum(stub)
             guard !album.tracks.isEmpty else { return false }
             model.play(album.tracks.map { PlaylistEntry(album: album, track: $0) }, from: .album(album))
             return true
         default:
-            let album = Album(id: MediaId(provider: provider, rawId: "song:\(mediaId)"), title: "", artist: "", year: 0,
-                              palette: AppleMusicMapping.palette(nil, key: mediaId), tracks: [])
-            let track = Track(id: MediaId(provider: provider, rawId: mediaId), number: 1, title: title, durationSec: 0,
-                              rating: nil)
-            let entry = PlaylistEntry(album: album, track: track)
-            guard model.store.playable(entry) != nil else { return false }
-            model.play([entry])
+            guard let song = song(entry, match, profileId: profileId, store: model.store),
+                  model.store.playable(song) != nil else { return false }
+            model.play([song])
             return true
         }
+    }
+
+    /// The song [match] found of [entry], as the queue takes it: what the entry and the match say of it, at once. What
+    /// neither says (an entry that came without a cover) the player asks the account for (`SongDetailsFill`).
+    static func song(_ entry: InboxEntry, _ match: InboxMatch, profileId: String, store: LibraryStore) -> PlaylistEntry? {
+        guard let found = match.found else { return nil }
+        let id = found.mediaId
+        // A file shared in has its cover in the app's own folder, which no kept row may name.
+        let artwork = entry.artworkUrl.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme) ? $0 : nil }
+        let coverKey = entry.coverProfileId == profileId ? entry.coverKey : nil
+        let palette = if let artwork {
+            AppleMusicMapping.palette(artwork, key: id)
+        } else if store.mapping != nil, let cover = coverKey ?? (match.provider == MediaRef.companion.PROVIDER_SUBSONIC ? id : nil) {
+            store.placeholderPalette(coverId: cover)
+        } else {
+            AppleMusicMapping.palette(nil, key: id)
+        }
+        let artist = entry.artist.isUnsaid ? nil : entry.artist
+        let album = Album(id: MediaId(provider: match.provider, rawId: "song:\(id)"), title: found.detail ?? entry.album ?? "",
+                          artist: artist ?? "", year: 0, palette: palette, tracks: [])
+        let track = Track(id: MediaId(provider: match.provider, rawId: id), number: 1,
+                          title: found.title.isUnsaid ? entry.title : found.title, durationSec: entry.durationSec ?? 0,
+                          rating: nil, artist: artist)
+        return PlaylistEntry(album: album, track: track)
     }
 
     nonisolated static func download(_ url: URL, name: String) async -> URL? {

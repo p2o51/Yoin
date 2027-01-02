@@ -267,7 +267,7 @@ final class InboxAddTests: XCTestCase {
         for (w, h) in [(1512, 2016), (2016, 1512)] {
             let row = w + 64
             let bytes = try frame(w, h, code: id, wide: 0.2, row: row)
-            let scanner = TideScanner(reticle: 1)
+            let scanner = TideScanner(reticle: 1, middleToo: false)
             let seen = try XCTUnwrap(InboxFrame(bytes, width: w, height: h, row: row, view: 1 / 1.2))
             XCTAssertNil(scanner.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)), "once is not enough")
             let read = try XCTUnwrap(scanner.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)))
@@ -417,6 +417,51 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(links, [glass.url])
         XCTAssertTrue(model.leaving)
         XCTAssertTrue(model.awaits("e1"), "it flies to its place")
+    }
+
+    /// The song is in the Inbox already, kept another way: the link joins that entry while its cover is in the air, which
+    /// goes to that one's place; it must not be left over the wall with nowhere to go.
+    func test_should_flyToThePieceKeptBefore_whenTheCodesSongTurnsOutToBeIt() async {
+        let model = make(Kept())
+        let glass = glass
+        let read = AsyncStream<String?>.makeStream()
+        model.doors.keep = { text in
+            .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text),
+                  reading: Task { for await id in read.stream { return id }; return nil })
+        }
+        model.doors.tideItem = { _ in glass }
+        model.open(.image)
+        model.onSight(.tide(4242))
+        await settle()
+        model.takeSight()
+        XCTAssertTrue(model.awaits("e1"))
+        read.continuation.yield("before")
+        await settle()
+        XCTAssertFalse(model.awaits("e1"))
+        XCTAssertTrue(model.awaits("before"), "its place is kept free until the cover is there")
+        model.landed(met: true)
+        XCTAssertFalse(model.awaits("before"))
+    }
+
+    /// Joined only once the cover had landed: nothing flies a second time.
+    func test_should_stayLanded_whenTheLinkIsReadAfterTheFlight() async {
+        let model = make(Kept())
+        let glass = glass
+        let read = AsyncStream<String?>.makeStream()
+        model.doors.keep = { text in
+            .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text),
+                  reading: Task { for await id in read.stream { return id }; return nil })
+        }
+        model.doors.tideItem = { _ in glass }
+        model.open(.image)
+        model.onSight(.tide(4242))
+        await settle()
+        model.takeSight()
+        model.landed(met: true)
+        read.continuation.yield("before")
+        await settle()
+        XCTAssertEqual(model.landing?.entryId, "e1")
+        XCTAssertFalse(model.awaits("before"))
     }
 
     func test_should_tryATideCodeAgain_onAPress_whenItWasntLookedUp() async {
@@ -700,6 +745,45 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(model.camera, .unavailable)
     }
 
+    /// Closing, the camera is off at once and its last picture stays for the way back into the key.
+    func test_should_keepTheLastPicture_whileThePanelCloses() async throws {
+        var made: [HandCamera] = []
+        var door = InboxCameraDoor.app
+        door.make = { made.append(HandCamera()); return made.last! }
+        let finder = InboxFinderState()
+        func follow(_ access: InboxCameraAccess?) { finder.follow(access, door) { _ in XCTFail("nobody is told any more") } }
+        follow(.granted)
+        let seen = InboxSighting(code: .tide(42), corners: [])
+        made[0].onSighting(seen)
+        finder.take { _ in XCTFail("no photo came") }
+        await settle()
+        follow(nil)
+        await settle()
+        XCTAssertTrue(made[0].stopped)
+        XCTAssertTrue(finder.source === made[0] && finder.lit && finder.still, "its picture is still there")
+        XCTAssertEqual(made[0].resumed, 0, "and holds still")
+        // What the camera still says is nobody's.
+        made[0].onSighting(nil)
+        made[0].onAway(true)
+        XCTAssertEqual(finder.sighting, seen)
+        XCTAssertTrue(finder.lit)
+
+        // Opened again on its way back: a new one.
+        follow(.granted)
+        XCTAssertEqual(made.count, 2)
+        XCTAssertTrue(finder.source === made[1] && !finder.still && !finder.taking)
+        XCTAssertFalse(made[1].stopped)
+        follow(nil)
+        finder.stop()
+        XCTAssertNil(finder.source, "the panel is its button again")
+
+        // Refused, there is nothing to keep.
+        follow(.granted)
+        follow(.denied)
+        XCTAssertTrue(made[2].stopped)
+        XCTAssertNil(finder.source)
+    }
+
     func test_should_keepSeveralPicturesAsOneEntry_andReadOneForACode() async throws {
         let kept = Kept()
         let model = make(kept)
@@ -804,6 +888,30 @@ final class InboxAddTests: XCTestCase {
         XCTAssertTrue(landed)
         XCTAssertEqual(path.now.rect.minY, 320, accuracy: 2)
         XCTAssertEqual(path.now.turn, 3, accuracy: 0.5)
+    }
+
+    /// Its link joined an entry kept before: for a moment neither piece has a place, then the older one has.
+    func test_should_holdItsCourse_whileItsPlaceChangesOver() {
+        let path = InboxFlightPath(InboxPanelFlight(key: "k", kind: .song, palette: AppleMusicMapping.palette(nil, key: "k"),
+                                                    start: CGRect(x: 20, y: 700, width: 48, height: 48)))
+        var place: InboxLandings.Place? = .init(rect: CGRect(x: 220, y: 290, width: 136, height: 136), lean: 3)
+        var landed = false
+        path.target = { place }
+        path.known = { true }
+        path.onLanded = { landed = true }
+        for _ in 0..<18 { path.advance(1.0 / 120) }
+        place = nil
+        for _ in 0..<12 {
+            let was = path.now.rect
+            path.advance(1.0 / 120)
+            XCTAssertLessThan(path.now.rect.midY, was.midY, "on upwards")
+            XCTAssertGreaterThan(path.now.rect.width, was.width)
+        }
+        XCTAssertFalse(landed)
+        place = .init(rect: CGRect(x: 60, y: 310, width: 136, height: 136))
+        for _ in 0..<480 where !landed { path.advance(1.0 / 120) }
+        XCTAssertTrue(landed && path.met)
+        XCTAssertEqual(path.now.rect.minX, 60, accuracy: 2)
     }
 
     func test_should_goWhereItIs_whenItsPlaceNeverComes() {
