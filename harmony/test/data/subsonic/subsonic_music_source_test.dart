@@ -583,6 +583,17 @@ void main() {
       expect(server.requests.single.queryParameters['id'], 'mystery');
     });
 
+    test('should_starAsAlbum_when_itsHeartIsTurned', () async {
+      final server = _Server({'star': fx.ok(), 'unstar': fx.ok()});
+      final source = server.source();
+      // Not an id seen before: a page read from the disk.
+      await source.albumFavorites!.setAlbumFavorite(MediaId.subsonic('al-9'), true);
+      await source.albumFavorites!.setAlbumFavorite(MediaId.subsonic('al-9'), false);
+      expect(server.requests.map((u) => u.pathSegments.last), ['star.view', 'unstar.view']);
+      expect(server.requests.map((u) => u.queryParameters['albumId']), ['al-9', 'al-9']);
+      expect(server.requests.any((u) => u.queryParameters.containsKey('id')), isFalse);
+    });
+
     test('should_clampRating_when_outOfRange', () async {
       final server = _Server({'setRating': fx.ok()});
       final source = server.source();

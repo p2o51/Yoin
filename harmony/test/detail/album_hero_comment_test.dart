@@ -59,15 +59,11 @@ void main() {
     return (c, MemoryStore.shared(kv, profile.id));
   }
 
-  testWidgets('should_offerThePen_when_noReviewYet', (tester) async {
-    final semantics = tester.ensureSemantics();
-    var edits = 0;
-    await pump(tester, onEdit: () => edits++);
-    expect(find.byType(AlbumCommentPen), findsOneWidget);
-    expect(find.bySemanticsLabel('Write a comment'), findsOneWidget);
-    await tester.tap(find.byType(AlbumCommentPen));
-    expect(edits, 1);
-    semantics.dispose();
+  testWidgets('should_takeNoRoom_when_noReviewYet', (tester) async {
+    await pump(tester, onEdit: () {});
+    // No pen: the score opens the comment (YOI-253).
+    expect(find.byType(AlbumReviewText), findsNothing);
+    expect(tester.getSize(find.byType(AlbumHeroComment)).height, 0);
   });
 
   testWidgets('should_showTheReviewAndItsDay_when_written', (tester) async {
@@ -77,7 +73,6 @@ void main() {
     const words = 'Rain on the window all through side two, and the bridge that never resolves.';
     await store.setAlbumReview(album, words, nowMs: now.subtract(const Duration(days: 1)).millisecondsSinceEpoch);
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumCommentPen), findsNothing);
     final text = tester.widget<Text>(find.text(words));
     expect(text.maxLines, 3);
     expect(text.overflow, TextOverflow.ellipsis);
@@ -86,11 +81,10 @@ void main() {
     expect(tester.getSemantics(find.byType(AlbumReviewText)).hintOverrides?.onTapHint, 'Edit comment');
     await tester.tap(find.text(words));
     expect(edits, 1);
-    // Cleared: the pen comes back.
     await store.setAlbumReview(album, '', nowMs: now.millisecondsSinceEpoch);
     await tester.pumpAndSettle();
-    expect(find.byType(AlbumCommentPen), findsOneWidget);
     expect(find.text(words), findsNothing);
+    expect(tester.getSize(find.byType(AlbumHeroComment)).height, 0);
     semantics.dispose();
   });
 

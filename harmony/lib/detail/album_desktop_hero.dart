@@ -81,7 +81,8 @@ class _AlbumDesktopHeroState extends State<AlbumDesktopHero> with SingleTickerPr
     super.dispose();
   }
 
-  /// The words' way crosses the cover: they fade before they reach it and come back past it.
+  /// A way that crosses the cover (the words) or the emblem (the key): it fades before it gets there and comes back
+  /// past it.
   Widget _outOfSightOnTheWay(Widget child) => AnimatedBuilder(
     animation: _stack.animation,
     child: child,
@@ -101,10 +102,11 @@ class _AlbumDesktopHeroState extends State<AlbumDesktopHero> with SingleTickerPr
         padding: const EdgeInsets.only(bottom: DesktopShellTokens.albumHeroBottom),
         child: AlbumHeroMetaBlocks(
           albumId: album.id,
+          starred: album.isStarred,
           albumName: albumTitleWithoutVersion(album.name, album.version),
           coverUrl: widget.coverUrl,
           stack: _stack.animation,
-          arrange: (lastPlay, emblem, comment) => _HeroPieces(
+          arrange: (lastPlay, keep, emblem, comment) => _HeroPieces(
             stack: _stack.animation,
             rowWidth: _rowWidth,
             stackWidth: _stackWidth,
@@ -120,6 +122,8 @@ class _AlbumDesktopHeroState extends State<AlbumDesktopHero> with SingleTickerPr
                 ),
               ),
               _outOfSightOnTheWay(lastPlay),
+              // Before the emblem on the row, after it under the cover: its way crosses the emblem.
+              _outOfSightOnTheWay(keep),
               emblem,
               _outOfSightOnTheWay(comment),
             ],
@@ -136,7 +140,7 @@ const _wordsBackAt = 0.7;
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
-/// Cover, last play, emblem, comment: from the row form ([stack] 0) to the stacked one (1).
+/// Cover, last play, key, emblem, comment: from the row form ([stack] 0) to the stacked one (1).
 class _HeroPieces extends MultiChildRenderObjectWidget {
   const _HeroPieces({
     required this.stack,
@@ -213,9 +217,11 @@ class _RenderHeroPieces extends RenderBox
     final width = constraints.maxWidth;
     // Not past either form: the songs under the hero would rock with it.
     final t = _stack.value.clamp(0.0, 1.0);
-    final [cover, lastPlay, emblem, comment] = getChildrenAsList();
+    final [cover, lastPlay, keep, emblem, comment] = getChildrenAsList();
     cover.layout(const BoxConstraints(), parentUsesSize: true);
     emblem.layout(BoxConstraints(maxWidth: width), parentUsesSize: true);
+    keep.layout(const BoxConstraints(), parentUsesSize: true);
+    const keyGap = AlbumHeroTokens.keyGap;
 
     // The row form's own room beside the cover: the live width at rest, where it last rested while the list slides.
     const beside = DesktopShellTokens.albumCover + DesktopShellTokens.albumHeroRowGap;
@@ -225,7 +231,9 @@ class _RenderHeroPieces extends RenderBox
     );
     final stackRoom = t > 0.998 ? width : math.min(width, _stackWidth);
     lastPlay.layout(
-      BoxConstraints(maxWidth: math.max(0, _lerp(rowRoom - emblem.size.width, stackRoom, t))),
+      BoxConstraints(
+        maxWidth: math.max(0, _lerp(rowRoom - emblem.size.width - keyGap - keep.size.width, stackRoom, t)),
+      ),
       parentUsesSize: true,
     );
     comment.layout(BoxConstraints(maxWidth: _lerp(rowRoom, stackRoom, t)), parentUsesSize: true);
@@ -235,10 +243,13 @@ class _RenderHeroPieces extends RenderBox
     final under = cover.size.height + DesktopShellTokens.albumHeroGap;
     final lastPlayRow = Offset(beside, (top - lastPlay.size.height) / 2);
     final emblemRow = Offset(beside + rowRoom - emblem.size.width, (top - emblem.size.height) / 2);
-    final commentRow = Offset(beside, top + gap);
+    final keepRow = Offset(emblemRow.dx - keyGap - keep.size.width, (top - keep.size.height) / 2);
+    // The comment's gap above is its own.
+    final commentRow = Offset(beside, top);
     final lastPlayStack = Offset(0, under);
     final emblemStack = Offset(0, under + lastPlay.size.height + gap);
-    final commentStack = Offset(0, emblemStack.dy + emblem.size.height + gap);
+    final keepStack = Offset(emblem.size.width + keyGap, emblemStack.dy + (emblem.size.height - keep.size.height) / 2);
+    final commentStack = Offset(0, emblemStack.dy + emblem.size.height);
     void place(RenderBox child, Offset row, Offset stack) {
       final at = Offset(_lerp(row.dx, stack.dx, t), _lerp(row.dy, stack.dy, t));
       (child.parentData! as _HeroPiece).offset = _textDirection == TextDirection.ltr
@@ -248,6 +259,7 @@ class _RenderHeroPieces extends RenderBox
 
     place(cover, Offset.zero, Offset.zero);
     place(lastPlay, lastPlayRow, lastPlayStack);
+    place(keep, keepRow, keepStack);
     place(emblem, emblemRow, emblemStack);
     place(comment, commentRow, commentStack);
     size = constraints.constrain(

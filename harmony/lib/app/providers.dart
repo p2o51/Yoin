@@ -3,6 +3,8 @@
 /// them with the ArkTS channel implementations; tests override with fakes.
 library;
 
+import 'dart:async';
+
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -139,6 +141,7 @@ final memoryStoreProvider = FutureProvider<MemoryStore?>((ref) async {
 /// account changes.
 class FavoriteOverrides extends Notifier<Map<MediaId, bool>> {
   final Set<MediaId> _inFlight = {};
+  final _albumHearts = <MediaId, _AlbumHeart>{};
 
   @override
   Map<MediaId, bool> build() {
@@ -146,6 +149,7 @@ class FavoriteOverrides extends Notifier<Map<MediaId, bool>> {
       final before = previous?.value;
       if (before != null && !identical(before, next.value)) {
         _inFlight.clear();
+        _albumHearts.clear();
         state = const {};
       }
     });
@@ -178,6 +182,43 @@ class FavoriteOverrides extends Notifier<Map<MediaId, bool>> {
       _inFlight.remove(id);
     }
   }
+
+  /// An album's heart: shows [target] at once, and every tap is written, in order. Only the newest one's failure
+  /// turns the heart back, to what the server has ([previous] until a write lands). False for that failure alone.
+  Future<bool> setAlbumFavorite(MediaId id, {required bool target, required bool previous}) async {
+    final source = ref.read(activeSourceProvider).value;
+    final heart = _albumHearts[id] ??= _AlbumHeart(previous);
+    final tap = ++heart.taps;
+    _put(id, target);
+    final earlier = heart.writes;
+    final done = Completer<void>();
+    heart.writes = done.future;
+    try {
+      await earlier;
+      // Another account since: its server isn't asked, nor is its heart touched.
+      if (!ref.mounted || !identical(_albumHearts[id], heart)) return true;
+      await source!.albumFavorites!.setAlbumFavorite(id, target);
+      heart.stored = target;
+      return true;
+    } catch (_) {
+      if (!ref.mounted || !identical(_albumHearts[id], heart) || tap != heart.taps) return true;
+      _put(id, heart.stored);
+      return false;
+    } finally {
+      done.complete();
+      if (tap == heart.taps && identical(_albumHearts[id], heart)) _albumHearts.remove(id);
+    }
+  }
+}
+
+/// An album's heart while its taps are written.
+final class _AlbumHeart {
+  _AlbumHeart(this.stored);
+
+  /// As the server has it.
+  bool stored;
+  int taps = 0;
+  Future<void> writes = Future.value();
 }
 
 final favoriteOverridesProvider = NotifierProvider<FavoriteOverrides, Map<MediaId, bool>>(FavoriteOverrides.new);

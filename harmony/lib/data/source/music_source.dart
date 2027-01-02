@@ -13,6 +13,9 @@ export 'network_failure.dart' show NetworkFailureKind, networkFailureKindOf;
 
 enum Capability {
   favorites,
+
+  /// An album has a heart of its own (Android ALBUM_FAVORITE; [MusicAlbumFavorites]).
+  albumFavorite,
   search,
   randomSongs,
   playlistsRead,
@@ -392,6 +395,12 @@ abstract interface class MusicAlbumSaves {
   Future<AlbumInLibrary> saveAlbum(MediaId albumId);
 }
 
+/// Albums with a heart of their own (Android MusicWriteActions.setAlbumFavorite), gated by
+/// [Capability.albumFavorite].
+abstract interface class MusicAlbumFavorites {
+  Future<void> setAlbumFavorite(MediaId albumId, bool favorite);
+}
+
 /// The service accepted an addition, and the library didn't show it.
 final class LibraryAddUnconfirmed implements Exception {
   const LibraryAddUnconfirmed();
@@ -426,6 +435,14 @@ extension MusicSourceLibraryCollection on MusicSource {
     if (!capabilities.contains(Capability.albumSave)) return null;
     return switch (writeActions) {
       final MusicAlbumSaves a => a,
+      _ => null,
+    };
+  }
+
+  MusicAlbumFavorites? get albumFavorites {
+    if (!capabilities.contains(Capability.albumFavorite)) return null;
+    return switch (writeActions) {
+      final MusicAlbumFavorites a => a,
       _ => null,
     };
   }

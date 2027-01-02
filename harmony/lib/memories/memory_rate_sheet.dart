@@ -12,6 +12,7 @@ library;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
 import '../data/memory/memory_store.dart';
@@ -234,6 +235,7 @@ class _AlbumRateSheetState extends ConsumerState<AlbumRateSheet> with TickerProv
                     kind: kind,
                     scoreText: shown == null ? null : MemoryScores.text(shown),
                     palette: widget.palette,
+                    unratedIcon: albumUnratedIcon,
                     award: _award,
                   ),
                 ),
@@ -504,6 +506,10 @@ class SidewaysDragGestureRecognizer extends HorizontalDragGestureRecognizer {
       super.hasSufficientGlobalDistanceToAccept(pointerDeviceKind, deviceTouchSlop);
 }
 
+/// What the album page and its sheet show in the empty mould: no word (YOI-253); the emblem still reports itself as
+/// "Not rated".
+const IconData albumUnratedIcon = YoinSymbols.star;
+
 /// The album page's score emblem (64 dp), live, tappable: opens the sheet.
 class AlbumScoreEmblem extends ConsumerWidget {
   const AlbumScoreEmblem({
@@ -536,6 +542,7 @@ class AlbumScoreEmblem extends ConsumerWidget {
             : (score.average != null ? GrooveScoreKind.average : GrooveScoreKind.none),
         scoreText: shown == null ? null : MemoryScores.text(shown),
         palette: palette,
+        unratedIcon: albumUnratedIcon,
       ),
     );
   }

@@ -60,6 +60,7 @@ final class SubsonicMusicSource implements MusicSource {
   @override
   Set<Capability> get capabilities => const {
     Capability.favorites,
+    Capability.albumFavorite,
     Capability.search,
     Capability.randomSongs,
     Capability.playlistsRead,
@@ -452,7 +453,7 @@ final class _SubsonicMetadata implements MusicMetadata, MusicLinks {
   };
 }
 
-final class _SubsonicWriteActions implements MusicWriteActions, MusicPlaylistWrites {
+final class _SubsonicWriteActions implements MusicWriteActions, MusicAlbumFavorites, MusicPlaylistWrites {
   _SubsonicWriteActions(this._api, this._kinds);
   final SubsonicApi _api;
   final _IdKinds _kinds;
@@ -462,6 +463,11 @@ final class _SubsonicWriteActions implements MusicWriteActions, MusicPlaylistWri
   Future<void> setFavorite(MediaId id, bool favorite) async {
     final raw = _raw(id);
     await _api.call(favorite ? 'star' : 'unstar', [(_kinds.paramFor(raw), raw)]);
+  }
+
+  @override
+  Future<void> setAlbumFavorite(MediaId albumId, bool favorite) async {
+    await _api.call(favorite ? 'star' : 'unstar', [('albumId', _raw(albumId))]);
   }
 
   /// `setRating`: 1–5, 0 clears; out-of-range values are clamped like Android.

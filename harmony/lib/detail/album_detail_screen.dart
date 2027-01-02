@@ -15,10 +15,8 @@ import '../library/add_to_playlist_flow.dart';
 import '../library/album_library.dart';
 import '../library/playlist_writes.dart';
 import '../offline/offline_toggle.dart';
-import '../shell/app_messages.dart';
 import '../shell/detail_chrome.dart';
 import '../theme/tokens.dart';
-import '../ui/component/error_strings.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/user_message.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
@@ -26,6 +24,7 @@ import '../ui/navigation/pane/detail_pane.dart';
 import 'album_desktop_page.dart';
 import 'album_detail_view_model.dart';
 import 'album_hero_marks.dart';
+import 'album_keep_key.dart';
 import 'album_link_widgets.dart';
 import 'album_release_date.dart';
 import 'album_scrapbook.dart';
@@ -277,6 +276,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         barLayouts: const {DetailLayout.compact, DetailLayout.short, DetailLayout.landscape, DetailLayout.medium},
         meta: (layout, interactive) => AlbumHeroMetaBlocks(
           albumId: state.album.id,
+          starred: state.album.isStarred,
           albumName: albumName,
           coverUrl: coverUrl,
           stacked: layout == DetailLayout.short,
@@ -337,7 +337,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
               onTake: (focus) => _viewInScrapbook(takerContext, focus),
             ),
           ),
-          // Score emblem + comment pen, the cover's width (AlbumHeroDetails, Compact).
+          // Score emblem, the key, the comment, the cover's width (AlbumHeroDetails, Compact).
           LayoutBuilder(
             builder: (context, constraints) => Padding(
               padding: const EdgeInsets.only(bottom: AlbumHeroTokens.metaBottom),
@@ -348,8 +348,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                   fraction: DetailTokens.albumCoverWidthFraction,
                   max: DetailTokens.albumCoverMax,
                 ),
-                trackCount: state.trackCount,
                 albumId: state.album.id,
+                starred: state.album.isStarred,
                 albumName: albumTitleWithoutVersion(state.album.name, state.album.version),
                 coverUrl: coverUrl,
               ),
@@ -529,20 +529,7 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
           AlbumLibraryRow.inLibrary => strings.menuInLibrary,
         },
         enabled: libraryRow.acts,
-        onTap: () {
-          final account = container.read(playlistAccountProvider).value;
-          final errors = ErrorStrings.of(context);
-          final say = container.read(appMessageSinkProvider);
-          unawaited(() async {
-            try {
-              await container.read(albumLibraryProvider.notifier).save(album.id);
-            } catch (error) {
-              // Apple Music takes seconds, and the page may be closed by then; another account isn't told.
-              if (container.read(playlistAccountProvider).value != account) return;
-              say(userMessageOf(error)?.text(errors) ?? strings.albumSaveFailed);
-            }
-          }());
-        },
+        onTap: () => saveAlbumToLibrary(context, container, album.id),
       ),
     if (offline != null) DetailMenuAction(icon: offline.icon, label: offline.label, onTap: offline.onTap),
     if (memoryStore != null) ...[
@@ -604,8 +591,10 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
               final navigator = Navigator.of(context);
               final source = container.read(activeSourceProvider).value;
               final cover = switch (album.coverArt) {
-                final art? when source != null && source.provider == album.id.provider =>
-                  source.resolveCoverUrl(art, size: 300),
+                final art? when source != null && source.provider == album.id.provider => source.resolveCoverUrl(
+                  art,
+                  size: 300,
+                ),
                 _ => null,
               };
               unawaited(() async {
