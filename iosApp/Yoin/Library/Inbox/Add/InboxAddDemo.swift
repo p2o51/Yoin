@@ -75,7 +75,7 @@ enum InboxAddDemo {
             if cameraMode == "tidefailed" { throw TideCodes.Unreached() }
             return cameraMode == "tidenone" ? nil
                 : TideCodes.Item(url: "https://music.apple.com/jp/song/4242",
-                                 metadata: MusicLinkMetadata(kind: .track, title: "Low Tide Static", artist: "Kiri Ono"))
+                                 metadata: MusicLinkMetadata(kind: .track, title: InboxDemo.tide.title, artist: InboxDemo.tide.artist))
         }
         return doors
     }

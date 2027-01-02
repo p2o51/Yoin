@@ -1,5 +1,6 @@
 package com.gpo.yoin.shared.portability.memories
 
+import com.gpo.yoin.shared.portability.ParsedBackup
 import com.gpo.yoin.shared.portability.StoreBackupReplica
 import com.gpo.yoin.shared.portability.YoinTrackAlbumLinkStore
 import com.gpo.yoin.shared.sync.CloudSyncKit
@@ -64,6 +65,9 @@ interface YoinTransferApp {
     /** The profile's key as every device knows it (`MentionAccountKeys`). */
     fun accountKey(profileId: String): String?
 
+    /** The backup file kept for the run ([YoinMemoryTransfer.startFromBackup]), read; null when there is none. */
+    suspend fun backup(): ParsedBackup?
+
     /** What this device's plays know about the profile's songs. */
     fun trackFacts(profileId: String): Map<SourceRef, SourceTrackFacts>
 
@@ -123,6 +127,9 @@ class YoinMemoryTransfer internal constructor(
 
     fun start(source: TransferAccount, target: TransferAccount) = runner.start(source, target)
 
+    /** [source] is an account of the file [YoinTransferApp.backup] reads, until the record is gone. */
+    fun startFromBackup(source: TransferAccount, target: TransferAccount) = runner.startFromBackup(source, target)
+
     fun resume() = runner.resume()
 
     fun stop() = runner.stop()
@@ -160,6 +167,8 @@ class YoinMemoryTransfer internal constructor(
         override suspend fun trackFacts(profileId: String) = app.trackFacts(profileId)
 
         override suspend fun accountKey(profileId: String) = app.accountKey(profileId)
+
+        override suspend fun backup() = app.backup()
 
         override suspend fun <T> withCatalog(source: MemorySource, targetProfileId: String, block: suspend (TransferCatalog) -> T): T? {
             val services = app.services(targetProfileId, (source as? MemorySource.LocalProfile)?.profileId) ?: return null

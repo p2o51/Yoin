@@ -26,7 +26,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     # One version for the app and its widget extension (they must match); a new build bumps this line only.
     MARKETING_VERSION: "0.6.5"
-    CURRENT_PROJECT_VERSION: "58"
+    CURRENT_PROJECT_VERSION: "59"
 targets:
   Yoin:
     type: application
@@ -158,6 +158,9 @@ targets:
         # Native playback keeps playing with the screen off / app in the background.
         UIBackgroundModes:
           - audio
+        # 转移 Memories going on with Yoin left: one continued-processing task per run (MemoryTransferTask).
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.gpo.yoin.transfer.*
         NSAppTransportSecurity:
           # Self-hosted Subsonic / Navidrome servers are often plain http on a
           # LAN or a home IP, entered by the user at runtime, so ATS can't list

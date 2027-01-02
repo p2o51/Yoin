@@ -248,6 +248,27 @@ final class InboxWallTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(InboxLandings.shared.place("new")).rect.minY, first.rect.minY - 40, accuracy: 0.01)
     }
 
+    /// Added again, one further down goes to the top unseen: the flight goes there, not after it.
+    func test_should_flyToTheTop_whileThePieceKeptBeforeIsOnItsWayThere() throws {
+        GlideClock.shared.driven = false
+        defer { GlideClock.shared.driven = true }
+        let stage = InboxStage()
+        stage.takeLandings { $0 == "e5" }
+        let pieces = (0..<6).map { wallPiece("e\($0)") }
+        take(stage, pieces, still: true)
+        let below = try XCTUnwrap(InboxLandings.shared.place("e5"))
+        take(stage, [pieces[5]] + pieces[0..<5])
+        let node = try XCTUnwrap(stage.wall["e5"])
+        let top = try XCTUnwrap(InboxLandings.shared.place("e5"))
+        XCTAssertGreaterThan(node.y.value, node.slot.y + 50, "still on its way")
+        XCTAssertLessThan(top.rect.midY, below.rect.midY - 50)
+        advance(0.1)
+        XCTAssertEqual(InboxLandings.shared.place("e5"), top, "nothing to run after")
+        advance(3)
+        XCTAssertEqual(node.y.value, node.slot.y, accuracy: 0.5)
+        XCTAssertEqual(InboxLandings.shared.place("e5"), top)
+    }
+
     // MARK: Leaving, and Undo
 
     /// Undo's time, passed by hand.

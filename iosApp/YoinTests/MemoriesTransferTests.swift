@@ -2,21 +2,15 @@ import XCTest
 import YoinShared
 @testable import Yoin
 
-/// Transfer Memories on iOS: matching on a catalog with the shared TrackMatcher (Android MemoryTransfer's
-/// matching) and the picks `YoinBackup.applyTransfer` is handed after the review.
+/// 转移 Memories on iOS (YOI-248): :shared's runner over Swift's answers, the page over its state, and what iOS shows
+/// of a run.
 @MainActor
 final class MemoriesTransferTests: XCTestCase {
     private final class FakeCatalog: MemoryCatalog {
         var tracks: [String: [CatalogTrack]] = [:]
-        var albums: [String: [CatalogAlbum]] = [:]
-        var byIsrc: [String: [CatalogTrack]] = [:]
-        var described: [String: MatchTrack] = [:]
-        private(set) var queries: [String] = []
 
-        func searchTracks(_ query: String) async -> [CatalogTrack] { queries.append(query); return tracks[query] ?? [] }
-        func searchAlbums(_ query: String) async -> [CatalogAlbum] { queries.append("album:" + query); return albums[query] ?? [] }
-        func tracksByIsrc(_ isrcs: [String]) async -> [String: [CatalogTrack]] { byIsrc.filter { isrcs.contains($0.key) } }
-        func describeSourceTrack(provider: String, trackId: String) async -> MatchTrack? { described[trackId] }
+        func searchTracks(_ query: String) async -> [CatalogTrack] { tracks[query] ?? [] }
+        func searchAlbums(_ query: String) async -> [CatalogAlbum] { [] }
     }
 
     /// The app as the shared runner asks it, with [catalog] as both accounts' services.
@@ -29,6 +23,7 @@ final class MemoriesTransferTests: XCTestCase {
         func readRecord() -> String? { record }
         func writeRecord(json: String?) { record = json }
         func accountKey(profileId: String) -> String? { nil }
+        func backup() async -> ParsedBackup? { nil }
         func trackFacts(profileId: String) -> [SourceRef: SourceTrackFacts] { [:] }
         func services(targetProfileId: String, sourceProfileId: String?) -> (any YoinTransferServices)? {
             let services = MainActor.assumeIsolated { MemoryTransferServices(catalog: catalog) }
@@ -39,82 +34,6 @@ final class MemoriesTransferTests: XCTestCase {
     }
 
     private let now: Int64 = 1_795_400_000_000
-    private let from = TransferAccount(scope: "s-home", provider: "subsonic", displayName: "kiri", serverKey: "music.example.com",
-                                       localProfileId: "p-home")
-    private let to = TransferAccount(scope: "s-chen", provider: "spotify", displayName: "Chen", serverKey: nil, localProfileId: "p-sp")
-
-    private func facade() -> YoinBackup {
-        YoinBackup(domain: SyncDomainBridge(accounts: { .init(subsonic: [], appleMusic: false, storefront: nil) }), replica: nil,
-                   links: TrackAlbumLinkStore(fileURL: nil), deviceId: "test", deviceName: "iPhone", appVersionName: "0.6.3",
-                   appVersionCode: 36)
-    }
-
-    private func ref(_ id: String) -> SourceRef { SourceRef(provider: "subsonic", id: id) }
-
-    /// Four noted songs on one album (two known by their plays, one only by its note, one unknown), an album
-    /// rating on that album, and one on an album no song of it was matched to.
-    private func items() -> MemoryItems {
-        func note(_ id: String, _ title: String) -> SourceNote {
-            SourceNote(id: "n-\(id)", track: ref(id), content: "rain", createdAt: now, updatedAt: now, title: title, artist: "Kiri Ono",
-                       positionMs: nil)
-        }
-        return MemoryItems(
-            songNotes: [note("t1", "Paper Lanterns"), note("t2", "Harbor Lights"), note("t3", "Undertow"), note("t4", "")],
-            trackRatings: [], albumRatings: [SourceAlbumRating(album: ref("al1"), rating: 9, updatedAt: now),
-                                             SourceAlbumRating(album: ref("al2"), rating: 7, updatedAt: now)],
-            albumReviews: [], albumNotes: [], albumTitles: [], memoryTitles: [], memoryCopies: [], trackAlbumLinks: [],
-            trackFacts: [ref("t1"): SourceTrackFacts(title: "Paper Lanterns", artist: "Kiri Ono", album: "Harbor", albumId: "al1",
-                                                     durationSec: KotlinInt(int: 214)),
-                         ref("t2"): SourceTrackFacts(title: "Harbor Lights", artist: "Kiri Ono", album: "Harbor", albumId: "al1",
-                                                     durationSec: KotlinInt(int: 251))],
-            albumFacts: [ref("al1"): SourceAlbumFacts(name: "Harbor", artist: "Kiri Ono"),
-                         ref("al2"): SourceAlbumFacts(name: "Low Tide Static", artist: "Kiri Ono")])
-    }
-
-    private func song(_ id: String, _ title: String, _ seconds: Int32, album: String = "sp-al1") -> CatalogTrack {
-        CatalogTrack(track: MatchTrack(id: "spotify:\(id)", title: title, artist: "Kiri Ono", album: "Harbor",
-                                       durationSec: KotlinInt(int: seconds), isrc: nil),
-                     albumProvider: "spotify", albumId: album)
-    }
-
-    func test_should_matchSongsAndAlbums_onTheTargetCatalog() async throws {
-        let plan = try await facade().planTransfer(source: from, items: items(), target: to)
-        XCTAssertEqual(plan.tracksToMatch.map(\.source.id), ["t1", "t2", "t3", "t4"])
-        XCTAssertEqual(plan.directSongs, 0)
-        let catalog = FakeCatalog()
-        catalog.tracks["Paper Lanterns Kiri Ono"] = [song("s1", "Paper Lanterns", 215)]
-        catalog.tracks["Harbor Lights Kiri Ono"] = [song("s2", "Harbor Lights", 250)]
-        // Only a live take of "Undertow": offered, not taken.
-        catalog.tracks["Undertow Kiri Ono"] = [song("s3", "Undertow (Live)", 300)]
-        catalog.albums["Low Tide Static Kiri Ono"] = [CatalogAlbum(provider: "spotify", id: "sp-al2", name: "Low Tide Static", artist: "Kiri Ono")]
-        var progress: [Int] = []
-
-        let (tracks, albums) = await TransferMatching.match(plan, catalog: catalog) { done, _ in progress.append(done) }
-
-        XCTAssertEqual(tracks.map(\.status), [.matched, .matched, .uncertain, .unmatched])
-        XCTAssertEqual(tracks[0].chosen?.albumId, "sp-al1")
-        XCTAssertEqual(tracks[2].candidates.map(\.track.id), ["spotify:s3"])
-        // al1: where its two matched songs are; al2: by an album search.
-        XCTAssertEqual(albums.map(\.source.id), ["al1", "al2"])
-        XCTAssertEqual(albums.map(\.status), [.matched, .matched])
-        XCTAssertEqual(albums.map { $0.chosen?.id }, ["sp-al1", "sp-al2"])
-        XCTAssertEqual(progress, Array(1...6))
-    }
-
-    func test_should_askTheSourceForAnIsrc_onlyWhenSearchingDidntSettleIt() async throws {
-        let plan = try await facade().planTransfer(source: from, items: items(), target: to)
-        let catalog = FakeCatalog()
-        catalog.tracks["Paper Lanterns Kiri Ono"] = [song("s1", "Paper Lanterns", 215)]
-        catalog.described["t2"] = MatchTrack(id: "subsonic:t2", title: "Harbor Lights", artist: "Kiri Ono", album: nil, durationSec: nil,
-                                             isrc: "JPAB01234567")
-        catalog.byIsrc["JPAB01234567"] = [song("s2-isrc", "Harbor Lights (2024 Remaster)", 251)]
-
-        let (tracks, _) = await TransferMatching.match(plan, catalog: catalog)
-
-        XCTAssertEqual(tracks[0].chosen?.track.id, "spotify:s1")
-        XCTAssertEqual(tracks[1].status, .matched)
-        XCTAssertEqual(tracks[1].chosen?.track.id, "spotify:s2-isrc")
-    }
 
     /// :shared's runner over this app's stores, its questions answered in Swift (YOI-248).
     func test_should_copyWhatIsSure_when_theSharedRunnerAsksSwift() async throws {
@@ -170,62 +89,119 @@ final class MemoriesTransferTests: XCTestCase {
         XCTAssertEqual(reason(SubsonicException(kind: .wrongCredentials, code: 40, message: "no", httpStatus: nil, cause: nil).asError()), .signedout)
     }
 
-    @MainActor
-    func test_should_holdTheSwipeBack_when_leavingWouldDropAStep() {
-        let model = TransferFlowModel()
-        func at(_ step: TransferFlowModel.Step) -> Bool {
-            model.show(step: step, accounts: [], source: nil, target: nil)
-            return model.holdsBack
-        }
-        XCTAssertFalse(at(.source), "the first step's back leaves the page")
-        XCTAssertFalse(at(.failed))
-        for step in [TransferFlowModel.Step.target, .summary, .matching, .review, .copying, .done] { XCTAssertTrue(at(step)) }
+    // MARK: The page
+
+    private func account(_ id: String, _ provider: String = "subsonic", cloud: Bool = false) -> TransferFlowModel.Account {
+        let account = TransferAccount(scope: "s-\(id)", provider: provider, displayName: id, serverKey: nil, localProfileId: cloud ? nil : id)
+        return .init(id: cloud ? TransferFlowModel.cloudKey("s-\(id)") : TransferFlowModel.localKey(id),
+                     source: YoinTransferSource(kind: cloud ? .cloudAccount : .localProfile, account: account), account: account, cloudOnly: cloud)
+    }
+
+    private func page(_ run: TransferRunState? = nil) -> TransferFlowModel {
+        let model = TransferFlowModel(transfers: MemoryTransfers())
+        model.show(accounts: [account("sp", "spotify"), account("am", "applemusic")], source: "local:sp", target: "local:am", run: run)
+        return model
+    }
+
+    private func left(_ id: String, _ choices: [String] = []) -> LeftRecord {
+        LeftRecord(album: false, provider: "spotify", id: id, title: id, artist: nil, durationSec: nil, choices: choices.map {
+            ChoiceRecord(provider: "applemusic", id: $0, title: $0, artist: nil, album: nil, albumId: nil, durationSec: nil)
+        })
+    }
+
+    func test_should_followTheRun_when_itStopsOrEnds() {
+        XCTAssertEqual(page().step, .choose)
+        XCTAssertEqual(page(PortabilityDemo.run(.running, moved: 1, left: [])).step, .running)
+        XCTAssertEqual(page(PortabilityDemo.run(.stopped, moved: 1, left: [], stoppedBy: .offline)).step, .stopped)
+        XCTAssertEqual(page(PortabilityDemo.run(.done, moved: 1, left: [])).step, .done)
+    }
+
+    func test_should_presetThePair_whenOnlyOneAnswerFits() {
+        typealias Model = TransferFlowModel
+        let sp = account("sp", "spotify"), am = account("am", "applemusic"), nas = account("nas"), old = account("old", cloud: true)
+        var pair = Model.preset([sp, am, nas], args: .init(sourceProfileId: "sp", targetProfileId: "am"), active: "nas")
+        XCTAssertEqual([pair.source, pair.target], ["local:sp", "local:am"])
+        // The account in use is where Memories go.
+        pair = Model.preset([sp, am, nas], args: .init(sourceProfileId: "sp"), active: "nas")
+        XCTAssertEqual([pair.source, pair.target], ["local:sp", "local:nas"])
+        pair = Model.preset([sp, am, nas], args: .init(sourceProfileId: "sp"), active: "sp")
+        XCTAssertEqual([pair.source, pair.target], ["local:sp", nil])
+        pair = Model.preset([sp, old], args: .init(), active: "sp")
+        XCTAssertEqual([pair.source, pair.target], ["cloud:s-old", "local:sp"])
+        pair = Model.preset([sp, am], args: .init(), active: "am")
+        XCTAssertEqual([pair.source, pair.target], ["local:sp", "local:am"])
+        pair = Model.preset([sp], args: .init(sourceProfileId: "sp"), active: "sp")
+        XCTAssertEqual([pair.source, pair.target], ["local:sp", nil])
+    }
+
+    func test_should_swapOnlyAccountsOnThisDevice() {
+        let model = page()
+        model.swap()
+        XCTAssertEqual([model.sourceKey, model.targetKey], ["local:am", "local:sp"])
+        model.show(accounts: [account("old", cloud: true), account("am", "applemusic")], source: "cloud:s-old", target: "local:am")
+        XCTAssertFalse(model.canSwap)
+        model.swap()
+        XCTAssertEqual(model.sourceKey, "cloud:s-old")
+    }
+
+    func test_should_checkOnlyWhatWasPicked_when_reviewing() {
+        let model = page(PortabilityDemo.run(.done, moved: 3, left: [left("none"), left("live", ["a", "b"])], total: 5))
+        XCTAssertFalse(model.cleanable, "something stays")
+        model.review()
+        XCTAssertEqual(model.step, .review)
+        XCTAssertEqual(model.rows.map(\.item.id), ["live", "none"], "the unsure ones first")
+        XCTAssertEqual(model.picked, 0)
+        model.choose("track:spotify:live", 1)
+        model.setChecked("track:spotify:none", true)
+        XCTAssertEqual(model.rows.filter(\.checked).map { $0.choice?.id }, ["b"])
+        XCTAssertTrue(model.back(), "back to the result")
+        XCTAssertEqual(model.step, .done)
+        XCTAssertFalse(model.back(), "then the page closes")
+        XCTAssertEqual(model.step, .done)
+    }
+
+    func test_should_holdTheSwipeBack_when_leavingMeansMoreThanAPop() {
+        let model = page()
+        XCTAssertFalse(model.holdsBack)
+        model.show(accounts: [], source: nil, target: nil, run: PortabilityDemo.run(.running, moved: 0, left: []))
+        XCTAssertFalse(model.holdsBack, "a run goes on without its page")
+        model.show(accounts: [], source: nil, target: nil, run: PortabilityDemo.run(.done, moved: 1, left: [left("x", ["a"])]), review: true)
+        XCTAssertTrue(model.holdsBack)
         XCTAssertTrue(TransferFlowView.swipedBack(120, 0))
         XCTAssertTrue(TransferFlowView.swipedBack(30, 900))
         XCTAssertFalse(TransferFlowView.swipedBack(10, 900))
     }
 
-    func test_should_leaveEverythingUnmatched_when_thereIsNoCatalog() async throws {
-        let plan = try await facade().planTransfer(source: from, items: items(), target: to)
-        let (tracks, albums) = await TransferMatching.match(plan, catalog: nil)
-        XCTAssertTrue(tracks.allSatisfy { $0.status == .unmatched })
-        XCTAssertTrue(albums.allSatisfy { $0.status == .unmatched })
+    func test_should_offerTheWayIn_when_appleMusicHasOneSpotifyBesideIt() {
+        func profile(_ id: String, _ service: Profile.Service) -> Profile { Profile(id: id, service: service, createdAt: 1) }
+        let apple = profile("am", .appleMusic), spotify = profile("sp", .spotify)
+        XCTAssertEqual(ServiceSetupView.transferSource(into: apple, among: [apple, spotify])?.id, "sp")
+        XCTAssertNil(ServiceSetupView.transferSource(into: apple, among: [apple, spotify, profile("sp2", .spotify)]))
+        XCTAssertNil(ServiceSetupView.transferSource(into: spotify, among: [apple, spotify]))
     }
 
-    func test_should_buildThePicks_fromTheReviewsDecisions() {
-        let a = song("s1", "Paper Lanterns", 215), b = song("s3a", "Undertow (Live)", 300), c = song("s3b", "Undertow", 301)
-        let tracks = [
-            TransferTrackMatch(source: ref("t1"), sourceTrack: nil, status: .matched, candidates: [a], chosen: a),
-            TransferTrackMatch(source: ref("t2"), sourceTrack: nil, status: .matched, candidates: [a], chosen: a),
-            TransferTrackMatch(source: ref("t3"), sourceTrack: nil, status: .uncertain, candidates: [b, c], chosen: nil),
-            TransferTrackMatch(source: ref("t4"), sourceTrack: nil, status: .unmatched, candidates: [], chosen: nil),
-        ]
-        var rows = TransferMatching.reviewRows(tracks)
-        XCTAssertEqual(rows.map(\.checked), [true, true, false, false])
-        XCTAssertEqual(rows.map(\.status), [.matched, .matched, .uncertain, .notfound])
-        // The user unchecks t2 and picks the studio cut for t3.
-        rows[1] = ReviewRow(position: 1, status: rows[1].status, candidates: rows[1].candidates, chosen: 0, checked: false)
-        rows[2] = ReviewRow(position: 2, status: rows[2].status, candidates: rows[2].candidates, chosen: 1, checked: true)
+    // MARK: What iOS shows
 
-        let picks = TransferMatching.trackPicks(tracks, rows: rows)
-
-        XCTAssertEqual(picks.map(\.status), [.matched, .uncertain, .picked, .unmatched])
-        XCTAssertEqual(picks.map { $0.chosen?.id }, ["s1", nil, "s3b", nil])
-        XCTAssertEqual(picks[0].chosen?.provider, "spotify")
-        XCTAssertEqual(picks[2].chosen?.albumId, "sp-al1")
-        XCTAssertEqual(picks[2].chosen?.title, "Undertow")
+    func test_should_sayWhereItStands_inTheLiveActivity() {
+        var text = TransferCopy.activity(PortabilityDemo.run(.running, moved: 40, left: [left("x")], total: 90))
+        XCTAssertEqual(text, TransferActivityText(title: SyncCopy.s("settings_xfer_running", "Apple Music"),
+                                                  subtitle: SyncCopy.s("settings_xfer_progress", 41, 90), done: 41, total: 90))
+        text = TransferCopy.activity(PortabilityDemo.run(.running, moved: 40, left: [], waiting: .limited))
+        XCTAssertEqual(text.subtitle, SyncCopy.s("settings_xfer_waiting_limited", "Apple Music"))
+        text = TransferCopy.activity(PortabilityDemo.run(.stopped, moved: 40, left: [], stoppedBy: .signedout))
+        XCTAssertEqual(text.subtitle, SyncCopy.s("settings_xfer_stopped_signed_out", "Apple Music"))
+        text = TransferCopy.activity(PortabilityDemo.run(.done, moved: 88, left: [left("x"), left("y")], total: 90))
+        XCTAssertTrue(text.title.contains("88"))
+        XCTAssertTrue(text.subtitle.contains("2") && text.subtitle.contains("Chen"), text.subtitle)
+        XCTAssertFalse(text.subtitle.contains("%"), text.subtitle)
     }
 
-    /// End to end over the shared core: the picks copy what they name, and an earlier pick comes back next time.
-    func test_should_copyWithThePicks_andReuseThemNextRun() async throws {
-        let backup = facade()
-        let plan = try await backup.planTransfer(source: from, items: items(), target: to)
-        let catalog = FakeCatalog()
-        catalog.tracks["Paper Lanterns Kiri Ono"] = [song("s1", "Paper Lanterns", 215)]
-        let (tracks, albums) = await TransferMatching.match(plan, catalog: catalog)
-        let rows = TransferMatching.reviewRows(tracks)
-        XCTAssertEqual(TransferMatching.trackPicks(tracks, rows: rows).filter { $0.chosen != nil }.count, 1)
-        XCTAssertEqual(TransferMatching.albumPicks(albums, plan: plan).count, 2)
+    func test_should_notComeBackByItself_when_theLiveActivityWasEnded() {
+        XCTAssertTrue(MemoryTransferTask.shows(asked: false, ended: false))
+        XCTAssertFalse(MemoryTransferTask.shows(asked: false, ended: true))
+        XCTAssertTrue(MemoryTransferTask.shows(asked: true, ended: true))
+        let allowed = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String]
+        XCTAssertEqual(allowed, [MemoryTransferTask.prefix + "*"])
     }
 }
 
@@ -234,10 +210,10 @@ final class MemoriesTransferTests: XCTestCase {
 final class PortabilityCopyTests: XCTestCase {
     func test_should_resolveEveryAndroidKey_inThisLanguage() {
         for key in ["settings_sync_export_title", "settings_sync_import_title", "settings_xfer_title", "settings_sync_read_checksum",
-                    "settings_sync_import_verified_summary", "settings_xfer_step_copy", "playlist_restore_to_check", "settings_xfer_neodb_note"] {
+                    "settings_sync_import_verified_summary", "settings_xfer_leave", "playlist_restore_to_check", "settings_xfer_stopped_kept"] {
             XCTAssertNotEqual(SyncCopy.s(key), key)
         }
-        XCTAssertTrue(SyncCopy.s("settings_xfer_step", 2, 5, "X").contains("5"))
+        XCTAssertTrue(SyncCopy.s("settings_xfer_progress", 2, 5).contains("5"))
         XCTAssertTrue(SyncCopy.s("settings_xfer_clean_body", "kiri", "N", "Chen").contains("kiri"))
     }
 

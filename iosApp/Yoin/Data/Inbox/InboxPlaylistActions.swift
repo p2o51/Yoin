@@ -40,7 +40,7 @@ enum InboxPlaylistActions {
         let palette = provider == PlexSource.provider ? store.placeholderPalette(coverId: m.coverKey)
             : provider == MediaRef.companion.PROVIDER_SUBSONIC
             ? store.placeholderPalette(coverId: albumId ?? rawId)
-            : AppleMusicMapping.palette(nil, key: albumId ?? rawId)
+            : AppleMusicMapping.palette(m.artworkUrl.flatMap(URL.init(string:)), key: albumId ?? rawId)
         let album = Album(id: MediaId(provider: provider, rawId: albumId ?? "song:\(rawId)"), title: m.album ?? "",
                           artist: m.artist ?? "", year: 0, palette: palette, tracks: [])
         let track = Track(id: MediaId(provider: provider, rawId: rawId), number: number, title: m.title ?? "",

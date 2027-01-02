@@ -99,10 +99,12 @@ final class InboxStage {
 
     private func landingPlace(_ id: String) -> InboxLandings.Place? {
         guard let node = wall[id] else { return nil }
-        var seen = place(node)
+        // Where it will stand: one kept before may still be on its way to the top, unseen.
+        let slot = node.slot
+        let square = CGRect(origin: fromWall(CGPoint(x: slot.x, y: slot.y)), size: CGSize(width: slot.k, height: slot.k))
+        var seen = picture(node, square)
         if node.piece.seeking {
             // The shape that stands in for a cover turns in the square's middle.
-            let square = square(node)
             seen.center = CGPoint(x: square.midX, y: square.midY)
         }
         if rising {

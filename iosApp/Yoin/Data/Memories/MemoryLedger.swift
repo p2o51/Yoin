@@ -56,6 +56,8 @@ struct LedgerEntry: Hashable, Sendable, Identifiable {
     var positionMs: Int64? = nil
     /// 0–10.
     var score: Double? = nil
+    /// When a note's words were last changed ([at] is when it was written); nil for the other kinds.
+    var editedAt: Int64? = nil
 }
 
 struct LedgerStats: Hashable, Sendable {
@@ -76,6 +78,7 @@ struct LedgerRows: Sendable {
         var createdAt: Int64
         var title: String
         var positionMs: Int64?
+        var updatedAt: Int64? = nil
     }
     struct TrackRating: Sendable {
         var account: LedgerAccount
@@ -164,7 +167,7 @@ enum MemoryLedger {
             out.append(LedgerEntry(id: "song-note:\(n.id)", kind: .songNote, at: n.createdAt, account: n.account,
                                    album: songAlbum(n.account, song?.albumId, track), text: text,
                                    trackTitle: n.title.nonBlank ?? song?.title?.nonBlank ?? track?.title?.nonBlank,
-                                   songId: n.trackId, positionMs: n.positionMs))
+                                   songId: n.trackId, positionMs: n.positionMs, editedAt: n.updatedAt))
         }
         for r in rows.trackRatings where counts(r.account) {
             guard let score = r.rating else { continue }

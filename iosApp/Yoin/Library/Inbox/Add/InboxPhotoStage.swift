@@ -70,6 +70,7 @@ struct InboxPhotoStage: View {
                     .accessibilityElement()
                     .accessibilityLabel(InboxAddCopy.viewfinder)
                     .accessibilityIdentifier("inbox-viewfinder")
+                    .accessibilityHidden(finder.still)
             }
             if let shot {
                 Color.clear

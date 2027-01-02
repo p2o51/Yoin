@@ -4,6 +4,8 @@ import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.notes.NoteMention
 import com.gpo.yoin.shared.portability.BackupTrackAlbumLink
+import com.gpo.yoin.shared.portability.ParsedBackup
+import com.gpo.yoin.shared.portability.YoinBackup
 import com.gpo.yoin.shared.portability.YoinTrackAlbumLinkStore
 import com.gpo.yoin.shared.sync.CloudSyncKit
 import com.gpo.yoin.shared.sync.SyncPersistence
@@ -61,6 +63,7 @@ class YoinMemoryTransferTest {
     /** What is on the device's disk: it outlives [Process]. */
     private var record: String? = null
     private var replica: String? = null
+    private var kept: ParsedBackup? = null
 
     private fun note(id: String, track: String, text: String, title: String) =
         SongNoteRow(id, "spot", track, "spotify", text, 2_000, 2_000, title, "Band", null)
@@ -78,7 +81,10 @@ class YoinMemoryTransferTest {
 
         override fun writeRecord(json: String?) {
             record = json
+            if (json == null) kept = null
         }
+
+        override suspend fun backup() = kept
 
         override fun accountKey(profileId: String): String? = null
 
@@ -87,7 +93,7 @@ class YoinMemoryTransferTest {
         )
 
         override fun services(targetProfileId: String, sourceProfileId: String?): YoinTransferServices? {
-            assertEquals("apple" to "spot", targetProfileId to sourceProfileId)
+            assertEquals("apple" to "spot".takeIf { kept == null }, targetProfileId to sourceProfileId)
             return takeIf { signedIn }
         }
 
@@ -211,6 +217,48 @@ class YoinMemoryTransferTest {
         advanceUntilIdle()
         assertEquals(5, third.transfer.state!!.record.moved)
         assertEquals(2, domain.notes("apple").size)
+    }
+
+    @Test
+    fun should_goOnFromTheKeptFile_when_theSourceIsInABackup() = runTest {
+        val old = YoinBackup(domain, null, links, "dev-a", "iPhone", "1.0", 1)
+        val file = old.exportBackup(1_795_400_000_000, null, "en", "UTC", emptyList(), emptyList())
+        kept = old.readBackup(file.manifestJson.encodeToByteArray(), file.snapshotJson.encodeToByteArray(), 0).backup
+        val source = old.transferSourcesOf(kept!!).first { it.account.provider == "spotify" }.account
+        // The account itself is gone: only the file has its Memories.
+        domain.notes("spot").forEach { domain.deleteNote(it.id, "spot") }
+
+        val first = Process(this)
+        first.app.pause = YoinTransferAnswer.pause(PauseReason.Limited, 20_000)
+        first.transfer.startFromBackup(source, apple)
+        advanceTimeBy(5_000)
+        runCurrent()
+        val onDisk = record
+        first.transfer.stop()
+        advanceUntilIdle()
+        record = onDisk
+
+        val second = Process(this)
+        second.transfer.restore()
+        advanceUntilIdle()
+
+        val end = second.transfer.state!!.record
+        assertEquals(TransferPhase.Done, end.phase)
+        assertTrue(end.source.backup)
+        assertEquals(2, domain.notes("apple").size)
+        second.transfer.dismiss()
+        advanceUntilIdle()
+        assertNull(kept)
+    }
+
+    @Test
+    fun should_stop_when_theBackupIsGone() = runTest {
+        val phone = Process(this)
+        phone.transfer.startFromBackup(TransferAccount("s-old", "spotify", "Mika", null, null), apple)
+        advanceUntilIdle()
+
+        assertEquals(TransferPhase.Stopped, phone.transfer.state!!.record.phase)
+        assertTrue(domain.notes("apple").isEmpty())
     }
 
     @Test

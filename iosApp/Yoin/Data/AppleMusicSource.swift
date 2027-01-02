@@ -945,6 +945,22 @@ final class AppleMusicSource {
         return AppleMusicMapping.entry(song)
     }
 
+    /// Songs by the ids the queue knows them by (catalog or `library:`, one kind in a call), as queue entries under those
+    /// same ids; one Apple doesn't have is left out. A song just added to the library has its catalog song's cover and
+    /// album until Apple has made its own. Throws when they couldn't be asked about.
+    func songEntries(_ ids: [String]) async throws -> [String: PlaylistEntry] {
+        guard let first = ids.first else { return [:] }
+        let library = AppleMusicMapping.isLibraryId(first)
+        let path = library ? "/v1/me/library/songs" : try await catalog("songs")
+        let query = ["ids": ids.map(AppleMusicMapping.resourceId).joined(separator: ","),
+                     "include": library ? "catalog,albums,artists" : "albums,artists"]
+        let root: AppleMusicJSON.Object
+        do { root = try await get(path, query) } catch where Self.status(of: error) == 404 { return [:] }
+        return Dictionary(songs(AppleMusicJSON.resources(root)).map { s in
+            ((library ? AppleMusicMapping.libraryPrefix : "") + s.resourceId, AppleMusicMapping.entry(s))
+        }, uniquingKeysWith: { a, _ in a })
+    }
+
     /// Catalog resources (`GET /v1/catalog/{storefront}/{type}/{id}`'s `data`) with the developer token only:
     /// no Music User Token is needed for a catalog read (Open in Yoin's no-login metadata).
     nonisolated static func catalogResources(storefront: String, type: String, id: String) async throws -> [AppleMusicJSON.Object] {

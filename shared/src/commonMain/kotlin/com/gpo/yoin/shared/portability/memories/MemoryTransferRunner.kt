@@ -28,6 +28,9 @@ class TransferInput(
 
 /** What a run needs of the app: an account's Memories, the services, and a word that the target changed. */
 interface TransferBackend {
+    /** Where [party]'s Memories are. Throws when its backup file is gone. */
+    suspend fun sourceOf(party: TransferParty): MemorySource = party.memories
+
     /** @param sourceScope the scope a run that is going on was started under; null: as the account has it now. */
     suspend fun open(source: MemorySource, targetProfileId: String, sourceScope: String?): TransferInput
 
@@ -58,6 +61,9 @@ interface MemoryTransfers {
     suspend fun restore()
 
     fun start(source: TransferAccount, target: TransferAccount)
+
+    /** [start] for an account of a backup file, where the app keeps one ([TransferParty.backup]). */
+    fun startFromBackup(source: TransferAccount, target: TransferAccount) = start(source, target)
 
     /** Goes on where the last run was cut off or gave up. */
     fun resume()
@@ -111,6 +117,11 @@ class MemoryTransferRunner(
         launchRun(TransferRecord(TransferParty.of(source), TransferParty.of(target)))
     }
 
+    override fun startFromBackup(source: TransferAccount, target: TransferAccount) {
+        if (running) return
+        launchRun(TransferRecord(TransferParty.of(source, backup = true), TransferParty.of(target)))
+    }
+
     override fun resume() {
         val record = _state.value?.record ?: return
         if (running) return
@@ -134,15 +145,15 @@ class MemoryTransferRunner(
         if (running || picks.isEmpty()) return
         val chosen: Map<LeftItem, LeftChoice> = record.left.filter { it.key in picks }
             .associate { it.toItem() to picks.getValue(it.key).toChoice() }
-        launchWork(record, TransferRunState(record, settling = true)) { input, report ->
+        launchWork(record, TransferRunState(record, settling = true)) { _, input, report ->
             runOf(input, NoCatalog, record, report).settle(chosen)
         }
     }
 
     private fun launchRun(from: TransferRecord) {
         val record = from.copy(phase = TransferPhase.Running, stoppedBy = null)
-        launchWork(record, TransferRunState(record)) { input, report ->
-            backend().withCatalog(record.source.memories, requireNotNull(record.target.profileId)) { catalog ->
+        launchWork(record, TransferRunState(record)) { memories, input, report ->
+            backend().withCatalog(memories, requireNotNull(record.target.profileId)) { catalog ->
                 runOf(input, catalog, record, report).run()
             } ?: throw TransferStopped(PauseReason.SignedOut)
         }
@@ -166,7 +177,7 @@ class MemoryTransferRunner(
     private fun launchWork(
         from: TransferRecord,
         shown: TransferRunState,
-        work: suspend (TransferInput, suspend (TransferProgress) -> Unit) -> TransferProgress,
+        work: suspend (MemorySource, TransferInput, suspend (TransferProgress) -> Unit) -> TransferProgress,
     ) {
         val before = job
         _state.value = shown
@@ -176,11 +187,13 @@ class MemoryTransferRunner(
             save(record)
             val (phase, reason) = try {
                 ready()
-                val input = withContext(io) {
-                    backend().open(record.source.memories, requireNotNull(record.target.profileId), record.source.scope)
-                }
-                record = record.copy(source = TransferParty.of(input.source), target = TransferParty.of(input.target))
-                val end = work(input) { progress ->
+                val memories = withContext(io) { backend().sourceOf(record.source) }
+                val input = withContext(io) { backend().open(memories, requireNotNull(record.target.profileId), record.source.scope) }
+                record = record.copy(
+                    source = TransferParty.of(input.source, record.source.backup),
+                    target = TransferParty.of(input.target),
+                )
+                val end = work(memories, input) { progress ->
                     val written = progress.moved != record.moved || progress.left.size != record.left.size
                     record = record.with(progress)
                     _state.value = shown.copy(record = record, waiting = progress.waiting)

@@ -32,6 +32,7 @@ struct ServiceSetupView: View {
     /// What the last Test connection found: nil error = the server answered.
     @State private var testResult: TestResult?
     @State private var confirmRemove = false
+    @State private var transfer: TransferRoute?
     /// Spotify's Client ID (Settings › Spotify on Android), kept as typed until it is saved.
     @State private var clientId = SpotifyConfig.clientId ?? ""
     /// Android SpotifyDeveloperGroup: a one-time developer chore, open by itself only while it blocks.
@@ -107,7 +108,10 @@ struct ServiceSetupView: View {
                 if shown == .appleMusic, adding { appleButton }
                 if shown == .spotify, ServiceSetupRouting.showsSpotifySignIn(adding: adding, hasAccount: editing != nil) { spotifyButton }
                 if shown == .plex, plexSignIn?.isPicking != true { plexButton }
-                if editing != nil, plexSignIn?.isPicking != true { removeGroup }
+                if let p = editing, plexSignIn?.isPicking != true {
+                    transferGroup(p)
+                    removeGroup
+                }
                 // What belongs to this service only, at the bottom of its page (51's rule).
                 if shown == .subsonic, editing != nil {
                     SubsonicAccountSettings(app: app, row: row, showsDownloads: isActive)
@@ -130,6 +134,7 @@ struct ServiceSetupView: View {
         .pageTopBar(app.surfaceContainer) { topBar }
         .background(app.surfaceContainer.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $transfer) { TransferFlowView(model: $0.model) }
         .onAppear {
             if adding, let s = request.service { service = s }
             fill()
@@ -714,6 +719,36 @@ struct ServiceSetupView: View {
         let flow = plexSignIn ?? PlexSignIn(profiles: profiles, profileId: request.profileId, activate: { [adding] in adding })
         plexSignIn = flow
         flow.start()
+    }
+
+    // MARK: Transfer Memories
+
+    /// 转移 Memories: copy this account's notes, ratings and reviews into another one. With one Spotify account beside
+    /// it, an Apple Music account's page offers the way people come: from there into this one.
+    private func transferGroup(_ p: Profile) -> some View {
+        let from = Self.transferSource(into: p, among: profiles.profiles)
+        return group(String(localized: "Memories")) {
+            [AnyView(Button {
+                transfer = TransferRoute(model: TransferFlowModel(args: from.map {
+                    .init(sourceProfileId: $0.id, targetProfileId: p.id)
+                } ?? .init(sourceProfileId: p.id)))
+            } label: {
+                SyncFlowKit(app: app, dark: colorScheme == .dark).item(
+                    "forward",
+                    from == nil ? SyncCopy.s("settings_xfer_title") : SyncCopy.s("settings_xfer_from_service", SyncCopy.service("spotify")),
+                    summary: SyncCopy.s(from == nil ? "settings_xfer_summary" : "settings_xfer_from_service_summary")) {
+                        YoinIcon("chevron_right", size: 20).foregroundStyle(app.onSurfaceVariant)
+                    }
+                    .contentShape(.rect)
+            }.buttonStyle(PressScale()))]
+        }
+    }
+
+    /// The one Spotify account an Apple Music account's page offers to copy from; nil: the page's own account is the source.
+    static func transferSource(into p: Profile, among all: [Profile]) -> Profile? {
+        guard p.service == .appleMusic else { return nil }
+        let spotify = all.filter { $0.service == .spotify }
+        return spotify.count == 1 ? spotify[0] : nil
     }
 
     // MARK: Remove

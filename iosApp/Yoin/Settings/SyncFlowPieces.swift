@@ -265,7 +265,7 @@ struct SyncFlowKit {
 
     /// Android FlowButtons: an optional text button, then the main one filling the row (with a count).
     @ViewBuilder
-    func flowButtons(_ primary: String, enabled: Bool = true, badge: Int? = nil, secondary: String? = nil,
+    func flowButtons(_ primary: String, enabled: Bool = true, quiet: Bool = false, badge: Int? = nil, secondary: String? = nil,
                      onSecondary: @escaping () -> Void = {}, onPrimary: @escaping () -> Void) -> some View {
         if let secondary {
             Button(secondary, action: onSecondary)
@@ -287,9 +287,9 @@ struct SyncFlowKit {
                         .contentTransition(.numericText())
                 }
             }
-            .foregroundStyle(enabled ? app.onPrimary : app.onSurfaceVariant)
+            .foregroundStyle(!enabled ? app.onSurfaceVariant : quiet ? app.onSecondaryContainer : app.onPrimary)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(enabled ? app.primary : app.surfaceContainerHighest, in: .capsule)
+            .background(!enabled ? app.surfaceContainerHighest : quiet ? app.secondaryContainer : app.primary, in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(PressScale())

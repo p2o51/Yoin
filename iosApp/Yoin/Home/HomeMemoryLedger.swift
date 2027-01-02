@@ -62,7 +62,7 @@ struct HomeMemoryLedgerSection: View {
 
     private func gridBody(cell: HomeCell, units: Int, s: CoverScheme) -> some View {
         let plan = MemoryUnitLayout.forCell(half: cell.half, units: units)
-        let rated = memoryRatedAlbums(entries: state.entries, activeAccount: state.activeAccount)
+        let rated = memoryRatedAlbums(entries: state.all, activeAccount: state.activeAccount)
         let wallHeight = HomeGrid.content(units: plan.wallUnits)
         let width = cell.width
         let wallWidth = plan.side ? (width * Self.wallSideShare) : width

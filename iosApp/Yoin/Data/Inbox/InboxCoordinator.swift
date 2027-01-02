@@ -324,14 +324,15 @@ enum InboxMatcher {
         guard let hit else { return InboxFound(match: InboxMatch(provider: provider, state: .notFound)) }
         return InboxFound(match: InboxMatch(provider: hit.provider.isEmpty ? provider : hit.provider,
                                             state: .found(mediaId: hit.rawId, title: hit.track.title ?? entry.title,
-                                                          detail: hit.track.album)))
+                                                          detail: hit.track.album)),
+                          artworkUrl: hit.artwork)
     }
 
     private static func findAlbum(_ entry: InboxEntry, provider: String, catalog: MemoryCatalog) async -> InboxFound {
         let matcher = TrackMatcher.shared
         let artist = entry.artist.isEmpty ? nil : entry.artist
         let scored = await catalog.searchAlbums(matcher.albumQuery(name: entry.title, artist: artist))
-            .map { ($0, TransferMatching.albumScore(entry.title, artist, $0)) }
+            .map { ($0, albumScore(entry.title, artist, $0)) }
             .filter { $0.1 > 0 }
             .sorted { $0.1 > $1.1 }
         guard let best = scored.first, best.1 >= matcher.MATCH_SCORE, matcher.sameVersion(a: entry.title, b: best.0.name) else {
@@ -339,5 +340,20 @@ enum InboxMatcher {
         }
         return InboxFound(match: InboxMatch(provider: best.0.provider,
                                             state: .found(mediaId: best.0.id, title: best.0.name, detail: best.0.artist)))
+    }
+
+    /// Android albumScore: title 0.6, credit 0.4 (0.6 when either side names no artist); floors 0.6 / 0.5.
+    private static func albumScore(_ name: String, _ artist: String?, _ candidate: CatalogAlbum) -> Double {
+        let matcher = TrackMatcher.shared
+        let title = matcher.titleSimilarity(a: name, b: candidate.name)
+        if title < 0.6 { return 0 }
+        let credit: Double
+        if let artist, !artist.isEmpty, let other = candidate.artist, !other.isEmpty {
+            credit = matcher.artistSimilarity(a: artist, b: other)
+        } else {
+            credit = 0.6
+        }
+        if credit < 0.5 { return 0 }
+        return 0.6 * title + 0.4 * credit
     }
 }
