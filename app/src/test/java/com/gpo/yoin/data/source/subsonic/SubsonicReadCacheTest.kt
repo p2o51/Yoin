@@ -331,4 +331,28 @@ class SubsonicReadCacheTest {
         source.library().getAlbumList("random", 10, 0)
         assertEquals(2, requests.get())
     }
+
+    /** An album's star goes by albumId (the spec's ID3 parameter) and the starred list is asked for again. */
+    @Test
+    fun starringAnAlbumGoesByAlbumIdAndRereadsTheStarredList() = runTest {
+        val paths = java.util.Collections.synchronizedList(mutableListOf<String>())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                paths += request.path.orEmpty()
+                return MockResponse().setBody("""{"subsonic-response":{"status":"ok","version":"1.16.1","starred2":{}}}""")
+            }
+        }
+        server.start()
+        val source = source()
+        source.library().getStarred()
+        source.writeActions().setAlbumFavorite(MediaId.subsonic("al1"), true).getOrThrow()
+        source.library().getStarred()
+        source.writeActions().setAlbumFavorite(MediaId.subsonic("al1"), false).getOrThrow()
+
+        assertEquals(listOf("getStarred2", "star", "getStarred2", "unstar"), paths.map { it.substringAfter("/rest/").substringBefore(".view") })
+        listOf(paths[1], paths[3]).forEach { path ->
+            assertTrue(path, "albumId=al1" in path)
+            assertTrue(path, "&id=" !in path && "?id=" !in path)
+        }
+    }
 }

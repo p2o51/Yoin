@@ -544,6 +544,8 @@ class YoinRepository(
     suspend fun refreshAlbumInLibrary(album: Album) = favoritesAndRatings.refreshAlbumInLibrary(album)
     suspend fun setAlbumSaved(album: Album, saved: Boolean): Result<Unit> =
         favoritesAndRatings.setAlbumSaved(album, saved)
+    suspend fun setAlbumFavorite(album: Album, favorite: Boolean): Result<Unit> =
+        favoritesAndRatings.setAlbumFavorite(album, favorite)
 
     fun recordFavoriteState(profileId: String, trackId: MediaId, saved: Boolean) =
         favoritesAndRatings.recordFavoriteState(profileId, trackId, saved)

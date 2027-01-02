@@ -284,6 +284,13 @@ open class FakeWriteActions : MusicWriteActions {
         return setFavoriteResult
     }
 
+    val albumFavorites: MutableList<Pair<MediaId, Boolean>> = mutableListOf()
+
+    override suspend fun setAlbumFavorite(id: MediaId, favorite: Boolean): Result<Unit> {
+        albumFavorites += id to favorite
+        return setFavoriteResult
+    }
+
     override suspend fun setArtistFollowed(id: MediaId, followed: Boolean): Result<Unit> {
         artistFollows += id to followed
         onSetArtistFollowed?.let { return it(id, followed) }

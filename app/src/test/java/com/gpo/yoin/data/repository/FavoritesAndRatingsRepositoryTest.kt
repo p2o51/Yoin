@@ -124,6 +124,28 @@ class FavoritesAndRatingsRepositoryTest {
     }
 
     @Test
+    fun should_readTheAlbumAnewNextTime_when_itsHeartIsWritten() = runTest {
+        val source = FakeMusicSource(id = MediaId.PROVIDER_SUBSONIC, capabilities = setOf(Capability.ALBUM_FAVORITE))
+        val album = testAlbum(id = MediaId.subsonic("al1"))
+
+        assertTrue(repository(source).setAlbumFavorite(album, favorite = true).isSuccess)
+
+        assertEquals(listOf(album.id to true), source.fakeWriteActions.albumFavorites)
+        assertEquals(listOf(album.id), invalidatedAlbums)
+    }
+
+    @Test
+    fun should_writeNothing_when_theServiceHasNoFavoriteAlbums() = runTest {
+        val source = FakeMusicSource(id = MediaId.PROVIDER_PLEX, capabilities = setOf(Capability.SEARCH))
+        val album = testAlbum(id = MediaId(MediaId.PROVIDER_PLEX, "al1"))
+
+        assertTrue(repository(source).setAlbumFavorite(album, favorite = true).isFailure)
+
+        assertTrue(source.fakeWriteActions.albumFavorites.isEmpty())
+        assertTrue(invalidatedAlbums.isEmpty())
+    }
+
+    @Test
     fun should_storeLocalRatingAndMarkSynced_when_serverPushSucceeds() = runTest {
         val source = FakeMusicSource(id = MediaId.PROVIDER_SUBSONIC)
         source.fakeWriteActions.setRatingResult = Result.success(Unit)
