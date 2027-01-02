@@ -74,6 +74,12 @@ void main() {
       expect(body, contains('"ct":"19"'));
     });
 
+    test('should_throwUnavailable_when_everySearchRouteRefusesInTheBody', () async {
+      on('/web', (_) => ok('{"code":-1,"data":{"song":{"list":[]}}}'));
+      on('/gw', (_) => ok('{"code":0,"req_1":{"code":2001}}'));
+      await expectLater(provider.searchMultiple('晴天', '周杰伦'), throwsA(isA<QQUnavailableException>()));
+    });
+
     test('should_throwUnavailable_when_everySearchRouteFails', () async {
       on('/', (_) => http.Response('', 500));
       await expectLater(

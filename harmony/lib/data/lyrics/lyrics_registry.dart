@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'huawei_provider.dart';
@@ -79,6 +81,9 @@ class LyricsProviderRegistry {
   final List<LyricProvider> providers;
   final LyricCandidateMatcher _matcher = LyricCandidateMatcher();
 
+  /// As many as a provider's automatic match looks at (Android ROWS_TO_RANK).
+  static const int _rowsToRank = 10;
+
   /// The manual search's sections, in priority order, manual-only providers included.
   List<String> get providerNames => [for (final p in providers) p.name];
 
@@ -121,8 +126,9 @@ class LyricsProviderRegistry {
   }
 
   /// Every provider at once, each in its own section: the best match for
-  /// [song] first ([LyricCandidateMatcher.bestFirst]), or the provider's own
-  /// order without one.
+  /// [song] first ([LyricCandidateMatcher.bestFirst]), out of its first
+  /// [_rowsToRank] so that covers ahead of the original can't push it out, or
+  /// the provider's own order without one.
   Future<List<LyricsProviderSearchResult>> searchByProvider(
     String title,
     String artist, {
@@ -132,16 +138,22 @@ class LyricsProviderRegistry {
     for (final provider in providers)
       () async {
         try {
-          final found = await provider.searchSongs(title, artist, limit: limitPerProvider);
+          final found = await provider.searchSongs(
+            title,
+            artist,
+            limit: song == null ? limitPerProvider : math.max(limitPerProvider, _rowsToRank),
+          );
           final rows = song == null
               ? found
-              : _matcher.bestFirst(
-                  found,
-                  song.title,
-                  song.artist,
-                  durationMs: song.durationMs,
-                  candidateOf: (s) => s.candidate,
-                );
+              : _matcher
+                    .bestFirst(
+                      found,
+                      song.title,
+                      song.artist,
+                      durationMs: song.durationMs,
+                      candidateOf: (s) => s.candidate,
+                    )
+                    .take(limitPerProvider);
           return LyricsProviderSearchResult(providerName: provider.name, matches: [for (final s in rows) s.match]);
         } catch (e) {
           return LyricsProviderSearchResult(providerName: provider.name, matches: const [], errorMessage: '$e');
