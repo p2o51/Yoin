@@ -272,6 +272,24 @@ class AppleMusicLibrary(
     override suspend fun albums(offset: Int, count: Int) = items("/v1/me/library/albums?limit=${count.coerceAtMost(PAGE)}&offset=$offset")
     override suspend fun artists() = pages("/v1/me/library/artists?limit=$PAGE", AppleMusicMapper::item)
     override suspend fun playlists() = pages("/v1/me/library/playlists?limit=$PAGE", AppleMusicMapper::item)
+    /** Apple answers for a hundred in one request. */
+    override val songDetailsAtOnce: Int get() = PAGE
+
+    override suspend fun songDetails(ids: List<String>): Map<String, TrackItem?> {
+        val out = HashMap<String, TrackItem?>()
+        // The library's own songs ("i.…", "l.…") and the catalog's are asked for apart.
+        for ((library, part) in ids.groupBy { it.startsWith("i.") || isLibraryId(it) }) {
+            val found = try {
+                AppleMusicMapper.data(get((if (library) "/v1/me/library/songs?ids=" else "/v1/catalog/${sf()}/songs?ids=") + part.joinToString(",")))
+            } catch (e: LibraryException) {
+                if (e.reason == LibraryException.Reason.NOT_FOUND) emptyList() else continue
+            }
+            val byId = found.associateBy { it.str("id") }
+            part.forEach { id -> out[id] = byId[id]?.let { AppleMusicMapper.song(it) } }
+        }
+        return out
+    }
+
     override suspend fun songs(count: Int) =
         AppleMusicMapper.data(get("/v1/me/library/songs?limit=${count.coerceAtMost(100)}")).mapNotNull { AppleMusicMapper.song(it) }
 

@@ -21,6 +21,7 @@ import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.LibraryMembership
 import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.data.filled
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.res.Res
@@ -209,7 +210,10 @@ suspend fun YoinApp.inboxFindAll(entry: InboxEntryRecord, force: Boolean = false
 /** Whether [entry] is being looked for in [accountId]. */
 fun YoinApp.inboxSearchingIn(entry: InboxEntryRecord, accountId: String): Boolean = "${entry.id}@$accountId" in inboxSearchingIds
 
-private suspend fun findIn(lib: MusicLibrary, entry: InboxEntryRecord): InboxMatchRecord? {
+private suspend fun findIn(lib: MusicLibrary, entry: InboxEntryRecord): InboxMatchRecord? = findRow(lib, entry)?.first
+
+/** [findIn], with the song's own row as the service gave it. */
+private suspend fun findRow(lib: MusicLibrary, entry: InboxEntryRecord): Pair<InboxMatchRecord, TrackItem?>? {
     val hits = runCatching { lib.search("${entry.title} ${entry.artist}".trim()) }.getOrNull() ?: return null
     val key = InboxEntries.dedupeKey(entry.kind, entry.title, "")
     return if (entry.isAlbum) {
@@ -218,12 +222,12 @@ private suspend fun findIn(lib: MusicLibrary, entry: InboxEntryRecord): InboxMat
                 // A service that has albums in a library is asked for this one (Android `InboxMatcher.albumInLibrary`).
                 val there = lib.confirmsAlbumSaves &&
                     runCatching { lib.albumInLibrary(it.id) }.getOrNull()?.membership == LibraryMembership.ADDED
-                InboxMatchRecord(it.source, it.id, it.subtitle, inLibrary = it.starred || there)
+                InboxMatchRecord(it.source, it.id, it.subtitle, inLibrary = it.starred || there) to null
             }
     } else {
         hits.songs.firstOrNull { InboxEntries.dedupeKey(entry.kind, it.track.title, "") == key }
-            ?.let { InboxMatchRecord(it.track.source, it.track.id, it.track.album, inLibrary = it.starred) }
-    } ?: InboxMatchRecord(lib.source, null)
+            ?.let { InboxMatchRecord(it.track.source, it.track.id, it.track.album, inLibrary = it.starred) to it }
+    } ?: (InboxMatchRecord(lib.source, null) to null)
 }
 
 /**
@@ -271,9 +275,13 @@ fun YoinApp.inboxOpen(entry: InboxEntryRecord) {
             entry.isAlbum -> nav.go(Route.Album(match.mediaId!!, match.source))
             entry.isArtist -> nav.go(Route.Artist(match.mediaId!!, match.source))
             else -> {
-                val cover = if (entry.coverAccountId == store.data.value.activeAccount?.id) lib.coverUrl(entry.coverRef) else entry.artworkUrl
-                val track = lib.restoreTrack(DesktopTrack(match.mediaId!!, match.source, entry.title, entry.artist, entry.album, cover))
-                play(listOf(TrackItem(track, coverRef = entry.coverRef.takeIf { entry.coverAccountId == store.data.value.activeAccount?.id })))
+                // What the entry and its match know, at once; what neither does is looked up once it plays ([SongDetails]).
+                val coverRef = entry.coverRef.takeIf { entry.coverAccountId == store.data.value.activeAccount?.id }
+                val track = DesktopTrack(
+                    match.mediaId!!, match.source, entry.title, entry.artist, entry.album ?: match.detail,
+                    lib.coverUrl(coverRef) ?: entry.artworkUrl, entry.durationSec?.times(1000L),
+                )
+                play(listOf(TrackItem(lib.restoreTrack(track), coverRef = coverRef)))
             }
         }
         return
@@ -317,10 +325,14 @@ suspend fun YoinApp.inboxPlaySongs(entry: InboxEntryRecord) {
     val (account, lib) = activeLibrary() ?: return
     inboxSearchingIds += entry.id
     try {
-        val matched = entry.songs.map { s ->
+        val rows = HashMap<Int, TrackItem>()
+        val matched = entry.songs.mapIndexed { i, s ->
             s.matches[account] ?: run {
                 val probe = InboxEntryRecord(kind = InboxEntries.KIND_SONG, title = s.title, artist = s.artist, addedAt = 0)
-                findIn(lib, probe)
+                findRow(lib, probe)?.let { (match, row) ->
+                    row?.let { rows[i] = it }
+                    match
+                }
             }
         }
         store.update { d ->
@@ -329,8 +341,12 @@ suspend fun YoinApp.inboxPlaySongs(entry: InboxEntryRecord) {
             })
         }
         val tracks = entry.songs.mapIndexedNotNull { i, s ->
-            val id = matched.getOrNull(i)?.mediaId ?: return@mapIndexedNotNull null
-            TrackItem(lib.restoreTrack(DesktopTrack(id, lib.source, s.title, s.artist, s.album)))
+            val match = matched.getOrNull(i) ?: return@mapIndexedNotNull null
+            val id = match.mediaId ?: return@mapIndexedNotNull null
+            // A song just found comes with all the search gave; what one found before lacks is looked up once it plays ([SongDetails]).
+            val song = TrackItem(DesktopTrack(id, lib.source, s.title, s.artist, s.album ?: match.detail, durationMs = s.durationSec?.times(1000L)))
+            val row = rows[i]?.let(song::filled) ?: song
+            row.copy(track = lib.restoreTrack(row.track))
         }
         if (tracks.isEmpty()) showSnack(getString(Res.string.inbox_playlist_none_found)) else play(tracks)
     } finally {
@@ -630,7 +646,7 @@ fun YoinApp.inboxImageCanPlay(song: InboxImageSongRecord): Boolean =
 /** Plays a song stuck on a picture (the account in use's version). */
 fun YoinApp.inboxImagePlay(song: InboxImageSongRecord) {
     val lib = library.value?.takeIf { inboxImageCanPlay(song) } ?: return
-    val track = lib.restoreTrack(DesktopTrack(song.mediaId, song.source, song.title, song.artist, song.album, song.coverRef?.let { lib.coverUrl(it) }))
+    val track = lib.restoreTrack(DesktopTrack(song.mediaId, song.source, song.title, song.artist, song.album, song.coverRef?.let { lib.coverUrl(it) }, song.durationSec?.times(1000L)))
     play(listOf(TrackItem(track, coverRef = song.coverRef)))
 }
 

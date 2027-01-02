@@ -670,6 +670,16 @@ class InboxViewModel internal constructor(
         _landing.value = InboxLanding(entryId, hit)
     }
 
+    /**
+     * [entryId]'s link, once read, was a song kept before: it joined [other] and is gone. What is still flying makes for
+     * [other]'s place, and comes there as anything added again does; what has landed stays landed.
+     */
+    private fun joined(entryId: String, other: String) {
+        if (other == entryId) return
+        if (_undo.value?.id == other) settleUndo()
+        _landing.update { if (it?.entryId == entryId && !it.landed) it.copy(entryId = other) else it }
+    }
+
     /** What was to fly in doesn't after all: its piece is simply there. */
     private fun letLand() = _landing.update { if (it != null && !it.landed) it.copy(landed = true) else it }
 
@@ -1088,8 +1098,13 @@ class InboxViewModel internal constructor(
                         leaveWith(coordinator.add(sight.hit.draft).entryId, sight.hit)
                     } else {
                         // As pasting it does: kept first, its title filled in by the share's own read.
-                        when (val kept = shareLink(link).first { it !is ShareToInboxState.Saving }) {
-                            is ShareToInboxState.Kept -> leaveWith(kept.entryId, sight.hit)
+                        val shared = shareLink(link)
+                        when (val kept = shared.first { it !is ShareToInboxState.Saving }) {
+                            is ShareToInboxState.Kept -> {
+                                leaveWith(kept.entryId, sight.hit)
+                                val read = shared.first { it is ShareToInboxState.Kept && !it.resolving } as ShareToInboxState.Kept
+                                joined(kept.entryId, read.entryId)
+                            }
                             else -> pasteLink(link)
                         }
                     }

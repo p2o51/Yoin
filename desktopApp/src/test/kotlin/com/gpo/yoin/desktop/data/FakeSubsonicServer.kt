@@ -66,6 +66,16 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     /** Every `getAlbumList2` request's (type, offset, size). */
     val albumListCalls = CopyOnWriteArrayList<Triple<String, Int, Int>>()
 
+    /** Every `getSong` request's id. */
+    val songCalls = CopyOnWriteArrayList<String>()
+
+    /** `getSong` waits for this to open before it answers; null: at once. */
+    @Volatile
+    var songGate: java.util.concurrent.CountDownLatch? = null
+
+    /** What `getSong` says of a song besides its title and artist, as raw JSON fields by id (`"coverArt":"al-0000"`). */
+    val songLooks = ConcurrentHashMap<String, String>()
+
     private fun albumId(i: Int) = "al-%04d".format(i)
 
     /** Optional per album: its name, artist, song titles and raw JSON fields added to the album (`"releaseDate":{…}`). */
@@ -166,7 +176,11 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
                     albumGate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
                     id.removePrefix("al-").toIntOrNull()?.takeIf { it < albumCount }?.let { ok(""""album":${albumJson(it, withSongs = true)}""") } ?: failed()
                 }
-                "getSong" -> ok(""""song":${song(id)}""")
+                "getSong" -> {
+                    songCalls += id
+                    songGate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    ok(""""song":${song(id)}""")
+                }
                 "getArtists" -> ok(""""artists":{"index":[{"name":"A","artist":[{"id":"ar-1","name":"$artistName","albumCount":$albumCount${if ("ar-1" in starred) ",\"starred\":\"2026-12-01T10:00:00Z\"" else ""}}]}]}""")
                 "getArtist" -> if (id == "ar-1") {
                     ok(""""artist":{"id":"ar-1","name":"$artistName","albumCount":$albumCount${if ("ar-1" in starred) ",\"starred\":\"2026-12-01T10:00:00Z\"" else ""},"album":[${(0 until albumCount).joinToString(",") { albumJson(it) }}]}""")
@@ -258,6 +272,7 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
         append("""{"id":"$id","title":"Song $id","artist":"Artist","album":"Album","isDir":false""")
         if (id in starred) append(""","starred":"2026-12-01T10:00:00Z"""")
         ratings[id]?.let { append(""","userRating":$it""") }
+        songLooks[id]?.let { append(",$it") }
         append("}")
     }
 

@@ -189,6 +189,37 @@ class InboxMeetTest {
     }
 
     @Test
+    fun should_landOnThePieceKeptBefore_when_theLinkJoinsItInFlight() {
+        show(wall(4))
+        rule.runOnIdle { sheet = words("Song 2") }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle {
+            rows = listOf(row("link", "Song 2", Now)) + rows
+            landing = InboxLanding("link", hit("Song 2"))
+            sheet = sheet.copy(leaving = true)
+        }
+        fun frames(ms: Int) = repeat(ms / 16) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+        }
+        frames(480)
+        // The link's own piece goes, the older one comes to the front; that it is the one to land on is told a moment later.
+        rule.runOnIdle { rows = listOf(rows[3].copy(listedAt = Now + 1)) + rows.filterNot { it.id == "link" || it.id == "e2" } }
+        frames(200)
+        assertFalse("still on its way", landing!!.landed)
+        rule.runOnIdle { landing = landing!!.copy(entryId = "e2") }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertTrue("the flight reached its piece", target.met)
+        assertWhole("e2")
+        assertEquals("e2", stage.wall.plan!!.slots.first().id)
+        assertEquals(4, stage.wall.plan!!.slots.size)
+        rule.onAllNodesWithText("Song 2").assertCountEquals(1)
+    }
+
+    @Test
     fun should_comeToTheTop_when_theWallWasScrolledDown() {
         show(wall(12))
         rule.runOnIdle { scroll.dispatchRawDelta(1_500f) }

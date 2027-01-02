@@ -862,6 +862,22 @@ class LocalStore(
         }
     }
 
+    /** The plays of [known]'s songs (by [trackKey]) in [accountId] get what they were kept without; what a row has stays. */
+    fun fillPlays(accountId: String, known: Map<String, TrackItem>) = update { d ->
+        val plays = d.plays.map { p ->
+            val song = known[trackKeyOf(p.track.source, p.track.id)]?.takeIf { (p.accountId ?: accountId) == accountId }?.snapshot() ?: return@map p
+            val t = p.track
+            p.copy(
+                track = t.copy(
+                    title = t.title.ifBlank { song.title }, artist = t.artist.ifBlank { song.artist }, album = t.album?.ifBlank { null } ?: song.album,
+                    albumId = t.albumId ?: song.albumId, artistId = t.artistId ?: song.artistId, coverRef = t.coverRef ?: song.coverRef,
+                    durationMs = t.durationMs?.takeIf { it > 0 } ?: song.durationMs,
+                ),
+            )
+        }
+        if (plays == d.plays) d else d.copy(plays = plays)
+    }
+
     fun setAlbumScore(albumKey: String, score: Float?) = update {
         if (it.albumScores[albumKey] == score) it
         else it.copy(albumScores = if (score == null) it.albumScores - albumKey else it.albumScores + (albumKey to score))
