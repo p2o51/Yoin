@@ -81,6 +81,7 @@ class DetailStrings {
   String get menuSavingToLibrary => zh ? '正在保存到资料库…' : 'Saving to library…'; // detail_menu_saving_to_library
   String get menuInLibrary => zh ? '已在资料库' : 'In library'; // player_action_in_library
   String get albumSaveFailed => zh ? '无法保存到资料库' : "Couldn't save to library"; // detail_album_save_failed
+  String get albumFavoriteFailed => zh ? '无法更改收藏' : "Couldn't change favorites"; // detail_album_favorite_failed
   String get menuOpenSpotify => zh ? '在 Spotify 中打开' : 'Open in Spotify'; // detail_menu_open_spotify
   String get menuOpenAppleMusic => zh ? '在 Apple Music 中打开' : 'Open in Apple Music'; // detail_menu_open_apple_music
   String get share => zh ? '分享' : 'Share'; // detail_album_share / detail_artist_share / detail_playlist_share
@@ -105,7 +106,6 @@ class DetailStrings {
   // The album hero's score emblem and comment.
   String get albumCdRate => zh ? '评分与评论' : 'Rate and comment'; // detail_album_cd_rate
   String get albumCdEditComment => zh ? '编辑评论' : 'Edit comment'; // detail_album_cd_edit_comment
-  String get albumCdWriteComment => zh ? '写评论' : 'Write a comment'; // detail_album_cd_write_comment
 
   // The album's Last Play and rated coverage; the artist's Most Played.
   String get albumLastPlay => zh ? '上次播放' : 'Last Play'; // detail_album_last_play

@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/model/model.dart';
 import '../memories/album_score.dart';
@@ -11,9 +11,11 @@ import '../memories/memory_rate_sheet.dart';
 import '../memories/palette/memory_palette.dart';
 import '../notes/note_markup_text.dart';
 import '../theme/motion.dart';
+import '../theme/tokens.dart';
 import '../ui/component/artwork_image.dart';
 import '../ui/component/rating_bloom.dart';
 import '../ui/component/spring_cross_fade.dart';
+import 'album_keep_key.dart';
 import 'detail_listening.dart';
 import 'detail_palette.dart';
 import 'dot_dissolve.dart';
@@ -23,9 +25,6 @@ import 'detail_strings.dart';
 /// AlbumSpectrumBar / AlbumDetailComponents). Detail-local until the shared
 /// tokens take them (report: YoinTokens.kt has no counterpart yet).
 abstract final class AlbumHeroTokens {
-  /// Emblem ↔ comment gap (scoreBesideComment Row spacedBy).
-  static const double metaGap = 20;
-
   /// The written review: at most three lines, the day it was written 4 under it.
   static const int reviewMaxLines = 3;
   static const double reviewDateGap = 4;
@@ -46,9 +45,12 @@ abstract final class AlbumHeroTokens {
   /// Last Play: caption → day, day → time.
   static const double lastPlayCaptionGap = 4;
 
-  /// The pen: FilledTonalIconButton 40dp with an 18dp Edit glyph.
-  static const double pen = 40;
-  static const double penGlyph = 18;
+  /// Key ↔ emblem on the row beside Last Play, and in Short's narrow column.
+  static const double keyGap = 16;
+  static const double keyGapStacked = 8;
+
+  /// "X/N rated" under the emblem (Short's column).
+  static const double coverageBelowGap = 4;
 
   /// Compact butterfly pose (CompactArrowScale / OffsetYFraction / SquashX).
   static const double butterflyScale = 1.8;
@@ -256,14 +258,12 @@ Path parseSvgPathData(String d) {
 }
 
 // ---------------------------------------------------------------------------
-// The comment: the review as written, or the pen.
+// The comment: the review as written.
 // ---------------------------------------------------------------------------
 
-/// The album's comment (Android AlbumHeroComment): the user's own words, so
-/// no "Comment" caption. Written, the review shows as text — three lines at
-/// most, then the day it was written (owner 2026-10-05: "写了就留 comment，
-/// 再加一个写的日期") — and a tap edits it; not written yet, only the pen.
-/// Writing the first words or clearing them crossfades the two.
+/// The album's comment under the hero's other blocks (Android AlbumHeroComment): the user's own words, so no "Comment"
+/// caption. Three lines at most, then the day it was written (owner 2026-10-05: "写了就留 comment，再加一个写的日期");
+/// a tap edits it. Not written yet, it is nothing at all, its gap above included: the score opens it (YOI-253).
 class AlbumHeroComment extends ConsumerWidget {
   const AlbumHeroComment({super.key, required this.albumId, this.onEdit, this.now});
 
@@ -277,17 +277,23 @@ class AlbumHeroComment extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final score = ref.watch(albumScoreProvider(albumId));
-    final review = score.review?.trim() ?? '';
-    final written = review.isNotEmpty;
-    return SpringCrossFade(
-      childKey: written,
-      fit: StackFit.loose,
-      child: written
-          ? AlbumReviewText(review: review, writtenAt: score.reviewUpdatedAt, onTap: onEdit, now: now)
-          : AlbumCommentPen(onTap: onEdit),
+    final words = albumReviewText(ref.watch(albumScoreProvider(albumId)), onEdit: onEdit, now: now);
+    return SpringSizeReveal(
+      visible: words != null,
+      settle: RatingBloomTokens.settle,
+      child: Padding(
+        padding: const EdgeInsets.only(top: AlbumHeroTokens.blockGap),
+        child: words,
+      ),
     );
   }
+}
+
+/// [score]'s written review; null when there is none.
+AlbumReviewText? albumReviewText(AlbumScore score, {VoidCallback? onEdit, DateTime? now}) {
+  final review = score.review?.trim() ?? '';
+  if (review.isEmpty) return null;
+  return AlbumReviewText(review: review, writtenAt: score.reviewUpdatedAt, onTap: onEdit, now: now);
 }
 
 /// The written review (AlbumHeroComment's text branch): bodyMedium in
@@ -338,62 +344,31 @@ class AlbumReviewText extends StatelessWidget {
   }
 }
 
-/// The album comment's pen (Android AlbumHeroComment, no review yet): a 40dp
-/// tonal round button with the Edit glyph, "Write a comment"; opens the rate
-/// sheet with the caret in the review.
-class AlbumCommentPen extends StatelessWidget {
-  const AlbumCommentPen({super.key, this.onTap});
-
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      button: onTap != null,
-      label: DetailStrings.of(context).albumCdWriteComment,
-      excludeSemantics: true,
-      child: Material(
-        color: colors.secondaryContainer,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: AlbumHeroTokens.pen,
-            height: AlbumHeroTokens.pen,
-            child: Icon(YoinSymbols.edit, size: AlbumHeroTokens.penGlyph, color: colors.onSecondaryContainer),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The emblem and the comment on one row, the cover's width
-/// (scoreBesideComment): the comment takes what the emblem leaves. The emblem
-/// is the album's live score (ScoreEmblem: album score, else the track
-/// average, else the empty mould); it and the comment open the rate and
-/// review sheet (AlbumRateSheet), the comment with the caret in the review.
-class AlbumHeroMetaRow extends StatelessWidget {
+/// The phone hero's row, the cover's width (Android AlbumScoreRow): the emblem, the album's key, the comment. The emblem
+/// is the album's live score (ScoreEmblem: album score, else the track average, else the empty mould); it and the
+/// comment open the rate and review sheet (AlbumRateSheet), the comment with the caret in the review.
+class AlbumHeroMetaRow extends ConsumerWidget {
   const AlbumHeroMetaRow({
     super.key,
     required this.width,
-    required this.trackCount,
     required this.albumId,
     required this.albumName,
+    this.starred = false,
     this.coverUrl,
   });
 
   final double width;
-  final int trackCount;
   final MediaId albumId;
   final String albumName;
+
+  /// The album's heart as the server had it.
+  final bool starred;
   final String? coverUrl;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final url = coverUrl;
+    final score = ref.watch(albumScoreProvider(albumId));
     return Center(
       child: SizedBox(
         width: width,
@@ -409,38 +384,47 @@ class AlbumHeroMetaRow extends StatelessWidget {
               focusReview: review,
               coverUrl: url,
             );
-            return Row(
-              children: [
-                Semantics(
-                  button: true,
-                  label: DetailStrings.of(context).albumCdRate,
-                  // "Score bloom": pops only when a rating COMMIT lands — the
-                  // settle window inside keeps page-open resolves silent.
-                  child: AlbumScoreBloom(
-                    albumId: albumId,
-                    child: AlbumScoreEmblem(
-                      albumId: albumId,
-                      palette: palette,
-                      onTap: open,
-                      size: AlbumHeroTokens.emblem,
-                    ),
-                  ),
-                ),
-                AlbumRatedCoverage(albumId: albumId),
-                const SizedBox(width: AlbumHeroTokens.metaGap),
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: AlbumHeroComment(albumId: albumId, onEdit: () => open(review: true)),
-                  ),
-                ),
-              ],
+            return AlbumScoreRow(
+              emblem: _ScoreMark(albumId: albumId, palette: palette, onTap: open),
+              keep: AlbumKeepKey(albumId: albumId, starred: starred),
+              comment: albumReviewText(score, onEdit: () => open(review: true)),
+              keyExpected: ref.watch(albumCanKeepProvider(albumId)),
             );
           },
         ),
       ),
     );
   }
+}
+
+/// The page's emblem and what its average stands on: beside it, or under it in a narrow column ([coverageBelow]), where
+/// the words aren't cut and leave the key its room.
+class _ScoreMark extends StatelessWidget {
+  const _ScoreMark({required this.albumId, required this.palette, required this.onTap, this.coverageBelow = false});
+
+  final MediaId albumId;
+  final MemoryPalette palette;
+  final VoidCallback onTap;
+  final bool coverageBelow;
+
+  @override
+  Widget build(BuildContext context) => Flex(
+    direction: coverageBelow ? Axis.vertical : Axis.horizontal,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Semantics(
+        button: true,
+        label: DetailStrings.of(context).albumCdRate,
+        // "Score bloom": pops only when a rating COMMIT lands — the settle window inside keeps page-open resolves
+        // silent.
+        child: AlbumScoreBloom(
+          albumId: albumId,
+          child: AlbumScoreEmblem(albumId: albumId, palette: palette, onTap: onTap, size: AlbumHeroTokens.emblem),
+        ),
+      ),
+      AlbumRatedCoverage(albumId: albumId, below: coverageBelow),
+    ],
+  );
 }
 
 /// The page emblem's score bloom (Android `.ratingBloom(spec.score)`):
@@ -468,12 +452,13 @@ class AlbumScoreBloom extends ConsumerWidget {
 }
 
 /// How many tracks a computed average stands on ("2/4 rated", Android
-/// AlbumRatedCoverage) beside the emblem. Only for the average: a manual
+/// AlbumRatedCoverage) beside the emblem, or [below] it. Only for the average: a manual
 /// album score stands alone, and "not rated" says nothing (owner 2026-10-05).
 class AlbumRatedCoverage extends ConsumerWidget {
-  const AlbumRatedCoverage({super.key, required this.albumId});
+  const AlbumRatedCoverage({super.key, required this.albumId, this.below = false});
 
   final MediaId albumId;
+  final bool below;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -486,7 +471,9 @@ class AlbumRatedCoverage extends ConsumerWidget {
       child: text == null
           ? const SizedBox.shrink()
           : Padding(
-              padding: const EdgeInsetsDirectional.only(start: AlbumHeroTokens.coverageGap),
+              padding: below
+                  ? const EdgeInsets.only(top: AlbumHeroTokens.coverageBelowGap)
+                  : const EdgeInsetsDirectional.only(start: AlbumHeroTokens.coverageGap),
               // Its own node, the size of its words: left to merge upward it took the hero's whole
               // drag region as its bounds.
               child: Semantics(
@@ -516,17 +503,20 @@ String? albumRatedCoverageText(AlbumScore score, DetailStrings strings) {
 // The hero's meta blocks beside a side cover (Short, Landscape, Medium, Wide).
 // ---------------------------------------------------------------------------
 
-/// Last Play + score emblem + comment (Android AlbumHeroMetaBlocks), for the
-/// layouts that set the meta beside or under a side cover. Row form: Last
-/// Play | emblem across, the comment under them; [stacked] (Short's narrow
-/// column beside the cover): one block per line, Last Play a size smaller and
-/// without its caption. 14 between blocks. [interactive] false while the
+/// Last Play + score emblem + the album's key + comment (Android
+/// AlbumHeroMetaBlocks), for the layouts that set the meta beside or under a
+/// side cover. Row form: Last Play | key, emblem across, the comment under
+/// them — the key before the emblem, which so stays at the row's end whether
+/// there is a key or not; [stacked] (Short's narrow column beside the cover):
+/// one block per line, Last Play a size smaller and without its caption.
+/// 14 between blocks. [interactive] false while the
 /// pulled-up list is the dominant layer (its taps go nowhere).
 class AlbumHeroMetaBlocks extends StatelessWidget {
   const AlbumHeroMetaBlocks({
     super.key,
     required this.albumId,
     required this.albumName,
+    this.starred = false,
     this.coverUrl,
     this.stacked = false,
     this.interactive = true,
@@ -536,12 +526,15 @@ class AlbumHeroMetaBlocks extends StatelessWidget {
 
   final MediaId albumId;
   final String albumName;
+
+  /// The album's heart as the server had it.
+  final bool starred;
   final String? coverUrl;
   final bool stacked;
 
   /// The desktop page moves between the two forms (0 = the row, 1 = [stacked]) and places the blocks itself.
   final Animation<double>? stack;
-  final Widget Function(Widget lastPlay, Widget emblem, Widget comment)? arrange;
+  final Widget Function(Widget lastPlay, Widget keep, Widget emblem, Widget comment)? arrange;
   final bool interactive;
 
   @override
@@ -569,45 +562,43 @@ class AlbumHeroMetaBlocks extends StatelessWidget {
                   builder: (context, _) =>
                       AlbumLastPlayBlock(albumId: albumId, compactness: stack.value.clamp(0.0, 1.0)),
                 );
-          final emblem = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                button: true,
-                label: DetailStrings.of(context).albumCdRate,
-                // The same score bloom as the Compact hero (Android blooms
-                // inside AlbumScoreEmblem, so every layout's emblem pops).
-                child: AlbumScoreBloom(
-                  albumId: albumId,
-                  child: AlbumScoreEmblem(
-                    albumId: albumId,
-                    palette: palette,
-                    onTap: open,
-                    size: AlbumHeroTokens.emblem,
-                  ),
-                ),
-              ),
-              AlbumRatedCoverage(albumId: albumId),
-            ],
-          );
+          final keep = AlbumKeepKey(albumId: albumId, starred: starred);
+          final emblem = _ScoreMark(albumId: albumId, palette: palette, onTap: open, coverageBelow: stacked);
+          // Its gap above is its own.
           final comment = AlbumHeroComment(albumId: albumId, onEdit: () => open(review: true));
-          if (arrange case final arrange?) return arrange(lastPlay, emblem, comment);
+          if (arrange case final arrange?) return arrange(lastPlay, keep, emblem, comment);
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: AlbumHeroTokens.blockGap,
-            children: stacked
-                ? [lastPlay, emblem, comment]
-                : [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(child: lastPlay),
-                        emblem,
-                      ],
+            children: [
+              if (stacked) ...[
+                lastPlay,
+                const SizedBox(height: AlbumHeroTokens.blockGap),
+                // 64 + 8 + 40: the narrowest column (DetailLayoutTokens.shortMetaMinWidth) holds just these two.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: AlbumHeroTokens.keyGapStacked,
+                  children: [
+                    emblem,
+                    SizedBox(
+                      height: AlbumHeroTokens.emblem,
+                      child: Center(widthFactor: 1, child: keep),
                     ),
-                    comment,
                   ],
+                ),
+              ] else
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(alignment: AlignmentDirectional.centerStart, child: lastPlay),
+                    ),
+                    keep,
+                    const SizedBox(width: AlbumHeroTokens.keyGap),
+                    emblem,
+                  ],
+                ),
+              comment,
+            ],
           );
         },
       ),
@@ -636,13 +627,16 @@ class AlbumLastPlayBlock extends ConsumerWidget {
     final colors = theme.colorScheme;
     final at = ref.watch(albumLastPlayedProvider(albumId));
     final labels = at == null ? null : lastPlayLabels(at, strings, now: now);
-    final dayStyle = TextStyle.lerp(theme.textTheme.bodyLarge, theme.textTheme.bodyMedium, compactness)?.copyWith(
-      color: colors.onSurface,
-    );
-    final timeStyle = TextStyle.lerp(theme.textTheme.bodyMedium, theme.textTheme.bodySmall, compactness)?.copyWith(
-      color: colors.onSurfaceVariant,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final dayStyle = TextStyle.lerp(
+      theme.textTheme.bodyLarge,
+      theme.textTheme.bodyMedium,
+      compactness,
+    )?.copyWith(color: colors.onSurface);
+    final timeStyle = TextStyle.lerp(
+      theme.textTheme.bodyMedium,
+      theme.textTheme.bodySmall,
+      compactness,
+    )?.copyWith(color: colors.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]);
     final day = labels?.$1 ?? strings.albumNever;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -690,10 +684,19 @@ class AlbumLastPlayBlock extends ConsumerWidget {
 /// expandVertically + fade from the top on the spatial / effects springs
 /// (AnimatedVisibility(expandVertically, fadeIn)); keeps its child while it
 /// leaves. [axis] horizontal: expandHorizontally from the start edge.
+///
+/// A change within [settle] of being built lands at once: what a page reads just after it opens isn't news.
 class SpringSizeReveal extends StatefulWidget {
-  const SpringSizeReveal({super.key, required this.visible, required this.child, this.axis = Axis.vertical});
+  const SpringSizeReveal({
+    super.key,
+    required this.visible,
+    required this.child,
+    this.axis = Axis.vertical,
+    this.settle = Duration.zero,
+  });
 
   final bool visible;
+  final Duration settle;
   final Widget child;
   final Axis axis;
 
@@ -713,13 +716,20 @@ class _SpringSizeRevealState extends State<SpringSizeReveal> with TickerProvider
     spring: YoinSprings.defaultEffects,
   );
   late Widget _shown = widget.child;
+  Timer? _settle;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.settle > Duration.zero) _settle = Timer(widget.settle, () => _settle = null);
+  }
 
   @override
   void didUpdateWidget(SpringSizeReveal old) {
     super.didUpdateWidget(old);
     if (widget.visible) _shown = widget.child;
     if (old.visible != widget.visible) {
-      if (MediaQuery.disableAnimationsOf(context)) {
+      if (_settle != null || MediaQuery.disableAnimationsOf(context)) {
         _size.snapTo(widget.visible ? 1 : 0);
         _alpha.snapTo(widget.visible ? 1 : 0);
       } else {
@@ -731,6 +741,7 @@ class _SpringSizeRevealState extends State<SpringSizeReveal> with TickerProvider
 
   @override
   void dispose() {
+    _settle?.cancel();
     _size.dispose();
     _alpha.dispose();
     super.dispose();

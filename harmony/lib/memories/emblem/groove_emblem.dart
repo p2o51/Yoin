@@ -44,6 +44,7 @@ class GrooveEmblem extends StatefulWidget {
     this.scoreText,
     required this.palette,
     this.surface = GrooveSurface.cover,
+    this.unratedIcon,
     this.award,
     this.captionAlpha,
     this.tilt,
@@ -55,6 +56,9 @@ class GrooveEmblem extends StatefulWidget {
   final String? scoreText;
   final MemoryPalette palette;
   final GrooveSurface surface;
+
+  /// Drawn in the unrated mould, at any size, in place of its word or spindle hole (the album page); null keeps those.
+  final IconData? unratedIcon;
   final GrooveAwardController? award;
   final ValueListenable<double>? captionAlpha;
   final ValueListenable<Offset>? tilt;
@@ -112,6 +116,7 @@ class _GrooveEmblemState extends State<GrooveEmblem> with TickerProviderStateMix
       widget.palette,
       neutrals,
       strings.unratedWord,
+      widget.unratedIcon,
     );
     if (key != _artKey) {
       _artKey = key;
@@ -126,6 +131,7 @@ class _GrooveEmblemState extends State<GrooveEmblem> with TickerProviderStateMix
         ),
         scoreText: widget.scoreText ?? '',
         unratedWord: strings.unratedWord,
+        unratedIcon: widget.unratedIcon,
       );
     }
     final award = widget.award;
@@ -194,7 +200,13 @@ final class _GrooveStrings {
 
 /// Everything that depends only on size and model, built once (paths, dot lattices, type), in dp.
 final class _GrooveArt {
-  _GrooveArt({required this.geometry, required this.colors, required String scoreText, required String unratedWord}) {
+  _GrooveArt({
+    required this.geometry,
+    required this.colors,
+    required String scoreText,
+    required String unratedWord,
+    IconData? unratedIcon,
+  }) {
     final g = geometry;
     final c = Offset(g.radius, g.radius);
     center = c;
@@ -254,10 +266,12 @@ final class _GrooveArt {
             )
           : null;
       unrated = null;
+      unratedGlyph = null;
     } else {
       score = null;
       caption = null;
-      unrated = g.showsUnratedWord
+      unratedGlyph = unratedIcon == null ? null : _glyph(unratedIcon, l * _unratedIconPerLabelRadius, colors.ink);
+      unrated = g.showsUnratedWord && unratedIcon == null
           ? _text(
               unratedWord,
               _axes(
@@ -285,6 +299,23 @@ final class _GrooveArt {
   late final TextPainter? score;
   late final TextPainter? caption;
   late final TextPainter? unrated;
+  late final TextPainter? unratedGlyph;
+
+  /// The unrated icon's box against the mould's radius: 22 in the 64 emblem (Android UnratedIconPerLabelRadius).
+  static const double _unratedIconPerLabelRadius = 1.06;
+
+  static TextPainter _glyph(IconData icon, double size, Color color) => _text(
+    String.fromCharCode(icon.codePoint),
+    TextStyle(
+      inherit: false,
+      color: color,
+      fontSize: size,
+      height: 1,
+      fontFamily: icon.fontFamily,
+      package: icon.fontPackage,
+      leadingDistribution: TextLeadingDistribution.even,
+    ),
+  );
 
   static TextStyle _axes(TextStyle style, {required double width, required Color color}) => style.copyWith(
     color: color,
@@ -512,7 +543,9 @@ class _GroovePainter extends CustomPainter {
           canvas.drawPath(dashes, _stroke(c.slot, g.unratedLabelStroke, alpha: alpha, cap: StrokeCap.round));
         }
         // spindle hole: an empty pressing
-        if (g.showsSpindle) canvas.drawCircle(center, g.spindleRadius, _fill(c.slot, 0.85 * alpha));
+        if (g.showsSpindle && art.unratedGlyph == null) {
+          canvas.drawCircle(center, g.spindleRadius, _fill(c.slot, 0.85 * alpha));
+        }
     }
     _paintType(canvas, g, c, alpha);
   }
@@ -550,6 +583,8 @@ class _GroovePainter extends CustomPainter {
         _line(canvas, cap, top + scoreMargin + f + s * 0.012, capF, alpha * capAlpha);
       }
     }
+    final glyph = art.unratedGlyph;
+    if (glyph != null) _line(canvas, glyph, r - glyph.height / 2, glyph.height, alpha);
     final word = art.unrated;
     if (word != null) {
       final f = g.unratedFontSize;

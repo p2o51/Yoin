@@ -13,6 +13,7 @@ class SpringCrossFade extends StatefulWidget {
     required this.child,
     this.fit = StackFit.expand,
     this.alignment = AlignmentDirectional.topStart,
+    this.scaleFrom = 1,
   });
 
   final Object childKey;
@@ -21,6 +22,9 @@ class SpringCrossFade extends StatefulWidget {
 
   /// Where children smaller than the stack sit (a loose [fit]).
   final AlignmentGeometry alignment;
+
+  /// Under 1, children also grow in from this and shrink out to it, with the fade.
+  final double scaleFrom;
 
   @override
   State<SpringCrossFade> createState() => _SpringCrossFadeState();
@@ -117,7 +121,15 @@ class _SpringCrossFadeState extends State<SpringCrossFade> with TickerProviderSt
           key: ObjectKey(e),
           child: IgnorePointer(
             ignoring: i != _entries.length - 1,
-            child: FadeTransition(opacity: e.alpha.animation.drive(Tween(begin: 0.0, end: 1.0)), child: e.child),
+            child: FadeTransition(
+              opacity: e.alpha.animation.drive(Tween(begin: 0.0, end: 1.0)),
+              child: widget.scaleFrom == 1
+                  ? e.child
+                  : ScaleTransition(
+                      scale: e.alpha.animation.drive(Tween(begin: widget.scaleFrom, end: 1.0)),
+                      child: e.child,
+                    ),
+            ),
           ),
         ),
     ],
