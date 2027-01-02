@@ -186,6 +186,12 @@ class FakeDesktopPlayer(
         if (index in pq.entries.indices) goTo(index)
     }
 
+    override fun fill(known: Map<String, DesktopTrack>) {
+        calls += "fill(${known.size})"
+        pq = pq.fill(known)
+        _state.update { it.withQueue(pq) }
+    }
+
     override fun release() {
         calls += "release"
         released = true

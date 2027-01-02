@@ -234,6 +234,9 @@ class FakeSpotifyServer : AutoCloseable {
                 val pl = playlists[id] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
                 send(ex, 200, """{"id":"$id","name":"${pl.name}","uri":"spotify:playlist:$id","images":[],"owner":{"id":"${pl.owner}"},"snapshot_id":"s${pl.items.size}","items":${playlistItemsJson(pl)}}""")
             }
+            p.startsWith("tracks/") -> p.removePrefix("tracks/").let { id ->
+                if (id.startsWith("gone")) send(ex, 404, """{"error":{"status":404,"message":"Resource not found"}}""") else send(ex, 200, trackJson(id))
+            }
             p.startsWith("albums/") && p.endsWith("/tracks") -> {
                 val id = p.split('/')[1]
                 send(ex, 200, """{"items":[${albums[id].orEmpty().joinToString(",") { trackJson(it) }}],"total":${albums[id].orEmpty().size}}""")

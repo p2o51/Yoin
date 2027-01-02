@@ -137,6 +137,11 @@ class SubsonicLibrary(
 
     override fun restoreTrack(track: DesktopTrack): DesktopTrack = track.copy(streamUrl = client.streamUrl(track.id, null, null))
 
+    override val songDetailsAtOnce: Int get() = 50
+
+    override suspend fun songDetails(ids: List<String>): Map<String, TrackItem?> =
+        detailsOfEach(ids) { id -> io { client.getSong(id) }?.let(map::song) }
+
     override suspend fun favorites(): SearchHits {
         val s = io { client.getStarred2() }
         return SearchHits(s.songs.map(map::song), s.albums.map(map::album), s.artists.map(map::artist))

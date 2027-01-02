@@ -25,6 +25,18 @@ data class DesktopTrack(
     val replayGain: TrackReplayGain? = null,
 )
 
+/**
+ * This song with what it lacks (a name, its cover, its length) from [known], the same song as its service tells it. What
+ * is there stays, and so do the id and the stream: nothing is loaded again.
+ */
+fun DesktopTrack.filled(known: DesktopTrack): DesktopTrack = copy(
+    title = title.ifBlank { known.title },
+    artist = artist.ifBlank { known.artist },
+    album = album?.ifBlank { null } ?: known.album,
+    coverUrl = coverUrl ?: known.coverUrl,
+    durationMs = durationMs?.takeIf { it > 0 } ?: known.durationMs,
+)
+
 /** What the player tells the user about by itself (a toast), apart from its state. */
 sealed interface PlayerNotice {
     /**
@@ -156,6 +168,12 @@ interface DesktopPlayer {
 
     /** Plays queue entry [index] from its start. */
     fun skipToIndex(index: Int)
+
+    /**
+     * What the queued songs lack, from [known] by [com.gpo.yoin.desktop.data.trackKey] ([DesktopTrack.filled]). The
+     * entries stay the same ones and the sound goes on; only what is shown changes.
+     */
+    fun fill(known: Map<String, DesktopTrack>) {}
 
     /**
      * Settings › Streaming quality for Subsonic songs ([MacStreams]); applies from the next song that loads.

@@ -146,6 +146,12 @@ class RoutingDesktopPlayer(
     override fun clearQueued() = target.clearQueued()
     override fun skipToIndex(index: Int) = target.skipToIndex(index)
 
+    override fun fill(known: Map<String, DesktopTrack>) {
+        local.fill(known)
+        spotify.fill(known)
+        cast?.player?.fill(known)
+    }
+
     /** Subsonic streams play on this Mac's player only. */
     override fun setStreamQuality(quality: com.gpo.yoin.shared.data.StreamQuality) = local.setStreamQuality(quality)
     override fun setReplayGainMode(mode: ReplayGainMode) = local.setReplayGainMode(mode)

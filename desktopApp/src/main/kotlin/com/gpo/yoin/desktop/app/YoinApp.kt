@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -528,7 +529,13 @@ class YoinApp(
     }
 
     /** Rich rows for the queue the player holds (the player only knows [DesktopTrack]). */
-    private val queueItems = HashMap<String, TrackItem>()
+    private val queueItems = java.util.concurrent.ConcurrentHashMap<String, TrackItem>()
+
+    /** What queued songs lack (an Inbox song's cover or length), looked up once they play. */
+    private val songDetails = SongDetails(scope, player, { connected }, ::itemFor) { accountId, known ->
+        queueItems.putAll(known)
+        store.fillPlays(accountId, known)
+    }
 
     /** The tide codes a song's share images print, and what a code read off a picture names (YOI-246). */
     val shareTideCodes = tideCatalog?.let { com.gpo.yoin.desktop.data.songTideCodes(it) { key -> queueItems[key] } }
@@ -599,7 +606,9 @@ class YoinApp(
         player.notices.onEach(::playerNotice).launchIn(scope)
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
         // Each new current track: a recent play, its lyrics, and pre-warming the next track's cover & palette seed.
-        player.state.map { it.current }.distinctUntilChanged().onEach { t ->
+        // The same song with its cover or length filled in ([songDetails]) is no new one; with its name, its lyrics are asked for.
+        player.state.map { it.current }
+            .distinctUntilChangedBy { t -> t?.let { Triple(trackKey(it), it.title.isBlank(), it.artist.isBlank()) } }.onEach { t ->
             // Android resets the translation on every song change: each song starts with its lines alone.
             lyricTools.onSongChanged(t?.let(::itemFor))
             if (t != null) {
@@ -613,6 +622,7 @@ class YoinApp(
                 if (nextCover != null) com.gpo.yoin.desktop.image.CoverImages.prefetch(nextCover, sizePx = 512, withSeed = true)
             }
         }.launchIn(scope)
+        player.state.map { it.entryIds to it.index }.distinctUntilChanged().onEach { songDetails.lookUp() }.launchIn(scope)
         // Another translation language, picked here or synced: with no Translate key to hide it, a translation shown goes.
         store.data.map { translatesLyrics }.distinctUntilChanged().onEach { if (!it) showTranslation = false }.launchIn(scope)
         // YOI-48: the next two songs' lyrics, fetched ahead once the queue holds still.

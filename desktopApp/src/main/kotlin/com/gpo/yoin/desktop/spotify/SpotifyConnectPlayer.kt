@@ -380,6 +380,10 @@ class SpotifyConnectPlayer(
 
     // ----------------------------------------------------------------------------------- the queue
 
+    override fun fill(known: Map<String, DesktopTrack>) {
+        if (synchronized(lock) { mirror.fill(known) }) publish { it.copy(durationMs = it.durationMs ?: it.current?.durationMs) }
+    }
+
     /** Spotify can only append to its queue: Play next lands after earlier additions, as Add to queue (Android). */
     override fun playNext(tracks: List<DesktopTrack>) = addToQueue(tracks)
 

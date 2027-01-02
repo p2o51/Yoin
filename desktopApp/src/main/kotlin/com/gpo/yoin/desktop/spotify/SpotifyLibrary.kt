@@ -9,6 +9,7 @@ import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.data.TrackCollection
 import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.data.detailsOfEach
 import com.gpo.yoin.desktop.data.webPath
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.shared.data.model.Lyrics
@@ -86,6 +87,10 @@ class SpotifyLibrary(
         }
         ids.zip(answers).forEach { (id, saved) -> if (savedDelta[id] == null) { if (saved) known += id else known -= id } }
         return known
+    }
+
+    override suspend fun songDetails(ids: List<String>): Map<String, TrackItem?> = detailsOfEach(ids) { uri ->
+        guard { api.track(uri.substringAfterLast(':')) }.let { SpotifyMapper.track(it, saved = knownSavedIds()) }
     }
 
     override suspend fun recentlyAdded(count: Int) = guard {
