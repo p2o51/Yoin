@@ -58,7 +58,7 @@ dependencies {
     if (!isMacHost) runtimeOnly(jnaPlatform)
     // JetBrains Runtime API: the custom title bar that centres the traffic lights on Yoin's top row.
     // A no-op on other JDKs (JBR.isWindowDecorationsSupported() is false): the system title bar stays.
-    implementation("org.jetbrains.runtime:jbr-api:1.9.0")
+    implementation("org.jetbrains.runtime:jbr-api:1.12.0")
     // An audio file put in the Inbox: its title, artist, album, length and cover from its tags (data/InboxSources.kt),
     // as Android's MediaMetadataRetriever reads them. LGPL-2.1, used as the unmodified jar (About › Licenses).
     implementation("net.jthink:jaudiotagger:3.0.1")
