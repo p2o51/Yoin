@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -119,7 +120,9 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.toUserMessageText
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -161,6 +164,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -235,9 +239,17 @@ class AccountSwitcherViewModel internal constructor(
 
     // A switch begun here that doesn't land — failed, or turned away (another
     // switch under way, the account gone): Home's feed comes back on its own
-    // (HomeViewModel) and Home says so once, in the shell's snackbar.
-    private val failures = Channel<Unit>(Channel.CONFLATED)
-    val switchFailures: Flow<Unit> = failures.receiveAsFlow()
+    // (HomeViewModel) and Home says so once, in the shell's snackbar — with
+    // the reason Settings' error card gives, where there is one (null: none).
+    // The card's window lies over that snackbar: told only once it is gone.
+    private val cardUp = MutableStateFlow(false)
+    private val failures = Channel<UiText?>(Channel.CONFLATED)
+    val switchFailures: Flow<UiText?> = failures.receiveAsFlow().onEach { cardUp.first { up -> !up } }
+
+    /** Whether the switcher's card has its window over the shell. */
+    internal fun onCardUp(up: Boolean) {
+        cardUp.value = up
+    }
 
     // The account a switch begun here is going to, from the tap until the
     // switch is over: landed (once the cards have it in use, so Home's header
@@ -257,8 +269,9 @@ class AccountSwitcherViewModel internal constructor(
         pending.value = profileId
         viewModelScope.launch {
             try {
-                when (profiles.switchFromHome(profileId)) {
-                    HomeSwitchOutcome.Failed, HomeSwitchOutcome.TurnedAway -> failures.trySend(Unit)
+                when (val outcome = profiles.switchFromHome(profileId)) {
+                    is HomeSwitchOutcome.Failed -> failures.trySend(outcome.cause?.toUserMessageText())
+                    HomeSwitchOutcome.TurnedAway -> failures.trySend(null)
                     // Landed: the cards follow a beat later (they're combined
                     // off the main thread); hold until they have it in use.
                     HomeSwitchOutcome.Landed -> {
@@ -295,15 +308,15 @@ internal sealed interface ReconnectOutcome {
 }
 
 /** How a switch begun from Home's switcher ended ([switchFromHome]). */
-internal enum class HomeSwitchOutcome {
+internal sealed interface HomeSwitchOutcome {
     /** The account is the one in use. */
-    Landed,
+    data object Landed : HomeSwitchOutcome
 
-    /** It ran and failed (acknowledged: Home tells it). */
-    Failed,
+    /** It ran and failed, for [cause] where it is known (acknowledged: Home tells it). */
+    data class Failed(val cause: Throwable? = null) : HomeSwitchOutcome
 
     /** ProfileManager didn't run it: another switch was under way, or the account is gone. */
-    TurnedAway
+    data object TurnedAway : HomeSwitchOutcome
 }
 
 /**
@@ -319,7 +332,7 @@ internal suspend fun ProfileManager.switchFromHome(profileId: String): HomeSwitc
     val outcome = switchingState.value
     if (outcome is ProfileManager.SwitchState.Error && outcome.profileId == profileId) {
         acknowledgeSwitchError()
-        return HomeSwitchOutcome.Failed
+        return HomeSwitchOutcome.Failed(outcome.cause)
     }
     if (outcome is ProfileManager.SwitchState.Switching && outcome.profileId == profileId) {
         switchingState.first { it !is ProfileManager.SwitchState.Switching }
@@ -452,6 +465,10 @@ internal fun HomeAccountSwitcherHost(
         }
     }
     if (switcherShown && accountSwitcher != null) {
+        DisposableEffect(accountSwitcher) {
+            accountSwitcher.onCardUp(true)
+            onDispose { accountSwitcher.onCardUp(false) }
+        }
         HomeAccountSwitcherDialog(
             visible = switcherOpen,
             anchor = accountAnchor,

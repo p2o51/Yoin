@@ -108,7 +108,7 @@ internal class WearCommandHandler(private val context: Context, private val cont
         if (container.profileManager.activeProfileId.value == profileId) return null
         return when (container.profileManager.switchFromHome(profileId)) {
             HomeSwitchOutcome.Landed -> null
-            HomeSwitchOutcome.Failed, HomeSwitchOutcome.TurnedAway -> WearError.SWITCH_FAILED
+            is HomeSwitchOutcome.Failed, HomeSwitchOutcome.TurnedAway -> WearError.SWITCH_FAILED
         }
     }
 
