@@ -4,6 +4,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -80,6 +81,14 @@ class QQLyricsProviderTest {
         assertTrue(gatewayBody.contains("\"method\":\"DoSearchForQQMusicDesktop\""))
         assertTrue(gatewayBody.contains("\"query\":\"晴天 周杰伦\""))
         assertTrue(gatewayBody.contains("\"ct\":\"19\""))
+    }
+
+    @Test
+    fun should_throwUnavailable_when_everySearchRouteRefusesInTheBody() = runTest {
+        on("/web") { ok("""{"code":-1,"data":{"song":{"list":[]}}}""") }
+        on("/gw") { ok("""{"code":0,"req_1":{"code":2001}}""") }
+
+        assertFailsWith<LyricsSourceUnavailableException> { provider.searchMultiple("晴天", "周杰伦", limit = 3) }
     }
 
     @Test

@@ -188,10 +188,11 @@ class LrclibLyricsProviderTest {
     fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"code":500,"name":"Error"}"""))
         server.enqueue(MockResponse().setResponseCode(500))
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
 
-        repeat(2) {
+        repeat(3) {
             val failed = runCatching { provider.searchSongs("nope", "nobody", 3) }
             assertTrue(failed.exceptionOrNull() is IOException)
         }

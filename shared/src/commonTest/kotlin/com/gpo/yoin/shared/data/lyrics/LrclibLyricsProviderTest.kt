@@ -76,7 +76,7 @@ class LrclibLyricsProviderTest {
 
     @Test
     fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
-        val noAnswers = listOf(FakeReply.Disconnect, FakeReply.TimeOut, status(500), ok("not json"))
+        val noAnswers = listOf(FakeReply.Disconnect, FakeReply.TimeOut, status(500), ok("not json"), ok("""{"code":500,"name":"Error"}"""))
         for (reply in noAnswers) {
             web.enqueue(reply)
             assertFailsWith<LyricsSourceUnavailableException> { provider.searchSongs("nope", "nobody", 3) }

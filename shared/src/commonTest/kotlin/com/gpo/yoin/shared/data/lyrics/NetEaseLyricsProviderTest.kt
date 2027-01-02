@@ -197,6 +197,21 @@ class NetEaseLyricsProviderTest {
         assertEquals(emptyList(), provider.searchSongs("Placeholder Song", "Placeholder Artist", 3))
     }
 
+    /** What a request NetEase turns down looks like: HTTP 200, the refusal only in the body. */
+    @Test
+    fun should_fail_when_theBodyCarriesAnErrorCode() = runTest {
+        for (body in listOf("""{"code":-460,"msg":"Cheating"}""", """{"result":{"songs":[]},"code":400}""")) {
+            web.enqueue(ok(body))
+            assertFailsWith<LyricsSourceUnavailableException>(body) { provider.searchSongs("Placeholder Song", "", 3) }
+            web.enqueue(ok(body))
+            assertNull(provider.search("Placeholder Song", "Placeholder Artist"), "an automatic search just moves on")
+        }
+        for (body in listOf("""{"result":{"songs":[]},"code":200}""", """{"result":{},"code":200}""")) {
+            web.enqueue(ok(body))
+            assertEquals(emptyList(), provider.searchSongs("Placeholder Song", "", 3), body)
+        }
+    }
+
     // ── manual search ────────────────────────────────────────────────────────
 
     @Test
