@@ -74,7 +74,8 @@ final class InboxFlightPath {
     @ObservationIgnored private let whole = AddValue(1)
     @ObservationIgnored private let start: CGRect
     @ObservationIgnored private let print: Bool
-    @ObservationIgnored private var settled: CGRect?
+    /// Its place when it last had one.
+    @ObservationIgnored private var settled: InboxLandings.Place?
     @ObservationIgnored private var stillFor = 0.0
     @ObservationIgnored private var waited = 0.0
     @ObservationIgnored private var over = false
@@ -129,8 +130,10 @@ final class InboxFlightPath {
 
     func advance(_ dt: Double) {
         let place = target()
-        let to = place?.rect ?? hover
-        for (v, t) in [(x, to.midX), (y, to.midY), (w, to.width), (h, to.height), (lean, CGFloat(place?.lean ?? 0))] {
+        // Its piece joining one kept before can be off the wall for a moment: it holds its course.
+        let course = place ?? settled
+        let to = course?.rect ?? hover
+        for (v, t) in [(x, to.midX), (y, to.midY), (w, to.width), (h, to.height), (lean, CGFloat(course?.lean ?? 0))] {
             v.animate(to: t, Self.spring)
             v.step(dt)
         }
@@ -143,10 +146,10 @@ final class InboxFlightPath {
             if whole.value < 0.01 { land() }
             return
         }
-        if place != nil {
+        if let place {
             // The place can still change after it first appears: the flight follows, and lands once it has held still.
-            stillFor = settled.map { abs($0.minX - to.minX) < 1 && abs($0.minY - to.minY) < 1 } == true ? stillFor + dt : 0
-            settled = to
+            stillFor = settled.map { abs($0.rect.minX - to.minX) < 1 && abs($0.rect.minY - to.minY) < 1 } == true ? stillFor + dt : 0
+            settled = place
             waited = 0
             let there = [(x, to.midX), (y, to.midY), (w, to.width), (h, to.height)].allSatisfy {
                 abs($0.value - $1) < 1.5 && abs($0.velocity) < 18

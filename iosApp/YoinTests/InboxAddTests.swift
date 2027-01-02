@@ -890,6 +890,30 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(path.now.turn, 3, accuracy: 0.5)
     }
 
+    /// Its link joined an entry kept before: for a moment neither piece has a place, then the older one has.
+    func test_should_holdItsCourse_whileItsPlaceChangesOver() {
+        let path = InboxFlightPath(InboxPanelFlight(key: "k", kind: .song, palette: AppleMusicMapping.palette(nil, key: "k"),
+                                                    start: CGRect(x: 20, y: 700, width: 48, height: 48)))
+        var place: InboxLandings.Place? = .init(rect: CGRect(x: 220, y: 290, width: 136, height: 136), lean: 3)
+        var landed = false
+        path.target = { place }
+        path.known = { true }
+        path.onLanded = { landed = true }
+        for _ in 0..<18 { path.advance(1.0 / 120) }
+        place = nil
+        for _ in 0..<12 {
+            let was = path.now.rect
+            path.advance(1.0 / 120)
+            XCTAssertLessThan(path.now.rect.midY, was.midY, "on upwards")
+            XCTAssertGreaterThan(path.now.rect.width, was.width)
+        }
+        XCTAssertFalse(landed)
+        place = .init(rect: CGRect(x: 60, y: 310, width: 136, height: 136))
+        for _ in 0..<480 where !landed { path.advance(1.0 / 120) }
+        XCTAssertTrue(landed && path.met)
+        XCTAssertEqual(path.now.rect.minX, 60, accuracy: 2)
+    }
+
     func test_should_goWhereItIs_whenItsPlaceNeverComes() {
         let path = InboxFlightPath(InboxPanelFlight(key: "k", kind: .song, palette: AppleMusicMapping.palette(nil, key: "k"),
                                                     start: CGRect(x: 20, y: 600, width: 48, height: 48)))
