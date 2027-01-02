@@ -267,7 +267,7 @@ final class InboxAddTests: XCTestCase {
         for (w, h) in [(1512, 2016), (2016, 1512)] {
             let row = w + 64
             let bytes = try frame(w, h, code: id, wide: 0.2, row: row)
-            let scanner = TideScanner(reticle: 1)
+            let scanner = TideScanner(reticle: 1, middleToo: false)
             let seen = try XCTUnwrap(InboxFrame(bytes, width: w, height: h, row: row, view: 1 / 1.2))
             XCTAssertNil(scanner.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)), "once is not enough")
             let read = try XCTUnwrap(scanner.offer(frame: InboxPictureReader.gray(seen.luma, width: seen.width, height: seen.height)))
@@ -417,6 +417,51 @@ final class InboxAddTests: XCTestCase {
         XCTAssertEqual(links, [glass.url])
         XCTAssertTrue(model.leaving)
         XCTAssertTrue(model.awaits("e1"), "it flies to its place")
+    }
+
+    /// The song is in the Inbox already, kept another way: the link joins that entry while its cover is in the air, which
+    /// goes to that one's place; it must not be left over the wall with nowhere to go.
+    func test_should_flyToThePieceKeptBefore_whenTheCodesSongTurnsOutToBeIt() async {
+        let model = make(Kept())
+        let glass = glass
+        let read = AsyncStream<String?>.makeStream()
+        model.doors.keep = { text in
+            .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text),
+                  reading: Task { for await id in read.stream { return id }; return nil })
+        }
+        model.doors.tideItem = { _ in glass }
+        model.open(.image)
+        model.onSight(.tide(4242))
+        await settle()
+        model.takeSight()
+        XCTAssertTrue(model.awaits("e1"))
+        read.continuation.yield("before")
+        await settle()
+        XCTAssertFalse(model.awaits("e1"))
+        XCTAssertTrue(model.awaits("before"), "its place is kept free until the cover is there")
+        model.landed(met: true)
+        XCTAssertFalse(model.awaits("before"))
+    }
+
+    /// Joined only once the cover had landed: nothing flies a second time.
+    func test_should_stayLanded_whenTheLinkIsReadAfterTheFlight() async {
+        let model = make(Kept())
+        let glass = glass
+        let read = AsyncStream<String?>.makeStream()
+        model.doors.keep = { text in
+            .init(outcome: .saved(entryId: "e1", again: false), link: OpenInLink.findFirst(text),
+                  reading: Task { for await id in read.stream { return id }; return nil })
+        }
+        model.doors.tideItem = { _ in glass }
+        model.open(.image)
+        model.onSight(.tide(4242))
+        await settle()
+        model.takeSight()
+        model.landed(met: true)
+        read.continuation.yield("before")
+        await settle()
+        XCTAssertEqual(model.landing?.entryId, "e1")
+        XCTAssertFalse(model.awaits("before"))
     }
 
     func test_should_tryATideCodeAgain_onAPress_whenItWasntLookedUp() async {

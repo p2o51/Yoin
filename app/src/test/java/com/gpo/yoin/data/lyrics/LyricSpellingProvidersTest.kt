@@ -60,9 +60,10 @@ class LyricSpellingProvidersTest {
 
         val matches = search(provider, "愛人錯過 告五人")
 
-        // Before: 74953270, 97485238 and 99351340, none of them by 告五人.
+        // Huawei's first three: 74953270, 97485238 and 99351340, none of them by 告五人. The original comes fourth and
+        // takes the place of 99351340, which is another song (錯過的愛人).
         assertEquals(
-            listOf("21211778", "74953270", "97485238", "99763165", "98102537", "99351340"),
+            listOf("21211778", "74953270", "97485238", "99763165", "98102537"),
             matches.map { HuaweiSongRef.parse(it.songId)!!.contentId },
         )
     }

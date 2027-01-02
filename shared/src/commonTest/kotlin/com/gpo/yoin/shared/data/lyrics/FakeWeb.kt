@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.data.lyrics
 
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -9,11 +10,16 @@ import io.ktor.http.Url
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 
-/** What [FakeWeb] answers with. [Disconnect] drops the connection (OkHttp MockWebServer's DISCONNECT_AFTER_REQUEST). */
+/**
+ * What [FakeWeb] answers with. [Disconnect] drops the connection (OkHttp MockWebServer's DISCONNECT_AFTER_REQUEST);
+ * [TimeOut] is the call's time running out, which Ktor reports as a cancellation of the request.
+ */
 internal sealed interface FakeReply {
     class Response(val status: Int, val body: String = "", val contentType: String? = null) : FakeReply
     data object Disconnect : FakeReply
+    data object TimeOut : FakeReply
 }
 
 internal fun ok(body: String) = FakeReply.Response(200, body)
@@ -89,6 +95,7 @@ internal class FakeWeb {
             ?: FakeReply.Response(404)
         when (reply) {
             FakeReply.Disconnect -> throw IllegalStateException("connection dropped")
+            FakeReply.TimeOut -> throw CancellationException("timed out", HttpRequestTimeoutException(data))
             is FakeReply.Response -> respond(
                 content = reply.body,
                 status = HttpStatusCode.fromValue(reply.status),

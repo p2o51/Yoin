@@ -123,6 +123,8 @@ final class LibraryStore {
     @ObservationIgnored private var rememberedSongEntries: [String: PlaylistEntry] = [:]
     @ObservationIgnored private var observedHeartSongs: Set<String> = []
     @ObservationIgnored private var songLinksCache: [MediaId: SongLinks] = [:]
+    /// Songs kept without an artist that this launch has asked about (`fillNamelessRecords`).
+    @ObservationIgnored var namelessAsked: Set<String> = []
     /// Sleep hook for background `hydrateMemoryAlbums` throttling (overridden in unit tests).
     @ObservationIgnored var memoryHydrationSleep: @Sendable (Duration) async throws -> Void = {
         try await Task.sleep(for: $0)
@@ -282,6 +284,7 @@ final class LibraryStore {
         // A launch or an account: plays and ratings left over from before go out now.
         flushScrobbles()
         flushRatings()
+        Task { await fillNamelessRecords() }
         // The last feed paints at once (Android's Home snapshot); the load below replaces it.
         let gen = generation, epoch = diskEpoch, scope = diskScope
         homePhase = .loading

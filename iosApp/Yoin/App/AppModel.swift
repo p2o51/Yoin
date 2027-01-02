@@ -99,6 +99,8 @@ final class AppModel {
     /// The one Home edit session: it outlives a Home the shell rebuilds (iPad's columns appearing or going at an
     /// 840 pt window, a rotation of an 11" iPad), so an open draft follows the new width instead of closing.
     @ObservationIgnored private(set) lazy var homeEditor = HomeEditController()
+    /// What queued songs lack (an artist, a cover), asked of the account in use.
+    @ObservationIgnored private(set) lazy var songDetails = SongDetailsFill(player: player, store: store)
     @ObservationIgnored var nowPlayingNoted = false
     /// iPad: the window's content width, for the panel/columns budget.
     var padWidth: CGFloat = 1024
@@ -448,11 +450,12 @@ final class AppModel {
         OfflineDownloads.shared.pump()
         // Waiting plays and ratings go out when the network comes back or the app comes to the front.
         // So does a server that didn't answer, and pictures whose names no account could be asked about.
-        store.scrobbles.onReachable = { [weak store, weak session] in
+        store.scrobbles.onReachable = { [weak self, weak store, weak session] in
             store?.flushScrobbles()
             store?.flushRatings()
             session?.recheck()
             InboxImages.shared.retryUnreached()
+            self?.songDetails.run()
         }
         store.scrobbles.watchNetwork()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil,
@@ -468,11 +471,12 @@ final class AppModel {
         // Songs Spotify played while Yoin was away from the front go into history (audit 11-15 #18).
         SpotifyListeningBackfill.shared.start(model: self)
         Task { await profiles.fillSpotifyAvatars() }
-        player.onScrobble = { track, submission, listenedSec in
+        player.onScrobble = { [weak self] track, submission, listenedSec in
             // A podcast episode Spotify plays is no song: no play row. An Inbox entry's own audio (a temporary track,
             // Inbox phase 2) is never listening: no scrobble, no history, stats, recents or taste.
             guard AppModel.countsAsListening(track, episode: SpotifyEpisodes.isEpisode(track)) else { return }
             store.scrobble(track, submission: submission)
+            if !submission { self?.songDetails.run() }
             // Local play history (Data/History): a row when the song starts, marked once it counts with
             // the time really listened (a seek skips, it isn't listening).
             store.recordHistory(track, submission: submission, positionSec: listenedSec)
@@ -483,6 +487,7 @@ final class AppModel {
         runSpotifyIssueDemo()
         OpenInDemo.launch(self)
         // `-inboxDemoPlay <entry id>`: an Inbox entry's own audio plays at launch (Inbox phase 2 screenshots).
+        InboxDemo.hear(self)
         if InboxOriginalsDemo.playId != nil { Task { await InboxOriginalsDemo.playIfAsked(model: self) } }
         ShareElsewhereDemo.launch(self)
         // `-landingReset YES`: forget that the landing was seen (QA of the first-run gate).
@@ -937,6 +942,7 @@ final class AppModel {
         if shuffle { player.setShuffle(true) }
         player.play(queue: tracks, startAt: shuffle ? Int.random(in: 0..<tracks.count) : min(startAt, tracks.count - 1),
                     startSec: startSec, paused: paused, origin: origin)
+        songDetails.run()
     }
 
     /// Whether a song the engine plays is listening (a scrobble, a play row): not a podcast episode, not an Inbox
@@ -1033,6 +1039,7 @@ final class AppModel {
             return
         }
         defer { done?(true) }
+        defer { songDetails.run() }
         guard player.currentItem != nil else {
             // An empty player takes them in order and waits for Play (Android addMediaItems).
             playingFrom = nil

@@ -87,7 +87,7 @@ class NetEaseLyricsProvider(
         }
 
     /**
-     * `cloudsearch/pc`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败）；
+     * `cloudsearch/pc`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败、`code` 不是 200）；
      * 空列表是真实的"搜不到"。没有 id 的条目取不了词，直接跳过。
      */
     private suspend fun findSongs(query: String, pageSize: Int): List<NetEaseSong>? {
@@ -110,8 +110,8 @@ class NetEaseLyricsProvider(
                     return@use null
                 }
                 val root = json.parseToJsonElement(response.body.string()).jsonObject
-                val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray
-                    ?: return@use emptyList()
+                val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray.orEmpty()
+                if (songs.isEmpty() && root.refused()) return@use null
                 songs.mapNotNull(::parseSong)
             }
         } catch (e: CancellationException) {
@@ -120,6 +120,13 @@ class NetEaseLyricsProvider(
             Log.w(TAG, "NetEase search error: ${e.message}")
             null
         }
+    }
+
+    /** 被限流之类时 HTTP 仍是 200，只有正文里的 `code` 说没答上。 */
+    private fun JsonObject.refused(): Boolean {
+        val code = (get("code") as? JsonPrimitive)?.contentOrNull ?: return false
+        if (code != "200") Log.w(TAG, "NetEase search refused: $code")
+        return code != "200"
     }
 
     private fun parseSong(element: JsonElement): NetEaseSong? {

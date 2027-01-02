@@ -271,6 +271,30 @@ final class NotesStore {
         return updated
     }
 
+    /// The songs whose notes were kept without an artist, latest first.
+    func namelessSongs(provider: String) -> [String] {
+        stored.reversed().filter { $0.provider == provider && $0.artist.isUnsaid && visible($0) }.map(\.trackId)
+    }
+
+    /// The names a note lacks, from [known] by song. Not an edit: its times stay, and nothing is uploaded for it.
+    func fillNames(provider: String, with known: [String: PlayableTrack]) {
+        var changed = false
+        for i in stored.indices {
+            guard stored[i].provider == provider, stored[i].title.isUnsaid || stored[i].artist.isUnsaid,
+                  let song = known[stored[i].trackId], visible(stored[i]) else { continue }
+            var note = stored[i]
+            if note.title.isUnsaid { note.title = song.title }
+            if note.artist.isUnsaid { note.artist = song.artist }
+            guard note != stored[i] else { continue }
+            stored[i] = note
+            indexUpdate(note)
+            changed = true
+        }
+        guard changed else { return }
+        allRevision &+= 1
+        persistOnly()
+    }
+
     // MARK: Cloud sync (Data/Sync)
 
     /// A note added, edited, moved or deleted by the user: Data/Sync debounces an upload.

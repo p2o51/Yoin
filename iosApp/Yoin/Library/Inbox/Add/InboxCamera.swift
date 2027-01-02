@@ -548,7 +548,7 @@ private final class InboxFrameReader: NSObject, AVCaptureVideoDataOutputSampleBu
     }
     private let shape = OSAllocatedUnfairLock<CGFloat>(initialState: 0)
     /// All of what the viewfinder shows: a share card held up whole has its code down by the edge.
-    private let tide = TideScanner(reticle: 1)
+    private let tide = TideScanner(reticle: 1, middleToo: false)
     private var dark = 0
     private var last: CMTime = .zero
     /// Darker than this (of 255) is no picture yet, for this many frames at most: a room can be dark too.

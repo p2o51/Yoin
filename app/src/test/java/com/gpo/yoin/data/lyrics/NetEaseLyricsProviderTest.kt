@@ -229,6 +229,22 @@ class NetEaseLyricsProviderTest {
         assertEquals(emptyList<FoundSong>(), provider.searchSongs("Placeholder Song", "Placeholder Artist", 3))
     }
 
+    /** What a request NetEase turns down looks like: HTTP 200, the refusal only in the body. */
+    @Test
+    fun should_fail_when_theBodyCarriesAnErrorCode() = runTest {
+        for (body in listOf("""{"code":-460,"msg":"Cheating"}""", """{"result":{"songs":[]},"code":400}""")) {
+            server.enqueue(ok(body))
+            val failed = runCatching { provider.searchSongs("Placeholder Song", "", 3) }
+            assertTrue(body, failed.exceptionOrNull() is IOException)
+            server.enqueue(ok(body))
+            assertNull("an automatic search just moves on", provider.search("Placeholder Song", "Placeholder Artist"))
+        }
+        for (body in listOf("""{"result":{"songs":[]},"code":200}""", """{"result":{},"code":200}""")) {
+            server.enqueue(ok(body))
+            assertEquals(body, emptyList<FoundSong>(), provider.searchSongs("Placeholder Song", "", 3))
+        }
+    }
+
     // ── manual search ────────────────────────────────────────────────────────
 
     @Test

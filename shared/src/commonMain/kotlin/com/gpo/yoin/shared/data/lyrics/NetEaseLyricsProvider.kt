@@ -68,13 +68,13 @@ internal class NetEaseLyricsProvider(
 
     override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> {
         if (limit <= 0) return emptyList()
-        return findSongs(title, artist, limit).orEmpty()
+        return (findSongs(title, artist, limit) ?: throw LyricsSourceUnavailableException(UNAVAILABLE_MESSAGE))
             .take(limit)
             .map { FoundSong(it.toMatch(fallbackTitle = title, fallbackArtist = artist), it.toCandidate()) }
     }
 
     /**
-     * `cloudsearch/pc`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败）；
+     * `cloudsearch/pc`，按网易云的原序返回。null = 没答上（网络、非 2xx、解析失败、`code` 不是 200）；
      * 空列表是真实的"搜不到"。没有 id 的条目取不了词，直接跳过。
      */
     private suspend fun findSongs(title: String, artist: String, pageSize: Int): List<NetEaseSong>? {
@@ -90,11 +90,14 @@ internal class NetEaseLyricsProvider(
             val reply = client.postFormText(url, form, HEADERS)
             if (!reply.isSuccessful) return@attempt null
             val root = json.parseToJsonElement(reply.text).jsonObject
-            val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray
-                ?: return@attempt emptyList()
+            val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray.orEmpty()
+            if (songs.isEmpty() && root.refused()) return@attempt null
             songs.mapNotNull(::parseSong)
         }
     }
+
+    /** 被限流之类时 HTTP 仍是 200，只有正文里的 `code` 说没答上。 */
+    private fun JsonObject.refused(): Boolean = string("code").let { it != null && it != "200" }
 
     private fun parseSong(element: JsonElement): NetEaseSong? {
         val obj = element as? JsonObject ?: return null
@@ -220,5 +223,6 @@ internal class NetEaseLyricsProvider(
 
         /** 自动匹配时要的候选数，和 QQ 一致。 */
         private const val SEARCH_PAGE_SIZE = 10
+        private const val UNAVAILABLE_MESSAGE = "NetEase is unavailable right now"
     }
 }

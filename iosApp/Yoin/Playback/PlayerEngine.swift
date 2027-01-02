@@ -496,6 +496,25 @@ final class PlayerEngine {
         return true
     }
 
+    /// What the queued songs of [provider] lack (`PlayableTrack.missingDetails`), from [known] by id. The slots stay the
+    /// same and nothing is loaded again: the sound goes on, only what is shown changes.
+    func fill(provider: String, with known: [String: PlayableTrack]) {
+        var changed = false
+        func full(_ item: QueueItem) -> QueueItem {
+            guard item.track.provider == provider, let song = known[item.track.id], !item.track.missingDetails.isEmpty else { return item }
+            let track = item.track.filled(from: song)
+            guard track != item.track else { return item }
+            changed = true
+            return QueueItem(track, userQueued: item.userQueued, id: item.id)
+        }
+        let filled = queue.map(full)
+        guard changed else { return }
+        queue = filled
+        originalOrder = originalOrder?.map(full)
+        if externalTrack == nil, progress.durationSec <= 0, let length = currentItem?.track.durationSec { progress.durationSec = length }
+        onStateChange?()
+    }
+
     private func insertUserQueued(_ track: PlayableTrack, afterQueued: Bool) {
         let item = QueueItem(track, userQueued: true)
         guard let i = currentIndex else { return cue([item]) }

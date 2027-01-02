@@ -119,6 +119,16 @@ class QQLyricsProviderTest {
     }
 
     @Test
+    fun should_throwUnavailable_when_everySearchRouteRefusesInTheBody() = runTest {
+        on("/web") { ok("""{"code":-1,"data":{"song":{"list":[]}}}""") }
+        on("/gw") { ok("""{"code":0,"req_1":{"code":2001}}""") }
+
+        val failed = runCatching { provider.searchMultiple("晴天", "周杰伦", limit = 3) }
+
+        assertTrue(failed.exceptionOrNull() is IOException)
+    }
+
+    @Test
     fun should_throwUnavailable_when_everySearchRouteFails() = runTest {
         on("/") { MockResponse().setResponseCode(500) }
 
