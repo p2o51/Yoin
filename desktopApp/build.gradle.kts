@@ -544,6 +544,8 @@ compose.desktop {
                 // The App ID registered with MusicKit (shared with the SwiftUI YoinMac): with a team
                 // signature (signMacApp) MusicKit mints the developer token itself.
                 bundleID = "com.gpo.yoin.mac"
+                // The iOS icon on macOS's icon grid: scripts/mac/make-icon.swift draws it.
+                iconFile.set(project.file("icons/Yoin.icns"))
                 minimumSystemVersion = "14.0"
                 infoPlist {
                     // MusicKit's authorization prompt text (same words as iosApp/project.yml); the Local Network prompt

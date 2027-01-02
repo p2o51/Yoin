@@ -5,11 +5,12 @@ V1 "Tinted rooms" plus the owner's changes): one integrated top row, the library
 the optional Lyrics / About / Note panel, the bottom bar, and whole-window Focus. Playback is the
 Swift player (`docs/mac-player.md`); this page is the UI and its data.
 
-## First run (the zipped Yoin.app)
+## First run
 
-1. Unzip and move `Yoin.app` to Applications (or run it from anywhere).
-2. It is signed with the Developer ID (`com.gpo.yoin.mac`, team M75T74PTC4) but **not notarized**: the
-   first time, right-click (or Control-click) `Yoin.app` → **Open** → **Open**. After that it opens normally.
+1. Open the DMG and drag `Yoin.app` to Applications. Apple silicon, macOS 14 or later.
+2. The DMG from `scripts/mac/release-dmg.sh` is notarized and opens normally. A locally signed build
+   (`com.gpo.yoin.mac`, team M75T74PTC4) is **not notarized**: the first time, right-click (or Control-click)
+   `Yoin.app` → **Open** → **Open**.
 3. Apple Music: Settings → **Add Apple Music**. macOS may ask once for access to Apple Music / media;
    allow it. The library, recently played and catalog search then load over the Apple Music API with
    MusicKit's tokens, and songs play through MusicKit (volume = the system volume).
@@ -775,9 +776,13 @@ longer rows (`AppleMusicMapper.song`).
   app menu; Quit Yoin quit; the next launch reopened at the saved frame; About and the licenses window light and dark.
 - **Not done**: the app menu's own items are AWT's and stay English in a zh run, under `gradle run` and in the packaged
   app alike (the packaged JBR 25 also says "Preferences…" where `gradle run`'s JBR 21 says "Settings…"; only "Quit and
-  Keep Windows" comes in Chinese) — localizing them needs the bundle's lproj / a custom app menu (WP8 or later); no Dock icon artwork yet (the
-  About window shows the iOS app icon); `gradle run`'s Dock tile says "java"; Edit's menu clicks forward the chord to the
+  Keep Windows" comes in Chinese) — localizing them needs the bundle's lproj / a custom app menu (WP8 or later); `gradle run`'s Dock tile says "java"
+  and has Java's icon; Edit's menu clicks forward the chord to the
   focused field and weren't tried with a real field; the Help menu has no search field (AWT).
+
+**App icon (2027-01-02)**: `desktopApp/icons/Yoin.icns`, the iOS icon on macOS's icon grid (an 824 px rounded square in
+1024 px, with the template's shadow). Made by `swift scripts/mac/make-icon.swift <AppIcon-1024.png> <out.icns>`; run it
+again when the iOS icon changes. Windows has its own `Yoin.ico`.
 
 ## Accessibility and localization (Mac 0.8 WP9, 2026-12-05)
 
