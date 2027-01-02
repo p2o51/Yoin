@@ -327,6 +327,19 @@ class MacDesktopPlayer(
         released = true
     }
 
+    override fun fill(known: Map<String, DesktopTrack>) = locked {
+        val before = pq.current?.track
+        val filled = pq.fill(known)
+        if (released || filled === pq) return@locked
+        pq = filled
+        setState { it.copy(durationMs = it.durationMs ?: pq.current?.track?.durationMs) }
+        // The system shows the song that plays: told anew when it is the one that got something.
+        if (pq.current?.track != before) {
+            nowPlaying = null
+            syncNowPlaying()
+        }
+    }
+
     override fun playNext(tracks: List<DesktopTrack>) = locked { insert(tracks, next = true) }
 
     override fun addToQueue(tracks: List<DesktopTrack>) = locked { insert(tracks, next = false) }

@@ -48,6 +48,8 @@ class SpotifyApi(
         return out.take(max)
     }
 
+    suspend fun track(id: String): SpotifyTrack = get("tracks/$id", SpotifyTrack.serializer())
+
     suspend fun album(id: String): SpotifyAlbum = get("albums/$id", SpotifyAlbum.serializer())
 
     suspend fun albumTracks(id: String, first: SpotifyPage<SpotifyTrack>? = null) =

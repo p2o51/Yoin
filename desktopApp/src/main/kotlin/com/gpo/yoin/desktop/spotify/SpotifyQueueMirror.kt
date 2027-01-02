@@ -1,7 +1,9 @@
 package com.gpo.yoin.desktop.spotify
 
+import com.gpo.yoin.desktop.data.trackKey
 import com.gpo.yoin.desktop.player.DesktopTrack
 import com.gpo.yoin.desktop.player.PlayContext
+import com.gpo.yoin.desktop.player.filled
 
 /**
  * Yoin's copy of what Spotify plays (after Android's `player/SpotifyQueueMirror.kt`): the list a start handed
@@ -78,6 +80,14 @@ class SpotifyQueueMirror {
             adopted = true
             context = null
         }
+    }
+
+    /** What the songs of the copy lack, from [known] by [trackKey]; true when one got something. */
+    fun fill(known: Map<String, DesktopTrack>): Boolean {
+        val filled = entries.map { e -> known[trackKey(e.track)]?.let { e.copy(track = e.track.filled(it)) } ?: e }
+        if (filled == entries) return false
+        entries = filled
+        return true
     }
 
     fun clear() = reset(emptyList(), -1, null)

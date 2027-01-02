@@ -70,6 +70,15 @@ interface MusicLibrary {
     /** A playable song again from what the library cache kept (Subsonic: its stream URL with this account's auth). */
     fun restoreTrack(track: com.gpo.yoin.desktop.player.DesktopTrack): com.gpo.yoin.desktop.player.DesktopTrack = track
 
+    /** How many songs [songDetails] is asked about at a time. */
+    val songDetailsAtOnce: Int get() = 3
+
+    /**
+     * What the service knows of the songs [ids] (as [com.gpo.yoin.desktop.player.DesktopTrack.id] has them), for a queue
+     * made from less: null for a song it doesn't have, none for one that couldn't be asked about now. Never throws.
+     */
+    suspend fun songDetails(ids: List<String>): Map<String, TrackItem?> = emptyMap()
+
     suspend fun favorites(): SearchHits
 
     /**
@@ -202,6 +211,22 @@ interface MusicLibrary {
     fun coverUrl(coverRef: String?, sizePx: Int = 600): String?
 
     fun close() {}
+}
+
+/** [MusicLibrary.songDetails] a song at a time ([read]): it ends at the first failure the next one would meet too. */
+internal suspend fun detailsOfEach(ids: List<String>, read: suspend (String) -> TrackItem?): Map<String, TrackItem?> {
+    val out = LinkedHashMap<String, TrackItem?>()
+    for (id in ids) {
+        out[id] = try {
+            read(id)
+        } catch (e: LibraryException) {
+            val status = e.status ?: 0
+            val thisOne = e.reason == LibraryException.Reason.NOT_FOUND ||
+                e.reason == LibraryException.Reason.OTHER && status != 429 && status < 500
+            if (thisOne) null else return out
+        }
+    }
+    return out
 }
 
 /** Pages of songs for Library's Songs view; [next] gives the next page, empty only at the end. One call at a time. */
