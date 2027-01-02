@@ -66,8 +66,8 @@ class NetEaseLyricsProvider extends LyricProvider {
       await _findSongs(title, artist, limit: limit) ?? (throw const NetEaseUnavailableException());
 
   /// `cloudsearch/pc` in NetEase's own order; entries without an id are
-  /// skipped. Null = no answer (network, non-2xx, unreadable); an empty list
-  /// is a real "nothing found".
+  /// skipped. Null = no answer (network, non-2xx, unreadable, a `code` other
+  /// than 200); an empty list is a real "nothing found".
   Future<List<FoundSong>?> _findSongs(String title, String artist, {required int limit}) async {
     if (limit <= 0) return const [];
     final uri = Uri.parse('$baseUrl/api/cloudsearch/pc');
@@ -79,7 +79,13 @@ class NetEaseLyricsProvider extends LyricProvider {
       final root = jsonDecode(utf8.decode(response.bodyBytes));
       if (root is! Map) return null;
       final songs = root['result'] is Map ? root['result']['songs'] : null;
-      if (songs is! List) return const [];
+      if (songs is! List || songs.isEmpty) {
+        // A request turned down is HTTP 200 too; only the body's `code` says so.
+        final code = root['code'];
+        if (code == null || '$code' == '200') return const [];
+        debugPrint('NetEase search refused: $code');
+        return null;
+      }
       final out = <FoundSong>[];
       for (final song in songs) {
         if (out.length >= limit) break;

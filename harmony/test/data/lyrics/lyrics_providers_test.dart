@@ -74,6 +74,11 @@ void main() {
       expect(asked.queryParameters, {'track_name': 'Viva La Vida', 'artist_name': 'Coldplay'});
     });
 
+    test('should_fail_when_anErrorObjectComesInsteadOfTheList', () async {
+      final provider = LrclibLyricsProvider(client: MockClient((_) async => _json({'code': 500, 'name': 'Error'})));
+      await expectLater(provider.searchSongs('a', ''), throwsA(isA<LrclibUnavailableException>()));
+    });
+
     test('should_preferSynced_when_fetching', () async {
       final provider = LrclibLyricsProvider(
         client: MockClient((_) async => _json({'syncedLyrics': '[00:01.00]hi', 'plainLyrics': 'hi'})),
@@ -200,6 +205,22 @@ void main() {
       await expectLater(provider.searchMultiple('a', 'b'), throwsA(isA<NetEaseUnavailableException>()));
       expect(await provider.search('a', 'b'), isNull);
       expect(await provider.fetchLyricWithTranslation('1'), isNull);
+    });
+
+    // What a request NetEase turns down looks like: HTTP 200, the refusal only in the body.
+    test('should_fail_when_theBodyCarriesAnErrorCode', () async {
+      NetEaseLyricsProvider answering(String body) => NetEaseLyricsProvider(client: MockClient((_) async => raw(body)));
+      for (final body in ['{"code":-460,"msg":"Cheating"}', '{"result":{"songs":[]},"code":400}']) {
+        await expectLater(
+          answering(body).searchSongs('a', ''),
+          throwsA(isA<NetEaseUnavailableException>()),
+          reason: body,
+        );
+        expect(await answering(body).search('a', 'b'), isNull, reason: 'an automatic search just moves on');
+      }
+      for (final body in ['{"result":{"songs":[]},"code":200}', '{"result":{},"code":200}']) {
+        expect(await answering(body).searchSongs('a', ''), isEmpty, reason: body);
+      }
     });
 
     test('should_convertWordTimedJson_when_providerSendsIt', () {
