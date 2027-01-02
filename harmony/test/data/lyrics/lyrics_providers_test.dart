@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:yoin/data/lyrics/lyric_provider.dart';
 import 'package:yoin/data/lyrics/lyrics_registry.dart';
 import 'package:yoin/data/lyrics/lyrics_search.dart';
 import 'package:yoin/data/lyrics/netease_provider.dart';
+import 'package:yoin/data/lyrics/qq_provider.dart';
 import 'package:yoin/data/model/model.dart';
 
 http.Response _json(Object body, {int status = 200}) =>
@@ -270,6 +272,117 @@ void main() {
         'NetEase is unavailable right now',
         'LRCLIB is unavailable right now',
       ]);
+    });
+
+    // shared/ LyricsRegistryTest: the original fifth, behind four covers.
+    test('should_bringTheOriginalUp_when_coversFillTheFirstRows', () async {
+      const artists = ['Cover Band 1', 'Cover Band 2', 'Cover Band 3', 'Cover Band 4', 'Coldplay'];
+      final netEaseLimits = <String?>[];
+      final client = MockClient((request) async {
+        switch (request.url.host) {
+          case 'c.y.qq.com':
+            return _json({
+              'code': 0,
+              'data': {
+                'song': {
+                  'list': [
+                    for (final (i, artist) in artists.indexed)
+                      {
+                        'id': i + 1,
+                        'mid': 'm${i + 1}',
+                        'title': 'Yellow',
+                        'singer': [
+                          {'name': artist},
+                        ],
+                        'interval': 267,
+                      },
+                  ],
+                },
+              },
+            });
+          case 'music.163.com':
+            netEaseLimits.add(request.bodyFields['limit']);
+            return _json({
+              'result': {
+                'songs': [
+                  for (final (i, artist) in artists.indexed)
+                    {
+                      'id': i + 1,
+                      'name': 'Yellow',
+                      'ar': [
+                        {'name': artist},
+                      ],
+                      'dt': 267000,
+                    },
+                ],
+              },
+            });
+          case 'lrclib.net':
+            return _json([
+              for (final (i, artist) in artists.indexed)
+                {'id': i + 1, 'trackName': 'Yellow', 'artistName': artist, 'duration': 267.0},
+            ]);
+          default:
+            return http.Response('', 500);
+        }
+      });
+      final search = LyricsSearch(
+        providers: [
+          QQLyricsProvider(client: client),
+          NetEaseLyricsProvider(client: client),
+          LrclibLyricsProvider(client: client),
+        ],
+      );
+      const song = LyricsSearchSong(title: 'Yellow', artist: 'Coldplay', durationMs: 266773);
+      Future<Map<String, List<String>>> ids(String query) async => {
+        for (final s in await search.search(query, song: song)) s.providerName: [for (final m in s.matches) m.songId],
+      };
+
+      final own = await ids(song.query);
+      final typed = await ids('Yellow');
+
+      for (final source in ['qq', 'netease', 'lrclib']) {
+        expect(own[source], ['5', '1', '2'], reason: source);
+        expect(typed[source], ['1', '2', '3'], reason: "$source: typed text keeps the source's order");
+      }
+      expect(netEaseLimits, ['10', '3']);
+    });
+
+    // shared/ LyricsSearchOfflineTest; a Wi-Fi's sign-in page answers 200 too.
+    test('should_tellNoAnswerFromNothingFound_when_searching', () async {
+      LyricsSearch searchOver(Future<http.Response> Function(http.Request) answer) => LyricsSearch(
+        providers: [
+          NetEaseLyricsProvider(client: MockClient(answer)),
+          LrclibLyricsProvider(client: MockClient(answer)),
+        ],
+      );
+      final noAnswers = <String, Future<http.Response> Function(http.Request)>{
+        'timeout': (_) async => throw TimeoutException('slow'),
+        'HTTP error': (_) async => http.Response('', 503),
+        'sign-in page': (_) async => http.Response('<html>Sign in</html>', 200),
+        'broken JSON': (_) async => http.Response('{"result":', 200),
+      };
+      for (final MapEntry(:key, :value) in noAnswers.entries) {
+        for (final section in await searchOver(value).search('Yellow')) {
+          expect(section.errorMessage, isNotNull, reason: '${section.providerName}: $key');
+          expect(section.matches, isEmpty);
+        }
+      }
+
+      final nothing = searchOver(
+        (request) async => _json(
+          request.url.host == 'lrclib.net'
+              ? const <Object>[]
+              : {
+                  'result': {'songs': <Object>[]},
+                  'code': 200,
+                },
+        ),
+      );
+      for (final section in await nothing.search('Yellow')) {
+        expect(section.errorMessage, isNull, reason: section.providerName);
+        expect(section.matches, isEmpty);
+      }
     });
 
     test('should_fetchNormalized_when_resultPicked', () async {
