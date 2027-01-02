@@ -33,6 +33,18 @@ class LyricsSearchOfflineTest {
         assertNull(section("lrclib").errorMessage)
     }
 
+    /** A Wi-Fi's sign-in page answers 200 too. */
+    @Test
+    fun should_reportAnError_when_netEaseAndLrclibTimeOutOrAnswerSomethingElse() = runTest {
+        for (reply in listOf(FakeReply.TimeOut, ok("<html>Sign in</html>"))) {
+            web.on("/") { reply }
+
+            val sections = registry.search("Coldplay Yellow")
+
+            sections.forEach { assertNotNull(it.errorMessage, "${it.providerName}: $reply") }
+        }
+    }
+
     @Test
     fun should_keepTheOtherSourcesHits_when_oneAnswersWithAnHttpError() = runTest {
         web.onExact("/music.163.com/api/cloudsearch/pc") { status(503) }

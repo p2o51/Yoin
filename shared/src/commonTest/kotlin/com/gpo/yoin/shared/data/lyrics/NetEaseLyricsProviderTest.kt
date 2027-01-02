@@ -3,6 +3,7 @@ package com.gpo.yoin.shared.data.lyrics
 import com.gpo.yoin.shared.data.model.LyricCreditRole
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -185,12 +186,15 @@ class NetEaseLyricsProviderTest {
     }
 
     @Test
-    fun should_returnNull_when_searchFails() = runTest {
-        web.enqueue(status(500))
-        web.enqueue(ok("not json"))
-
-        assertNull(provider.search("Placeholder Song", "Placeholder Artist"))
-        assertEquals(emptyList<SongMatch>(), provider.searchMultiple("Placeholder Song", "Placeholder Artist", 3))
+    fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
+        for (reply in listOf(FakeReply.Disconnect, FakeReply.TimeOut, status(500), ok("not json"))) {
+            web.enqueue(reply)
+            assertFailsWith<LyricsSourceUnavailableException> { provider.searchSongs("Placeholder Song", "Placeholder Artist", 3) }
+            web.enqueue(reply)
+            assertNull(provider.search("Placeholder Song", "Placeholder Artist"), "an automatic search just moves on")
+        }
+        web.enqueue(ok("""{"result":{"songCount":0},"code":200}"""))
+        assertEquals(emptyList(), provider.searchSongs("Placeholder Song", "Placeholder Artist", 3))
     }
 
     // ── manual search ────────────────────────────────────────────────────────

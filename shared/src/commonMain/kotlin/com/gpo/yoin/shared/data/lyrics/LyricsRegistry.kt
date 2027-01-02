@@ -271,7 +271,8 @@ class LyricsRegistry internal constructor(
 
     /**
      * [search] for [song]: while [query] is still the song's own ([LyricsSearchSong.query]), each section has the
-     * best match for it first ([LyricCandidateMatcher.bestFirst]). Other text keeps the provider's order.
+     * best match for it first ([LyricCandidateMatcher.bestFirst]), out of its first [ROWS_TO_RANK] so that covers ahead
+     * of the original can't push it out. Other text keeps the provider's order.
      */
     @Throws(CancellationException::class)
     suspend fun search(query: String, song: LyricsSearchSong?): List<ProviderSection> {
@@ -295,30 +296,21 @@ class LyricsRegistry internal constructor(
         coroutineScope {
             providers.map { provider ->
                 async {
-                    val tracker = HttpAttemptTracker()
+                    val asked = if (song == null) limitPerProvider else maxOf(limitPerProvider, ROWS_TO_RANK)
                     val result: Result<List<FoundSong>> = attempt(onError = { Result.failure(it) }) {
-                        Result.success(
-                            withContext(LyricAttemptContext(tracker)) {
-                                provider.searchSongs(title, artist, limitPerProvider)
-                            },
-                        )
+                        Result.success(provider.searchSongs(title, artist, asked))
                     }
-                    // NetEase and LRCLIB answer a failed request with an empty list.
-                    val unanswered = result.getOrNull()?.isEmpty() == true && tracker.sawFailure && !tracker.sawClean
                     val rows = result.getOrDefault(emptyList())
                     val ordered = song?.let {
                         matcher.bestFirst(rows, it.title, it.artist, it.durationMs, FoundSong::candidate)
+                            .take(limitPerProvider)
                     } ?: rows
                     ProviderSection(
                         providerName = provider.name,
                         candidates = ordered.map { (match) ->
                             LyricsCandidate(provider.name, match.songId, match.title, match.artist)
                         },
-                        errorMessage = if (unanswered) {
-                            tracker.failureMessage ?: "${provider.name} search failed"
-                        } else {
-                            result.exceptionOrNull()?.message
-                        },
+                        errorMessage = result.exceptionOrNull()?.let { it.message ?: "${provider.name} search failed" },
                     )
                 }
             }.awaitAll()
@@ -431,6 +423,9 @@ class LyricsRegistry internal constructor(
     )
 
     internal companion object {
+        /** As many as a provider's automatic match looks at. */
+        private const val ROWS_TO_RANK = 10
+
         private fun defaultProviders(engine: HttpClientEngine?): BuiltProviders {
             val baseEngine = engine ?: platformHttpEngine()
             val trackedEngine = TrackingHttpClientEngine(baseEngine)

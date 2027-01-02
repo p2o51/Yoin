@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.data.lyrics
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -71,6 +72,19 @@ class LrclibLyricsProviderTest {
                 """.trimIndent())
 
         assertEquals("2", provider.search("Unholy", "Kim Petras", durationMs = 156_000)?.songId)
+    }
+
+    @Test
+    fun should_failInsteadOfFindingNothing_when_aManualSearchGetsNoAnswer() = runTest {
+        val noAnswers = listOf(FakeReply.Disconnect, FakeReply.TimeOut, status(500), ok("not json"))
+        for (reply in noAnswers) {
+            web.enqueue(reply)
+            assertFailsWith<LyricsSourceUnavailableException> { provider.searchSongs("nope", "nobody", 3) }
+            web.enqueue(reply)
+            assertNull(provider.search("nope", "nobody"), "an automatic search just moves on")
+        }
+        web.enqueue(ok("[]"))
+        assertEquals(emptyList(), provider.searchSongs("nope", "nobody", 3))
     }
 
     @Test

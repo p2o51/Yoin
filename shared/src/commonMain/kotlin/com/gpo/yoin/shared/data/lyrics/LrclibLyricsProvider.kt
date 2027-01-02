@@ -41,7 +41,7 @@ internal class LrclibLyricsProvider(
     private val matcher = LyricCandidateMatcher()
 
     override suspend fun search(title: String, artist: String, durationMs: Long?): SongMatch? {
-        val tracks = findTracks(title, artist, limit = SEARCH_PAGE_SIZE).filterNot(LrclibTrack::instrumental)
+        val tracks = findTracks(title, artist, limit = SEARCH_PAGE_SIZE).orEmpty().filterNot(LrclibTrack::instrumental)
         val picked = matcher.pick(
             candidates = tracks.map(::candidateOf),
             title = title,
@@ -72,14 +72,16 @@ internal class LrclibLyricsProvider(
     ): List<SongMatch> = searchSongs(title, artist, limit).map(FoundSong::match)
 
     override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> =
-        findTracks(title, artist, limit, freeText = artist.isBlank()).map { FoundSong(it.match, candidateOf(it)) }
+        (findTracks(title, artist, limit, freeText = artist.isBlank()) ?: throw LyricsSourceUnavailableException(UNAVAILABLE_MESSAGE))
+            .map { FoundSong(it.match, candidateOf(it)) }
 
+    /** null = 没答上（网络、超时、非 2xx、解析失败）；空列表是真实的"搜不到"。 */
     private suspend fun findTracks(
         title: String,
         artist: String,
         limit: Int,
         freeText: Boolean = false,
-    ): List<LrclibTrack> {
+    ): List<LrclibTrack>? {
         val url = URLBuilder("$baseUrl/api/search").apply {
             if (freeText) {
                 parameters.append("q", title)
@@ -89,9 +91,9 @@ internal class LrclibLyricsProvider(
             }
         }.build()
 
-        return attempt(onError = { emptyList() }) {
+        return attempt(onError = { null }) {
             val reply = client.getText(url, HEADERS)
-            if (!reply.isSuccessful) return@attempt emptyList<LrclibTrack>()
+            if (!reply.isSuccessful) return@attempt null
             val arr = json.parseToJsonElement(reply.text).jsonArray
             arr.asSequence().take(limit).mapNotNull { el ->
                 val obj = el.jsonObject
@@ -132,6 +134,7 @@ internal class LrclibLyricsProvider(
 
     companion object {
         private const val DEFAULT_BASE_URL = "https://lrclib.net"
+        private const val UNAVAILABLE_MESSAGE = "LRCLIB is unavailable right now"
 
         /** 自动匹配看这么多条，在里面找长度对得上的。 */
         private const val SEARCH_PAGE_SIZE = 10

@@ -68,7 +68,7 @@ internal class NetEaseLyricsProvider(
 
     override suspend fun searchSongs(title: String, artist: String, limit: Int): List<FoundSong> {
         if (limit <= 0) return emptyList()
-        return findSongs(title, artist, limit).orEmpty()
+        return (findSongs(title, artist, limit) ?: throw LyricsSourceUnavailableException(UNAVAILABLE_MESSAGE))
             .take(limit)
             .map { FoundSong(it.toMatch(fallbackTitle = title, fallbackArtist = artist), it.toCandidate()) }
     }
@@ -220,5 +220,6 @@ internal class NetEaseLyricsProvider(
 
         /** 自动匹配时要的候选数，和 QQ 一致。 */
         private const val SEARCH_PAGE_SIZE = 10
+        private const val UNAVAILABLE_MESSAGE = "NetEase is unavailable right now"
     }
 }

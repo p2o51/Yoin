@@ -352,6 +352,43 @@ class LyricsRegistryTest {
         registry.close()
     }
 
+    /** The original fifth, behind four covers: only the song's own search looks that far. */
+    @Test
+    fun should_bringTheOriginalUp_when_coversFillTheFirstRows() = runTest {
+        val web = FakeWeb()
+        web.on("/") { status(500) }
+        web.onExact("/music.163.com/api/cloudsearch/pc") {
+            val rows = (1..4).map { """{"id":$it,"name":"Yellow","ar":[{"name":"Cover Band $it"}],"dt":267000}""" } +
+                """{"id":5,"name":"Yellow","ar":[{"name":"Coldplay"}],"dt":267000}"""
+            ok("""{"result":{"songs":[${rows.joinToString()}]}}""")
+        }
+        web.onExact("/c.y.qq.com/soso/fcgi-bin/client_search_cp") {
+            val rows = (1..4).map { """{"id":$it,"mid":"m$it","title":"Yellow","singer":[{"name":"Cover Band $it"}],"interval":267}""" } +
+                """{"id":5,"mid":"m5","title":"Yellow","singer":[{"name":"Coldplay"}],"interval":267}"""
+            ok("""{"code":0,"data":{"song":{"list":[${rows.joinToString()}]}}}""")
+        }
+        web.onExact("/lrclib.net/api/search") {
+            val rows = (1..4).map { """{"id":$it,"trackName":"Yellow","artistName":"Cover Band $it","duration":267.0}""" } +
+                """{"id":5,"trackName":"Yellow","artistName":"Coldplay","duration":267.0}"""
+            ok("[${rows.joinToString()}]")
+        }
+        val registry = LyricsRegistry.withEngine(web.engine)
+        val song = LyricsSearchSong("Yellow", "Coldplay", 266_773)
+        suspend fun ids(query: String) = registry.search(query, song).filter { it.errorMessage == null }
+            .associate { section -> section.providerName to section.candidates.map { it.songId } }
+
+        val sources = listOf("qq", "netease", "lrclib")
+        assertEquals(sources.associateWith { listOf("5", "1", "2") }, ids(song.query))
+        assertEquals("10", formField(web, "limit"), "as many as the automatic match looks at")
+        web.seen.clear()
+        assertEquals(sources.associateWith { listOf("1", "2", "3") }, ids("Yellow"), "typed text")
+        assertEquals("3", formField(web, "limit"))
+        registry.close()
+    }
+
+    private fun formField(web: FakeWeb, name: String) = web.seen.single { it.host == "music.163.com" }.body
+        .split('&').map { it.split('=') }.single { it.first() == name }.last()
+
     @Test
     fun should_reportErrorMessage_when_aProviderCannotAnswerManualSearch() = runTest {
         val registry = LyricsRegistry(

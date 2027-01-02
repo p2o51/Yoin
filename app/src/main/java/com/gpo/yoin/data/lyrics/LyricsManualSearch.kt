@@ -28,7 +28,8 @@ internal class LyricsSearchSong(
  * - for the song's own query (a [LyricsSearchSong]), its title and artist as fields
  *   ([LyricProvider.searchesByField]) and up to [MAX_OTHER_NAMES] other names: 駅 is no spelling of 车站.
  *
- * No row is ever dropped, so the list always has everything the typed query found. The best matches lead, see
+ * Each answer gives its best [ROWS_PER_QUERY] rows, picked from its first [ROWS_TO_RANK] so that covers ahead of the
+ * original can't push it out; a row once shown is never dropped. The best matches lead, see
  * [LyricCandidateMatcher.bestFirst]; typed text that is asked only once stays in the provider's own order.
  */
 internal class LyricsManualSearch(
@@ -83,8 +84,11 @@ internal class LyricsManualSearch(
         suspend fun ask(slot: Int, title: String, artist: String, among: List<LyricProvider>) = coroutineScope {
             for (provider in among) {
                 launch {
-                    val answer = runSuspendCatching { provider.searchSongs(title, artist, ROWS_PER_QUERY) }
-                    synchronized(this@Board) { answers.getValue(provider.name)[slot] = answer }
+                    val rows = if (ranks(provider)) ROWS_TO_RANK else ROWS_PER_QUERY
+                    val answer = runSuspendCatching { provider.searchSongs(title, artist, rows) }
+                    synchronized(this@Board) {
+                        answers.getValue(provider.name)[slot] = answer.map { ordered(it, provider).take(ROWS_PER_QUERY) }
+                    }
                 }
             }
         }
@@ -103,17 +107,23 @@ internal class LyricsManualSearch(
             }
         }
 
+        /** Whether the provider's own order is replaced by how well a row matches. */
+        private fun ranks(provider: LyricProvider) =
+            song != null || simplified != null && provider.tellsSpellingsApart
+
         private fun ordered(rows: List<FoundSong>, provider: LyricProvider): List<FoundSong> = when {
+            !ranks(provider) -> rows
             song != null -> matcher.bestFirst(rows, names, song.durationMs, FoundSong::candidate)
-            simplified != null && provider.tellsSpellingsApart ->
-                matcher.bestFirstForText(rows, query, FoundSong::candidate)
-            else -> rows
+            else -> matcher.bestFirstForText(rows, query, FoundSong::candidate)
         }
     }
 
     companion object {
         /** Rows taken from each answer. */
         const val ROWS_PER_QUERY = 3
+
+        /** Rows asked for where the best are picked: as many as a provider's automatic match looks at. */
+        const val ROWS_TO_RANK = 10
 
         /** With the shown one, a song is searched under four names at most. */
         const val MAX_OTHER_NAMES = 3

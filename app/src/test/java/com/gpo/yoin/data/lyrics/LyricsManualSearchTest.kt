@@ -109,6 +109,28 @@ class LyricsManualSearchTest {
     }
 
     @Test
+    fun should_bringTheOriginalUp_when_coversFillTheFirstRows() = runTest {
+        val covers = (1..4).map { SongMatch("c$it", "線香花火", "Cover Band $it") }
+        val source = Source("s") { covers + right }
+
+        val own = search(source).results(WRITTEN, song("線香花火", "ガガガSP")).last().single().matches
+        val typed = search(source).results(WRITTEN, song = null).last().single().matches
+
+        assertEquals(listOf(right, covers[0], covers[1]), own)
+        assertEquals("typed text asked once: the source's own first rows", covers.take(3), typed)
+    }
+
+    @Test
+    fun should_bringTheOriginalUp_when_bothSpellingsOfTypedTextAreAsked() = runTest {
+        val covers = (1..4).map { SongMatch("c$it", "線香花火", "Cover Band $it") }
+        val source = Source("s", tellsSpellingsApart = true) { query -> if (query == WRITTEN) covers + right else emptyList() }
+
+        val matches = search(source).results(WRITTEN, song = null).last().single().matches
+
+        assertEquals(listOf(right, covers[0], covers[1]), matches)
+    }
+
+    @Test
     fun should_endWithWhatCame_when_anotherNameHangs() = runTest {
         val source = Source("s") { query -> if ("A" in query) awaitCancellation() else listOf(right) }
 
@@ -136,7 +158,7 @@ class LyricsManualSearchTest {
 
         override suspend fun searchMultiple(title: String, artist: String, limit: Int): List<SongMatch> {
             asked += title to artist
-            return answer(title)
+            return answer(title).take(limit)
         }
 
         override suspend fun fetchLyric(songId: String): String? = null
